@@ -112,9 +112,17 @@ def ativar_cola_print():
         height=0,
         width=0,
     )
-
-
-def gerar_flashcards_ia(api_key: str, tema: str, material: str, qtd: int, foco: str, modelo: str = MODELO_IA_PADRAO, anexos=None) -> list[str]:    if not api_key:
+    
+def gerar_flashcards_ia(
+    api_key: str,
+    tema: str,
+    material: str,
+    qtd: int,
+    foco: str,
+    modelo: str = MODELO_IA_PADRAO,
+    anexos=None,
+) -> list[str]:    
+    if not api_key:
         raise ValueError("Configure sua GEMINI_API_KEY na barra lateral ou no arquivo .env.")
     client = genai.Client(api_key=api_key)
     prompt = (
