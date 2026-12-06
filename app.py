@@ -281,7 +281,16 @@ if pagina == "🃏 Criador de Flashcards V4":
                 anexos = [(f.name, f.getvalue()) for f in up_fc or []]
                 with st.spinner("Montando cards V4 com HTML inline..."):
                     try:
-                        novos_cards = gerar_flashcards_ia(api_key, tema_fc, material_fc, qtd_fc, foco_fc, modelo=modelo_escolhido, anexos=anexos)                        st.session_state["cards_atuais"] = novos_cards
+                        novos_cards = gerar_flashcards_ia(
+                            api_key,    
+                            tema_fc, 
+                            material_fc, 
+                            qtd_fc, 
+                            foco_fc, 
+                            modelo=modelo_escolhido, 
+                            anexos=anexos
+                        )                        
+                        st.session_state["cards_atuais"] = novos_cards
                         st.session_state["txt_cards_edit"] = "\n".join(novos_cards)
                     except Exception as e:
                         st.error(f"Erro ao gerar cards: {e}")
