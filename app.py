@@ -1,3 +1,8 @@
+import base64
+import sqlite3
+import tempfile
+import urllib.request
+import zipfile
 import html
 import json
 import os
@@ -159,6 +164,121 @@ def carregar_dados_locais() -> dict:
 def salvar_dados_locais(dados: dict):
     ARQUIVO_DADOS.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
 
+def _github_headers():
+    token = ""
+    try:
+        token = st.secrets.get("GITHUB_TOKEN", "")
+    except Exception:
+        pass
+    token = token or os.getenv("GITHUB_TOKEN", "")
+    if not token:
+        return None, None
+    repo = "rrcivil7/ESTUDOS-"
+    try:
+        repo = st.secrets.get("GITHUB_REPO", repo)
+    except Exception:
+        pass
+    return token, repo
+
+
+def carregar_acervo_nuvem() -> list[dict]:
+    """Lê o acervo permanente salvo no GitHub (ou local como fallback)."""
+    token, repo = _github_headers()
+    caminho_local = Path("acervo_anki.json")
+    if token and repo:
+        url = f"https://api.github.com/repos/{repo}/contents/acervo_anki.json"
+        req = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as r:
+                payload = json.loads(r.read().decode("utf-8"))
+                conteudo = base64.b64decode(payload["content"]).decode("utf-8")
+                dados = json.loads(conteudo)
+                caminho_local.write_text(conteudo, encoding="utf-8")
+                return dados
+        except Exception:
+            pass
+    if caminho_local.exists():
+        try:
+            return json.loads(caminho_local.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return []
+
+
+def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
+    """Sincroniza o acervo de flashcards diretamente no GitHub."""
+    conteudo_str = json.dumps(acervo, ensure_ascii=False, indent=2)
+    Path("acervo_anki.json").write_text(conteudo_str, encoding="utf-8")
+    token, repo = _github_headers()
+    if not (token and repo):
+        return False
+
+    url = f"https://api.github.com/repos/{repo}/contents/acervo_anki.json"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json",
+    }
+    sha_atual = None
+    try:
+        req_get = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req_get, timeout=8) as r:
+            sha_atual = json.loads(r.read().decode("utf-8")).get("sha")
+    except Exception:
+        pass
+
+    body = {
+        "message": f"Sync acervo Anki ({len(acervo)} cards)",
+        "content": base64.b64encode(conteudo_str.encode("utf-8")).decode("utf-8"),
+    }
+    if sha_atual:
+        body["sha"] = sha_atual
+
+    try:
+        req_put = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers=headers,
+            method="PUT",
+        )
+        with urllib.request.urlopen(req_put, timeout=12):
+            return True
+    except Exception:
+        return False
+
+
+def extrair_cards_apkg(bytes_arquivo: bytes) -> list[dict]:
+    """Extrai frente, verso e tags diretamente de um backup .apkg do Anki/AnkiDroid."""
+    cards_extraidos = []
+    with tempfile.TemporaryDirectory() as tmpdir:
+        caminho_zip = Path(tmpdir) / "deck.apkg"
+        caminho_zip.write_bytes(bytes_arquivo)
+        with zipfile.ZipFile(caminho_zip, "r") as zf:
+            nomes = zf.namelist()
+            db_nome = next((n for n in nomes if n in ("collection.anki21", "collection.anki2")), None)
+            if not db_nome:
+                return []
+            caminho_db = Path(zf.extract(db_nome, tmpdir))
+
+        conn = sqlite3.connect(str(caminho_db))
+        cur = conn.cursor()
+        cur.execute("SELECT flds, tags FROM notes")
+        for flds, tags in cur.fetchall():
+            partes = flds.split("\x1f")
+            frente = partes[0].strip() if len(partes) > 0 else ""
+            verso = partes[1].strip() if len(partes) > 1 else ""
+            if frente:
+                cards_extraidos.append({
+                    "frente": frente,
+                    "verso": verso,
+                    "tags": tags.strip(),
+                    "origem": "Anki (.apkg)",
+                })
+        conn.close()
+    return cards_extraidos
 
 def ativar_cola_print():
     components.html(
@@ -541,6 +661,110 @@ if pagina == "🃏 Criador de Flashcards V4":
                     dados_st["baralho_sessao"] = []
                     salvar_dados_locais(dados_st)
                     st.rerun()
+
+# -------------------------------------------------------------------------
+# MÓDULO EXTRA: MEU ACERVO ANKI (SINCRONIZADO NA NUVEM)
+# -------------------------------------------------------------------------
+elif pagina == "📚 Meu Acervo Anki":
+    st.title("📚 Meu Acervo Anki Sincronizado")
+    st.caption("Importe seus backups (.apkg ou .txt) do Anki/AnkiDroid, pesquise cards antigos e sincronize permanentemente na nuvem.")
+
+    if "acervo_anki" not in st.session_state:
+        st.session_state["acervo_anki"] = carregar_acervo_nuvem()
+    acervo = st.session_state["acervo_anki"]
+
+    token_ok, _ = _github_headers()
+    c_m1, c_m2, c_m3 = st.columns(3)
+    c_m1.metric("Total no Acervo", len(acervo))
+    c_m2.metric("Status da Nuvem", "☁️ Sincronizado (GitHub)" if token_ok else "⚠️ Apenas Sessão Local")
+    if c_m3.button("🔄 Recarregar da Nuvem", use_container_width=True):
+        st.session_state["acervo_anki"] = carregar_acervo_nuvem()
+        st.rerun()
+
+    with st.container(border=True):
+        st.subheader("📥 Importar Baralho do Anki (.apkg ou .txt)")
+        arq_anki = st.file_uploader(
+            "Exporte seu baralho no Anki / AnkiDroid como .apkg (com agendamento desmarcado) ou .txt e envie aqui:",
+            type=["apkg", "txt"],
+            key="up_acervo_apkg",
+        )
+        tag_padrao = st.text_input("Etiqueta / Baralho de identificação:", placeholder="Ex.: Neurocirurgia • Bloco 1", key="inp_tag_acervo")
+        if st.button("☁️ Importar e Sincronizar no Acervo", type="primary", use_container_width=True):
+            if not arq_anki:
+                st.warning("Selecione um arquivo .apkg ou .txt primeiro.")
+            else:
+                novos_itens = []
+                if arq_anki.name.lower().endswith(".apkg"):
+                    novos_itens = extrair_cards_apkg(arq_anki.getvalue())
+                else:
+                    texto = arq_anki.getvalue().decode("utf-8", errors="ignore")
+                    for linha in texto.splitlines():
+                        if linha.startswith("#") or not linha.strip():
+                            continue
+                        sep = " | " if " | " in linha else ("\t" if "\t" in linha else None)
+                        if sep:
+                            p = linha.split(sep)
+                            novos_itens.append({
+                                "frente": p[0].strip(),
+                                "verso": p[1].strip() if len(p) > 1 else "",
+                                "tags": p[2].strip() if len(p) > 2 else tag_padrao,
+                                "origem": "Arquivo .txt",
+                            })
+                if novos_itens:
+                    frentes_existentes = {re.sub(r"<[^>]+>", "", x["frente"]).strip().lower() for x in acervo}
+                    adicionados = 0
+                    for item in novos_itens:
+                        if tag_padrao and not item.get("tags"):
+                            item["tags"] = tag_padrao
+                        chave = re.sub(r"<[^>]+>", "", item["frente"]).strip().lower()
+                        if chave and chave not in frentes_existentes:
+                            acervo.append(item)
+                            frentes_existentes.add(chave)
+                            adicionados += 1
+                    st.session_state["acervo_anki"] = acervo
+                    ok_nuvem = salvar_acervo_nuvem(acervo)
+                    st.success(
+                        f"✅ {adicionados} novos cards importados (duplicatas ignoradas)! "
+                        + ("Salvo na nuvem do GitHub." if ok_nuvem else "Configure GITHUB_TOKEN nos Secrets para persistir na nuvem.")
+                    )
+                    st.rerun()
+
+    st.divider()
+    busca_ac = st.text_input("🔍 Pesquisar no meu acervo:", placeholder="Digite um tema, medicamento ou tag...", key="busca_acervo")
+    filtrados = [
+        (i, c) for i, c in enumerate(acervo)
+        if not busca_ac.strip()
+        or busca_ac.lower() in c["frente"].lower()
+        or busca_ac.lower() in c.get("verso", "").lower()
+        or busca_ac.lower() in c.get("tags", "").lower()
+    ]
+
+    st.caption(f"Exibindo {min(len(filtrados), 40)} de {len(filtrados)} cards encontrados.")
+    for idx_real, card_ac in filtrados[:40]:
+        resumo_f = re.sub(r"<[^>]+>", " ", card_ac["frente"]).strip()[:100]
+        with st.expander(f"🃏 {resumo_f}  —  [{card_ac.get('tags') or 'Sem tag'}]"):
+            components.html(
+                f"<div style='font-family:sans-serif;padding:8px;'><b>FRENTE:</b><br>{card_ac['frente']}<hr><b>VERSO:</b><br>{card_ac['verso']}</div>",
+                height=260,
+                scrolling=True,
+            )
+            if st.button("✨ Converter este card para Padrão V4", key=f"conv_v4_{idx_real}"):
+                with st.spinner("Convertendo para HTML V4..."):
+                    card_bruto = f"{card_ac['frente']} | {card_ac['verso']}"
+                    card_v4 = refinar_card_individual_ia(
+                        api_key,
+                        card_bruto,
+                        "Converta este card antigo para o padrão visual HTML V4 completo com quadro de pegadinha se aplicável.",
+                        modelo=modelo_escolhido,
+                    )
+                    if " | " in card_v4:
+                        nf, nv = card_v4.split(" | ", 1)
+                        acervo[idx_real]["frente"] = nf
+                        acervo[idx_real]["verso"] = nv
+                        st.session_state["acervo_anki"] = acervo
+                        salvar_acervo_nuvem(acervo)
+                        st.success("Card atualizado para V4 e sincronizado na nuvem!")
+                        st.rerun()
 
 # ---------------------------------------------------------------------------
 # MÓDULO 2: CADERNO DE ERROS & QUESTÕES HIGH-YIELD
