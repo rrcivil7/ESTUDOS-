@@ -220,17 +220,16 @@ with st.sidebar:
     )
     st.divider()
     api_key = st.text_input(
-    modelo_escolhido = st.selectbox(
-        "Modelo Gemini:",
-        ["gemini-4-hydrogen", "gemini-3.5-flash-lite"],
-        index=0,
-    ))
         "GEMINI_API_KEY:",
         value=os.getenv("GEMINI_API_KEY", ""),
         type="password",
         placeholder="AIza...",
     )
-    dados_st = st.session_state["dados_estudo"]
+    modelo_escolhido = st.selectbox(
+        "Modelo Gemini:",
+        ["gemini-4-hydrogen", "gemini-3.5-flash-lite"],
+        index=0,
+    )    dados_st = st.session_state["dados_estudo"]
     st.caption(f"📊 {len(dados_st['erros'])} erros registrados • 🃏 {len(dados_st['baralho_sessao'])} cards acumulados")
 
 # ---------------------------------------------------------------------------
