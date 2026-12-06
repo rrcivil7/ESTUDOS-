@@ -146,7 +146,14 @@ def carregar_dados_locais() -> dict:
             return json.loads(ARQUIVO_DADOS.read_text(encoding="utf-8"))
         except Exception:
             pass
-    return {"erros": [], "baralho_sessao": []}
+    return {
+        "erros": [],
+        "baralho_sessao": [],
+        "revisoes": [],
+        "simulados": [],
+        "resumos": [],
+        "editais": [],
+    }
 
 
 def salvar_dados_locais(dados: dict):
@@ -379,7 +386,14 @@ with st.sidebar:
     st.caption("Foco • Repetição Espaçada • Alta Performance")
     pagina = st.radio(
         "Módulos",
-        ["🃏 Criador de Flashcards V4", "🎯 Caderno de Erros & Questões"],
+        [
+            "🃏 Criador de Flashcards V4",
+            "🎯 Caderno de Erros & Questões",
+            "📅 Cronograma & Revisões",
+            "📝 Simulados & Desempenho",
+            "🧠 Resumos High-Yield",
+            "📋 Editais & Bancas",
+        ],
         key="nav_estudo",
         label_visibility="collapsed",
     )
@@ -613,3 +627,141 @@ elif pagina == "🎯 Caderno de Erros & Questões":
                         dados_st["erros"] = [e for e in dados_st["erros"] if e["id"] != item["id"]]
                         salvar_dados_locais(dados_st)
                         st.rerun()
+
+# -------------------------------------------------------------------------
+# MÓDULO 3: CRONOGRAMA & REVISÕES
+# -------------------------------------------------------------------------
+elif pagina == "📅 Cronograma & Revisões":
+    st.title("📅 Cronograma & Revisão Espaçada")
+    st.caption("Organize os temas estudados e acompanhe os ciclos de revisão (D+1, D+7, D+15, D+30).")
+
+    dados_st.setdefault("revisoes", [])
+    with st.container(border=True):
+        c1, c2, c3 = st.columns([1.2, 2, 1])
+        area_rev = c1.selectbox("Grande Área:", GRANDES_AREAS, key="rev_area")
+        tema_rev = c2.text_input("Tema estudado:", placeholder="Ex.: Traumatismo Cranioencefálico (TCE)", key="rev_tema")
+        ciclo_rev = c3.selectbox("Próxima Revisão:", ["D+1 (24h)", "D+7 (7 dias)", "D+15 (15 dias)", "D+30 (30 dias)", "Concluído"], key="rev_ciclo")
+        if st.button("➕ Adicionar ao Cronograma", type="primary"):
+            if tema_rev.strip():
+                dados_st["revisoes"].append({
+                    "data": str(date.today()),
+                    "area": area_rev,
+                    "tema": tema_rev.strip(),
+                    "ciclo": ciclo_rev,
+                })
+                salvar_dados_locais(dados_st)
+                st.success("Tema adicionado ao cronograma!")
+                st.rerun()
+
+    if dados_st["revisoes"]:
+        for i, item in enumerate(reversed(dados_st["revisoes"])):
+            with st.container(border=True):
+                col_a, col_b = st.columns([4, 1])
+                col_a.markdown(f"**{item['tema']}** • `{item['area']}` ({item['data']})")
+                col_b.info(item["ciclo"])
+    else:
+        st.info("Nenhum tema agendado ainda. Cadastre acima o que você estudou hoje.")
+
+# -------------------------------------------------------------------------
+# MÓDULO 4: SIMULADOS & DESEMPENHO
+# -------------------------------------------------------------------------
+elif pagina == "📝 Simulados & Desempenho":
+    st.title("📝 Simulados & Desempenho")
+    st.caption("Acompanhe sua evolução percentual nas provas na íntegra e simulados.")
+
+    dados_st.setdefault("simulados", [])
+    with st.container(border=True):
+        c1, c2, c3, c4 = st.columns([2, 1.2, 1, 1])
+        nome_sim = c1.text_input("Prova / Simulado:", placeholder="Ex.: USP-SP 2026 • Prova Objetiva", key="sim_nome")
+        data_sim = c2.date_input("Data:", value=date.today(), key="sim_data")
+        acertos_sim = c3.number_input("Acertos:", min_value=0, max_value=200, value=75, key="sim_acertos")
+        total_sim = c4.number_input("Total de questões:", min_value=1, max_value=200, value=100, key="sim_total")
+        if st.button("💾 Registrar Simulado", type="primary"):
+            if nome_sim.strip():
+                pct = round((acertos_sim / total_sim) * 100, 1)
+                dados_st["simulados"].append({
+                    "nome": nome_sim.strip(),
+                    "data": str(data_sim),
+                    "acertos": acertos_sim,
+                    "total": total_sim,
+                    "pct": pct,
+                })
+                salvar_dados_locais(dados_st)
+                st.success(f"Simulado salvo ({pct}%)!")
+                st.rerun()
+
+    if dados_st["simulados"]:
+        for sim in reversed(dados_st["simulados"]):
+            with st.container(border=True):
+                c_info, c_nota = st.columns([4, 1])
+                c_info.markdown(f"**{sim['nome']}** — {sim['data']} ({sim['acertos']}/{sim['total']} questões)")
+                c_nota.metric("Aproveitamento", f"{sim['pct']}%")
+    else:
+        st.info("Nenhum simulado registrado ainda.")
+
+# -------------------------------------------------------------------------
+# MÓDULO 5: RESUMOS HIGH-YIELD
+# -------------------------------------------------------------------------
+elif pagina == "🧠 Resumos High-Yield":
+    st.title("🧠 Resumos High-Yield")
+    st.caption("Banco rápido de anotações diretas e gatilhos de prova.")
+
+    dados_st.setdefault("resumos", [])
+    with st.container(border=True):
+        c1, c2 = st.columns([1.2, 2])
+        area_res = c1.selectbox("Grande Área:", GRANDES_AREAS, key="res_area")
+        titulo_res = c2.text_input("Título do Resumo:", placeholder="Ex.: Hemorragia Subaracnoidea — Escalas e Conduta", key="res_titulo")
+        texto_res = st.text_area("Anotações / Pontos-chave:", height=160, placeholder="Cole aqui seu resumo enxuto...", key="res_texto")
+        if st.button("💾 Salvar Resumo", type="primary"):
+            if titulo_res.strip() and texto_res.strip():
+                dados_st["resumos"].append({
+                    "area": area_res,
+                    "titulo": titulo_res.strip(),
+                    "texto": texto_res.strip(),
+                })
+                salvar_dados_locais(dados_st)
+                st.success("Resumo salvo!")
+                st.rerun()
+
+    if dados_st["resumos"]:
+        for r in reversed(dados_st["resumos"]):
+            with st.expander(f"📌 {r['titulo']} ({r['area']})"):
+                st.markdown(r["texto"])
+    else:
+        st.info("Nenhum resumo salvo ainda.")
+
+# -------------------------------------------------------------------------
+# MÓDULO 6: EDITAIS & BANCAS
+# -------------------------------------------------------------------------
+elif pagina == "📋 Editais & Bancas":
+    st.title("📋 Editais, Bancas & Metas")
+    st.caption("Controle de instituições alvo, datas de prova, notas de corte e análise curricular.")
+
+    dados_st.setdefault("editais", [])
+    with st.container(border=True):
+        c1, c2, c3 = st.columns([2, 1.2, 1.2])
+        inst_ed = c1.text_input("Instituição / Banca:", placeholder="Ex.: USP-SP • Neurocirurgia", key="ed_inst")
+        corte_ed = c2.text_input("Nota de Corte / Meta:", placeholder="Ex.: 82% / 84 pts", key="ed_corte")
+        status_ed = c3.selectbox("Status:", ["Em preparação", "Edital publicado", "Inscrito", "Prova realizada"], key="ed_status")
+        obs_ed = st.text_input("Observações (currículo, taxas, datas):", placeholder="Ex.: Peso 10% currículo • Prova em Novembro", key="ed_obs")
+        if st.button("➕ Salvar Banca", type="primary"):
+            if inst_ed.strip():
+                dados_st["editais"].append({
+                    "instituicao": inst_ed.strip(),
+                    "corte": corte_ed.strip(),
+                    "status": status_ed,
+                    "obs": obs_ed.strip(),
+                })
+                salvar_dados_locais(dados_st)
+                st.success("Instituição adicionada!")
+                st.rerun()
+
+    if dados_st["editais"]:
+        for ed in dados_st["editais"]:
+            with st.container(border=True):
+                c_a, c_b, c_c = st.columns([2.5, 1, 1])
+                c_a.markdown(f"**{ed['instituicao']}** — {ed['obs'] or 'Sem observações'}")
+                c_b.markdown(f"🎯 Meta: **{ed['corte'] or '-'}**")
+                c_c.info(ed["status"])
+    else:
+        st.info("Nenhuma banca cadastrada ainda.")
