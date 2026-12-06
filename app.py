@@ -185,7 +185,8 @@ def gerar_flashcards_ia(
                 continue
             raise
     if resp is None and ultimo_erro:
-        raise ultimo_erro    bruto = (resp.text or "").strip()
+        raise ultimo_erro    
+    bruto = (resp.text or "").strip()
     bruto = re.sub(r"^```[a-zA-Z]*\n?", "", bruto)
     bruto = re.sub(r"\n?```$", "", bruto)
 
