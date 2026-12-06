@@ -207,7 +207,36 @@ if "_prefill_fc_tema" in st.session_state:
 if "_prefill_fc_mat" in st.session_state:
     st.session_state["inp_fc_mat"] = st.session_state.pop("_prefill_fc_mat")
 
+
+# Bloqueio de acesso privado (exige APP_SENHA configurada nos Secrets)
+senha_mestra = ""
+try:
+    senha_mestra = st.secrets.get("APP_SENHA", "")
+except Exception:
+    pass
+senha_mestra = senha_mestra or os.getenv("APP_SENHA", "")
+
+if senha_mestra:
+    if not st.session_state.get("autenticado_estudos"):
+        st.markdown("## 🔒 Acesso Restrito • Residência Hub")
+        senha_dig = st.text_input("Digite sua senha de acesso:", type="password")
+        if st.button("Entrar", type="primary"):
+            if senha_dig == senha_mestra:
+                st.session_state["autenticado_estudos"] = True
+                st.rerun()
+            else:
+                st.error("Senha incorreta.")
+        st.stop()
+
 ativar_cola_print()
+
+# Chave carregada APENAS no servidor (nunca exposta no campo de texto)
+api_key_servidor = ""
+try:
+    api_key_servidor = st.secrets.get("GEMINI_API_KEY", "")
+except Exception:
+    pass
+api_key_servidor = api_key_servidor or os.getenv("GEMINI_API_KEY", "")
 
 with st.sidebar:
     st.markdown("## 🧠 Residência Hub")
@@ -219,17 +248,22 @@ with st.sidebar:
         label_visibility="collapsed",
     )
     st.divider()
-    api_key = st.text_input(
-        "GEMINI_API_KEY:",
-        value=os.getenv("GEMINI_API_KEY", ""),
-        type="password",
-        placeholder="AIza...",
-    )
+
+    if api_key_servidor:
+        st.success("🔑 API Key conectada no servidor", icon="✅")
+        api_key = api_key_servidor
+    else:
+        api_key = st.text_input(
+            "GEMINI_API_KEY (opcional):",
+            type="password",
+            placeholder="Cole sua chave AIza...",
+        )
+
     modelo_escolhido = st.selectbox(
         "Modelo Gemini:",
         ["gemini-4-hydrogen", "gemini-3.5-flash-lite"],
         index=0,
-    )    
+    )
     dados_st = st.session_state["dados_estudo"]
     st.caption(f"📊 {len(dados_st['erros'])} erros registrados • 🃏 {len(dados_st['baralho_sessao'])} cards acumulados")
 
