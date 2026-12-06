@@ -229,7 +229,8 @@ with st.sidebar:
         "Modelo Gemini:",
         ["gemini-4-hydrogen", "gemini-3.5-flash-lite"],
         index=0,
-    )    dados_st = st.session_state["dados_estudo"]
+    )    
+    dados_st = st.session_state["dados_estudo"]
     st.caption(f"📊 {len(dados_st['erros'])} erros registrados • 🃏 {len(dados_st['baralho_sessao'])} cards acumulados")
 
 # ---------------------------------------------------------------------------
