@@ -224,7 +224,7 @@ with st.sidebar:
         "Modelo Gemini:",
         ["gemini-4-hydrogen", "gemini-3.5-flash-lite"],
         index=0,
-    )
+    ))
         "GEMINI_API_KEY:",
         value=os.getenv("GEMINI_API_KEY", ""),
         type="password",
