@@ -401,7 +401,22 @@ def validar_card_v4(linha: str) -> list[str]:
         avisos.append("Ponto e vírgula fora de style")
     return avisos
 
-
+def refinar_card_individual_ia(api_key: str, card_atual: str, instrucao: str, modelo: str = MODELO_IA_PADRAO) -> str:
+    client = genai.Client(api_key=api_key)
+    prompt = (
+        "Aplique a seguinte melhoria neste flashcard mantendo RIGOROSAMENTE o padrão HTML V4, "
+        "em UMA única linha contínua separada por ' | ', sem markdown e sem ';' fora de style:\n\n"
+        f"INSTRUÇÃO: {instrucao}\n\n"
+        f"CARD ORIGINAL:\n{card_atual}"
+    )
+    resp = client.models.generate_content(
+        model=modelo,
+        contents=[prompt],
+        config=types.GenerateContentConfig(system_instruction=PROMPT_SISTEMA_FLASHCARD_V4, temperature=0.2),
+    )
+    linhas = [l.strip() for l in (resp.text or "").splitlines() if " | " in l]
+    return linhas[0] if linhas else card_atual
+    
 def renderizar_preview_anki(cards: list[str], modo_escuro: bool):
     bg_card = "#1E293B" if modo_escuro else "#FFFFFF"
     bg_sum = "#162032" if modo_escuro else "#F8FAFC"
@@ -508,6 +523,7 @@ with st.sidebar:
         "Módulos",
         [
             "🃏 Criador de Flashcards V4",
+            "📚 Meu Acervo Anki",
             "🎯 Caderno de Erros & Questões",
             "📅 Cronograma & Revisões",
             "📝 Simulados & Desempenho",
@@ -634,11 +650,26 @@ if pagina == "🃏 Criador de Flashcards V4":
                     use_container_width=True,
                 )
             with b2:
-                if st.button("➕ Acumular no Baralho da Sessão", use_container_width=True):
+                if st.button("☁️ Salvar no Meu Acervo (Nuvem)", use_container_width=True):
                     dados_st["baralho_sessao"].extend(cards_lista)
                     salvar_dados_locais(dados_st)
-                    st.toast(f"✅ {len(cards_lista)} cards adicionados ao baralho acumulado!")
-
+                    acervo_atual = st.session_state.get("acervo_anki") or carregar_acervo_nuvem()
+                    for c_novo in cards_lista:
+                        if " | " in c_novo:
+                            fn, vn = c_novo.split(" | ", 1)
+                            acervo_atual.append({
+                                "frente": fn.strip(),
+                                "verso": vn.strip(),
+                                "tags": tema_fc.strip() or "Gerado V4",
+                                "origem": "Residência Hub V4",
+                            })
+                    st.session_state["acervo_anki"] = acervo_atual
+                    ok = salvar_acervo_nuvem(acervo_atual)
+                    st.toast(
+                        f"✅ {len(cards_lista)} cards salvos "
+                        + ("e sincronizados no GitHub!" if ok else "na sessão local!")
+                    )
+                    
         with tab_prev:
             modo_prev = st.radio("Simular tema do AnkiDroid:", ["Modo Escuro", "Modo Claro"], horizontal=True)
             renderizar_preview_anki(cards_lista, modo_escuro=(modo_prev == "Modo Escuro"))
