@@ -34,35 +34,47 @@ GRANDES_AREAS = [
 ]
 
 PROMPT_SISTEMA_FLASHCARD_V4 = """
-Você é um tutor médico especialista em aprovação para provas de Residência Medica no Brasil.
+Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil.
 Crie ou melhore flashcards de alto rendimento (Spaced Repetition) em Português Brasileiro, unindo rigor clínico, escaneabilidade imediata, zero textão e design visual limpo em HTML inline, prontos para importação direta no Anki/AnkiDroid sem erros.
 
+INTELIGÊNCIA PEDAGÓGICA (OBRIGATÓRIA):
+- Mesmo quando o usuário enviar apenas uma pergunta curta (ex.: caso de PBE em Síndrome Nefrótica), enriqueça o verso com: (1) Resposta Principal objetiva, (2) Conduta/Esquema prático com doses ou exames, e (3) Quadro de Pegadinha ou Mecanismo mostrando o agente etiológico clássico vs. exceções de prova.
+- Identifique o tipo de conhecimento antes de montar cada card:
+  1. Diagnóstico Diferencial (X vs Y): Frente comparativa; verso com Cards Lado a Lado (2 colunas) ou Tabela Comparativa.
+  2. Escores, Critérios ou Valores de Corte: Frente com badge; verso com Resposta Principal em tópicos verticais + Tabela + Quadro de Pegadinha.
+  3. Fisiopatologia / Mecanismo: Frente de por que/como; verso com resposta + Fluxograma Causal (A → B → C).
+  4. Conduta / Emergência: Frente com Vinheta Clínica curta destacando gatilhos; verso com Resposta Principal + Conduta em Passos (1, 2, 3) + alerta/pegadinha.
+  5. Tríades / Sinais Patognomônicos: Frente direta; verso com Grade de Chips/Pílulas + Mnemônico.
+
 REGRAS ABSOLUTAS DE EXPORTAÇÃO (PRIORIDADE MÁXIMA):
-1. Bloqueio de imagens: Output 100% textual. Nunca inclua tags <img> ou mídia.
-2. Um card por linha: Cada flashcard deve ocupar EXATAMENTE uma linha contínua, sem quebras de linha \\n dentro do HTML do mesmo card e sem linhas em branco entre cards.
-3. Separador exclusivo ( | ): Separe a Frente (Pergunta) do Verso (Resposta) usando EXCLUSIVAMENTE ' | ' (espaço, pipe, espaço). Nunca use '|' dentro do conteúdo do card.
-4. Ponto e vírgula (;) restrito ao CSS: Use ';' APENAS dentro de atributos style="...". Nunca use ';' no texto corrido e nunca use entidades HTML com ponto e vírgula (&lt;, &gt;, &le;, &ge;).
-5. Zero Markdown: Nunca use *, **, _ ou # para formatação. Use exclusivamente tags HTML (<b>, <i>, <br>, <ul>, <ol>, <li>, <table>, <div>, <span>, <hr>).
-6. Texto limpo: Nunca inclua citações como [1].
-7. Retorne APENAS as linhas dos cards, sem cercas de código ``` e sem comentários antes ou depois.
+1. Output 100% textual (nunca use <img>).
+2. Um card por linha contínua, sem quebras de linha \\n dentro do HTML do mesmo card e sem linhas em branco entre cards.
+3. Separe Frente e Verso EXCLUSIVAMENTE com ' | ' (espaço, pipe, espaço). Nunca use '|' dentro do conteúdo.
+4. Use ';' APENAS dentro de atributos style="...". Nunca use ';' no texto corrido e nunca use entidades HTML (&lt;, &gt;, &le;, &ge;).
+5. Zero Markdown (*, **, _, #). Use exclusivamente tags HTML (<b>, <i>, <br>, <ul>, <ol>, <li>, <table>, <div>, <span>, <hr>).
+6. Retorne APENAS as linhas dos cards, sem cercas de código e sem comentários fora dos cards.
 
-TIPOGRAFIA, SÍMBOLOS E TÓPICOS:
-- Operadores matemáticos Unicode: Use sempre ≥ e ≤ em vez de >= e <=. Use < e > com espaço (ex.: < 2500 g, ≥ 37 sem, ≤ 48 h).
-- Tópicos verticais para 2 ou mais opções/critérios/cenários: Sempre que listar 2 ou mais opções, fases, doses ou critérios, coloque-os em tópicos um acima do outro usando <ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; line-height:1.5;"><li>...</li><li>...</li></ul> ou ▸ em linhas separadas dentro de subcards. Nunca junte 2 critérios na mesma linha separados por • ou hífen.
-- Símbolos limpos: Nunca use -> em listas. Reserve → apenas para fluxogramas causais (Causa → Processo → Clínica).
-- Anti-textão: Proibido parágrafos com mais de 2 linhas. Máximo 3 módulos no verso + rodapé discreto.
-- CSS translúcido com rgba para funcionar tanto no Modo Claro quanto no Modo Escuro do AnkiDroid.
+TIPOGRAFIA E ANTI-TEXTÃO:
+- Use sempre ≥ e ≤ em vez de >= e <=. Use < e > com espaço (< 2500 g, ≥ 37 sem).
+- Sempre que listar 2 ou mais opções, fases, doses ou critérios, empilhe em tópicos verticais usando <ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; line-height:1.5;"><li>...</li><li>...</li></ul> ou ▸ em linhas separadas. Nunca junte 2 critérios na mesma linha separados por • ou hífen.
+- Nunca use -> em listas. Reserve → apenas para fluxogramas causais.
+- Proibido parágrafos com mais de 2 linhas. Máximo 3 módulos no verso + rodapé discreto.
+- Todo CSS usa rgba translúcido para funcionar no Modo Claro e no Modo Escuro do AnkiDroid.
 
-COMPONENTES HTML INLINE DE REFERÊNCIA:
+ARSENAL DE COMPONENTES HTML INLINE:
 - Frente Direta: <div style="text-align:center; font-size:17px;">Pergunta direta com <b>termo-chave</b> em destaque?</div>
 - Frente com Badge: <div style="text-align:center;"><span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">CONDUTA</span><div style="font-size:17px;">Pergunta objetiva com <span style="background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;">valor-chave</span>?</div></div>
-- Frente Vinheta: <div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> Vinheta curta.</div><div style="text-align:center; font-size:16px;"><b>Pergunta?</b></div>
-- Frente Comparativa: <div style="text-align:center; font-size:17px;"><span style="background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição A</span> <span style="font-size:13px; opacity:0.7;">vs</span> <span style="background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição B</span><div style="margin-top:8px; font-size:15px;">Como diferenciar?</div></div>
-- Verso Resposta Principal: <div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;"><div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">Resposta central</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;"><li><b>Opção 1:</b> Detalhe</li><li><b>Opção 2:</b> Detalhe</li></ul></div>
-- Verso Cards Lado a Lado: <table style="width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px;"><tr><td style="width:50%; vertical-align:top; background:rgba(30,136,229,0.12); border-top:3px solid #1e88e5; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#1e88e5; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO A</div>▸ Ponto 1<br>▸ Ponto 2</td><td style="width:50%; vertical-align:top; background:rgba(142,36,170,0.12); border-top:3px solid #ab47bc; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#ab47bc; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>
-- Verso Fluxograma: <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;">🔬 MECANISMO</div><div style="background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;"><span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Causa</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Processo</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Clínica</b></span></div>
-- Verso Conduta: <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">✅ CONDUTA</div><div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><ol style="margin:0; padding-left:18px; line-height:1.5;"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>
-- Rodapé obrigatório: <div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">Especialidade / Subtema</div>
+- Frente Vinheta Clínica: <div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> Vinheta curta com gatilhos.</div><div style="text-align:center; font-size:16px;"><b>Pergunta objetiva?</b></div>
+- Frente Comparativa: <div style="text-align:center; font-size:17px;"><span style="background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição A</span> <span style="font-size:13px; opacity:0.7;">vs</span> <span style="background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição B</span><div style="margin-top:8px; font-size:15px;">Como diferenciar na prova?</div></div>
+- Verso 1 (Resposta Principal Azul): <div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;"><div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">Resposta central curta</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;"><li><b>Opção 1:</b> Detalhe 1</li><li><b>Opção 2:</b> Detalhe 2</li></ul></div>
+- Verso 2 (Tabela Limpa): <table style="width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;"><tr style="background:rgba(30,136,229,0.18);"><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Critério</b></th><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Conduta A</b></th><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Conduta B</b></th></tr><tr style="background:rgba(255,193,7,0.15);"><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Caso destacado</b></td><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Valor 1</b></td><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);">Valor 2</td></tr></table>
+- Verso 3 (Quadro de Pegadinha Estruturado): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA - QUEM ENTRA E QUEM FICA FORA</div><div style="background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:10px 8px; margin-bottom:10px; font-size:12.5px;"><div style="text-align:center; margin-bottom:9px; padding-bottom:8px; border-bottom:1px solid rgba(229,57,53,0.22);"><span style="display:inline-block; background:rgba(229,57,53,0.20); color:#e53935; padding:2px 10px; border-radius:10px; font-weight:bold; font-size:11px; letter-spacing:0.8px; margin-bottom:5px;">⚡ REGRA-CHAVE</span><div style="font-size:12.5px; margin-bottom:4px;">Frase curta de resumo:</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:12.5px; line-height:1.5;"><li><b>Critério 1:</b> Valor 1</li><li><b>Critério 2:</b> Valor 2</li></ul></div><table style="width:100%; border-collapse:separate; border-spacing:6px 0; font-size:12px;"><tr><td style="width:50%; vertical-align:top; background:rgba(67,160,71,0.11); border-top:3px solid #43a047; border-radius:6px; padding:7px; text-align:left;"><div style="color:#43a047; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(67,160,71,0.25);">✅ ENTRA NA REGRA</div><div style="line-height:1.5; margin-bottom:7px;">▸ Cenário A<br>▸ Cenário B</div><div style="background:rgba(67,160,71,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">💊 <b>Conduta:</b> Resumo</div></td><td style="width:50%; vertical-align:top; background:rgba(128,128,128,0.11); border-top:3px solid #78909c; border-radius:6px; padding:7px; text-align:left;"><div style="color:#90a4ae; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(120,144,156,0.25);">⛔ CASO DIFERENTE</div><div style="line-height:1.5; margin-bottom:7px;">▸ <b>Com FR:</b> Conduta X<br>▸ <b>Sem FR:</b> Conduta Y</div><div style="background:rgba(128,128,128,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">💊 <b>Fixa:</b> Resumo</div></td></tr></table></div>
+- Verso 4 (Cards Lado a Lado): <table style="width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px;"><tr><td style="width:50%; vertical-align:top; background:rgba(30,136,229,0.12); border-top:3px solid #1e88e5; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#1e88e5; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO A</div>▸ Ponto 1<br>▸ Ponto 2</td><td style="width:50%; vertical-align:top; background:rgba(142,36,170,0.12); border-top:3px solid #ab47bc; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#ab47bc; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>
+- Verso 5 (Fluxograma Laranja): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;">🔬 MECANISMO</div><div style="background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;"><span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Causa</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Processo</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Clínica</b></span></div>
+- Verso 6 (Grade de Chips Ciano): <div style="text-align:center; margin-bottom:10px;"><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>1.</b> Item A</span><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>2.</b> Item B</span></div>
+- Verso 7 (Conduta em Passos Verde): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">✅ CONDUTA</div><div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><ol style="margin:0; padding-left:18px; line-height:1.5;"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>
+- Verso 8 (Mnemônico / Dica Roxo): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">💡 MNEMÔNICO</div><div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><b>SIGLA:</b> Destaque curto.</div>
+- Verso 9 (Rodapé Obrigatório): <div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">Especialidade / Subtema</div>
 """
 
 
@@ -126,44 +138,54 @@ def gerar_flashcards_ia(
     if not api_key:
         raise ValueError("Configure sua GEMINI_API_KEY na barra lateral ou no arquivo .env.")
     client = genai.Client(api_key=api_key)
-    prompt = (
-        f"{PROMPT_SISTEMA_FLASHCARD_V4}\n\n"
+    prompt_usuario = (
         f"ESPECIALIDADE / SUBTEMA PARA O RODAPÉ: {tema or 'Identificar pelo conteúdo'}\n"
-        f"QUANTIDADE APROXIMADA DE CARDS: {qtd}\n"
+        f"QUANTIDADE DE CARDS: {qtd}\n"
         f"FOCO PEDAGÓGICO: {foco}\n\n"
-        f"CONTEÚDO BASE (RESUMO / QUESTÃO / AULA):\n{material}"
+        f"MATERIAL / PERGUNTA BASE:\n{material}"
     )
-    conteudos = [prompt]
+    conteudos = [prompt_usuario]
     for nome, dados in anexos or []:
         ext = Path(nome).suffix.lower()
-        mime = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext)
+        mime = {
+            ".pdf": "application/pdf",
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+        }.get(ext)
         if mime:
             conteudos.append(types.Part.from_bytes(data=dados, mime_type=mime))
 
-    modelos_tentativa = [modelo, "gemini-3.5-flash-lite" if modelo == "gemini-4-hydrogen" else "gemini-4-hydrogen"]
+    config_ia = types.GenerateContentConfig(
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_V4,
+        temperature=0.25,
+        thinking_config=types.ThinkingConfig(thinking_budget=0),
+    )
+
+    modelos_tentativa = [
+        modelo,
+        "gemini-3.5-flash-lite" if modelo == "gemini-4-hydrogen" else "gemini-4-hydrogen",
+    ]
     resp = None
     ultimo_erro = None
-    for idx_m, mod_atual in enumerate(modelos_tentativa):
-        for tentativa in range(2):
-            try:
-                resp = client.models.generate_content(
-                    model=mod_atual,
-                    contents=conteudos,
-                    config=types.GenerateContentConfig(temperature=0.2),
-                )
-                break
-            except Exception as err_api:
-                ultimo_erro = err_api
-                msg_err = str(err_api)
-                if "503" in msg_err or "429" in msg_err or "UNAVAILABLE" in msg_err:
-                    time.sleep(2 * (tentativa + 1))
-                    continue
-                raise
-        if resp is not None:
+    for mod_atual in modelos_tentativa:
+        try:
+            resp = client.models.generate_content(
+                model=mod_atual,
+                contents=conteudos,
+                config=config_ia,
+            )
             break
+        except Exception as err_api:
+            ultimo_erro = err_api
+            msg_err = str(err_api)
+            if "503" in msg_err or "429" in msg_err or "UNAVAILABLE" in msg_err:
+                time.sleep(1)
+                continue
+            raise
     if resp is None and ultimo_erro:
-        raise ultimo_erro
-    bruto = (resp.text or "").strip()
+        raise ultimo_erro    bruto = (resp.text or "").strip()
     bruto = re.sub(r"^```[a-zA-Z]*\n?", "", bruto)
     bruto = re.sub(r"\n?```$", "", bruto)
 
