@@ -20,6 +20,69 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+st.markdown(
+    """
+    <style>
+        /* Fundo geral e tipografia clínica */
+        .stApp {
+            background-color: #F8FAFC;
+            color: #0F172A;
+        }
+        /* Barra lateral */
+        section[data-testid="stSidebar"] {
+            background-color: #EEF2F6;
+            border-right: 1px solid #CBD5E1;
+        }
+        /* Títulos mais compactos e elegantes */
+        h1 {
+            font-size: 1.85rem !important;
+            font-weight: 700 !important;
+            color: #0F172A !important;
+            letter-spacing: -0.02em;
+        }
+        h2, h3 {
+            color: #0369A1 !important;
+            font-weight: 600 !important;
+        }
+        /* Cartões / containers com borda suave */
+        div[data-testid="stVerticalBlockBorderWrapper"] {
+            background-color: #FFFFFF;
+            border: 1px solid #E2E8F0 !important;
+            border-radius: 12px !important;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        }
+        /* Botões primários em azul institucional */
+        button[kind="primary"] {
+            background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%) !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 10px !important;
+            font-weight: 600 !important;
+            box-shadow: 0 2px 6px rgba(2, 132, 199, 0.25);
+        }
+        button[kind="primary"]:hover {
+            background: linear-gradient(135deg, #0369A1 0%, #075985 100%) !important;
+            box-shadow: 0 4px 10px rgba(2, 132, 199, 0.35);
+        }
+        /* Inputs e áreas de texto */
+        .stTextInput input, .stTextArea textarea, div[data-baseweb="select"] > div {
+            background-color: #FFFFFF !important;
+            border-color: #CBD5E1 !important;
+            border-radius: 8px !important;
+            color: #0F172A !important;
+        }
+        /* Abas (Tabs) */
+        button[data-baseweb="tab"] {
+            font-weight: 600 !important;
+            color: #475569 !important;
+        }
+        button[data-baseweb="tab"][aria-selected="true"] {
+            color: #0284C7 !important;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 MODELO_IA_PADRAO = "gemini-4-hydrogen"
 ARQUIVO_DADOS = Path("dados_estudos.json")
