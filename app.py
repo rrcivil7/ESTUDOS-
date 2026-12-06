@@ -160,7 +160,6 @@ def gerar_flashcards_ia(
     config_ia = types.GenerateContentConfig(
         system_instruction=PROMPT_SISTEMA_FLASHCARD_V4,
         temperature=0.25,
-        thinking_config=types.ThinkingConfig(thinking_budget=0),
     )
 
     modelos_tentativa = [
