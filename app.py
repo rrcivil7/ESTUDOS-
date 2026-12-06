@@ -1,6 +1,7 @@
 import html
 import json
 import os
+import time
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -139,11 +140,29 @@ def gerar_flashcards_ia(
         if mime:
             conteudos.append(types.Part.from_bytes(data=dados, mime_type=mime))
 
-    resp = client.models.generate_content(
-        model=MODELO_IA_PADRAO,
-        contents=conteudos,
-        config=types.GenerateContentConfig(temperature=0.2),
-    )
+    modelos_tentativa = [modelo, "gemini-3.5-flash-lite" if modelo == "gemini-4-hydrogen" else "gemini-4-hydrogen"]
+    resp = None
+    ultimo_erro = None
+    for idx_m, mod_atual in enumerate(modelos_tentativa):
+        for tentativa in range(2):
+            try:
+                resp = client.models.generate_content(
+                    model=mod_atual,
+                    contents=conteudos,
+                    config=types.GenerateContentConfig(temperature=0.2),
+                )
+                break
+            except Exception as err_api:
+                ultimo_erro = err_api
+                msg_err = str(err_api)
+                if "503" in msg_err or "429" in msg_err or "UNAVAILABLE" in msg_err:
+                    time.sleep(2 * (tentativa + 1))
+                    continue
+                raise
+        if resp is not None:
+            break
+    if resp is None and ultimo_erro:
+        raise ultimo_erro
     bruto = (resp.text or "").strip()
     bruto = re.sub(r"^```[a-zA-Z]*\n?", "", bruto)
     bruto = re.sub(r"\n?```$", "", bruto)
