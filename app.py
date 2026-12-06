@@ -215,25 +215,58 @@ def validar_card_v4(linha: str) -> list[str]:
 
 def renderizar_preview_anki(cards: list[str], modo_escuro: bool):
     bg_card = "#1E293B" if modo_escuro else "#FFFFFF"
+    bg_sum = "#162032" if modo_escuro else "#F8FAFC"
     txt_card = "#F1F5F9" if modo_escuro else "#0F172A"
     borda = "#334155" if modo_escuro else "#CBD5E1"
+    accent = "#38BDF8" if modo_escuro else "#0284C7"
 
     blocos = []
     for idx, c in enumerate(cards, 1):
         if " | " not in c:
             continue
         frente, verso = c.split(" | ", 1)
+        pergunta_limpa = html.unescape(re.sub(r"<[^>]+>", " ", frente))
+        pergunta_limpa = re.sub(r"\s+", " ", pergunta_limpa).strip()
+        if len(pergunta_limpa) > 125:
+            pergunta_limpa = pergunta_limpa[:122] + "..."
+
         blocos.append(
-            f'<div style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:14px;padding:16px;margin-bottom:14px;font-family:sans-serif;">'
-            f'<div style="font-size:11px;opacity:0.6;margin-bottom:8px;">CARD #{idx} • FRENTE</div>'
+            f'<details class="anki-item" style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:12px;margin-bottom:10px;overflow:hidden;font-family:sans-serif;transition:all 0.2s;">'
+            f'<summary style="list-style:none;cursor:pointer;padding:13px 16px;background:{bg_sum};display:flex;align-items:center;justify-content:space-between;gap:12px;user-select:none;">'
+            f'<div style="display:flex;align-items:center;gap:10px;min-width:0;">'
+            f'<span style="background:rgba(2,132,199,0.18);color:{accent};font-weight:bold;font-size:11px;padding:3px 8px;border-radius:8px;white-space:nowrap;">#{idx}</span>'
+            f'<span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{html.escape(pergunta_limpa)}</span>'
+            f'</div>'
+            f'<span class="tag-acao" style="font-size:11px;opacity:0.75;white-space:nowrap;border:1px solid {borda};padding:3px 9px;border-radius:8px;">👁️ Ver card</span>'
+            f'</summary>'
+            f'<div style="padding:16px;border-top:1px solid {borda};">'
+            f'<div style="font-size:10px;font-weight:bold;letter-spacing:1px;opacity:0.55;margin-bottom:8px;">FRENTE</div>'
             f'<div>{frente}</div>'
             f'<hr style="border:none;border-top:1px dashed {borda};margin:14px 0;">'
-            f'<div style="font-size:11px;opacity:0.6;margin-bottom:8px;">VERSO</div>'
+            f'<div style="font-size:10px;font-weight:bold;letter-spacing:1px;opacity:0.55;margin-bottom:8px;">VERSO</div>'
             f'<div>{verso}</div>'
             f'</div>'
+            f'</details>'
         )
-    html_final = f"<html><body style='margin:0;padding:4px;background:transparent;'>{''.join(blocos)}</body></html>"
-    components.html(html_final, height=min(780, max(260, len(cards) * 240)), scrolling=True)
+
+    controles = (
+        f'<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px;font-family:sans-serif;">'
+        f'<button onclick="document.querySelectorAll(\'.anki-item\').forEach(d=>d.open=true)" '
+        f'style="background:{bg_sum};color:{txt_card};border:1px solid {borda};border-radius:8px;padding:5px 11px;font-size:12px;cursor:pointer;">📂 Expandir Todos</button>'
+        f'<button onclick="document.querySelectorAll(\'.anki-item\').forEach(d=>d.open=false)" '
+        f'style="background:{bg_sum};color:{txt_card};border:1px solid {borda};border-radius:8px;padding:5px 11px;font-size:12px;cursor:pointer;">📁 Minimizar Todos</button>'
+        f'</div>'
+    )
+
+    estilo_extra = (
+        "<style>"
+        "summary::-webkit-details-marker{display:none;}"
+        "details[open] .tag-acao{opacity:0.45;}"
+        "</style>"
+    )
+
+    html_final = f"<html><head>{estilo_extra}</head><body style='margin:0;padding:4px;background:transparent;'>{controles}{''.join(blocos)}</body></html>"
+    components.html(html_final, height=620, scrolling=True)
 
 
 # ---------------------------------------------------------------------------
