@@ -20,7 +20,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-MODELO_IA_PADRAO = "gemini-2.5-flash"
+MODELO_IA_PADRAO = "gemini-4-hydrogen"
 ARQUIVO_DADOS = Path("dados_estudos.json")
 
 GRANDES_AREAS = [
@@ -114,8 +114,7 @@ def ativar_cola_print():
     )
 
 
-def gerar_flashcards_ia(api_key: str, tema: str, material: str, qtd: int, foco: str, anexos=None) -> list[str]:
-    if not api_key:
+def gerar_flashcards_ia(api_key: str, tema: str, material: str, qtd: int, foco: str, modelo: str = MODELO_IA_PADRAO, anexos=None) -> list[str]:    if not api_key:
         raise ValueError("Configure sua GEMINI_API_KEY na barra lateral ou no arquivo .env.")
     client = genai.Client(api_key=api_key)
     prompt = (
@@ -213,6 +212,11 @@ with st.sidebar:
     )
     st.divider()
     api_key = st.text_input(
+    modelo_escolhido = st.selectbox(
+        "Modelo Gemini:",
+        ["gemini-4-hydrogen", "gemini-3.5-flash-lite"],
+        index=0,
+    )
         "GEMINI_API_KEY:",
         value=os.getenv("GEMINI_API_KEY", ""),
         type="password",
@@ -269,8 +273,7 @@ if pagina == "🃏 Criador de Flashcards V4":
                 anexos = [(f.name, f.getvalue()) for f in up_fc or []]
                 with st.spinner("Montando cards V4 com HTML inline..."):
                     try:
-                        novos_cards = gerar_flashcards_ia(api_key, tema_fc, material_fc, qtd_fc, foco_fc, anexos)
-                        st.session_state["cards_atuais"] = novos_cards
+                        novos_cards = gerar_flashcards_ia(api_key, tema_fc, material_fc, qtd_fc, foco_fc, modelo=modelo_escolhido, anexos=anexos)                        st.session_state["cards_atuais"] = novos_cards
                         st.session_state["txt_cards_edit"] = "\n".join(novos_cards)
                     except Exception as e:
                         st.error(f"Erro ao gerar cards: {e}")
