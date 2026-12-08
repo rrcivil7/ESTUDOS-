@@ -74,7 +74,11 @@ O objetivo central do verso é permitir que o aluno, ao revisar UM card pontual,
 - Bloco C — 🗺️ VISÃO DO TEMA MAIOR (COMPARATIVO MACRO):
   * Sempre que o conceito pertencer a um espectro de gravidade, temporalidade, classificação, condutas por cenário ou diagnósticos diferenciais, construa uma TABELA COMPARATIVA MACRO ENXUTA (3 a 6 linhas, células telegráficas de no máximo 8 a 10 palavras cada, zero textão).
   * DESTAQUE OBRIGATORIAMENTE a linha correspondente ao card atual usando fundo translúcido destacado (`background:rgba(255,193,7,0.18);` ou `background:rgba(30,136,229,0.20);`) e o marcador `👉 ESTE CARD`.
-  * Ao otimizar/reciclar um card que já possua tabela comparativa, NUNCA descarte os cenários irmãos do original: preserve-os e condense-os na Tabela Comparativa Macro em HTML `rgba` compatível com Modo Claro e Escuro.
+  * Ao otimizar/reciclar um card existente:
+    1) NUNCA descarte critérios diagnósticos, valores de corte, doses, fármacos específicos ou **referências bibliográficas/diretrizes citadas** no card original (`Ref:`, `DSM-5`, `FEBRASGO`, `SBC`, `KDIGO`, `ATLS`, `Medcurso`).
+    2) NUNCA substitua detalhes técnicos precisos por frases genéricas/vagas (ex.: "tratar conforme gravidade", "solicitar exames pertinentes", "conduta individualizada"). Cada célula da Tabela Comparativa Macro deve conter dado clínico concreto e cobrável em prova.
+    3) NUNCA invente ou chute uma referência (`Ref: ...`) que não esteja no card original ou da qual não haja certeza absoluta na literatura médica brasileira.
+    4) Se o card original já possuir tabela comparativa, preserve todos os cenários irmãos e condense-os na Tabela Comparativa Macro em HTML `rgba` compatível com Modo Claro e Escuro.
 - Bloco D — Rodapé discreto: Especialidade / Subtema.
 
 4. ESCOLHA INTELIGENTE DE LAYOUT POR TIPO DE CONHECIMENTO:
@@ -264,12 +268,12 @@ def obter_info_ultima_chamada() -> tuple[str, int]:
 
 
 def _get_client(api_key: str) -> genai.Client:
-    """Reutiliza o cliente Gemini/TLS em memória com timeout ágil de 45s."""
+    """Reutiliza o cliente Gemini/TLS em memória com timeout ágil de 22s para evitar travamentos."""
     cli = _CLIENT_CACHE.get(api_key)
     if cli is None:
         cli = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=45_000),
+            http_options=types.HttpOptions(timeout=22_000),
         )
         _CLIENT_CACHE[api_key] = cli
     return cli
@@ -402,17 +406,9 @@ def executar_chamada_ia(
     else:
         modelos_brutos = list(cadeia_tier)
 
-    # Anexa outros modelos vivos da conta (em cache) como rede de segurança caso o modelo principal esteja em pico 503
-    if chaves:
-        try:
-            vivos_conta = listar_modelos_gemini_disponiveis(chaves[0])
-            modelos_brutos = list(dict.fromkeys(modelos_brutos + vivos_conta[:6]))
-        except Exception:
-            pass
-
-    modelos_tentativa = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS]
+    modelos_tentativa = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS][:3]
     if not modelos_tentativa:
-        modelos_tentativa = list(cadeia_tier)
+        modelos_tentativa = list(cadeia_tier)[:3]
 
     cfg_principal = _montar_config_geracao(
         system_instruction=system_instruction,
@@ -435,74 +431,68 @@ def executar_chamada_ia(
 
     ultimo_erro: Exception | None = None
 
-    # 3. Executa percorrendo modelos do tier e, para cada modelo, TODAS as chaves na ordem exata 1 -> 2 -> 3...
-    # Em caso de pico transitório (503 UNAVAILABLE / OVERLOADED), faz até 2 rodadas com pequeno backoff.
-    for rodada in range(2):
-        houve_transitorio = False
-        modelos_rodada = [m for m in modelos_tentativa if m not in _MODELOS_404_CONHECIDOS]
-        if not modelos_rodada:
-            break
+    # 3. Executa percorrendo até 3 modelos do tier e, para cada modelo, TODAS as chaves na ordem exata 1 -> 2 -> 3...
+    for mod in modelos_tentativa:
+        modelo_404 = False
+        cfg_atual = cfg_principal
 
-        for mod in modelos_rodada:
-            modelo_404 = False
-            cfg_atual = cfg_principal
+        for idx_k, cli in clientes_sequenciais:
+            try:
+                resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
+                _ULTIMO_MODELO_USADO = mod
+                _ULTIMA_CHAVE_IDX = idx_k
+                return resp
+            except Exception as err:
+                msg = str(err)
+                # Retry imediato sem thinking_config se o modelo rejeitar thinking_budget=0 (400)
+                if zero_thinking and cfg_atual is cfg_principal and any(x in msg.lower() for x in ("thinking", "budget", "invalid_argument", "400")):
+                    try:
+                        cfg_atual = cfg_sem_thinking
+                        resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
+                        _ULTIMO_MODELO_USADO = mod
+                        _ULTIMA_CHAVE_IDX = idx_k
+                        return resp
+                    except Exception as err2:
+                        err = err2
+                        msg = str(err2)
 
-            for idx_k, cli in clientes_sequenciais:
-                try:
-                    resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
-                    _ULTIMO_MODELO_USADO = mod
-                    _ULTIMA_CHAVE_IDX = idx_k
-                    return resp
-                except Exception as err:
-                    msg = str(err)
-                    # Retry imediato sem thinking_config se o modelo rejeitar thinking_budget=0 (400)
-                    if zero_thinking and cfg_atual is cfg_principal and any(x in msg.lower() for x in ("thinking", "budget", "invalid_argument", "400")):
-                        try:
-                            cfg_atual = cfg_sem_thinking
-                            resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
-                            _ULTIMO_MODELO_USADO = mod
-                            _ULTIMA_CHAVE_IDX = idx_k
-                            return resp
-                        except Exception as err2:
-                            err = err2
-                            msg = str(err2)
-
-                    ultimo_erro = err
-                    eh_404 = any(x in msg for x in ("404", "NOT_FOUND", "NotFound", "is not found", "no longer available", "does not exist"))
-                    eh_503 = any(x in msg for x in ("500", "502", "503", "504", "ServiceUnavailable", "UNAVAILABLE", "OVERLOADED", "DEADLINE_EXCEEDED"))
-                    eh_rotacionavel = eh_503 or any(
-                        x in msg
-                        for x in (
-                            "429",
-                            "ResourceExhausted",
-                            "RESOURCE_EXHAUSTED",
-                            "QUOTA",
-                            "timed out",
-                            "Timeout",
-                            "401",
-                            "403",
-                            "API_KEY_INVALID",
-                            "PERMISSION_DENIED",
-                        )
+                ultimo_erro = err
+                eh_404 = any(x in msg for x in ("404", "NOT_FOUND", "NotFound", "is not found", "no longer available", "does not exist"))
+                eh_rotacionavel = any(
+                    x in msg
+                    for x in (
+                        "429",
+                        "ResourceExhausted",
+                        "RESOURCE_EXHAUSTED",
+                        "QUOTA",
+                        "500",
+                        "502",
+                        "503",
+                        "504",
+                        "ServiceUnavailable",
+                        "UNAVAILABLE",
+                        "OVERLOADED",
+                        "DEADLINE_EXCEEDED",
+                        "timed out",
+                        "Timeout",
+                        "401",
+                        "403",
+                        "API_KEY_INVALID",
+                        "PERMISSION_DENIED",
                     )
+                )
 
-                    if eh_404:
-                        _MODELOS_404_CONHECIDOS.add(mod)
-                        modelo_404 = True
-                        break
-                    if eh_503:
-                        houve_transitorio = True
-                    if eh_rotacionavel:
-                        # Avança ESTRITAMENTE para a próxima chave da sequência (Chave 1 -> Chave 2 -> Chave 3...)
-                        continue
-                    raise
+                if eh_404:
+                    _MODELOS_404_CONHECIDOS.add(mod)
+                    modelo_404 = True
+                    break
+                if eh_rotacionavel:
+                    # Avança ESTRITAMENTE para a próxima chave da sequência (Chave 1 -> Chave 2 -> Chave 3...)
+                    continue
+                raise
 
-            if modelo_404:
-                continue
-
-        if not houve_transitorio or rodada == 1:
-            break
-        time.sleep(1.5)
+        if modelo_404:
+            continue
 
     if ultimo_erro:
         raise ultimo_erro
@@ -783,6 +773,8 @@ def otimizar_card_unico_ia(
     else:
         instrucao_modo = "MODO AUTOMÁTICO: Compacte se verboso ou enriqueça se raso, entregando sempre Resposta Azul + Pegadinha + Tabela Comparativa Macro destacando 👉 ESTE CARD."
 
+    deck_orig = str(card_original.get("deck") or card_original.get("origem") or "").strip()
+    tags_orig = ", ".join(card_original.get("tags") or []) if isinstance(card_original.get("tags"), list) else ""
     nota_tabela = (
         "\n⚠️ O card original JÁ POSSUI tabela comparativa: NÃO descarte os cenários irmãos — condense e aprimore na Tabela Comparativa Macro em HTML rgba destacando 👉 ESTE CARD.\n"
         if tem_tabela_orig
@@ -791,6 +783,13 @@ def otimizar_card_unico_ia(
 
     prompt = f"""{instrucao_modo}{nota_tabela}
 {f'INSTRUÇÃO EXTRA DO ALUNO: {foco_extra}' if foco_extra.strip() else ''}
+{f'BARALHO / ÁREA DO CARD: {deck_orig}' if deck_orig else ''}
+{f'TAGS DO CARD: {tags_orig}' if tags_orig else ''}
+
+REGRAS CRÍTICAS DESTA RECICLAGEM:
+1. Preserve 100% dos critérios numéricos, doses, fármacos, classificações e referências citadas (`Ref:`, diretriz, manual) do card original.
+2. NÃO invente referências falsas nem generalize a resposta — seja específico e fiel às diretrizes brasileiras de Residência Médica.
+3. Construa uma Tabela Comparativa Macro específica para o tema exato deste card destacando `👉 ESTE CARD`.
 
 CARD ORIGINAL A OTIMIZAR:
 - FRENTE ({len(frente_plana)} chars): {frente_plana[:900]}
@@ -804,7 +803,7 @@ Retorne APENAS ESTE 1 CARD no formato: FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPAR
             contents=prompt if tentativa == 0 else prompt + "\nATENÇÃO: responda exclusivamente no formato FRENTE_HTML ||| VERSO_HTML ||| TAGS.",
             task_tier=TIER_CAMADA_2_FLASH,
             system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
-            temperature=0.2,
+            temperature=0.1,
             zero_thinking=True,
             api_key=api_key,
             modelo_override=modelo,
