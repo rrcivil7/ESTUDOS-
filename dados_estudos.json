@@ -1,0 +1,21 @@
+{
+  "config": {
+    "prova_alvo": "USP / ENARE",
+    "data_prova": "2027-11-15",
+    "meta_diaria_cards": 40,
+    "anki_url": "http://127.0.0.1:8765/api/v1",
+    "anki_deck": "Default",
+    "tema": {
+      "modo_site": "Escuro",
+      "paleta": "Azul Clínico",
+      "cor_personalizada": "#0284C7",
+      "sidebar_escura": true,
+      "densidade": "Padrão"
+    }
+  },
+  "srs": {},
+  "historico_revisoes": {},
+  "simulados": [],
+  "erros": [],
+  "resumos_notion": []
+}
