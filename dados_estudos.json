@@ -10407,8 +10407,8 @@
         "note_id": 1781443846329,
         "deck": "Cirurgia (MEDCURSO)",
         "model": "Básico",
-        "frente": "Qual a <b>restrição lipídica</b> (em %) recomendada ao reiniciar a dieta na <b>Pancreatite Aguda</b>?",
-        "verso": "<h3><b>< 30%</b> do Valor Calórico Total (VCT).</h3><h4>Raciocínio Clínico e Escada Nutricional:</h4><ul><li><b>Fisiopatologia:</b> Lipídios estimulam liberação de CCK (secreção exócrina). Reduzir lipídios poupa o pâncreas.</li><li><b>Via Oral (VO):</b> PA Leve. Iniciar assim que houver fome + ausência de dor.</li><li><b>Nutrição Enteral:</b> PA Grave ou se intolerância VO > 72h. Via de escolha para graves (previne translocação bacteriana).</li><li><b>Nutrição Parenteral:</b> Exceção extrema (se falha da enteral). Pior desfecho e aumenta risco de infecção.</li></ul> (Gastroenterologia - Pâncreas)<br>",
+        "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">DIETA & NUTRIÇÃO</span><div style=\"font-size:17px;\">Qual é a <b>restrição lipídica</b> recomendada (% do VCT) ao reiniciar a via oral na <b>Pancreatite Aguda</b>?</div></div>",
+        "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;\">≤ 30% do VCT (dieta hipolipídica)</div><ul style=\"display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Critério de reinício VO:</b> Melhora clínica, ausência de dor/íleo e presença de fome.</li><li><b>Foco metabólico:</b> Redução de lipídios para evitar estímulo exócrino pancreático.</li></ul></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;\">🔬 MECANISMO FISIOPATOLÓGICO</div><div style=\"background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;\"><span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>Lipídios no duodeno</b></span> <b>→</b> <span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>↑ Liberação de CCK</b></span> <b>→</b> <span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>↑ Secreção exócrina (dor/inflamação)</b></span></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;\">✅ ESCADA NUTRICIONAL PRÁTICA</div><div style=\"background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px;\"><ol style=\"margin:0; padding-left:18px; line-height:1.5;\"><li><b>Via Oral (PA Leve):</b> Precoce (assim que tolerar e sem dor).</li><li><b>Nutrição Enteral (PA Grave ou intolerância VO > 72h):</b> Escolha para casos graves (preserva barreira mucosa e previne translocação bacteriana).</li><li><b>Nutrição Parenteral (NPT):</b> Exceção extrema (falha/impossibilidade da enteral; pior prognóstico e maior risco infeccioso).</li></ol></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Cirurgia / Gastroenterologia - Pâncreas (MEDCURSO)</div>",
         "tags": [
           "AGUDA",
           "GASTRO",
@@ -23936,7 +23936,22 @@
         "data": "2026-12-08"
       }
     ],
-    "edicoes_pendentes": [],
+    "edicoes_pendentes": [
+      {
+        "tipo": "fields",
+        "note_id": 1781443846329,
+        "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">DIETA & NUTRIÇÃO</span><div style=\"font-size:17px;\">Qual é a <b>restrição lipídica</b> recomendada (% do VCT) ao reiniciar a via oral na <b>Pancreatite Aguda</b>?</div></div>",
+        "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;\">≤ 30% do VCT (dieta hipolipídica)</div><ul style=\"display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Critério de reinício VO:</b> Melhora clínica, ausência de dor/íleo e presença de fome.</li><li><b>Foco metabólico:</b> Redução de lipídios para evitar estímulo exócrino pancreático.</li></ul></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;\">🔬 MECANISMO FISIOPATOLÓGICO</div><div style=\"background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;\"><span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>Lipídios no duodeno</b></span> <b>→</b> <span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>↑ Liberação de CCK</b></span> <b>→</b> <span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>↑ Secreção exócrina (dor/inflamação)</b></span></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;\">✅ ESCADA NUTRICIONAL PRÁTICA</div><div style=\"background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px;\"><ol style=\"margin:0; padding-left:18px; line-height:1.5;\"><li><b>Via Oral (PA Leve):</b> Precoce (assim que tolerar e sem dor).</li><li><b>Nutrição Enteral (PA Grave ou intolerância VO > 72h):</b> Escolha para casos graves (preserva barreira mucosa e previne translocação bacteriana).</li><li><b>Nutrição Parenteral (NPT):</b> Exceção extrema (falha/impossibilidade da enteral; pior prognóstico e maior risco infeccioso).</li></ol></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Cirurgia / Gastroenterologia - Pâncreas (MEDCURSO)</div>"
+      }
+    ],
     "novos_pendentes": []
+  },
+  "ia_perfil": {
+    "ativo": true,
+    "estilo_geral": "",
+    "estilo_flashcards": "",
+    "estilo_notion": "",
+    "regras_rapidas": [],
+    "historico_versoes": []
   }
 }
