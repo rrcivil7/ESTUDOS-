@@ -557,17 +557,120 @@ def inject_custom_css(tema_cfg: dict | None = None):
             font-weight: 600 !important;
         }}
 
-        /* Tabs */
+        /* Tabs modernos com pill sutil */
+        div[data-baseweb="tab-list"] {{
+            gap: 0.35rem !important;
+            border-bottom: 1px solid var(--border-subtle) !important;
+            padding-bottom: 2px !important;
+        }}
         button[data-baseweb="tab"] {{
             font-weight: 600 !important;
             font-size: 0.92rem !important;
             color: var(--text-secondary) !important;
+            border-radius: 10px 10px 0 0 !important;
+            padding: 0.55rem 0.9rem !important;
+            transition: background 0.15s ease, color 0.15s ease !important;
+        }}
+        button[data-baseweb="tab"]:hover {{
+            background: var(--accent-soft) !important;
+            color: var(--text-primary) !important;
         }}
         button[data-baseweb="tab"][aria-selected="true"] {{
             color: var(--accent-primary) !important;
+            font-weight: 700 !important;
         }}
         div[data-baseweb="tab-highlight"] {{
             background-color: var(--accent-primary) !important;
+            height: 3px !important;
+            border-radius: 999px !important;
+        }}
+
+        /* Studio V2 Hero & Live Telemetry Components */
+        .studio-hero {{
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 18px;
+            padding: 1.15rem 1.4rem;
+            margin-bottom: 1rem;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }}
+        .studio-hero-title {{
+            font-size: 1.45rem;
+            font-weight: 800;
+            letter-spacing: -0.025em;
+            color: var(--text-primary);
+            margin: 0;
+            line-height: 1.2;
+        }}
+        .studio-hero-sub {{
+            font-size: 0.88rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+            line-height: 1.45;
+        }}
+        .engine-pill {{
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 0.38rem 0.8rem;
+            border-radius: 999px;
+            background: {t["accent_rgba_12"]};
+            border: 1px solid {t["accent_rgba_35"]};
+            color: var(--accent-primary);
+            font-size: 0.78rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            white-space: nowrap;
+        }}
+        @keyframes streamPulse {{
+            0%, 100% {{ opacity: 1; }}
+            50% {{ opacity: 0.45; }}
+        }}
+        .live-stream-bar {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.8rem;
+            flex-wrap: wrap;
+            background: {t["accent_rgba_12"]};
+            border: 1px solid {t["accent_rgba_35"]};
+            border-radius: 12px;
+            padding: 0.65rem 1rem;
+            margin: 0.5rem 0 0.9rem 0;
+            font-size: 0.86rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }}
+        .live-dot {{
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent-primary);
+            margin-right: 6px;
+            animation: streamPulse 1.1s ease-in-out infinite;
+        }}
+        .telemetry-bar {{
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            padding: 0.4rem 0.85rem;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            font-family: 'JetBrains Mono', monospace;
+            margin-bottom: 0.65rem;
+        }}
+        .telemetry-bar b {{
+            color: var(--text-primary);
         }}
 
         /* Swatch de paleta na página de Aparência */
@@ -592,6 +695,13 @@ def inject_custom_css(tema_cfg: dict | None = None):
 
         /* Otimização Mobile (Android / telas <= 768px) para estudar flashcards com 1 mão */
         @media (max-width: 768px) {{
+            .studio-hero {{
+                padding: 0.85rem 1rem !important;
+                border-radius: 14px !important;
+            }}
+            .studio-hero-title {{
+                font-size: 1.18rem !important;
+            }}
             .block-container {{
                 padding-top: 0.55rem !important;
                 padding-left: 0.6rem !important;

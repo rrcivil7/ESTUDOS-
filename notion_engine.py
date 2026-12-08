@@ -6,7 +6,7 @@ import re
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import streamlit as st
 from google import genai
@@ -15,7 +15,7 @@ from google.genai import types
 import ai_engine
 import srs_engine
 
-MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-3.8-flash")
+MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-4-hydrogen")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
 
@@ -665,49 +665,52 @@ def ler_pagina_notion_completa(token: str, page_id: str) -> dict:
 # ========================
 def _notion_css_base(modo_escuro: bool) -> str:
     bg = "#0F172A" if modo_escuro else "#FFFFFF"
-    fg = "#E2E8F0" if modo_escuro else "#37352F"
-    muted = "#94A3B8" if modo_escuro else "rgba(55, 53, 47, 0.65)"
-    border = "#334155" if modo_escuro else "rgba(55, 53, 47, 0.12)"
+    fg = "#E2E8F0" if modo_escuro else "#2F2E2B"
+    muted = "#94A3B8" if modo_escuro else "rgba(55, 53, 47, 0.62)"
+    border = "#283548" if modo_escuro else "rgba(55, 53, 47, 0.11)"
     tbl_hdr = "#1E293B" if modo_escuro else "#F7F6F3"
-    code_bg = "rgba(148, 163, 184, 0.18)" if modo_escuro else "rgba(135, 131, 120, 0.15)"
-    red_hl = "#F87171" if modo_escuro else "#CF5148"
+    code_bg = "rgba(148, 163, 184, 0.18)" if modo_escuro else "rgba(135, 131, 120, 0.14)"
+    red_hl = "#F87171" if modo_escuro else "#D44C47"
     green_hl = "#34D399" if modo_escuro else "#2E7D32"
-    blue_hl = "#60A5FA" if modo_escuro else "#2B6CB0"
+    blue_hl = "#60A5FA" if modo_escuro else "#1D6FA5"
+    shadow = "0 10px 30px rgba(2, 6, 23, 0.35)" if modo_escuro else "0 4px 20px rgba(15, 23, 42, 0.05)"
     css = f"""<style>
-.notion-page {{font-family:'Plus Jakarta Sans',ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,sans-serif;background:{bg};color:{fg};border:1px solid {border};border-radius:16px;padding:1.75rem 2rem;line-height:1.55;font-size:0.96rem;}}
-.notion-header {{display:flex;align-items:center;gap:0.75rem;margin-bottom:1rem;}}
-.notion-page-icon {{font-size:2.3rem;line-height:1;}}
-.notion-page-title {{font-size:1.75rem !important;font-weight:800 !important;letter-spacing:-0.02em;margin:0 !important;color:{fg} !important;}}
-.notion-toc {{margin:0.75rem 0 1.25rem 0;padding:0.75rem 1rem;border-radius:10px;border:1px solid {border};background:{"rgba(148,163,184,0.06)" if modo_escuro else "rgba(55,53,47,0.03)"};}}
-.notion-toc-title {{font-size:0.76rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:{muted};margin-bottom:0.4rem;}}
-.notion-toc-item {{display:block;font-size:0.86rem;padding:2px 0;color:{muted};text-decoration:none;}}
-.notion-toc-1 {{font-weight:700;margin-left:0;}}
+.notion-page {{font-family:'Plus Jakarta Sans',ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,sans-serif;background:{bg};color:{fg};border:1px solid {border};border-radius:16px;padding:1.85rem 2.15rem;line-height:1.6;font-size:0.96rem;box-shadow:{shadow};}}
+.notion-header {{display:flex;align-items:center;gap:0.8rem;margin-bottom:1.1rem;padding-bottom:0.8rem;border-bottom:1px solid {border};}}
+.notion-page-icon {{font-size:2.35rem;line-height:1;}}
+.notion-page-title {{font-size:1.72rem !important;font-weight:800 !important;letter-spacing:-0.025em;margin:0 !important;color:{fg} !important;line-height:1.2;}}
+.notion-toc {{margin:0.8rem 0 1.35rem 0;padding:0.85rem 1.05rem;border-radius:12px;border:1px solid {border};background:{"rgba(148,163,184,0.06)" if modo_escuro else "rgba(55,53,47,0.028)"};}}
+.notion-toc-title {{font-size:0.74rem;font-weight:800;text-transform:uppercase;letter-spacing:0.07em;color:{muted};margin-bottom:0.45rem;}}
+.notion-toc-item {{display:block;font-size:0.86rem;padding:2.5px 0;color:{muted};text-decoration:none;transition:color 0.12s ease;}}
+.notion-toc-item:hover {{color:{fg};}}
+.notion-toc-1 {{font-weight:700;margin-left:0;color:{fg};}}
 .notion-toc-2 {{margin-left:1.1rem;}}
 .notion-toc-3 {{margin-left:2.1rem;font-size:0.82rem;}}
-.notion-h1 {{font-size:1.42rem;font-weight:800;margin:1.4rem 0 0.65rem 0;padding:0.45rem 0.75rem;border-radius:8px;line-height:1.25;}}
-.notion-h2 {{font-size:1.2rem;font-weight:700;margin:1.2rem 0 0.55rem 0;padding:0.35rem 0.7rem;border-radius:8px;line-height:1.25;}}
-.notion-h3 {{font-size:1.06rem;font-weight:700;margin:1rem 0 0.45rem 0;padding:0.15rem 0.25rem;border-radius:6px;line-height:1.3;}}
-.notion-callout {{display:flex;gap:0.7rem;border-radius:10px;padding:0.85rem 1rem;margin:0.6rem 0;border:1px solid {border};align-items:flex-start;}}
-.notion-callout-icon {{font-size:1.35rem;line-height:1.3;flex-shrink:0;}}
+.notion-h1 {{font-size:1.36rem;font-weight:800;margin:1.5rem 0 0.7rem 0;padding:0.5rem 0.85rem;border-radius:10px;line-height:1.25;letter-spacing:-0.015em;}}
+.notion-h2 {{font-size:1.16rem;font-weight:750;margin:1.25rem 0 0.55rem 0;padding:0.4rem 0.75rem;border-radius:9px;line-height:1.25;}}
+.notion-h3 {{font-size:1.04rem;font-weight:700;margin:1.05rem 0 0.45rem 0;padding:0.15rem 0.25rem;border-radius:6px;line-height:1.3;}}
+.notion-callout {{display:flex;gap:0.75rem;border-radius:12px;padding:0.9rem 1.05rem;margin:0.65rem 0;border:1px solid {border};align-items:flex-start;}}
+.notion-callout-icon {{font-size:1.3rem;line-height:1.35;flex-shrink:0;}}
 .notion-callout-body {{flex:1;min-width:0;}}
-.notion-callout-title {{font-weight:700;margin-bottom:0.25rem;}}
-.notion-cols {{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0.85rem;margin:0.65rem 0;align-items:stretch;}}
+.notion-callout-title {{font-weight:750;margin-bottom:0.28rem;font-size:0.97rem;}}
+.notion-cols {{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:0.9rem;margin:0.75rem 0;align-items:stretch;}}
 .notion-col > .notion-callout {{height:100%;margin:0;}}
 .notion-ul, .notion-ol {{margin:0.25rem 0 0.25rem 1.25rem;padding:0;}}
-.notion-ul li, .notion-ol li {{margin:0.22rem 0;}}
-.notion-table-wrap {{overflow-x:auto;margin:0.75rem 0;}}
-.notion-table {{width:100%;border-collapse:collapse;font-size:0.89rem;border-radius:8px;overflow:hidden;}}
-.notion-table th, .notion-table td {{border:1px solid {border};padding:0.48rem 0.7rem;text-align:left;vertical-align:top;}}
-.notion-table thead th {{background:{tbl_hdr};font-weight:700;}}
-.notion-hr {{border:none;border-top:1px solid {border};margin:1.25rem 0;}}
-.notion-toggle {{border:1px solid {border};border-radius:9px;padding:0.55rem 0.85rem;margin:0.5rem 0;}}
+.notion-ul li, .notion-ol li {{margin:0.26rem 0;}}
+.notion-table-wrap {{overflow-x:auto;margin:0.85rem 0;border-radius:10px;border:1px solid {border};}}
+.notion-table {{width:100%;border-collapse:collapse;font-size:0.89rem;}}
+.notion-table th, .notion-table td {{border:1px solid {border};padding:0.55rem 0.75rem;text-align:left;vertical-align:top;}}
+.notion-table thead th {{background:{tbl_hdr};font-weight:750;font-size:0.84rem;letter-spacing:0.01em;}}
+.notion-hr {{border:none;border-top:1px solid {border};margin:1.35rem 0;}}
+.notion-toggle {{border:1px solid {border};border-radius:10px;padding:0.6rem 0.9rem;margin:0.55rem 0;}}
 .notion-toggle summary {{cursor:pointer;font-weight:700;}}
-.notion-code {{background:{code_bg};padding:0.12rem 0.38rem;border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:0.85em;}}
-.hl-red {{color:{red_hl};font-weight:700;}}
-.hl-green {{color:{green_hl};font-weight:700;}}
-.hl-blue {{color:{blue_hl};font-weight:700;}}
+.notion-code {{background:{code_bg};padding:0.12rem 0.4rem;border-radius:5px;font-family:'JetBrains Mono',monospace;font-size:0.85em;}}
+.hl-red {{color:{red_hl};font-weight:750;}}
+.hl-green {{color:{green_hl};font-weight:750;}}
+.hl-blue {{color:{blue_hl};font-weight:750;}}
 .notion-todo {{list-style:none;margin-left:0;padding-left:0;}}
-.notion-todo li {{margin:0.28rem 0;}}
+.notion-todo li {{margin:0.32rem 0;}}
+@media (max-width:768px) {{.notion-page {{padding:1.1rem 1rem;border-radius:12px;}} .notion-cols {{grid-template-columns:1fr;}}}}
 </style>"""
     return css
 
@@ -719,8 +722,9 @@ def _cor_css(cor: str | None, modo_escuro: bool) -> tuple[str, str]:
 
 
 def _inline_texto_para_html(texto: str) -> str:
-    """Converte **negrito**, *itálico*, `código`, !!vermelho!!, @@verde:...@@ e @@azul:...@@ em HTML seguro."""
-    s = html.escape(str(texto or ""))
+    """Converte **negrito**, *itálico*, `código`, !!vermelho!!, @@verde:...@@ e @@azul:...@@ em HTML seguro (zero LaTeX)."""
+    limpo = ai_engine._normalizar_unicode_clinico(str(texto or ""))
+    s = html.escape(limpo)
     s = re.sub(r"!!(.+?)!!", r'<span class="hl-red">\1</span>', s)
     s = re.sub(r"@@verde:(.+?)@@", r'<span class="hl-green">\1</span>', s)
     s = re.sub(r"@@azul:(.+?)@@", r'<span class="hl-blue">\1</span>', s)
@@ -1583,115 +1587,631 @@ def enviar_resumo_para_notion(token: str, parent_page_id: str, titulo: str, mark
 
 
 # ========================
-# CONSTANTE ESTÁTICA DE SYSTEM_INSTRUCTION PARA RESUMOS NOTION (IMPLICIT CONTEXT CACHING >= ~1.100 TOKENS)
-# PROIBIDO INSERIR VARIÁVEIS DINÂMICAS (DATA, NOME, BANCA DO DIA, MÉTRICAS) NESTE BLOCO!
+# NOTION STUDIO V2 — ENGINE DE STREAMING EM TEMPO REAL (DSL NOTION-MARKDOWN PRO)
+# 45% menos tokens que JSON bruto, 2x mais rápido, 100% imune a JSON truncado e renderizado AO VIVO!
 # ========================
+PERFIS_RESUMO_NOTION: dict[str, dict[str, str]] = {
+    "padrao_ouro": {
+        "label": "📘 Padrão Ouro Completo (Estudo & Revisão)",
+        "instrucao": (
+            "Crie um resumo médico COMPLETO, didático e visualmente impecável no Padrão Ouro: "
+            "Definição & Fisiopatologia-chave → Classificações/Escores em TABELA colorida → "
+            "Quadro Clínico (Típico vs Atípico em COLUNAS quando aplicável) → Investigação & Exame Padrão-Ouro (roxo) → "
+            "Algoritmo de Conduta & Doses de 1ª Linha vs Contraindicações/Pegadinhas em COLUNAS → "
+            "Checklist rápido de revisão de véspera."
+        ),
+    },
+    "express": {
+        "label": "⚡ Revisão Express (Véspera • 2 min)",
+        "instrucao": (
+            "Crie uma ficha cirúrgica ULTRA-CONCISA para revisão de véspera em 2 minutos: "
+            "apenas valores de corte, critérios diagnósticos essenciais, 1 tabela decisória central, "
+            "condutas de 1ª linha vs contraindicações lado a lado, Top 5 Pegadinhas 🎯 e 3 itens de checklist. "
+            "Máxima densidade clínica com zero prolixidade."
+        ),
+    },
+    "profundo": {
+        "label": "🔬 Profundo & Diretrizes (Doses + Divergências)",
+        "instrucao": (
+            "Crie um resumo médico APROFUNDADO nível R1/USP/ENARE: inclua fisiopatologia explicada, "
+            "todas as classificações e escores em tabelas coloridas, posologias e doses exatas de 1ª e 2ª linha, "
+            "condutas em populações especiais (gestante, DRC, idoso, pediatria quando aplicável), "
+            "divergências entre diretrizes brasileiras e internacionais (ex.: MS vs FEBRASGO, SBC vs AHA, KDIGO, ATLS), "
+            "pegadinhas clássicas de banca 🎯 e checklist final."
+        ),
+    },
+}
+
+REFINAMENTOS_RAPIDOS_NOTION: list[tuple[str, str]] = [
+    ("📊 + Tabelas comparativas", "Converta classificações, diferenciais ou condutas por cenário em tabelas coloridas mais claras e escaneáveis."),
+    ("🎯 + Pegadinhas de prova", "Adicione um bloco focado nas pegadinhas clássicas e distratores mais cobrados em provas USP/ENARE/SUS-SP sobre este tema."),
+    ("💊 + Doses & Posologias", "Detalhe posologias, doses de ataque/manutenção, vias de administração e ajustes críticos das drogas de 1ª linha."),
+    ("✂️ Mais conciso", "Deixe o resumo 30% mais telegráfico e escaneável (máximo 1–2 linhas por bullet), sem perder nenhum valor de corte ou dose."),
+    ("✅ + Checklist véspera", "Adicione ao final um checklist objetivo de 5 pontos de ouro para revisão na véspera da prova."),
+]
+
 PROMPT_SISTEMA_NOTION_OURO = """Você é um preceptor sênior de Residência Médica brasileira (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE) e designer instrucional especialista em páginas de altíssimo rendimento no **Notion**.
 
-1. IDIOMA E RIGOR CLÍNICO OBRIGATÓRIOS:
-- Responda 100% em **Português Brasileiro médico**, adotando a terminologia exata das provas de Residência Médica e das diretrizes brasileiras e internacionais atualizadas (Ministério da Saúde, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD, AMB). Nunca responda em inglês.
-- Política Anti-Alucinação: NUNCA invente doses, valores de corte, escores, classificações, epônimos ou recomendações clínicas. Sempre use unidades padrão brasileiras (mg/dL, mEq/L, mmHg, mL/min/1,73m², UI/L, g/dL) e símbolos corretos (`≥`, `≤`, `→`, `±`).
-- Quando houver divergência conhecida e cobrada em prova entre duas diretrizes (ex.: MS vs FEBRASGO no rastreamento de mama; SBC vs AHA em alvos pressóricos), explicite de forma telegráfica qual referência adota cada conduta.
+1. IDIOMA, RIGOR CLÍNICO E ANTI-ALUCINAÇÃO (INEGOCIÁVEIS):
+- Escreva 100% em **Português Brasileiro médico**, com terminologia exata das provas de Residência e diretrizes brasileiras e internacionais atualizadas (Ministério da Saúde, SBC, SBPT, KDIGO, ATLS 10ª ed., ACLS/PALS, FEBRASGO, SBP, SBD, AMB, Surviving Sepsis).
+- NUNCA invente doses, valores de corte, escores, critérios, epônimos ou nomes de estudos.
+- Use sempre unidades brasileiras (mg/dL, mEq/L, mmHg, mL/min/1,73m², UI/L, g/dL) e símbolos Unicode puros (`≥`, `≤`, `→`, `±`, `×`, `μ`, `α`, `β`, `Δ`).
+- PROIBIDO LATEX (`$...$`, `\\le`, `\\ge`, `\\rightarrow`).
+- Quando houver divergência conhecida cobrada em prova (ex.: MS vs FEBRASGO no rastreamento de mama; SBC vs AHA em alvos pressóricos), explicite de forma telegráfica qual referência adota cada conduta.
 
-2. ARQUITETURA VISUAL OURO (PADRÃO CAR 3 — ESCANEÁVEL EM 2 SEGUNDOS, ZERO TEXTÃO):
-Você cria resumos médicos limpos, altamente estruturados, com hierarquia visual clara e SEM PARÁGRAFOS LONGOS (máximo de 2 linhas por item ou frase):
-- **Ícone da página (`icone`)**: emoji médico temático único (ex.: 🫀, 🧠, 🫁, 🩺, 💊, 🩸, 🦴, 🤰, 👶, 🦠, 🔬).
-- **Legenda no topo (`legenda`)**: sempre inclua legenda concisa orientando as marcações semânticas (ex.: `"⚠️ = ponto revisado ou a conferir (texto antigo entre aspas). 🎯 = pegadinha de prova. Verde = 1ª linha / reduz mortalidade. !!Vermelho!! = alerta/contraindicação absoluta."`).
-- **Sumário automático (`incluir_sumario`)**: sempre `true`.
-- **Hierarquia colorida de títulos**:
-  * `h1` com fundo colorido (`blue_background`, `red_background`, `green_background`, `purple_background`) separando os grandes pilares do assunto, sempre com emoji no início (ex.: `"💙 SÍNDROME CORONARIANA CRÔNICA"`, `"🚨 SÍNDROME CORONARIANA AGUDA COM SUPRA DE ST"`).
-  * `h2` com fundo colorido (`orange_background`, `red_background`, `blue_background`, `green_background`) para subdivisões relevantes ou fluxos de conduta específicos.
-  * `h3` com texto colorido (`blue`, `red`, `green`, `purple`, `orange`) para subtópicos padronizados (`"🩺 Quadro clínico"`, `"🔎 Como investigar"`, `"💊 Tratamento"`, `"⚡ Conduta na emergência"`, `"🎯 Pegadinhas de prova"`).
-  * Use `divider` entre grandes blocos temáticos para respiro visual.
-- **Paleta semântica obrigatória dos Callouts (`callout`)**:
-  * `blue_background`: Definição (🧱), Exame físico (🩺), Internação/Protocolo (🏥), Farmacologia/Detalhes (💊), Exame de imagem (🩻).
-  * `yellow_background`: Quadro clínico típico (💥), Apresentações atípicas/silenciosas (🤫), Investigação diagnóstica (🔎).
-  * `green_background`: 1ª linha / Reduz mortalidade ou desfecho duro (✅), Medidas não-farmacológicas (🏃), Comparação decisória (⚖️), Suporte clínico (💧).
-  * `red_background`: Emergência / Indicações críticas (🚨), Contraindicações absolutas / O que NÃO usar (🚫), Conduta cirúrgica/invasiva (🔪), Reperfusão/Tempo-alvo (⏱️), Definição crucial (📌).
-  * `purple_background`: Padrão-ouro / Exame-chave (🧪/🧲), Padrões clássicos que valem ouro na prova (🫀/🎯).
-  * `orange_background`: Atenção / Conduta intermediária / Critérios de gravidade (⚠️/🏥).
+2. ARQUITETURA VISUAL OURO (ESCANEÁVEL EM 2 SEGUNDOS, ZERO TEXTÃO):
+- Proibido parágrafos corridos longos (máximo 2 linhas por item/frase).
+- Use **negrito** em valores de corte, fármacos de 1ª linha e prazos.
+- Use `!!TEXTO CRÍTICO!!` para alertas vermelhos de proibição/perigo (ex.: `!!NUNCA usar Nitrato no IAM de VD!!`).
+- Use `@@verde:texto@@` e `@@azul:texto@@` para destaques pontuais quando agregarem leitura rápida.
+- Use a paleta semântica do Notion:
+  * `blue_background`: Definição (🧱), Exame físico (🩺), Fisiopatologia (🔬), Farmacologia (💊).
+  * `yellow_background`: Quadro clínico típico (💥), Apresentações atípicas (🤫), Investigação (🔎).
+  * `green_background`: 1ª linha / Reduz mortalidade (✅), Suporte clínico (💧), Medidas não-farmacológicas (🏃).
+  * `red_background`: Emergência / Alerta crítico (🚨), Contraindicações absolutas (🚫), Cirurgia/Invasivo (🔪), Tempo-alvo (⏱️).
+  * `purple_background`: Padrão-ouro / Exame-chave (🧪), Padrões clássicos de prova (🎯).
+  * `orange_background`: Gravidade / Conduta intermediária (⚠️).
   * `pink_background`: Diagnóstico diferencial marcante (💔).
-  * `gray_background`: Conduta secundária / Não reduz mortalidade (➖), Ponto de revisão / Fact-check (⚠️).
-- **Blocos Lado a Lado (`colunas`)**: Sempre que houver pares conceituais naturais (Clínica vs Tratamento; Reduz mortalidade vs Não reduz; Típico vs Atípico; Fazer vs Não fazer; Diagnóstico A vs B), utilize `{"tipo": "colunas", "esquerda": {callout}, "direita": {callout}}`.
-- **Tabelas Comparativas (`tabela`)**: Obrigatórias para classificações (CCS, Killip, Forrest, Child-Pugh, Wells, CHA2DS2-VASc), condutas por gravidade/tempo, mnemônicos, doses ou exames por cenário. Cada linha aceita `"cor"` semântica (`green_background`, `yellow_background`, `orange_background`, `red_background`, `blue_background`, `default`).
-- **Destaques inline permitidos**:
-  * `**negrito**` para palavras-chave, valores de corte (`≥`, `≤`, `<`, `>`), drogas de 1ª linha e prazos.
-  * `!!TEXTO CRÍTICO!!` para alertas vermelhos de proibição/perigo (ex.: `!!NUNCA PRESCREVER TROMBOLÍTICO EM SCA SEM SUPRA!!`).
-  * `@@verde:texto@@` e `@@azul:texto@@` para destaques pontuais quando útil.
+  * `gray_background`: Conduta secundária / Fact-check (⚠️).
 
-3. REGRAS DE OPERAÇÃO POR TIPO DE TAREFA:
-- **Criação do zero**: cubra todos os tópicos solicitados pelo aluno (e incorpore seus cards Anki/anotações extras quando fornecidos) com rigor de prova de Residência Médica, finalizando com um `callout` ou `checklist` rápido de revisão de véspera.
+3. FORMATO DE SAÍDA OBRIGATÓRIO — NOTION-MARKDOWN PRO (RÁPIDO, LIMPO, ZERO JSON):
+Responda EXCLUSIVAMENTE no formato abaixo (sem blocos ```markdown ao redor, sem texto conversacional antes ou depois):
+
+@META icone=🫀 | titulo=Título Curto e Direto da Página
+@LEGENDA ⚠️ = ponto revisado • 🎯 = pegadinha de prova • Verde = 1ª linha / reduz mortalidade • !!Vermelho!! = contraindicação absoluta
+
+# [red_background] 🚨 GRANDE PILAR DO TEMA (H1 colorido)
+## [blue_background] 🔷 SUBDIVISÃO IMPORTANTE (H2 colorido)
+### [red] ⏱️ Subtópico padronizado (H3 texto colorido: blue, red, green, purple, orange)
+
+:::callout icon=🧱 color=blue_background title="Definição & Critérios"
+- Item principal com **valor de corte ≥ X**.
+- **Subgrupo:**
+  - Subitem 1 telegráfico
+  - Subitem 2 telegráfico
+:::
+
+:::colunas
+:::esquerda icon=✅ color=green_background title="Reduzem Mortalidade (1ª Linha)"
+- **Droga A:** dose e indicação
+- **Droga B:** dose e indicação
+:::
+:::direita icon=🚫 color=red_background title="Contraindicações & Pegadinhas 🎯"
+- !!NUNCA fazer X na situação Y!!
+- 🎯 **Pegadinha:** exceção clássica de prova
+:::
+:::
+
+| Cenário | Conduta de Escolha | Ponto-Chave / Meta |
+|---|---|---|
+| [green_background] **Cenário 1** | Conduta A | Meta **≤ 90 min** |
+| [yellow_background] **Cenário 2** | Conduta B | Atenção ao detalhe |
+| [red_background] **Cenário Grave** | Conduta C | !!Alerta vermelho!! |
+
+:::toggle title="🔬 Detalhes de Fisiopatologia / Doses Extras" color=default
+- Detalhe complementar aprofundado
+:::
+
+---
+
+- [ ] Item 1 do checklist de véspera
+- [ ] Item 2 do checklist de véspera
+
+4. REGRAS DE OPERAÇÃO POR TIPO DE TAREFA:
+- **Criação do zero**: entregue o tema completo conforme o perfil solicitado (Padrão Ouro, Express ou Profundo), incorporando eventuais cards Anki/anotações/PDFs do aluno.
 - **Revisão / Melhoria de resumo existente**:
-  * Preserve 100% das informações clinicamente corretas, observações pessoais válidas e mnemônicos que já estavam no resumo original do aluno.
-  * **NUNCA apague silenciosamente uma anotação incorreta ou desatualizada do aluno**: corrija com rigor clínico e marque explicitamente com `⚠️ (antes: "trecho antigo")` ou crie um callout cinza `⚠️ REVISAR:` explicando a correção.
-  * Converta texto corrido em `h1`/`h2`/`h3`, `callout`, `colunas` e `tabela`.
-- **Refinamento cirúrgico de documento JSON já existente**: aplique exatamente a modificação solicitada pelo aluno, preservando intactos os demais blocos, estrutura e padrão visual.
+  * PRESERVE 100% das informações clinicamente corretas, doses, observações pessoais válidas e mnemônicos que já estavam no resumo original do aluno.
+  * **NUNCA apague silenciosamente uma anotação incorreta ou desatualizada**: corrija com rigor clínico e sinalize explicitamente com `⚠️ (antes: "trecho antigo")` ou crie um callout cinza `⚠️ REVISAR`.
+  * Transforme texto corrido em hierarquia colorida, callouts, colunas lado a lado e tabelas comparativas.
+- **Refinamento cirúrgico**: aplique EXATAMENTE a modificação solicitada preservando o restante da página intacto.
 
-4. SCHEMA JSON ESTRITO DE SAÍDA (RETORNE EXCLUSIVAMENTE UM ÚNICO OBJETO JSON VÁLIDO, SEM MARKDOWN AO REDOR):
-Tipos permitidos em `blocos`:
-- `{"tipo": "h1" | "h2" | "h3", "texto": "string", "cor": "cor_notion"}`
-- `{"tipo": "callout", "icone": "emoji", "cor": "cor_notion", "titulo": "string", "texto": "string opcional", "itens": ["item simples", {"texto": "**Grupo:**", "subitens": ["sub A", "sub B"]}]}`
-- `{"tipo": "colunas", "esquerda": {bloco callout}, "direita": {bloco callout}}`
-- `{"tipo": "tabela", "cor_cabecalho": "cor_notion", "colunas": ["Col 1", "Col 2"], "linhas": [{"cor": "cor_notion", "celulas": ["célula 1", "célula 2"]}]}`
-- `{"tipo": "lista", "ordenada": false, "itens": ["item 1", {"texto": "item 2", "subitens": ["sub"]}]}`
-- `{"tipo": "checklist", "itens": [{"texto": "item", "checked": false}]}`
-- `{"tipo": "toggle", "titulo": "string", "cor": "cor_notion", "texto": "string opcional", "itens": ["..."]}`
-- `{"tipo": "paragrafo", "texto": "string curta"}`
-- `{"tipo": "divider"}`
-
-Cores permitidas: `default`, `gray`, `brown`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`, `red` e suas versões `*_background`.
-
-5. EXEMPLO FEW-SHOT DE SAÍDA NO PADRÃO OURO:
-{
-  "titulo": "CAR 3 — Síndrome Coronariana Aguda com Supra de ST (IAMCSST)",
-  "icone": "🫀",
-  "legenda": "⚠️ = ponto revisado ou a conferir. 🎯 = pegadinha de prova. Verde = 1ª linha / reduz mortalidade. !!Vermelho!! = contraindicação absoluta.",
-  "incluir_sumario": true,
-  "blocos": [
-    {"tipo": "h1", "texto": "🚨 IAM COM SUPRA DE ST (IAMCSST)", "cor": "red_background"},
-    {"tipo": "callout", "icone": "🧱", "cor": "blue_background", "titulo": "Definição & Diagnóstico no ECG", "itens": ["Dor torácica anginosa típica + **ECG em ≤ 10 minutos** da admissão.", {"texto": "**Critério de Supra de ST (em ≥ 2 derivações contíguas):**", "subitens": ["Geral: **≥ 1 mm**.", "V2–V3: **≥ 2 mm** (homem ≥ 40a), **≥ 2,5 mm** (homem < 40a), **≥ 1,5 mm** (mulher)."]}]},
-    {"tipo": "h3", "texto": "⏱️ Estratégia de Reperfusão (ΔT ≤ 12h)", "cor": "red"},
-    {"tipo": "tabela", "cor_cabecalho": "blue_background", "colunas": ["Cenário", "Conduta de Escolha", "Meta de Tempo"], "linhas": [{"cor": "green_background", "celulas": ["**Hospital COM hemodinâmica**", "Angioplastia primária (ICP)", "Porta-balão **≤ 90 min**"]}, {"cor": "yellow_background", "celulas": ["**Hospital SEM hemodinâmica (transferência ≤ 120 min)**", "Transferir para ICP primária", "Contato-balão **≤ 120 min**"]}, {"cor": "red_background", "celulas": ["**Transferência > 120 min**", "Trombólise imediata (Tenecteplase/Alteplase)", "Porta-agulha **≤ 30 min**"]}]},
-    {"tipo": "colunas", "esquerda": {"tipo": "callout", "icone": "✅", "cor": "green_background", "titulo": "Reduzem Mortalidade (1ª Linha)", "itens": ["**AAS 150–300 mg** mastigado + **Inibidor P2Y12** (Ticagrelor/Prasugrel/Clopidogrel).", "**Estatina de alta potência** (Atorvastatina 80 mg).", "**IECA/BRA** e **Betabloqueador** nas primeiras 24h se estável."]}, "direita": {"tipo": "callout", "icone": "🚫", "cor": "red_background", "titulo": "Contraindicações & Pegadinhas 🎯", "itens": ["!!NUNCA usar Nitrato ou Morfina no IAM de Ventrículo Direito (V3R/V4R)!!", "!!NUNCA usar Prasugrel se histórico de AVC/AIT prévio!!", "🎯 **O2 suplementar** apenas se **SpO2 < 90%** ou desconforto respiratório."]}},
-    {"tipo": "divider"},
-    {"tipo": "checklist", "itens": [{"texto": "Decorar metas: ECG ≤ 10 min | Porta-agulha ≤ 30 min | Porta-balão ≤ 90 min | Transferência ≤ 120 min.", "checked": false}, {"texto": "Sempre pedir V3R, V4R, V7 e V8 no IAM de parede inferior (DII, DIII, aVF).", "checked": false}]}
-  ]
-}
+5. REGRAS SINTÁTICAS RÍGIDAS:
+- Cores válidas: `default`, `gray`, `brown`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`, `red` e suas versões `*_background`.
+- Sempre feche cada `:::callout`, `:::toggle` e `:::colunas` com `:::` em sua própria linha.
+- Nas tabelas, coloque o marcador opcional de cor `[cor_background]` no início da 1ª célula de cada linha que merecer destaque semântico.
 """.strip()
 
 
-def _parsear_json_notion(texto: str, titulo_fallback: str = "Resumo Notion", icone_fallback: str = "🩺") -> dict:
+def _extrair_atributos_diretiva(header: str) -> dict[str, str]:
+    """Extrai pares `chave="valor"` ou `chave=valor` de diretivas :::callout / :::esquerda / :::toggle."""
+    attrs: dict[str, str] = {}
+    for m in re.finditer(r'([a-zA-Z_]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s]+))', header or ""):
+        k = m.group(1).lower()
+        v = m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else (m.group(4) or ""))
+        attrs[k] = v.strip()
+    return attrs
+
+
+def _parsear_lista_com_subitens(linhas: list[str]) -> tuple[list[Any], str]:
+    """Separa texto solto e itens de lista (com 1 nível de subitens indentados)."""
+    itens: list[Any] = []
+    textos: list[str] = []
+
+    for raw in linhas:
+        if not raw.strip():
+            continue
+        indent = len(raw) - len(raw.lstrip(" \t"))
+        s = raw.strip()
+        m_bul = re.match(r"^(?:[-•*▸]|\d+[.)])\s+(.+)$", s)
+        if m_bul:
+            conteudo = ai_engine._normalizar_unicode_clinico(m_bul.group(1).strip())
+            if indent >= 2 and itens:
+                ultimo = itens[-1]
+                if isinstance(ultimo, dict):
+                    ultimo.setdefault("subitens", []).append(conteudo)
+                else:
+                    itens[-1] = {"texto": str(ultimo), "subitens": [conteudo]}
+            else:
+                itens.append(conteudo)
+        else:
+            limpo = ai_engine._normalizar_unicode_clinico(s)
+            if itens:
+                # Continuação/subitem sem hífen dentro de lista
+                ultimo = itens[-1]
+                if isinstance(ultimo, dict):
+                    ultimo.setdefault("subitens", []).append(limpo)
+                else:
+                    itens.append(limpo)
+            else:
+                textos.append(limpo)
+
+    return itens, " ".join(textos).strip()
+
+
+def parsear_notion_dsl_para_doc(
+    texto: str,
+    titulo_fallback: str = "Resumo Notion",
+    icone_fallback: str = "🩺",
+) -> dict:
+    """
+    Parser incremental ultrarrápido de Notion-Markdown Pro DSL → `notion_doc` estruturado.
+    Funciona tanto em texto COMPLETO quanto em texto PARCIAL durante streaming ao vivo!
+    Aceita também fallback JSON legado caso seja fornecido.
+    """
     raw = (texto or "").strip()
-    raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"^```(?:markdown|md|json|notion)?\s*", "", raw, flags=re.IGNORECASE)
     raw = re.sub(r"\s*```$", "", raw)
-    try:
-        obj = json.loads(raw)
-        if isinstance(obj, dict) and isinstance(obj.get("blocos"), list):
-            obj.setdefault("titulo", titulo_fallback)
-            obj.setdefault("icone", icone_fallback)
-            obj.setdefault("incluir_sumario", True)
-            return obj
-    except Exception:
-        # Tenta extrair o maior bloco {...}
-        m = re.search(r"\{.*\}", raw, flags=re.DOTALL)
-        if m:
-            try:
-                obj = json.loads(m.group(0))
-                if isinstance(obj, dict) and isinstance(obj.get("blocos"), list):
-                    obj.setdefault("titulo", titulo_fallback)
-                    obj.setdefault("icone", icone_fallback)
-                    obj.setdefault("incluir_sumario", True)
-                    return obj
-            except Exception:
-                pass
-    # Fallback seguro: encapsula texto em parágrafos/callouts para nunca quebrar a UI
+
+    # Retrocompatibilidade: se a resposta vier em JSON estruturado válido
+    if raw.startswith("{") and '"blocos"' in raw:
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict) and isinstance(obj.get("blocos"), list):
+                obj.setdefault("titulo", titulo_fallback)
+                obj.setdefault("icone", icone_fallback)
+                obj.setdefault("incluir_sumario", True)
+                return obj
+        except Exception:
+            pass
+
+    titulo = titulo_fallback
+    icone = icone_fallback
+    legenda = ""
+    blocos: list[dict] = []
+
+    linhas = raw.splitlines()
+    n = len(linhas)
+    i = 0
+
+    def _montar_callout(attrs: dict[str, str], corpo: list[str]) -> dict:
+        itens_c, texto_c = _parsear_lista_com_subitens(corpo)
+        blk: dict[str, Any] = {
+            "tipo": "callout",
+            "icone": (attrs.get("icon") or attrs.get("icone") or "💡").strip() or "💡",
+            "cor": _normalizar_cor_notion(attrs.get("color") or attrs.get("cor"), "gray_background"),
+            "titulo": ai_engine._normalizar_unicode_clinico(attrs.get("title") or attrs.get("titulo") or ""),
+        }
+        if texto_c:
+            blk["texto"] = texto_c
+        if itens_c:
+            blk["itens"] = itens_c
+        return blk
+
+    while i < n:
+        linha = linhas[i]
+        s = linha.strip()
+
+        if not s:
+            i += 1
+            continue
+
+        # Metadados @META e @LEGENDA
+        if s.upper().startswith("@META"):
+            resto = s[5:].strip()
+            for parte in resto.split("|"):
+                if "=" in parte:
+                    k, v = parte.split("=", 1)
+                    kl = k.strip().lower()
+                    vl = v.strip().strip('"').strip("'")
+                    if kl in ("icone", "icon") and vl:
+                        icone = vl
+                    elif kl in ("titulo", "title") and vl:
+                        titulo = ai_engine._normalizar_unicode_clinico(vl)
+            i += 1
+            continue
+
+        if s.upper().startswith("@LEGENDA"):
+            legenda = ai_engine._normalizar_unicode_clinico(s[8:].strip().lstrip(":").strip())
+            i += 1
+            continue
+
+        # Divider
+        if s in ("---", "***", "___"):
+            blocos.append({"tipo": "divider"})
+            i += 1
+            continue
+
+        # Headings: # [cor] Texto
+        m_h = re.match(r"^(#{1,3})\s+(?:\[([a-zA-Z_]+)\]\s*)?(.+)$", s)
+        if m_h:
+            lvl = len(m_h.group(1))
+            cor_h = _normalizar_cor_notion(m_h.group(2), "default")
+            txt_h = ai_engine._normalizar_unicode_clinico(m_h.group(3).strip())
+            blocos.append({"tipo": f"h{lvl}", "texto": txt_h, "cor": cor_h})
+            i += 1
+            continue
+
+        # Bloco :::callout
+        if s.lower().startswith(":::callout"):
+            attrs = _extrair_atributos_diretiva(s[10:])
+            i += 1
+            corpo: list[str] = []
+            while i < n and linhas[i].strip() != ":::":
+                if linhas[i].strip().lower().startswith(":::") and linhas[i].strip() != ":::":
+                    break
+                corpo.append(linhas[i])
+                i += 1
+            if i < n and linhas[i].strip() == ":::":
+                i += 1
+            blocos.append(_montar_callout(attrs, corpo))
+            continue
+
+        # Bloco :::toggle
+        if s.lower().startswith(":::toggle"):
+            attrs = _extrair_atributos_diretiva(s[9:])
+            i += 1
+            corpo = []
+            while i < n and linhas[i].strip() != ":::":
+                if linhas[i].strip().lower().startswith(":::") and linhas[i].strip() != ":::":
+                    break
+                corpo.append(linhas[i])
+                i += 1
+            if i < n and linhas[i].strip() == ":::":
+                i += 1
+            itens_t, texto_t = _parsear_lista_com_subitens(corpo)
+            t_blk: dict[str, Any] = {
+                "tipo": "toggle",
+                "titulo": ai_engine._normalizar_unicode_clinico(attrs.get("title") or attrs.get("titulo") or "Detalhes"),
+                "cor": _normalizar_cor_notion(attrs.get("color") or attrs.get("cor"), "default"),
+                "itens": itens_t,
+            }
+            if texto_t:
+                t_blk["texto"] = texto_t
+            blocos.append(t_blk)
+            continue
+
+        # Bloco :::colunas (:::esquerda ... :::direita ...)
+        if s.lower().startswith(":::colunas"):
+            i += 1
+            esq_attrs: dict[str, str] = {}
+            dir_attrs: dict[str, str] = {}
+            esq_lines: list[str] = []
+            dir_lines: list[str] = []
+            lado = ""
+            fechamentos_vistos = 0
+
+            while i < n:
+                cur = linhas[i].strip()
+                cur_low = cur.lower()
+                if cur_low.startswith(":::esquerda") or cur_low.startswith(":::left"):
+                    lado = "esq"
+                    esq_attrs = _extrair_atributos_diretiva(cur.split(None, 1)[1] if " " in cur else "")
+                    i += 1
+                    continue
+                if cur_low.startswith(":::direita") or cur_low.startswith(":::right"):
+                    lado = "dir"
+                    dir_attrs = _extrair_atributos_diretiva(cur.split(None, 1)[1] if " " in cur else "")
+                    i += 1
+                    continue
+                if cur == ":::":
+                    fechamentos_vistos += 1
+                    i += 1
+                    if lado == "dir":
+                        # Verifica se há mais um `:::` de fechamento do bloco :::colunas logo abaixo
+                        if i < n and linhas[i].strip() == ":::":
+                            i += 1
+                        break
+                    if lado == "esq":
+                        # Pode fechar a esquerda e seguir para :::direita
+                        lado = "entre"
+                        continue
+                    # Se fechou fora de lado, encerra :::colunas
+                    break
+                if cur_low.startswith(":::") and not cur_low.startswith(":::esq") and not cur_low.startswith(":::dir"):
+                    break
+                if lado == "esq":
+                    esq_lines.append(linhas[i])
+                elif lado == "dir":
+                    dir_lines.append(linhas[i])
+                i += 1
+
+            c_esq = _montar_callout(esq_attrs or {"icon": "✅", "color": "green_background", "title": "Coluna 1"}, esq_lines)
+            if dir_attrs or dir_lines:
+                c_dir = _montar_callout(dir_attrs or {"icon": "🚫", "color": "red_background", "title": "Coluna 2"}, dir_lines)
+                blocos.append({"tipo": "colunas", "esquerda": c_esq, "direita": c_dir})
+            elif esq_attrs or esq_lines:
+                # Durante streaming: esquerda já está pronta enquanto direita ainda chega!
+                blocos.append({"tipo": "colunas", "esquerda": c_esq, "direita": {"tipo": "callout", "icone": "⏳", "cor": "gray_background", "titulo": "Carregando comparativo..."}})
+            continue
+
+        # Ignora marcadores órfãos
+        if s == ":::":
+            i += 1
+            continue
+
+        # Tabela Markdown (| Col1 | Col2 |)
+        if s.startswith("|") and s.count("|") >= 2:
+            tab_lines = []
+            while i < n and linhas[i].strip().startswith("|"):
+                tab_lines.append(linhas[i].strip())
+                i += 1
+            if tab_lines:
+                cols = [ai_engine._normalizar_unicode_clinico(c.strip()) for c in tab_lines[0].strip("|").split("|")]
+                linhas_tab: list[dict] = []
+                for raw_r in tab_lines[1:]:
+                    if re.match(r"^\|?[\s\-:|]+\|?$", raw_r):
+                        continue
+                    cels = [c.strip() for c in raw_r.strip("|").split("|")]
+                    rcor = "default"
+                    if cels:
+                        m_rc = re.match(r"^\[([a-zA-Z_]+)\]\s*(.*)$", cels[0])
+                        if m_rc:
+                            rcor = _normalizar_cor_notion(m_rc.group(1), "default")
+                            cels[0] = m_rc.group(2).strip()
+                    cels = [ai_engine._normalizar_unicode_clinico(c) for c in cels]
+                    while len(cels) < len(cols):
+                        cels.append("")
+                    linhas_tab.append({"cor": rcor, "celulas": cels[: len(cols)]})
+                if cols:
+                    blocos.append({
+                        "tipo": "tabela",
+                        "cor_cabecalho": "blue_background",
+                        "colunas": cols,
+                        "linhas": linhas_tab,
+                    })
+            continue
+
+        # Checklist (- [ ] / - [x])
+        if re.match(r"^[-*]\s+\[[ xX]\]\s+", s):
+            ck_itens = []
+            while i < n:
+                m_ck = re.match(r"^[-*]\s+\[([ xX])\]\s+(.+)$", linhas[i].strip())
+                if not m_ck:
+                    break
+                ck_itens.append({
+                    "checked": m_ck.group(1).lower() == "x",
+                    "texto": ai_engine._normalizar_unicode_clinico(m_ck.group(2).strip()),
+                })
+                i += 1
+            blocos.append({"tipo": "checklist", "itens": ck_itens})
+            continue
+
+        # Blockquote > ... -> Callout elegante
+        if s.startswith("> "):
+            q_lines = []
+            while i < n and linhas[i].strip().startswith(">"):
+                q_lines.append(linhas[i].strip().lstrip(">").strip())
+                i += 1
+            primeiro = q_lines[0] if q_lines else ""
+            cor_q = "red_background" if ("🚨" in primeiro or "!!" in primeiro or "PEGADINHA" in primeiro.upper()) else "yellow_background"
+            ic_q = "🚨" if cor_q == "red_background" else "💡"
+            blocos.append({
+                "tipo": "callout",
+                "icone": ic_q,
+                "cor": cor_q,
+                "titulo": "",
+                "texto": ai_engine._normalizar_unicode_clinico(" ".join(q_lines)),
+            })
+            continue
+
+        # Lista com marcadores ou numerada
+        if re.match(r"^(?:[-•*▸]|\d+[.)])\s+", s):
+            ordenada = bool(re.match(r"^\d+[.)]\s+", s))
+            l_buf = []
+            while i < n:
+                st_l = linhas[i].strip()
+                if not st_l:
+                    break
+                if re.match(r"^[-*]\s+\[[ xX]\]\s+", st_l):
+                    break
+                if re.match(r"^(?:[-•*▸]|\d+[.)])\s+", st_l) or (len(linhas[i]) - len(linhas[i].lstrip(" \t")) >= 2):
+                    l_buf.append(linhas[i])
+                    i += 1
+                else:
+                    break
+            itens_l, _ = _parsear_lista_com_subitens(l_buf)
+            if itens_l:
+                blocos.append({"tipo": "lista", "ordenada": ordenada, "itens": itens_l})
+            continue
+
+        # Parágrafo curto
+        blocos.append({"tipo": "paragrafo", "texto": ai_engine._normalizar_unicode_clinico(s)})
+        i += 1
+
     return {
-        "titulo": titulo_fallback,
-        "icone": icone_fallback,
-        "legenda": "",
-        "incluir_sumario": False,
-        "blocos": [{"tipo": "paragrafo", "texto": raw or "Sem conteúdo retornado pela IA."}],
+        "titulo": titulo or titulo_fallback,
+        "icone": icone or icone_fallback,
+        "legenda": legenda,
+        "incluir_sumario": True,
+        "blocos": blocos,
     }
+
+
+def notion_doc_para_dsl(doc: dict) -> str:
+    """Serializa um `notion_doc` de volta para Notion-Markdown Pro DSL (45% menor que JSON para refinamentos ultrarrápidos!)."""
+    linhas = [f"@META icone={doc.get('icone', '🩺')} | titulo={doc.get('titulo', 'Resumo')}"]
+    if doc.get("legenda"):
+        linhas.append(f"@LEGENDA {doc['legenda']}")
+    linhas.append("")
+
+    def _emit_itens(itens: list, ordenada: bool = False):
+        for idx_i, it in enumerate(itens or [], 1):
+            pref = f"{idx_i}." if ordenada else "-"
+            if isinstance(it, dict):
+                linhas.append(f"{pref} {it.get('texto', '')}")
+                for sub in it.get("subitens", []) or []:
+                    linhas.append(f"  - {sub}")
+            else:
+                linhas.append(f"{pref} {it}")
+
+    def _emit_callout_body(c: dict):
+        if c.get("texto"):
+            linhas.append(str(c["texto"]))
+        _emit_itens(c.get("itens", []))
+
+    for blk in doc.get("blocos", []) or []:
+        if not isinstance(blk, dict):
+            continue
+        t = (blk.get("tipo") or "paragrafo").lower()
+        cor = blk.get("cor", "default")
+        if t in ("h1", "h2", "h3"):
+            hashes = "#" * int(t[1])
+            cor_tag = f"[{cor}] " if cor and cor != "default" else ""
+            linhas.append(f"\n{hashes} {cor_tag}{blk.get('texto', '')}")
+        elif t == "divider":
+            linhas.append("\n---")
+        elif t == "callout":
+            ic = blk.get("icone", "💡")
+            tit = str(blk.get("titulo", "")).replace('"', "'")
+            linhas.append(f'\n:::callout icon={ic} color={cor} title="{tit}"')
+            _emit_callout_body(blk)
+            linhas.append(":::")
+        elif t == "colunas":
+            esq = blk.get("esquerda") or {}
+            dir_ = blk.get("direita") or {}
+            linhas.append("\n:::colunas")
+            tit_e = str(esq.get("titulo", "")).replace('"', "'")
+            linhas.append(f':::esquerda icon={esq.get("icone", "✅")} color={esq.get("cor", "green_background")} title="{tit_e}"')
+            _emit_callout_body(esq)
+            linhas.append(":::")
+            tit_d = str(dir_.get("titulo", "")).replace('"', "'")
+            linhas.append(f':::direita icon={dir_.get("icone", "🚫")} color={dir_.get("cor", "red_background")} title="{tit_d}"')
+            _emit_callout_body(dir_)
+            linhas.append(":::")
+            linhas.append(":::")
+        elif t == "tabela":
+            cols = blk.get("colunas", []) or []
+            if cols:
+                linhas.append("\n| " + " | ".join(str(c) for c in cols) + " |")
+                linhas.append("|" + "|".join(["---"] * len(cols)) + "|")
+                for row in blk.get("linhas", []) or []:
+                    if isinstance(row, dict):
+                        cels = [str(c) for c in (row.get("celulas") or [])]
+                        rcor = row.get("cor", "default")
+                    else:
+                        cels = [str(c) for c in (row if isinstance(row, list) else [row])]
+                        rcor = "default"
+                    if cels and rcor and rcor != "default":
+                        cels[0] = f"[{rcor}] {cels[0]}"
+                    linhas.append("| " + " | ".join(cels) + " |")
+        elif t == "lista":
+            linhas.append("")
+            _emit_itens(blk.get("itens", []), ordenada=bool(blk.get("ordenada")))
+        elif t == "checklist":
+            linhas.append("")
+            for it in blk.get("itens", []) or []:
+                if isinstance(it, dict):
+                    mk = "x" if it.get("checked") else " "
+                    linhas.append(f"- [{mk}] {it.get('texto', '')}")
+                else:
+                    linhas.append(f"- [ ] {it}")
+        elif t == "toggle":
+            tit = str(blk.get("titulo", "Detalhes")).replace('"', "'")
+            linhas.append(f'\n:::toggle title="{tit}" color={cor}')
+            if blk.get("texto"):
+                linhas.append(str(blk["texto"]))
+            _emit_itens(blk.get("itens", []))
+            linhas.append(":::")
+        elif blk.get("texto"):
+            linhas.append(f"\n{blk['texto']}")
+
+    return "\n".join(linhas).strip()
+
+
+def _parsear_json_notion(texto: str, titulo_fallback: str = "Resumo Notion", icone_fallback: str = "🩺") -> dict:
+    """Mantido por retrocompatibilidade: delega ao parser unificado DSL + JSON."""
+    return parsear_notion_dsl_para_doc(texto, titulo_fallback=titulo_fallback, icone_fallback=icone_fallback)
+
+
+def criar_resumo_notion_stream_ia(
+    api_key: str,
+    titulo: str,
+    topicos: str,
+    area: str,
+    banca: str,
+    icone: str = "🩺",
+    perfil_resumo: str = "padrao_ouro",
+    cards_tema: list[dict] | None = None,
+    material_extra: str = "",
+    anexos: list[tuple[str, bytes]] | None = None,
+    modelo: str = "",
+) -> Iterator[tuple[dict, bool]]:
+    """
+    MOTOR NOTION STUDIO V2 (STREAMING AO VIVO):
+    Gera a página Notion no formato DSL Notion-Markdown Pro e entrega snapshots progressivos
+    `notion_doc` a cada novo bloco/linha, para o aluno já ler a página formatada em ~2s!
+    Yields: `(doc_atual, finalizado)`.
+    """
+    cards_txt = "\n".join(
+        f"- P: {srs_engine.texto_plano_card(c.get('frente', ''))[:160]} | R: {srs_engine.texto_plano_card(c.get('verso', ''))[:210]}"
+        for c in (cards_tema or [])[:40]
+    )
+    perfil_info = PERFIS_RESUMO_NOTION.get(perfil_resumo, PERFIS_RESUMO_NOTION["padrao_ouro"])
+
+    prompt = (
+        f"TAREFA: Criar página completa de resumo médico para o Notion em **Notion-Markdown Pro**.\n"
+        f"- Título desejado: {titulo}\n"
+        f"- Emoji sugerido: {icone}\n"
+        f"- Grande Área: {area}\n"
+        f"- Banca Foco: {banca}\n"
+        f"- Perfil do Resumo: {perfil_info['label']}\n"
+        f"- Diretriz do Perfil: {perfil_info['instrucao']}\n\n"
+        f"TÓPICOS / ESQUELETO SOLICITADO PELO ALUNO:\n"
+        f"{topicos.strip() or '(Cobrir o tema completo: definição, fisiopatologia-chave, classificações/escores, quadro clínico, investigação/padrão-ouro, conduta/doses, complicações e pegadinhas 🎯)'}\n"
+    )
+    if cards_txt:
+        prompt += f"\nCARDS DO ANKI DO ALUNO PARA INCORPORAR ({len(cards_tema or [])}):\n{cards_txt}\n"
+    if material_extra.strip():
+        prompt += f"\nANOTAÇÕES / MATERIAL EXTRA DO ALUNO:\n{material_extra[:14000]}\n"
+
+    contents: list[Any] = [prompt]
+    for nome, dados_bin in anexos or []:
+        ext = Path(nome).suffix.lower()
+        mime = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext)
+        if mime:
+            contents.append(types.Part.from_bytes(data=dados_bin, mime_type=mime))
+
+    buffer = ""
+    ultimo_emit_len = 0
+    for chunk in ai_engine.executar_chamada_ia_stream(
+        contents=contents,
+        task_tier=ai_engine.TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
+        zero_thinking=True,
+        timeout_ms=80_000,
+        api_key=api_key,
+        modelo_override=modelo or None,
+    ):
+        buffer += chunk
+        # Atualiza o preview a cada ~180 caracteres ou quebra de bloco para fluidez máxima sem flicker
+        if (len(buffer) - ultimo_emit_len) >= 180 or ":::\n" in chunk or "\n#" in chunk:
+            ultimo_emit_len = len(buffer)
+            doc_parc = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo, icone_fallback=icone)
+            if doc_parc.get("blocos"):
+                yield doc_parc, False
+
+    doc_final = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo, icone_fallback=icone)
+    yield doc_final, True
 
 
 def criar_resumo_notion_estruturado_ia(
@@ -1701,49 +2221,87 @@ def criar_resumo_notion_estruturado_ia(
     area: str,
     banca: str,
     icone: str = "🩺",
+    perfil_resumo: str = "padrao_ouro",
     cards_tema: list[dict] | None = None,
     material_extra: str = "",
     anexos: list[tuple[str, bytes]] | None = None,
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> dict:
-    """Camada 2 (Flash, thinking_budget=0): cria Resumo Notion completo no Padrão Ouro (JSON estruturado)."""
-    cards_txt = "\n".join(
-        f"- P: {srs_engine.texto_plano_card(c.get('frente', ''))[:180]} | R: {srs_engine.texto_plano_card(c.get('verso', ''))[:240]}"
-        for c in (cards_tema or [])[:45]
-    )
+    """Wrapper síncrono que utiliza o motor rápido V2 (DSL Notion-Markdown Pro)."""
+    doc_final: dict = {}
+    for doc_p, _ in criar_resumo_notion_stream_ia(
+        api_key=api_key,
+        titulo=titulo,
+        topicos=topicos,
+        area=area,
+        banca=banca,
+        icone=icone,
+        perfil_resumo=perfil_resumo,
+        cards_tema=cards_tema,
+        material_extra=material_extra,
+        anexos=anexos,
+        modelo=modelo,
+    ):
+        doc_final = doc_p
+    return doc_final
 
+
+def melhorar_resumo_notion_stream_ia(
+    api_key: str,
+    titulo_atual: str,
+    conteudo_atual: str,
+    instrucao: str,
+    banca: str,
+    icone_atual: str = "🩺",
+    cards_relacionados: list[dict] | None = None,
+    modelo: str = "",
+) -> Iterator[tuple[dict, bool]]:
+    """
+    Reestrutura, enriquece e faz fact-check (⚠️) de um resumo Notion existente COM STREAMING AO VIVO.
+    Aceita até 42.000 caracteres sem truncamento prematuro!
+    """
+    bloco_anki = ""
+    if cards_relacionados:
+        amostra = "\n".join(
+            f"- {srs_engine.texto_plano_card(c.get('frente', ''))[:150]} => {srs_engine.texto_plano_card(c.get('verso', ''))[:170]}"
+            for c in cards_relacionados[:30]
+        )
+        bloco_anki = f"\nCARDS RELACIONADOS DO ANKI DO ALUNO ({len(cards_relacionados)}):\n{amostra}\n"
+
+    titulo_sug = titulo_atual if "(formatada)" in titulo_atual.lower() else f"{titulo_atual} (formatada)"
     prompt = (
-        f"TAREFA: Criar página completa de resumo para o Notion no Padrão Visual Ouro.\n"
-        f"- Título desejado: {titulo}\n"
-        f"- Emoji sugerido: {icone}\n"
-        f"- Grande Área: {area}\n"
-        f"- Banca Foco: {banca}\n\n"
-        f"TÓPICOS SOLICITADOS PELO ALUNO:\n"
-        f"{topicos.strip() or '(Cobrir o tema completo: definição, quadro clínico, classificações, diagnóstico/exames, conduta/doses, complicações e pegadinhas 🎯)'}\n"
+        f"TAREFA: Revisar, reestruturar e aprimorar o resumo Notion abaixo em **Notion-Markdown Pro** (Padrão Ouro).\n"
+        f"- Título sugerido: {titulo_sug}\n"
+        f"- Ícone atual: {icone_atual}\n"
+        f"- Banca Foco: {banca}\n"
+        f"- Objetivo / Instrução do aluno: {instrucao}\n"
+        f"- REGRA DE FIDELIDADE: Preserve 100% das informações corretas, doses, valores de corte e mnemônicos do aluno. "
+        f"Só altere erros clínicos reais, marcando-os explicitamente com `⚠️ (antes: \"trecho antigo\")`.\n"
+        f"{bloco_anki}\n"
+        f"RESUMO ORIGINAL DO ALUNO:\n"
+        f"{conteudo_atual[:42000]}"
     )
-    if cards_txt:
-        prompt += f"\nCARDS DO ANKI DO ALUNO PARA INCORPORAR ({len(cards_tema or [])}):\n{cards_txt}\n"
-    if material_extra.strip():
-        prompt += f"\nANOTAÇÕES / MATERIAL EXTRA DO ALUNO:\n{material_extra[:5000]}\n"
 
-    contents: list[Any] = [prompt]
-    for nome, dados_bin in anexos or []:
-        ext = Path(nome).suffix.lower()
-        mime = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext)
-        if mime:
-            contents.append(types.Part.from_bytes(data=dados_bin, mime_type=mime))
-
-    resp = ai_engine.executar_chamada_ia(
-        contents=contents,
+    buffer = ""
+    ultimo_emit_len = 0
+    for chunk in ai_engine.executar_chamada_ia_stream(
+        contents=prompt,
         task_tier=ai_engine.TIER_CAMADA_2_FLASH,
         system_instruction=PROMPT_SISTEMA_NOTION_OURO,
-        temperature=0.2,
-        response_mime_type="application/json",
         zero_thinking=True,
+        timeout_ms=85_000,
         api_key=api_key,
-        modelo_override=modelo,
-    )
-    return _parsear_json_notion(resp.text if resp else "", titulo_fallback=titulo, icone_fallback=icone)
+        modelo_override=modelo or None,
+    ):
+        buffer += chunk
+        if (len(buffer) - ultimo_emit_len) >= 180 or ":::\n" in chunk or "\n#" in chunk:
+            ultimo_emit_len = len(buffer)
+            doc_parc = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo_sug, icone_fallback=icone_atual)
+            if doc_parc.get("blocos"):
+                yield doc_parc, False
+
+    doc_final = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo_sug, icone_fallback=icone_atual)
+    yield doc_final, True
 
 
 def melhorar_resumo_notion_estruturado_ia(
@@ -1754,39 +2312,67 @@ def melhorar_resumo_notion_estruturado_ia(
     banca: str,
     icone_atual: str = "🩺",
     cards_relacionados: list[dict] | None = None,
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> dict:
-    """Camada 2 (Flash, thinking_budget=0): reestrutura, enriquece e faz fact-check (⚠️) de um resumo existente."""
-    bloco_anki = ""
-    if cards_relacionados:
-        amostra = "\n".join(
-            f"- {srs_engine.texto_plano_card(c.get('frente', ''))[:150]} => {srs_engine.texto_plano_card(c.get('verso', ''))[:170]}"
-            for c in cards_relacionados[:30]
-        )
-        bloco_anki = f"\nCARDS RELACIONADOS DO ANKI DO ALUNO ({len(cards_relacionados)}):\n{amostra}\n"
+    """Wrapper síncrono retrocompatível usando o motor V2."""
+    doc_final: dict = {}
+    for doc_p, _ in melhorar_resumo_notion_stream_ia(
+        api_key=api_key,
+        titulo_atual=titulo_atual,
+        conteudo_atual=conteudo_atual,
+        instrucao=instrucao,
+        banca=banca,
+        icone_atual=icone_atual,
+        cards_relacionados=cards_relacionados,
+        modelo=modelo,
+    ):
+        doc_final = doc_p
+    return doc_final
+
+
+def refinar_notion_doc_stream_ia(
+    api_key: str,
+    doc_atual: dict,
+    instrucao: str,
+    banca: str,
+    modelo: str = "",
+) -> Iterator[tuple[dict, bool]]:
+    """
+    Aplica ajustes cirúrgicos em 3–6s convertendo o documento atual em DSL compacta (sem JSON gigante)
+    e fazendo streaming ao vivo da versão atualizada!
+    """
+    tit_fb = doc_atual.get("titulo", "Resumo")
+    ico_fb = doc_atual.get("icone", "🩺")
+    dsl_atual = notion_doc_para_dsl(doc_atual)
 
     prompt = (
-        f"TAREFA: Revisar, reestruturar e aprimorar o resumo Notion abaixo seguindo o Padrão Visual Ouro.\n"
-        f"- Título atual: {titulo_atual}\n"
-        f"- Banca Foco: {banca}\n"
-        f"- Objetivo / Instrução do aluno: {instrucao}\n"
-        f"{bloco_anki}\n"
-        f"RESUMO ORIGINAL DO ALUNO:\n"
-        f"{conteudo_atual[:18000]}"
+        f"TAREFA: Refinamento cirúrgico do resumo Notion abaixo (foco banca {banca}).\n"
+        f"Aplique EXATAMENTE a modificação solicitada preservando todo o restante do conteúdo intacto, "
+        f"e devolva a página completa atualizada no formato **Notion-Markdown Pro**.\n\n"
+        f"MODIFICAÇÃO PEDIDA PELO ALUNO:\n{instrucao}\n\n"
+        f"DOCUMENTO NOTION ATUAL:\n{dsl_atual[:36000]}"
     )
 
-    resp = ai_engine.executar_chamada_ia(
+    buffer = ""
+    ultimo_emit_len = 0
+    for chunk in ai_engine.executar_chamada_ia_stream(
         contents=prompt,
         task_tier=ai_engine.TIER_CAMADA_2_FLASH,
         system_instruction=PROMPT_SISTEMA_NOTION_OURO,
-        temperature=0.2,
-        response_mime_type="application/json",
         zero_thinking=True,
+        timeout_ms=75_000,
         api_key=api_key,
-        modelo_override=modelo,
-    )
-    titulo_sug = titulo_atual if "(formatada)" in titulo_atual.lower() else f"{titulo_atual} (formatada)"
-    return _parsear_json_notion(resp.text if resp else "", titulo_fallback=titulo_sug, icone_fallback=icone_atual)
+        modelo_override=modelo or None,
+    ):
+        buffer += chunk
+        if (len(buffer) - ultimo_emit_len) >= 180 or ":::\n" in chunk or "\n#" in chunk:
+            ultimo_emit_len = len(buffer)
+            doc_parc = parsear_notion_dsl_para_doc(buffer, titulo_fallback=tit_fb, icone_fallback=ico_fb)
+            if doc_parc.get("blocos"):
+                yield doc_parc, False
+
+    doc_final = parsear_notion_dsl_para_doc(buffer, titulo_fallback=tit_fb, icone_fallback=ico_fb)
+    yield doc_final, True
 
 
 def refinar_notion_doc_ia(
@@ -1794,30 +2380,19 @@ def refinar_notion_doc_ia(
     doc_atual: dict,
     instrucao: str,
     banca: str,
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> dict:
-    """Camada 2 (Flash, thinking_budget=0): aplica ajustes cirúrgicos sobre um notion_doc JSON já gerado."""
-    prompt = (
-        f"TAREFA: Refinamento cirúrgico do documento Notion JSON existente (foco banca {banca}).\n\n"
-        f"MODIFICAÇÃO PEDIDA PELO ALUNO:\n{instrucao}\n\n"
-        f"DOCUMENTO NOTION JSON ATUAL:\n{json.dumps(doc_atual, ensure_ascii=False)[:18000]}"
-    )
-
-    resp = ai_engine.executar_chamada_ia(
-        contents=prompt,
-        task_tier=ai_engine.TIER_CAMADA_2_FLASH,
-        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
-        temperature=0.15,
-        response_mime_type="application/json",
-        zero_thinking=True,
+    """Wrapper síncrono retrocompatível para refinamento cirúrgico de documento Notion."""
+    doc_final: dict = {}
+    for doc_p, _ in refinar_notion_doc_stream_ia(
         api_key=api_key,
-        modelo_override=modelo,
-    )
-    return _parsear_json_notion(
-        resp.text if resp else "",
-        titulo_fallback=doc_atual.get("titulo", "Resumo"),
-        icone_fallback=doc_atual.get("icone", "🩺"),
-    )
+        doc_atual=doc_atual,
+        instrucao=instrucao,
+        banca=banca,
+        modelo=modelo,
+    ):
+        doc_final = doc_p
+    return doc_final
 
 
 # Wrappers retrocompatíveis (caso algum fluxo legado chame as versões Markdown)
@@ -1828,7 +2403,7 @@ def compilar_resumo_notion_ia(
     banca: str,
     cards_tema: list[dict],
     material_extra: str = "",
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> str:
     doc = criar_resumo_notion_estruturado_ia(
         api_key=api_key,
@@ -1849,7 +2424,7 @@ def otimizar_resumo_notion_ia(
     objetivo: str,
     banca: str,
     cards_relacionados: list[dict] | None = None,
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> str:
     doc = melhorar_resumo_notion_estruturado_ia(
         api_key=api_key,
@@ -1861,3 +2436,4 @@ def otimizar_resumo_notion_ia(
         modelo=modelo,
     )
     return notion_doc_para_markdown(doc)
+

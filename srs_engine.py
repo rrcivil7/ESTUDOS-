@@ -158,7 +158,15 @@ def indexar_acervo(acervo: list[dict]) -> list[dict]:
         cid = hashlib.md5(fp_low.encode("utf-8")).hexdigest()[:12]
         len_f = len(fp)
         len_v = len(vp)
-        tem_v5 = "VISÃO DO TEMA MAIOR" in verso_raw
+        tem_v5 = any(
+            marc in verso_raw
+            for marc in (
+                "VISÃO DO TEMA MAIOR",
+                "QUADRO COMPARATIVO",
+                "rgba(2,132,199,0.12)",
+                "rgba(30,136,229,0.13)",
+            )
+        )
         eh_cloze = bool(re.search(r"\{\{c\d+::", frente_raw))
         tem_img = "<img" in frente_raw.lower() or "<img" in verso_raw.lower()
         indice.append({
