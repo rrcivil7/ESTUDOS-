@@ -42,7 +42,7 @@
   },
   "srs": {},
   "historico_revisoes": {
-    "2026-12-08": 7
+    "2026-12-08": 8
   },
   "simulados": [],
   "erros": [],
@@ -23949,6 +23949,14 @@
         "deck": "GO (MEDCURSO)",
         "eh_novo": false,
         "frente": "CASO CLÍNICO Caso: Mulher de 28 anos, usuária de ACO há 5 anos, diagno",
+        "data": "2026-12-08"
+      },
+      {
+        "card_id": 1781443846282,
+        "ease": 4,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "GASTRO / CIRURGIA 1. Qual é a segunda etiologia mais comum da Pancreat",
         "data": "2026-12-08"
       }
     ],
