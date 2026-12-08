@@ -17,7 +17,12 @@
     "anki_limite_revisoes": 60,
     "anki_limite_novos": 15,
     "anki_ordem_estudo": "Menor intervalo primeiro (Priorizar frágeis)",
-    "anki_limites_por_deck": {}
+    "anki_limites_por_deck": {
+      "Cirurgia (MEDCURSO)": {
+        "rev": 30,
+        "new": 5
+      }
+    }
   },
   "srs": {},
   "historico_revisoes": {
