@@ -42,7 +42,7 @@
   },
   "srs": {},
   "historico_revisoes": {
-    "2026-12-08": 3
+    "2026-12-08": 4
   },
   "simulados": [],
   "erros": [],
@@ -23917,6 +23917,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "Paciente vítima de acidente motociclístico. Ao exame: Não abre os olho",
+        "data": "2026-12-08"
+      },
+      {
+        "card_id": 1772898867333,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CASO CLÍNICO Caso: Paciente idoso vítima de trauma torácico fechado co",
         "data": "2026-12-08"
       }
     ],
