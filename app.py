@@ -247,6 +247,8 @@ for _k, _v in {
     "anki_agenda_hoje": anki_cloud.get("agenda_hoje", []),
     "anki_agenda_idx": int(anki_cloud.get("agenda_idx", 0) or 0),
     "anki_agenda_deck_filtro": "Todos os Baralhos",
+    "anki_undo_stack": [],
+    "_anki_focus_card_id": None,
     "anki_respostas_pendentes": anki_cloud.get("respostas_pendentes", []),
     "anki_edicoes_pendentes": anki_cloud.get("edicoes_pendentes", []),
     "anki_novos_pendentes": anki_cloud.get("novos_pendentes", []),
@@ -2232,6 +2234,12 @@ elif pagina == "🃏 Central Anki":
 
             usando_agenda_anki = True
             idx_key = "anki_agenda_idx"
+            if st.session_state.get("_anki_focus_card_id") is not None and fila:
+                _fcid = st.session_state.pop("_anki_focus_card_id", None)
+                for _fi, _fc in enumerate(fila):
+                    if _fc.get("card_id") == _fcid:
+                        st.session_state[idx_key] = _fi
+                        break
         else:
             todas_tags_srs = sorted({t for item in indice_acervo for t in item["tags"]})
             col_f1, col_f2, col_f3 = st.columns([1.2, 1.5, 1])
@@ -2245,14 +2253,65 @@ elif pagina == "🃏 Central Anki":
             usando_agenda_anki = False
             idx_key = "estudo_idx"
 
+        pode_desfazer = bool(st.session_state.anki_undo_stack) or (usando_agenda_anki and bool(anki_cloud.get("respostas_pendentes")))
+
+        def _desfazer_ultima_acao():
+            if st.session_state.anki_undo_stack:
+                acao_u = st.session_state.anki_undo_stack.pop()
+                tipo_u = acao_u.get("tipo")
+                if tipo_u == "agenda":
+                    cid_u = acao_u.get("card_id")
+                    for _ri in range(len(anki_cloud["respostas_pendentes"]) - 1, -1, -1):
+                        if anki_cloud["respostas_pendentes"][_ri].get("card_id") == cid_u:
+                            anki_cloud["respostas_pendentes"].pop(_ri)
+                            break
+                    st.session_state.anki_respostas_pendentes = anki_cloud["respostas_pendentes"]
+                    h_dt = acao_u.get("hoje")
+                    if h_dt and dados["historico_revisoes"].get(h_dt, 0) > 0:
+                        dados["historico_revisoes"][h_dt] -= 1
+                    if acao_u.get("deck_filtro"):
+                        st.session_state.anki_agenda_deck_filtro = acao_u["deck_filtro"]
+                    st.session_state["_anki_focus_card_id"] = cid_u
+                    salvar_dados(dados)
+                elif tipo_u == "skip_agenda":
+                    st.session_state[idx_key] = max(0, int(acao_u.get("idx_antes", 0)))
+                elif tipo_u == "srs_local":
+                    cid_l = acao_u.get("cid")
+                    st_ant = acao_u.get("st_card_antes")
+                    if st_ant:
+                        dados["srs"][cid_l] = st_ant
+                    else:
+                        dados["srs"].pop(cid_l, None)
+                    h_dt = acao_u.get("hoje")
+                    if h_dt and dados["historico_revisoes"].get(h_dt, 0) > 0:
+                        dados["historico_revisoes"][h_dt] -= 1
+                    st.session_state[idx_key] = max(0, int(acao_u.get("idx_antes", 0)))
+                    salvar_dados(dados)
+            elif usando_agenda_anki and anki_cloud.get("respostas_pendentes"):
+                ult_r = anki_cloud["respostas_pendentes"].pop()
+                st.session_state.anki_respostas_pendentes = anki_cloud["respostas_pendentes"]
+                h_dt = ult_r.get("data") or date.today().isoformat()
+                if dados["historico_revisoes"].get(h_dt, 0) > 0:
+                    dados["historico_revisoes"][h_dt] -= 1
+                st.session_state["_anki_focus_card_id"] = ult_r.get("card_id")
+                salvar_dados(dados)
+            st.session_state.estudo_revelado = False
+            st.session_state.estudo_explicacao = ""
+            st.session_state.estudo_enriquecido = []
+            st.rerun()
+
         if not fila:
             if usando_agenda_anki:
                 if st.session_state.anki_agenda_hoje:
                     st.success(f"🎉 Todos os cards do baralho **{st.session_state.anki_agenda_deck_filtro}** já foram respondidos nesta sessão! Selecione outro baralho acima ou clique em **🚀 Sincronizar Tudo**.")
+                    if pode_desfazer and st.button("↩️ Desfazer Última Resposta", key="undo_empty_fila"):
+                        _desfazer_ultima_acao()
                 else:
                     st.info("Clique em **📥 Puxar Agenda do Anki** acima para carregar e responder os seus cards devidos hoje aqui no site!")
             else:
                 st.success("🎉 Parabéns! Nenhum card pendente para esse filtro hoje.")
+                if pode_desfazer and st.button("↩️ Desfazer Última Resposta", key="undo_empty_srs"):
+                    _desfazer_ultima_acao()
         elif usando_agenda_anki and st.session_state[idx_key] >= len(fila):
             st.session_state[idx_key] = 0
             st.rerun()
@@ -2307,15 +2366,19 @@ elif pagina == "🃏 Central Anki":
             st.markdown(html_card, unsafe_allow_html=True)
 
             if not st.session_state.estudo_revelado:
-                col_rev, col_skip, _ = st.columns([1.2, 0.8, 2])
+                col_rev, col_skip, col_undo = st.columns([1.4, 0.8, 0.9])
                 if col_rev.button("👁️ Mostrar Verso", type="primary", use_container_width=True):
                     st.session_state.estudo_revelado = True
                     st.rerun()
                 if col_skip.button("⏭️ Pular", use_container_width=True):
+                    st.session_state.anki_undo_stack.append({"tipo": "skip_agenda", "idx_antes": idx})
+                    st.session_state.anki_undo_stack = st.session_state.anki_undo_stack[-20:]
                     st.session_state[idx_key] += 1
                     st.session_state.estudo_explicacao = ""
                     st.session_state.estudo_enriquecido = []
                     st.rerun()
+                if col_undo.button("↩️ Desfazer", use_container_width=True, disabled=not pode_desfazer, key="undo_btn_front"):
+                    _desfazer_ultima_acao()
             else:
                 b1, b2, b3, b4 = st.columns(4)
                 nxt = card_atual.get("next_reviews") or []
@@ -2333,6 +2396,13 @@ elif pagina == "🃏 Central Anki":
                             if card_atual.get("type") is not None
                             else (int(card_atual.get("reps") or 0) == 0 and int(card_atual.get("interval") or 0) == 0)
                         )
+                        st.session_state.anki_undo_stack.append({
+                            "tipo": "agenda",
+                            "card_id": card_atual["card_id"],
+                            "hoje": hoje_s,
+                            "deck_filtro": st.session_state.anki_agenda_deck_filtro,
+                        })
+                        st.session_state.anki_undo_stack = st.session_state.anki_undo_stack[-20:]
                         anki_cloud["respostas_pendentes"].append({
                             "card_id": card_atual["card_id"],
                             "ease": q,
@@ -2346,6 +2416,14 @@ elif pagina == "🃏 Central Anki":
                         salvar_dados(dados)
                         st.session_state[idx_key] = 0
                     else:
+                        st.session_state.anki_undo_stack.append({
+                            "tipo": "srs_local",
+                            "cid": cid,
+                            "st_card_antes": dict(st_card) if st_card else {},
+                            "idx_antes": st.session_state[idx_key],
+                            "hoje": hoje_s,
+                        })
+                        st.session_state.anki_undo_stack = st.session_state.anki_undo_stack[-20:]
                         dados["srs"][cid] = srs_engine.calcular_sm2(st_card, q)
                         salvar_dados(dados)
                         st.session_state[idx_key] += 1
@@ -2364,8 +2442,8 @@ elif pagina == "🃏 Central Anki":
                     _avaliar(4)
 
                 st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
-                ia1, ia2 = st.columns(2)
-                if ia1.button("🤖 Explicar Raciocínio + Mapa Macro", use_container_width=True):
+                ia1, ia2, ia3 = st.columns([1.15, 1.25, 0.75])
+                if ia1.button("🤖 Explicar + Mapa Macro", use_container_width=True):
                     if not api_key:
                         st.warning("Configure a Chave Gemini API na barra lateral.")
                     else:
@@ -2376,7 +2454,7 @@ elif pagina == "🃏 Central Anki":
                                 )
                         except Exception as e:
                             st.error(f"Erro na IA: {e}")
-                if ia2.button("♻️ Otimizar Este Card Agora (Padrão V5 Macro)", use_container_width=True):
+                if ia2.button("♻️ Otimizar Este Card (V5)", use_container_width=True):
                     if not api_key:
                         st.warning("Configure a Chave Gemini API na barra lateral.")
                     else:
@@ -2388,6 +2466,8 @@ elif pagina == "🃏 Central Anki":
                                 st.session_state.estudo_enriquecido = [gc_srs] if gc_srs else []
                         except Exception as e:
                             st.error(f"Erro na IA: {e}")
+                if ia3.button("↩️ Desfazer", use_container_width=True, disabled=not pode_desfazer, key="undo_btn_back"):
+                    _desfazer_ultima_acao()
 
                 if st.session_state.estudo_explicacao:
                     with st.container(border=True):
@@ -2445,6 +2525,37 @@ elif pagina == "🃏 Central Anki":
                             f'</div>',
                             unsafe_allow_html=True,
                         )
+                        # Pedir à IA para alterar/refinar algo neste card já refeito!
+                        inst_ref_srs = st.text_input(
+                            "✏️ Pedir ajuste à IA neste card refeito",
+                            placeholder="Ex: Mantenha a ref. do DSM-5, simplifique a tabela, destaque a dose...",
+                            key=f"srs_ref_opt_in_{card_atual.get('card_id', cid)}",
+                        )
+                        rf1, rf2 = st.columns([1.7, 0.9])
+                        if rf1.button("✨ Refinar Card Refeito com IA", key=f"srs_ref_opt_btn_{card_atual.get('card_id', cid)}", use_container_width=True):
+                            if not api_key:
+                                st.warning("Configure a Chave Gemini API na barra lateral.")
+                            elif not inst_ref_srs.strip():
+                                st.warning("Digite o que deseja alterar no card refeito.")
+                            else:
+                                try:
+                                    with st.spinner("Aplicando seu ajuste no card V5..."):
+                                        nf_r, nv_r = ai_engine.refinar_card_individual_ia(
+                                            api_key,
+                                            opt_card.get("frente", ""),
+                                            opt_card.get("verso", ""),
+                                            inst_ref_srs.strip(),
+                                            modelo=modelo_ia,
+                                        )
+                                        st.session_state.estudo_enriquecido[0]["frente"] = nf_r
+                                        st.session_state.estudo_enriquecido[0]["verso"] = nv_r
+                                        st.rerun()
+                                except Exception as e:
+                                    st.error(f"Erro ao refinar: {e}")
+                        if rf2.button("🗑️ Descartar", key=f"srs_disc_opt_{card_atual.get('card_id', cid)}", use_container_width=True):
+                            st.session_state.estudo_enriquecido = []
+                            st.rerun()
+
                         with st.expander("🔍 Comparar Antes vs. Depois", expanded=False):
                             anki_bridge.renderizar_comparativo_reciclagem(
                                 st.session_state.estudo_enriquecido, modo_escuro=modo_escuro_cards, altura=420
