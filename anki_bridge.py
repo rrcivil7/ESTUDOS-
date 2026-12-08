@@ -142,21 +142,41 @@ def render_anki_sidebar_status():
     components.html(html_code, height=40)
 
 
-def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
+def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender", allow_replace: bool = False):
     """
     Ponte direta Navegador -> Anki Desktop (funciona mesmo no Streamlit Cloud!).
     Envia cards no modelo Básico preservando 100% do HTML V5 estratégico com proteção blindada.
+    Quando allow_replace=True, oferece também substituição explícita e confirmada via updateNoteFields.
     """
     cards_clean = [
         {
             "frente": limpar_html_card(c.get("frente", "")),
             "verso": limpar_html_card(c.get("verso", "")),
             "tags": c.get("tags", []) if isinstance(c.get("tags"), list) else [],
+            "note_id": c.get("note_id"),
+            "orig_frente_plana": c.get("_orig_frente_plana", ""),
         }
         for c in cards
         if c.get("frente")
     ]
     cards_json = json.dumps(cards_clean, ensure_ascii=False)
+    replace_ui = (
+        f"""
+      <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #CBD5E1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:#92400E;">
+          <input type="checkbox" id="confirm-rep-{widget_id}" />
+          <label for="confirm-rep-{widget_id}"><b>Substituir originais no Anki:</b> atualiza os campos dos cards antigos correspondentes (não apaga nada).</label>
+        </div>
+        <button id="btn-replace-{widget_id}" disabled style="
+            background: #F59E0B; color: #FFFFFF; border: none; border-radius: 9px;
+            padding: 8px 14px; font-size: 12.5px; font-weight: 700; cursor: pointer; opacity: 0.55;
+        ">♻️ Substituir Originais no Anki</button>
+      </div>
+        """
+        if allow_replace
+        else ""
+    )
+    widget_height = 210 if allow_replace else 160
     html_code = f"""
     <div style="
         font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
@@ -179,7 +199,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
               background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
               color: #FFFFFF; border: none; border-radius: 9px; padding: 9px 16px;
               font-size: 13px; font-weight: 700; cursor: pointer; opacity: 0.6;
-          ">📤 Enviar {len(cards_clean)} Card(s) ao Anki</button>
+          ">📤 Enviar {len(cards_clean)} Novo(s) ao Anki</button>
           <button id="btn-sync-{widget_id}" disabled style="
               background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1;
               border-radius: 9px; padding: 9px 12px; font-size: 13px; font-weight: 600; cursor: pointer; opacity: 0.6;
@@ -188,26 +208,30 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
       </div>
       <div style="margin-top:8px; display:flex; align-items:center; gap:8px; font-size:12px; color:#334155;">
         <input type="checkbox" id="safe-inbox-{widget_id}" checked />
-        <label for="safe-inbox-{widget_id}"><b>Modo Blindado (Quarentena):</b> enviar sempre para o baralho isolado <code>Residencia_OS_Inbox</code> + tag <code>ResidenciaOS_IA</code> (nunca toca nos seus baralhos originais).</label>
+        <label for="safe-inbox-{widget_id}"><b>Modo Blindado (Quarentena):</b> enviar novos cards para <code>Residencia_OS_Inbox</code> + tag <code>ResidenciaOS_IA</code>.</label>
       </div>
+      {replace_ui}
       <div id="result-box-{widget_id}" style="margin-top:10px; font-size:13px; font-weight:600; display:none;"></div>
     </div>
 
     <script>
       const CARDS = {cards_json};
       const ANKI_API_URL = 'http://127.0.0.1:8765';
-      const SAFE_ACTIONS = new Set(['version', 'deckNames', 'createDeck', 'modelNames', 'addNotes', 'sync']);
+      const SAFE_ACTIONS = new Set(['version', 'deckNames', 'createDeck', 'modelNames', 'addNotes', 'findNotes', 'notesInfo', 'updateNoteFields', 'sync']);
       const msgEl = document.getElementById('conn-msg-{widget_id}');
       const deckEl = document.getElementById('deck-select-{widget_id}');
       const safeInboxEl = document.getElementById('safe-inbox-{widget_id}');
       const btnSend = document.getElementById('btn-send-{widget_id}');
       const btnSync = document.getElementById('btn-sync-{widget_id}');
+      const btnRep = document.getElementById('btn-replace-{widget_id}');
+      const chkRep = document.getElementById('confirm-rep-{widget_id}');
       const resBox = document.getElementById('result-box-{widget_id}');
       let availableModels = [];
+      let ankiReady = false;
 
       async function ankiCall(action, params = {{}}) {{
         if (!SAFE_ACTIONS.has(action)) {{
-          throw new Error('Ação bloqueada por segurança (somente leitura/adição permitida): ' + action);
+          throw new Error('Ação bloqueada por segurança: ' + action);
         }}
         const r = await fetch(ANKI_API_URL, {{
           method: 'POST',
@@ -232,7 +256,8 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
             if (d === 'Residencia_OS_Inbox') opt.selected = true;
             deckEl.appendChild(opt);
           }});
-          msgEl.innerHTML = '<span style="color:#059669; font-weight:700;">● Conectado ao Anki (v' + ver + ')</span> • Proteção ativa: zero risco de apagar ou alterar cards próprios.';
+          ankiReady = true;
+          msgEl.innerHTML = '<span style="color:#059669; font-weight:700;">● Conectado ao Anki (v' + ver + ')</span> • Proteção ativa: zero exclusões permitidas.';
           btnSend.disabled = false;
           btnSend.style.opacity = '1';
           btnSync.disabled = false;
@@ -240,6 +265,60 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
         }} catch (e) {{
           msgEl.innerHTML = '<span style="color:#D97706; font-weight:700;">○ Anki não detectado.</span> Abra o Anki no PC, adicione <code>"*"</code> em <code>webCorsOriginList</code> do AnkiConnect e reinicie o Anki.';
         }}
+      }}
+
+      if (chkRep && btnRep) {{
+        chkRep.addEventListener('change', () => {{
+          const ok = ankiReady && chkRep.checked;
+          btnRep.disabled = !ok;
+          btnRep.style.opacity = ok ? '1' : '0.55';
+        }});
+
+        btnRep.addEventListener('click', async () => {{
+          btnRep.disabled = true;
+          btnRep.textContent = '⏳ Substituindo...';
+          resBox.style.display = 'block';
+          resBox.style.color = '#B45309';
+          resBox.textContent = 'Localizando notas originais e atualizando campos...';
+
+          let atualizados = 0;
+          let naoEncontrados = 0;
+          for (const c of CARDS) {{
+            let nid = c.note_id;
+            if (!nid && c.orig_frente_plana) {{
+              const snippet = c.orig_frente_plana.replace(/"/g, '').slice(0, 60).trim();
+              if (snippet.length >= 8) {{
+                try {{
+                  const found = await ankiCall('findNotes', {{ query: '"' + snippet + '"' }});
+                  if (found && found.length === 1) nid = found[0];
+                }} catch (e) {{}}
+              }}
+            }}
+            if (!nid) {{
+              naoEncontrados++;
+              continue;
+            }}
+            try {{
+              const infos = await ankiCall('notesInfo', {{ notes: [nid] }});
+              const keys = infos && infos[0] ? Object.keys(infos[0].fields || {{}}) : [];
+              if (keys.length >= 2) {{
+                const fields = {{}};
+                fields[keys[0]] = c.frente;
+                fields[keys[1]] = c.verso;
+                await ankiCall('updateNoteFields', {{ note: {{ id: nid, fields }} }});
+                atualizados++;
+              }} else {{
+                naoEncontrados++;
+              }}
+            }} catch (e) {{
+              naoEncontrados++;
+            }}
+          }}
+          resBox.style.color = atualizados > 0 ? '#059669' : '#DC2626';
+          resBox.textContent = '♻️ ' + atualizados + ' card(s) substituídos diretamente no Anki!' + (naoEncontrados > 0 ? ' (' + naoEncontrados + ' não localizados — envie como novo se desejar)' : '');
+          btnRep.disabled = false;
+          btnRep.textContent = '♻️ Substituir Originais no Anki';
+        }});
       }}
 
       btnSend.addEventListener('click', async () => {{
@@ -280,7 +359,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
           resBox.textContent = '❌ Erro ao enviar: ' + err.message;
         }} finally {{
           btnSend.disabled = false;
-          btnSend.textContent = '📤 Enviar ' + CARDS.length + ' Card(s) ao Anki';
+          btnSend.textContent = '📤 Enviar ' + CARDS.length + ' Novo(s) ao Anki';
         }}
       }});
 
@@ -305,7 +384,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
       initBridge();
     </script>
     """
-    components.html(html_code, height=160)
+    components.html(html_code, height=widget_height)
 
 
 def render_anki_hub_widget():
@@ -433,6 +512,7 @@ def render_anki_hub_widget():
               const verso = keys[1] ? (n.fields[keys[1]].value || '').trim() : '';
               if (frente) {
                 cards.push({
+                  note_id: n.noteId,
                   frente,
                   verso,
                   tags: n.tags || [],

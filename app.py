@@ -12,10 +12,10 @@ from ai_engine import (
     MODELO_IA_PADRAO,
     analisar_lacunas_tema_ia,
     chat_preceptor_acervo_ia,
-    enriquecer_cards_existentes_ia,
     explicar_card_ia,
     gerar_flashcards_ia,
     gerar_questao_clinica_ia,
+    otimizar_ou_enriquecer_cards_ia,
     refinar_card_individual_ia,
 )
 from anki_bridge import (
@@ -113,6 +113,37 @@ def carregar_dados_locais() -> dict:
 
 def salvar_dados_locais(dados: dict):
     ARQUIVO_DADOS.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def substituir_cards_no_acervo_site(novos_cards: list[dict]) -> int:
+    """Substitui os cards originais correspondentes no acervo do site, criando backup automático antes."""
+    acervo_atual = st.session_state.acervo
+    if not acervo_atual or not novos_cards:
+        return 0
+    criar_backup_acervo(acervo_atual)
+    trocados = 0
+    for nc in novos_cards:
+        orig_plana = nc.get("_orig_frente_plana", "")
+        orig_nid = nc.get("note_id")
+        limpo = {
+            "frente": nc["frente"],
+            "verso": nc["verso"],
+            "tags": nc.get("tags", []),
+            "origem": nc.get("origem", "Otimizado V5 IA"),
+        }
+        if orig_nid:
+            limpo["note_id"] = orig_nid
+        for idx_a, ca in enumerate(acervo_atual):
+            mesmo_nid = orig_nid and ca.get("note_id") == orig_nid
+            mesma_frente = orig_plana and texto_plano_card(ca.get("frente", "")) == orig_plana
+            if mesmo_nid or mesma_frente:
+                acervo_atual[idx_a] = limpo
+                trocados += 1
+                break
+    if trocados:
+        st.session_state.acervo = acervo_atual
+        salvar_acervo_nuvem(acervo_atual)
+    return trocados
 
 
 # Inicialização de estado
@@ -437,12 +468,12 @@ elif pagina == "🧠 Estudo Ativo (SRS)":
                         st.session_state.estudo_explicacao = explicar_card_ia(
                             api_key, card_atual.get("frente", ""), card_atual.get("verso", ""), modelo=modelo_ia
                         )
-            if ia2.button("✨ Enriquecer Este Card → Padrão V5", use_container_width=True):
+            if ia2.button("✨ Otimizar / Enriquecer → Padrão V5", use_container_width=True):
                 if not api_key:
                     st.warning("Configure a Chave Gemini API na barra lateral.")
                 else:
-                    with st.spinner("Transformando verso em V5 estratégico com Visão do Tema Maior..."):
-                        st.session_state.estudo_enriquecido = enriquecer_cards_existentes_ia(
+                    with st.spinner("Otimizando/enriquecendo para V5 estratégico com Visão do Tema Maior..."):
+                        st.session_state.estudo_enriquecido = otimizar_ou_enriquecer_cards_ia(
                             api_key, [card_atual], modelo=modelo_ia
                         )
 
@@ -451,8 +482,16 @@ elif pagina == "🧠 Estudo Ativo (SRS)":
                     st.markdown(st.session_state.estudo_explicacao)
 
             if st.session_state.estudo_enriquecido:
-                st.markdown("### ✨ Versão Enriquecida V5 (Pronta para o Anki Blindado)")
-                render_anki_send_widget(st.session_state.estudo_enriquecido, widget_id="srs_enriq_sender")
+                st.markdown("### ✨ Versão Otimizada / Enriquecida V5")
+                if st.button("♻️ Substituir Original no Acervo do Site", key="rep_site_srs", use_container_width=True):
+                    n_rep = substituir_cards_no_acervo_site(st.session_state.estudo_enriquecido)
+                    if n_rep:
+                        st.success("Card substituído no acervo do site (backup automático salvo)!")
+                        st.session_state.estudo_enriquecido = []
+                        st.rerun()
+                    else:
+                        st.warning("Card original não localizado no acervo do site.")
+                render_anki_send_widget(st.session_state.estudo_enriquecido, widget_id="srs_enriq_sender", allow_replace=True)
                 renderizar_preview_anki(st.session_state.estudo_enriquecido, modo_escuro=modo_escuro_cards, altura=420)
 
 
@@ -584,7 +623,7 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
 
     tab_gap, tab_enriq, tab_caso, tab_chat = st.tabs([
         "🔍 Raio-X de Lacunas",
-        "✨ Enriquecedor de Cards (→ V5)",
+        "✨ Otimizar & Enriquecer (→ V5)",
         "🩺 Casos Clínicos do Baralho",
         "💬 Chat Preceptor (RAG)",
     ])
@@ -617,15 +656,30 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
                 render_anki_send_widget(st.session_state.gap_cards, widget_id="gap_v5_sender")
                 renderizar_preview_anki(st.session_state.gap_cards, modo_escuro=modo_escuro_cards, altura=540)
 
-    # 2. Enriquecedor de Cards Rasos -> V5 Estratégico
+    # 2. Otimizador & Enriquecedor Unificado (Compacta longos / Enriquece rasos -> V5)
     with tab_enriq:
-        st.subheader("✨ Enriquecedor de Cards (Transforma Versos Rasos em Revisão do Tema Maior)")
-        st.caption("Localiza cards antigos ou com versos curtos/texto puro do seu baralho e cria versões **V5 Estratégicas** (Resposta Azul + Mecanismo/Conduta + Pegadinha + 🗺️ Visão do Tema Maior) — **nunca apaga nem altera os originais**.")
+        st.subheader("✨ Otimizar & Enriquecer Cards (→ Padrão V5)")
+        st.caption(
+            "Unificado: **compacta e organiza cards grandes/verbosos** (anti-textão) OU **enriquece cards rasos** com Mecanismo, Pegadinha e 🗺️ Visão do Tema Maior. "
+            "Depois você escolhe se envia como novos ou **substitui os antigos** com segurança."
+        )
 
-        col_eq1, col_eq2, col_eq3 = st.columns([1.8, 1, 1.2])
+        modo_otim = st.selectbox(
+            "Objetivo da Otimização",
+            [
+                "Automático (Enriquecer rasos / Compactar longos)",
+                "Compactar & Organizar Cards Grandes (Anti-textão)",
+                "Enriquecer Cards Rasos (Adicionar Tema Maior)",
+            ],
+        )
+
+        col_eq1, col_eq2, col_eq3 = st.columns([1.6, 1.1, 1.3])
         filtro_enriq = col_eq1.text_input("Filtrar tema (opcional)", placeholder="Ex: Nefrologia, sepse, hipertensão...")
-        max_verso = col_eq2.slider("Verso até X caracteres (rasos)", 80, 500, 220)
-        foco_enriq = col_eq3.text_input("Foco extra (opcional)", placeholder="Ex: enfatizar condutas e doses")
+        if "Compactar" in modo_otim:
+            lim_chars = col_eq2.slider("Mínimo de caracteres (grandes)", 180, 900, 320)
+        else:
+            lim_chars = col_eq2.slider("Verso até X caracteres (rasos)", 80, 600, 240)
+        foco_enriq = col_eq3.text_input("Foco extra (opcional)", placeholder="Ex: manter doses e criar tabela")
 
         candidatos = []
         for c in acervo:
@@ -635,26 +689,36 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
                 continue
             if filtro_enriq.strip() and filtro_enriq.lower() not in f"{fp} {vp}".lower():
                 continue
-            # Prioriza cards sem o bloco Visão do Tema Maior ou com verso curto/sem HTML rico
-            sem_mapa = "VISÃO DO TEMA MAIOR" not in c.get("verso", "")
-            if len(vp) <= max_verso or (filtro_enriq.strip() and sem_mapa):
-                candidatos.append(c)
+            if "Compactar" in modo_otim:
+                if (len(fp) + len(vp)) >= lim_chars:
+                    candidatos.append(c)
+            elif "Enriquecer" in modo_otim and "Compactar" not in modo_otim:
+                sem_mapa = "VISÃO DO TEMA MAIOR" not in c.get("verso", "")
+                if len(vp) <= lim_chars or (filtro_enriq.strip() and sem_mapa):
+                    candidatos.append(c)
+            else:
+                # Automático: inclui muito longos (>= 350) ou rasos (<= lim_chars)
+                if (len(fp) + len(vp)) >= 350 or len(vp) <= lim_chars:
+                    candidatos.append(c)
 
-        st.caption(f"Encontrados **{len(candidatos)}** cards candidatos a enriquecimento V5.")
-        if st.button("✨ Enriquecer 4 Cards para Padrão V5 Agora", type="primary"):
+        st.caption(f"Encontrados **{len(candidatos)}** cards elegíveis para este modo.")
+        if st.button("✨ Processar 4 Cards para Padrão V5 Agora", type="primary"):
             if not api_key:
                 st.error("Insira sua Chave Gemini API na barra lateral.")
             elif not candidatos:
-                st.info("Nenhum card encontrado com esse filtro. Aumente o limite de caracteres ou mude o tema.")
+                st.info("Nenhum card encontrado com esse filtro. Ajuste o tamanho ou o tema.")
             else:
                 amostra = random.sample(candidatos, min(4, len(candidatos)))
-                with st.spinner("Elevando cards para o Padrão V5 com Mecanismo, Pegadinha e Mapa do Tema Maior..."):
-                    st.session_state.cards_enriquecidos = enriquecer_cards_existentes_ia(
-                        api_key, amostra, foco_extra=foco_enriq, modelo=modelo_ia
+                with st.spinner("Processando cards para o Padrão V5 (organizando/enriquecendo)..."):
+                    st.session_state.cards_enriquecidos = otimizar_ou_enriquecer_cards_ia(
+                        api_key, amostra, modo=modo_otim, foco_extra=foco_enriq, modelo=modelo_ia
                     )
 
         if st.session_state.cards_enriquecidos:
-            render_anki_send_widget(st.session_state.cards_enriquecidos, widget_id="enriq_v5_sender")
+            if st.button("♻️ Substituir os 4 Cards Originais no Acervo do Site", key="rep_site_tab", use_container_width=True):
+                n_rep = substituir_cards_no_acervo_site(st.session_state.cards_enriquecidos)
+                st.success(f"♻️ {n_rep} card(s) substituídos no acervo do site (backup automático salvo)!")
+            render_anki_send_widget(st.session_state.cards_enriquecidos, widget_id="enriq_v5_sender", allow_replace=True)
             renderizar_preview_anki(st.session_state.cards_enriquecidos, modo_escuro=modo_escuro_cards, altura=560)
 
     # 3. Casos Clínicos / Questões baseadas no Baralho

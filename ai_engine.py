@@ -231,38 +231,53 @@ VERSO: {verso_limpo}"""
     return (resp.text or "").strip()
 
 
-def enriquecer_cards_existentes_ia(
+def otimizar_ou_enriquecer_cards_ia(
     api_key: str,
     cards_candidatos: list[dict],
+    modo: str = "Automático (Enriquecer rasos / Compactar longos)",
     foco_extra: str = "",
     modelo: str = MODELO_IA_PADRAO,
 ) -> list[dict]:
     """
-    Transforma cards rasos, antigos ou texto puro do baralho do aluno em super-cards V5
-    com Verso Estratégico (Resposta Azul + Mecanismo/Conduta + Pegadinha + 🗺️ Visão do Tema Maior).
-    NUNCA apaga os originais — gera versões enriquecidas prontas para o Inbox blindado.
+    Unifica Otimização (organizar e compactar cards grandes/verbosos) e Enriquecimento
+    (transformar cards rasos em revisão estratégica V5 com Visão do Tema Maior).
+    Preserva referência ao card original (_orig_frente, _note_id) para permitir substituição segura.
     """
     client = genai.Client(api_key=api_key)
+    lote = cards_candidatos[:5]
     lista = "\n".join(
-        f"{i+1}. FRENTE: {texto_plano_card(c.get('frente', ''))[:260]} | VERSO ATUAL: {texto_plano_card(c.get('verso', ''))[:260]}"
-        for i, c in enumerate(cards_candidatos[:5])
+        f"{i+1}. FRENTE: {texto_plano_card(c.get('frente', ''))[:320]} | VERSO ATUAL: {texto_plano_card(c.get('verso', ''))[:600]}"
+        for i, c in enumerate(lote)
     )
-    prompt = f"""O aluno quer ENRIQUECER os flashcards abaixo do baralho dele para que deixem de ser respostas secas e passem a ser ferramentas ativas de revisão do tema maior.
 
-Para CADA card original abaixo:
-- Mantenha a pergunta central clara e direta na Frente (usando HTML V5 limpo, ZERO Cloze).
-- Transforme o Verso em uma obra-prima de revisão estratégica V5:
-  1. Resposta Principal Azul imediata.
-  2. Mecanismo, Conduta Prática ou Comparativo (conforme o caso).
-  3. Quadro de Pegadinha de Prova (🚨).
-  4. Módulo 🗺️ VISÃO DO TEMA MAIOR conectando aquele detalhe ao mapa completo do assunto!
-  5. Rodapé com Especialidade / Subtema.
-{f'Foco adicional pedido pelo aluno: {foco_extra}' if foco_extra.strip() else ''}
+    if "Compactar" in modo:
+        instrucao_modo = (
+            "MODO COMPACTAÇÃO & ORGANIZAÇÃO (ANTI-TEXTÃO): Os cards abaixo estão longos, verbosos ou desorganizados. "
+            "Condense e reorganize o conteúdo em blocos visuais escaneáveis V5 (Resposta Principal Azul curta + tópicos/tabela/passos enxutos + Pegadinha se houver + 🗺️ Visão do Tema Maior em 1-2 linhas), "
+            "mantendo 100% da precisão clínica sem perder o essencial."
+        )
+    elif "Enriquecer" in modo and "Compactar" not in modo:
+        instrucao_modo = (
+            "MODO ENRIQUECIMENTO ESTRATÉGICO: Os cards abaixo estão rasos ou secos. "
+            "Transforme o Verso em uma revisão ativa V5 completa: Resposta Principal Azul + Mecanismo/Conduta + Pegadinha de Prova + 🗺️ Visão do Tema Maior."
+        )
+    else:
+        instrucao_modo = (
+            "MODO AUTOMÁTICO INTELIGENTE: Para cada card, avalie se ele está muito longo/desorganizado (neste caso, COMPACTE e organize em blocos visuais limpos sem textão) "
+            "ou se está raso/seco (neste caso, ENRIQUEÇA com Mecanismo, Pegadinha e 🗺️ Visão do Tema Maior). Sempre entregue no padrão ouro HTML V5 (ZERO Cloze)."
+        )
 
-CARDS ORIGINAIS PARA ENRIQUECER:
+    prompt = f"""{instrucao_modo}
+
+REGRAS PARA CADA CARD:
+- Mantenha a pergunta central clara e ativa na Frente (HTML V5 limpo, ZERO Cloze).
+- Verso no padrão V5 (compatível com Modo Claro e Escuro, sem parágrafos > 2 linhas, com Rodapé Especialidade / Subtema).
+{f'- Instrução extra do aluno: {foco_extra}' if foco_extra.strip() else ''}
+
+CARDS ORIGINAIS ({len(lote)}):
 {lista}
 
-Retorne EXATAMENTE {min(5, len(cards_candidatos))} linhas no formato:
+Retorne EXATAMENTE {len(lote)} linhas (na mesma ordem) no formato:
 FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO"""
 
     config = types.GenerateContentConfig(
@@ -270,7 +285,37 @@ FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO"""
         temperature=0.25,
     )
     resp = _chamar_gemini(client, modelo, prompt, config=config)
-    return _parsear_cards_v5(resp.text if resp else "", "Enriquecido_V5", "Enriquecedor IA V5")
+    gerados = _parsear_cards_v5(resp.text if resp else "", "Otimizado_V5", "Otimizador V5 IA")
+
+    # Vincula cada card gerado ao seu original correspondente para permitir substituição segura
+    for idx, gc in enumerate(gerados):
+        if idx < len(lote):
+            orig = lote[idx]
+            gc["_orig_frente"] = orig.get("frente", "")
+            gc["_orig_frente_plana"] = texto_plano_card(orig.get("frente", ""))
+            if orig.get("note_id"):
+                gc["note_id"] = orig["note_id"]
+            if orig.get("tags"):
+                gc["tags"] = list(dict.fromkeys(
+                    (orig["tags"] if isinstance(orig["tags"], list) else []) + gc.get("tags", [])
+                ))
+    return gerados
+
+
+def enriquecer_cards_existentes_ia(
+    api_key: str,
+    cards_candidatos: list[dict],
+    foco_extra: str = "",
+    modelo: str = MODELO_IA_PADRAO,
+) -> list[dict]:
+    """Alias retrocompatível para otimizar_ou_enriquecer_cards_ia."""
+    return otimizar_ou_enriquecer_cards_ia(
+        api_key=api_key,
+        cards_candidatos=cards_candidatos,
+        modo="Automático (Enriquecer rasos / Compactar longos)",
+        foco_extra=foco_extra,
+        modelo=modelo,
+    )
 
 
 def analisar_lacunas_tema_ia(
