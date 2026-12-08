@@ -77,6 +77,10 @@ DADOS_PADRAO = {
         "meta_diaria_cards": 40,
         "modo_escuro_cards": True,
         "anki_connect_url": anki_sync.obter_url_anki_padrao(),
+        "anki_limite_revisoes": 60,
+        "anki_limite_novos": 15,
+        "anki_ordem_estudo": "Menor intervalo primeiro (Priorizar frágeis)",
+        "anki_limites_por_deck": {},
         "tema": styles.TEMA_PADRAO.copy(),
     },
     "srs": {},
@@ -108,6 +112,10 @@ if "acervo" not in st.session_state:
 dados = st.session_state.dados
 cfg = dados.setdefault("config", DADOS_PADRAO["config"].copy())
 cfg.setdefault("anki_connect_url", anki_sync.obter_url_anki_padrao())
+cfg.setdefault("anki_limite_revisoes", 60)
+cfg.setdefault("anki_limite_novos", 15)
+cfg.setdefault("anki_ordem_estudo", "Menor intervalo primeiro (Priorizar frágeis)")
+cfg.setdefault("anki_limites_por_deck", {})
 anki_url_ativa = (cfg.get("anki_connect_url") or anki_sync.obter_url_anki_padrao()).strip().rstrip("/")
 tema_cfg = cfg.setdefault("tema", styles.TEMA_PADRAO.copy())
 for _tk, _tv in styles.TEMA_PADRAO.items():
@@ -2022,23 +2030,39 @@ elif pagina == "🃏 Central Anki":
                     st.success(f"☁️ Atualizado! {len(st.session_state.anki_agenda_hoje)} card(s) na agenda • {len(st.session_state.anki_respostas_pendentes)} resposta(s) pendente(s).")
                     st.rerun()
 
-                # Seletor rápido de qual baralho resolver agora na sequência (funciona local, nuvem e Android!)
+                # Seletor rápido de qual baralho resolver agora + Limites Diários & Ordem (Estilo Anki)
                 if st.session_state.anki_agenda_hoje:
+                    hoje_iso_ag = date.today().isoformat()
                     respondidos_ids = {r.get("card_id") for r in pend_resp if r.get("card_id") is not None}
-                    contagem_decks: dict[str, int] = {}
+
+                    def _eh_card_novo(c_obj: dict) -> bool:
+                        if c_obj.get("type") is not None:
+                            return int(c_obj.get("type") or 0) == 0
+                        return int(c_obj.get("reps") or 0) == 0 and int(c_obj.get("interval") or 0) == 0
+
+                    contagem_decks_rev: dict[str, int] = {}
+                    contagem_decks_new: dict[str, int] = {}
                     for _c in st.session_state.anki_agenda_hoje:
                         if _c.get("card_id") not in respondidos_ids:
                             _dk = _c.get("deck", "Anki")
-                            contagem_decks[_dk] = contagem_decks.get(_dk, 0) + 1
-                    tot_rest = sum(contagem_decks.values())
-                    opcoes_decks_fila = ["Todos os Baralhos"] + sorted(contagem_decks.keys())
+                            if _eh_card_novo(_c):
+                                contagem_decks_new[_dk] = contagem_decks_new.get(_dk, 0) + 1
+                            else:
+                                contagem_decks_rev[_dk] = contagem_decks_rev.get(_dk, 0) + 1
+
+                    todos_decks_agenda = sorted(set(list(contagem_decks_rev.keys()) + list(contagem_decks_new.keys()) + [c.get("deck", "Anki") for c in st.session_state.anki_agenda_hoje]))
+                    opcoes_decks_fila = ["Todos os Baralhos"] + todos_decks_agenda
                     if st.session_state.anki_agenda_deck_filtro not in opcoes_decks_fila:
                         st.session_state.anki_agenda_deck_filtro = "Todos os Baralhos"
 
                     def _fmt_deck_fila(dk_nome: str) -> str:
                         if dk_nome == "Todos os Baralhos":
-                            return f"📚 Todos os Baralhos ({tot_rest} restante(s))"
-                        return f"🗂️ {dk_nome} ({contagem_decks.get(dk_nome, 0)} restante(s))"
+                            tot_r = sum(contagem_decks_rev.values())
+                            tot_n = sum(contagem_decks_new.values())
+                            return f"📚 Todos os Baralhos ({tot_r} rev + {tot_n} novos na fila)"
+                        r_cnt = contagem_decks_rev.get(dk_nome, 0)
+                        n_cnt = contagem_decks_new.get(dk_nome, 0)
+                        return f"🗂️ {dk_nome} ({r_cnt} rev • {n_cnt} novos)"
 
                     sf1, sf2 = st.columns([2.2, 1.0])
                     novo_deck_filtro = sf1.selectbox(
@@ -2058,6 +2082,43 @@ elif pagina == "🃏 Central Anki":
                     sf2.caption(
                         f"☁️ Salvo na nuvem ({anki_cloud.get('agenda_data') or 'hoje'}) • {len(st.session_state.anki_agenda_hoje)} total"
                     )
+
+                    lim_por_deck = cfg.setdefault("anki_limites_por_deck", {})
+                    dk_cfg_key = st.session_state.anki_agenda_deck_filtro
+                    lim_dk_atual = lim_por_deck.get(dk_cfg_key, {})
+                    lim_rev_default = int(lim_dk_atual.get("rev", cfg.get("anki_limite_revisoes", 60)))
+                    lim_new_default = int(lim_dk_atual.get("new", cfg.get("anki_limite_novos", 15)))
+                    ord_opts = [
+                        "Menor intervalo primeiro (Priorizar frágeis)",
+                        "Revisões primeiro (Revisões → Novos)",
+                        "Novos primeiro (Novos → Revisões)",
+                        "Mais erros (Lapses) primeiro",
+                        "Misturar Revisões e Novos",
+                        "Ordem original do Anki",
+                    ]
+                    ord_atual = cfg.get("anki_ordem_estudo", ord_opts[0])
+                    if ord_atual not in ord_opts:
+                        ord_atual = ord_opts[0]
+
+                    with st.expander(
+                        f"⚙️ Limites Diários & Ordem ({dk_cfg_key}: máx. {lim_rev_default or '∞'} rev + {lim_new_default} novos | {ord_atual.split(' (')[0]})",
+                        expanded=False,
+                    ):
+                        st.caption("Defina quantos cards de **revisão** e **novos** deseja fazer por dia neste baralho (0 em Revisões = sem limite) e a ordem de estudo.")
+                        lc1, lc2, lc3, lc4 = st.columns([0.9, 0.9, 1.6, 0.9])
+                        in_lim_rev = lc1.number_input("Máx. Revisões/dia", min_value=0, max_value=500, step=5, value=lim_rev_default, key=f"lim_rev_{dk_cfg_key}")
+                        in_lim_new = lc2.number_input("Máx. Novos/dia", min_value=0, max_value=200, step=5, value=lim_new_default, key=f"lim_new_{dk_cfg_key}")
+                        in_ord_est = lc3.selectbox("Ordem de exibição", ord_opts, index=ord_opts.index(ord_atual), key="sel_ord_anki_est")
+                        if lc4.button("💾 Salvar Meta", type="primary", use_container_width=True, key="btn_save_anki_lim"):
+                            lim_por_deck[dk_cfg_key] = {"rev": int(in_lim_rev), "new": int(in_lim_new)}
+                            if dk_cfg_key == "Todos os Baralhos":
+                                cfg["anki_limite_revisoes"] = int(in_lim_rev)
+                                cfg["anki_limite_novos"] = int(in_lim_new)
+                            cfg["anki_ordem_estudo"] = in_ord_est
+                            salvar_dados(dados)
+                            st.session_state.anki_agenda_idx = 0
+                            st.success("Metas diárias e ordem salvas!")
+                            st.rerun()
 
                 if not ok_loc:
                     with st.expander("🌐 Usando no Streamlit Cloud (PC) ou Android? Puxe pelo Navegador ou Arquivo", expanded=not bool(st.session_state.anki_agenda_hoje)):
@@ -2083,11 +2144,77 @@ elif pagina == "🃏 Central Anki":
 
             respondidos_ids_set = {r.get("card_id") for r in pend_resp if r.get("card_id") is not None}
             deck_alvo_seq = st.session_state.anki_agenda_deck_filtro
-            fila = [
+
+            # Calcula quantas revisões e novos já foram feitos hoje neste baralho para respeitar a meta diária
+            hoje_iso_lim = date.today().isoformat()
+            feitos_rev_hoje = sum(
+                1 for r in pend_resp
+                if (r.get("data") in (None, "", hoje_iso_lim))
+                and not r.get("eh_novo", False)
+                and (deck_alvo_seq == "Todos os Baralhos" or r.get("deck") == deck_alvo_seq)
+            )
+            feitos_new_hoje = sum(
+                1 for r in pend_resp
+                if (r.get("data") in (None, "", hoje_iso_lim))
+                and r.get("eh_novo", False)
+                and (deck_alvo_seq == "Todos os Baralhos" or r.get("deck") == deck_alvo_seq)
+            )
+
+            lim_dk_sel = cfg.get("anki_limites_por_deck", {}).get(deck_alvo_seq, {})
+            lim_rev_cfg = int(lim_dk_sel.get("rev", cfg.get("anki_limite_revisoes", 60)))
+            lim_new_cfg = int(lim_dk_sel.get("new", cfg.get("anki_limite_novos", 15)))
+            ord_sel_cfg = cfg.get("anki_ordem_estudo", "Menor intervalo primeiro (Priorizar frágeis)")
+
+            candidatos_deck = [
                 c for c in st.session_state.anki_agenda_hoje
                 if c.get("card_id") not in respondidos_ids_set
                 and (deck_alvo_seq == "Todos os Baralhos" or c.get("deck") == deck_alvo_seq)
             ]
+
+            def _eh_novo_fila(c_obj: dict) -> bool:
+                if c_obj.get("type") is not None:
+                    return int(c_obj.get("type") or 0) == 0
+                return int(c_obj.get("reps") or 0) == 0 and int(c_obj.get("interval") or 0) == 0
+
+            revs_cand = [c for c in candidatos_deck if not _eh_novo_fila(c)]
+            news_cand = [c for c in candidatos_deck if _eh_novo_fila(c)]
+
+            # Ordena conforme preferência estilo Anki antes de aplicar o corte diário
+            if ord_sel_cfg.startswith("Menor intervalo"):
+                revs_cand.sort(key=lambda x: (int(x.get("interval") or 0), -int(x.get("lapses") or 0)))
+            elif ord_sel_cfg.startswith("Mais erros"):
+                revs_cand.sort(key=lambda x: (-int(x.get("lapses") or 0), int(x.get("interval") or 0)))
+
+            cota_rev = max(0, lim_rev_cfg - feitos_rev_hoje) if lim_rev_cfg > 0 else len(revs_cand)
+            cota_new = max(0, lim_new_cfg - feitos_new_hoje)
+
+            revs_meta = revs_cand[:cota_rev]
+            news_meta = news_cand[:cota_new]
+
+            if ord_sel_cfg.startswith("Novos primeiro"):
+                fila = news_meta + revs_meta
+            elif ord_sel_cfg.startswith("Misturar"):
+                fila = []
+                max_len = max(len(revs_meta), len(news_meta))
+                for _i in range(max_len):
+                    if _i < len(revs_meta):
+                        fila.append(revs_meta[_i])
+                    if _i < len(news_meta):
+                        fila.append(news_meta[_i])
+            elif ord_sel_cfg.startswith("Ordem original"):
+                set_meta_ids = {id(x) for x in (revs_meta + news_meta)}
+                fila = [c for c in candidatos_deck if id(c) in set_meta_ids]
+            else:
+                fila = revs_meta + news_meta
+
+            if st.session_state.anki_agenda_hoje:
+                meta_rev_lbl = f"{feitos_rev_hoje}/{lim_rev_cfg}" if lim_rev_cfg > 0 else f"{feitos_rev_hoje}/∞"
+                meta_new_lbl = f"{feitos_new_hoje}/{lim_new_cfg}"
+                st.caption(
+                    f"🎯 **Meta de Hoje ({deck_alvo_seq}):** Revisões **{meta_rev_lbl}** ({len(revs_meta)} na fila de {len(revs_cand)} acumuladas) "
+                    f"• Novos **{meta_new_lbl}** ({len(news_meta)} na fila de {len(news_cand)} disponíveis)"
+                )
+
             usando_agenda_anki = True
             idx_key = "anki_agenda_idx"
         else:
@@ -2186,9 +2313,16 @@ elif pagina == "🃏 Central Anki":
                     hoje_s = date.today().isoformat()
                     dados["historico_revisoes"][hoje_s] = dados["historico_revisoes"].get(hoje_s, 0) + 1
                     if usando_agenda_anki and card_atual.get("card_id") is not None:
+                        eh_new_ans = (
+                            int(card_atual.get("type") or 0) == 0
+                            if card_atual.get("type") is not None
+                            else (int(card_atual.get("reps") or 0) == 0 and int(card_atual.get("interval") or 0) == 0)
+                        )
                         anki_cloud["respostas_pendentes"].append({
                             "card_id": card_atual["card_id"],
                             "ease": q,
+                            "deck": card_atual.get("deck", "Anki"),
+                            "eh_novo": eh_new_ans,
                             "frente": srs_engine.texto_plano_card(card_atual.get("frente", ""))[:70],
                             "data": hoje_s,
                         })
