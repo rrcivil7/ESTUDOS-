@@ -42,7 +42,7 @@
   },
   "srs": {},
   "historico_revisoes": {
-    "2026-12-08": 5
+    "2026-12-08": 6
   },
   "simulados": [],
   "erros": [],
@@ -23933,6 +23933,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CASO CLÍNICO Caso: Vítima de ferimento por arma branca apresentando fe",
+        "data": "2026-12-08"
+      },
+      {
+        "card_id": 1781443846329,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "DIETA & NUTRIÇÃO Qual é a restrição lipídica recomendada (% do VCT) ao",
         "data": "2026-12-08"
       }
     ],
