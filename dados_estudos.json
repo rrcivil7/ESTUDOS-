@@ -33,6 +33,10 @@
       "Medicina Preventiva (MEDCURSO)": {
         "rev": 25,
         "new": 5
+      },
+      "PEDIATRIA(MEDCURSO)": {
+        "rev": 35,
+        "new": 5
       }
     }
   },
