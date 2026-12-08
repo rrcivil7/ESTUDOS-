@@ -42,7 +42,7 @@
   },
   "srs": {},
   "historico_revisoes": {
-    "2026-12-08": 4
+    "2026-12-08": 5
   },
   "simulados": [],
   "erros": [],
@@ -23925,6 +23925,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CASO CLÍNICO Caso: Paciente idoso vítima de trauma torácico fechado co",
+        "data": "2026-12-08"
+      },
+      {
+        "card_id": 1774051327468,
+        "ease": 1,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CASO CLÍNICO Caso: Vítima de ferimento por arma branca apresentando fe",
         "data": "2026-12-08"
       }
     ],
