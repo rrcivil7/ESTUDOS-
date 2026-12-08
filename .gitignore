@@ -4,3 +4,4 @@ __pycache__/
 .streamlit/secrets.toml
 dados_estudos.json
 backup_acervo_anterior.json
+apostilas_biblioteca/

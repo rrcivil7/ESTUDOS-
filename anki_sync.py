@@ -18,6 +18,7 @@ from srs_engine import indexar_acervo, limpar_html_card, normalizar_tags, texto_
 ACERVO_LOCAL = Path("acervo_anki.json")
 DADOS_LOCAL = Path("dados_estudos.json")
 BACKUP_LOCAL = Path("backup_acervo_anterior.json")
+ANKI_URL_PADRAO = "http://127.0.0.1:8765"
 
 # Whitelist estrita: BLOQUEIA qualquer ação destrutiva (ex: deleteNotes, deleteDecks)
 ALLOWED_ANKI_ACTIONS = {
@@ -27,12 +28,26 @@ ALLOWED_ANKI_ACTIONS = {
     "modelNames",
     "findNotes",
     "notesInfo",
+    "findCards",
+    "cardsInfo",
+    "answerCards",
     "getNumCardsReviewedToday",
     "addNotes",
     "updateNoteFields",
     "addTags",
     "sync",
 }
+
+
+def obter_url_anki_padrao() -> str:
+    """Retorna a URL padrão do AnkiConnect (aceita ANKI_CONNECT_URL via Secrets/.env para uso mobile/Tailscale)."""
+    val = ""
+    try:
+        val = st.secrets.get("ANKI_CONNECT_URL", "")
+    except Exception:
+        pass
+    val = (str(val) or os.getenv("ANKI_CONNECT_URL", "") or ANKI_URL_PADRAO).strip().rstrip("/")
+    return val or ANKI_URL_PADRAO
 
 
 def anki_connect_invoke(action: str, params: dict | None = None, url: str = "http://127.0.0.1:8765", timeout: int = 5) -> Any:
@@ -160,6 +175,159 @@ def sync_anki_web(url: str = "http://127.0.0.1:8765") -> bool:
         return True
     except Exception:
         return False
+
+
+def puxar_agenda_hoje_anki(
+    deck_name: str | None = None,
+    incluir_novos: bool = False,
+    limite: int = 120,
+    url: str = "http://127.0.0.1:8765",
+) -> list[dict]:
+    """
+    Puxa os cards reais agendados para HOJE no Anki Desktop (`is:due`, ou `is:due OR is:new`),
+    preservando `card_id` (para enviar respostas via `answerCards`) e `note_id` (para otimização in-place).
+    """
+    filtro_estado = "(is:due OR is:new)" if incluir_novos else "is:due"
+    if deck_name and deck_name != "Todos":
+        query = f'deck:"{deck_name}" {filtro_estado}'
+    else:
+        query = filtro_estado
+
+    card_ids = anki_connect_invoke("findCards", {"query": query}, url=url, timeout=10) or []
+    if not card_ids:
+        return []
+    card_ids = card_ids[:limite]
+
+    cards_extraidos: list[dict] = []
+    for i in range(0, len(card_ids), 80):
+        lote_ids = card_ids[i : i + 80]
+        infos = anki_connect_invoke("cardsInfo", {"cards": lote_ids}, url=url, timeout=20) or []
+        for ci in infos:
+            fields = ci.get("fields", {}) or {}
+            keys = list(fields.keys())
+            frente = fields[keys[0]].get("value", "").strip() if len(keys) >= 1 else (ci.get("question") or "").strip()
+            verso = fields[keys[1]].get("value", "").strip() if len(keys) >= 2 else (ci.get("answer") or "").strip()
+            if not texto_plano_card(frente):
+                continue
+            cards_extraidos.append({
+                "card_id": ci.get("cardId"),
+                "note_id": ci.get("note"),
+                "deck": ci.get("deckName", "Anki"),
+                "frente": frente,
+                "verso": verso,
+                "tags": [],
+                "interval": ci.get("interval", 0),
+                "reps": ci.get("reps", 0),
+                "lapses": ci.get("lapses", 0),
+                "next_reviews": ci.get("nextReviews") or [],
+                "origem": f"Agenda Anki ({ci.get('deckName', 'Hoje')})",
+            })
+    return cards_extraidos
+
+
+def sincronizar_respostas_anki(
+    respostas: list[dict],
+    fazer_sync_web: bool = True,
+    url: str = "http://127.0.0.1:8765",
+) -> dict:
+    """
+    Envia as respostas marcadas no site (`card_id` + `ease` 1..4) diretamente para o agendador real
+    do Anki Desktop via `answerCards` e opcionalmente sincroniza com AnkiWeb.
+    """
+    payload = [
+        {"cardId": int(r["card_id"]), "ease": max(1, min(4, int(r["ease"])))}
+        for r in respostas
+        if r.get("card_id") is not None
+    ]
+    if not payload:
+        return {"sincronizados": 0, "falhas": 0, "ankiweb_ok": False}
+
+    res = anki_connect_invoke("answerCards", {"answers": payload}, url=url, timeout=15) or []
+    ok = sum(1 for x in res if x)
+    fail = len(payload) - ok
+    ankiweb_ok = sync_anki_web(url=url) if (fazer_sync_web and ok > 0) else False
+    return {"sincronizados": ok, "falhas": fail, "ankiweb_ok": ankiweb_ok}
+
+
+def aplicar_edicoes_anki(
+    edicoes: list[dict],
+    url: str = ANKI_URL_PADRAO,
+) -> dict:
+    """
+    Aplica edições/otimizações V5 pendentes (feitas no celular ou no site) diretamente nas notas
+    existentes do Anki via `updateNoteFields` + `addTags` (100% não-destrutivo).
+    """
+    if not edicoes:
+        return {"atualizados": 0, "falhas": 0}
+    ok = 0
+    fail = 0
+    for ed in edicoes:
+        nid = ed.get("note_id")
+        if not nid:
+            fail += 1
+            continue
+        try:
+            infos = anki_connect_invoke("notesInfo", {"notes": [int(nid)]}, url=url, timeout=8) or []
+            fields = (infos[0].get("fields") or {}) if infos else {}
+            keys = list(fields.keys())
+            if len(keys) >= 2:
+                anki_connect_invoke(
+                    "updateNoteFields",
+                    {
+                        "note": {
+                            "id": int(nid),
+                            "fields": {
+                                keys[0]: limpar_html_card(ed.get("frente", "")),
+                                keys[1]: limpar_html_card(ed.get("verso", "")),
+                            },
+                        }
+                    },
+                    url=url,
+                    timeout=8,
+                )
+                try:
+                    anki_connect_invoke("addTags", {"notes": [int(nid)], "tags": "Reciclado_V5"}, url=url, timeout=5)
+                except Exception:
+                    pass
+                ok += 1
+            else:
+                fail += 1
+        except Exception:
+            fail += 1
+    return {"atualizados": ok, "falhas": fail}
+
+
+def sincronizar_fila_nuvem_anki(
+    respostas: list[dict] | None = None,
+    edicoes: list[dict] | None = None,
+    novos: list[dict] | None = None,
+    deck_novos: str = "Residencia_OS_Inbox",
+    fazer_sync_web: bool = True,
+    url: str = ANKI_URL_PADRAO,
+) -> dict:
+    """
+    Sincronização unificada (1 clique): grava respostas (`answerCards`), aplica otimizações V5 in-place
+    (`updateNoteFields`), envia cards novos para a quarentena (`addNotes`) e dispara `sync` no AnkiWeb.
+    """
+    res_ans = {"sincronizados": 0, "falhas": 0}
+    if respostas:
+        r = sincronizar_respostas_anki(respostas, fazer_sync_web=False, url=url)
+        res_ans = {"sincronizados": r["sincronizados"], "falhas": r["falhas"]}
+
+    res_ed = aplicar_edicoes_anki(edicoes or [], url=url) if edicoes else {"atualizados": 0, "falhas": 0}
+    res_new = add_cards_to_anki(novos or [], deck_name=deck_novos, url=url) if novos else {"enviados": 0, "duplicados_ou_erro": 0}
+
+    houve_mudanca = (res_ans["sincronizados"] + res_ed["atualizados"] + res_new["enviados"]) > 0
+    ankiweb_ok = sync_anki_web(url=url) if (fazer_sync_web and houve_mudanca) else False
+    return {
+        "respostas_ok": res_ans["sincronizados"],
+        "respostas_falha": res_ans["falhas"],
+        "edicoes_ok": res_ed["atualizados"],
+        "edicoes_falha": res_ed["falhas"],
+        "novos_ok": res_new["enviados"],
+        "novos_falha": res_new["duplicados_ou_erro"],
+        "ankiweb_ok": ankiweb_ok,
+    }
 
 
 def _github_headers():

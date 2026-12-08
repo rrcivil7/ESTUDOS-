@@ -11,7 +11,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 # Garante que o Streamlit Cloud NUNCA use módulos antigos em cache (sys.modules) após um git push
-_LOCAL_MODS = ("styles", "srs_engine", "anki_sync", "anki_bridge", "ai_engine", "notion_engine")
+_LOCAL_MODS = ("styles", "srs_engine", "anki_sync", "anki_bridge", "ai_engine", "notion_engine", "study_analytics")
 _APP_DIR = Path(__file__).resolve().parent
 _stale = False
 for _mname in _LOCAL_MODS:
@@ -32,6 +32,7 @@ import anki_sync
 import anki_bridge
 import ai_engine
 import notion_engine
+import study_analytics
 
 for _mname in _LOCAL_MODS:
     _mobj = sys.modules.get(_mname)
@@ -75,6 +76,7 @@ DADOS_PADRAO = {
         "data_prova": "2027-11-15",
         "meta_diaria_cards": 40,
         "modo_escuro_cards": True,
+        "anki_connect_url": anki_sync.obter_url_anki_padrao(),
         "tema": styles.TEMA_PADRAO.copy(),
     },
     "srs": {},
@@ -82,6 +84,19 @@ DADOS_PADRAO = {
     "simulados": [],
     "erros": [],
     "resumos_notion": [],
+    "progresso_aulas": [],
+    "listas_questoes": [],
+    "calendario_med": [],
+    "notas_estudo": [],
+    "apostilas": [],
+    "anki_cloud": {
+        "agenda_hoje": [],
+        "agenda_data": "",
+        "agenda_idx": 0,
+        "respostas_pendentes": [],
+        "edicoes_pendentes": [],
+        "novos_pendentes": [],
+    },
 }
 
 if "dados" not in st.session_state:
@@ -92,10 +107,24 @@ if "acervo" not in st.session_state:
 
 dados = st.session_state.dados
 cfg = dados.setdefault("config", DADOS_PADRAO["config"].copy())
+cfg.setdefault("anki_connect_url", anki_sync.obter_url_anki_padrao())
+anki_url_ativa = (cfg.get("anki_connect_url") or anki_sync.obter_url_anki_padrao()).strip().rstrip("/")
 tema_cfg = cfg.setdefault("tema", styles.TEMA_PADRAO.copy())
 for _tk, _tv in styles.TEMA_PADRAO.items():
     tema_cfg.setdefault(_tk, _tv)
 dados.setdefault("resumos_notion", [])
+dados.setdefault("progresso_aulas", [])
+dados.setdefault("listas_questoes", [])
+dados.setdefault("calendario_med", [])
+dados.setdefault("notas_estudo", [])
+dados.setdefault("apostilas", [])
+anki_cloud = dados.setdefault("anki_cloud", {})
+anki_cloud.setdefault("agenda_hoje", [])
+anki_cloud.setdefault("agenda_data", "")
+anki_cloud.setdefault("agenda_idx", 0)
+anki_cloud.setdefault("respostas_pendentes", [])
+anki_cloud.setdefault("edicoes_pendentes", [])
+anki_cloud.setdefault("novos_pendentes", [])
 
 # Injeta CSS personalizado (Modo Claro/Escuro + Paleta + Densidade)
 tema_resolvido = styles.resolver_tema(tema_cfg)
@@ -203,6 +232,15 @@ for _k, _v in {
     "notion_token_sessao": "",
     "notion_parent_sessao": "",
     "gemini_chaves_extras_sessao": "",
+    "cal_ano": 2027 if date.today().month >= 11 else date.today().year,
+    "cal_mes": 1 if date.today().month >= 11 else date.today().month,
+    "rev_cards_v5": [],
+    "apostila_cards_v5": [],
+    "anki_agenda_hoje": anki_cloud.get("agenda_hoje", []),
+    "anki_agenda_idx": int(anki_cloud.get("agenda_idx", 0) or 0),
+    "anki_respostas_pendentes": anki_cloud.get("respostas_pendentes", []),
+    "anki_edicoes_pendentes": anki_cloud.get("edicoes_pendentes", []),
+    "anki_novos_pendentes": anki_cloud.get("novos_pendentes", []),
     "otim_preset_aplicado": "📏 Cards Longos / Verbosos (Compactar)",
     "otim_min_f": 0,
     "otim_max_f": 0,
@@ -285,13 +323,22 @@ with st.sidebar:
     st.markdown("## 🧠 Residência OS")
     st.caption("Anki V5 • Notion Studio • Preceptor IA")
 
-    anki_bridge.render_anki_sidebar_status()
+    anki_bridge.render_anki_sidebar_status(anki_url=anki_url_ativa)
+    _pend_cloud_tot = (
+        len(anki_cloud.get("respostas_pendentes", []))
+        + len(anki_cloud.get("edicoes_pendentes", []))
+        + len(anki_cloud.get("novos_pendentes", []))
+    )
+    if _pend_cloud_tot > 0:
+        st.caption(f"☁️ **{_pend_cloud_tot}** item(ns) na Fila Mobile → Anki")
 
     st.markdown("---")
     pagina = st.radio(
         "Navegação",
         [
-            "📊 Dashboard & Provas",
+            "📊 Dashboard & Revisões",
+            "📈 Progresso MEDCURSO & MED",
+            "📚 Apostilas & Notas",
             "🃏 Central Anki",
             "📓 Notion Studio",
             "💬 Preceptor IA",
@@ -348,11 +395,13 @@ with st.sidebar:
 
 
 # ========================
-# PÁGINA 1: DASHBOARD & PROVAS
+# PÁGINA 1: DASHBOARD & REVISÕES ESTRATÉGICAS (REFORMULADA)
 # ========================
-if pagina == "📊 Dashboard & Provas":
-    st.title("📊 Dashboard & Provas")
-    st.caption(f"Rumo à **{cfg.get('prova_alvo', 'Residência')}** • Visão integrada de desempenho, erros e simulados")
+if pagina == "📊 Dashboard & Revisões":
+    st.title("📊 Dashboard & Revisões Estratégicas")
+    st.caption(
+        f"Rumo à **{cfg.get('prova_alvo', 'Residência')}** • Visão unificada: **MEDCURSO 2026** (consolidado) + **MED 2027** + Revisões Espaçadas por Desempenho"
+    )
 
     hoje_str = date.today().isoformat()
     revisados_hoje = dados["historico_revisoes"].get(hoje_str, 0)
@@ -362,79 +411,215 @@ if pagina == "📊 Dashboard & Provas":
     except Exception:
         dias_prova = 0
 
+    est = study_analytics.calcular_estatisticas_progresso(dados)
+    mc = est["medcurso"]
+    md = est["med"]
     simulados = dados.get("simulados", [])
-    media_simulados = (
-        round(sum(s["acertos"] / max(1, s["total"]) * 100 for s in simulados) / len(simulados), 1)
-        if simulados
-        else 0.0
-    )
 
-    c1, c2, c3, c4 = st.columns(4)
+    # 5 KPIs Executivos
+    c1, c2, c3, c4, c5 = st.columns(5)
     with c1:
         st.markdown(
             f'<div class="kpi-card"><div class="kpi-label">Contagem Regressiva</div><div class="kpi-value">{max(0, dias_prova)}d</div><div class="kpi-sub">{cfg.get("prova_alvo", "")}</div></div>',
             unsafe_allow_html=True,
         )
     with c2:
-        pct_v5 = round(stats_acervo["com_v5"] / max(1, stats_acervo["total"]) * 100)
         st.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">Acervo Anki</div><div class="kpi-value">{len(acervo):,}</div><div class="kpi-sub">{pct_v5}% no Padrão V5 • {len(dados.get("resumos_notion", []))} resumos</div></div>',
+            f'<div class="kpi-card"><div class="kpi-label">MEDCURSO 2026</div><div class="kpi-value">{mc["pct_progresso"]}%</div><div class="kpi-sub">{mc["concluidas"]}/{mc["total"]} aulas • {mc["pct_acerto"]}% acerto</div></div>',
             unsafe_allow_html=True,
         )
     with c3:
         st.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">Revisados Hoje</div><div class="kpi-value">{revisados_hoje}/{meta_hoje}</div><div class="kpi-sub">{min(100, int(revisados_hoje/meta_hoje*100))}% da meta</div></div>',
+            f'<div class="kpi-card"><div class="kpi-label">MED 2027 (Novo Ciclo)</div><div class="kpi-value">{md["pct_progresso"]}%</div><div class="kpi-sub">{md["concluidas"]}/{md["total"]} aulas • {len(dados.get("calendario_med", []))} no calendário</div></div>',
             unsafe_allow_html=True,
         )
     with c4:
         st.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">Média Simulados</div><div class="kpi-value">{media_simulados}%</div><div class="kpi-sub">{len(simulados)} realizados</div></div>',
+            f'<div class="kpi-card"><div class="kpi-label">Desempenho Geral</div><div class="kpi-value">{est["pct_acerto_geral"]}%</div><div class="kpi-sub">{est["total_questoes_geral"]:,} questões • {len(simulados)} simulados</div></div>',
+            unsafe_allow_html=True,
+        )
+    with c5:
+        st.markdown(
+            f'<div class="kpi-card"><div class="kpi-label">Revisões Prioritárias</div><div class="kpi-value">{est["urgentes_count"]}</div><div class="kpi-sub">Cards hoje: {revisados_hoje}/{meta_hoje} • {len(dados.get("apostilas", []))} apostilas</div></div>',
             unsafe_allow_html=True,
         )
 
-    st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-    st.progress(min(1.0, revisados_hoje / meta_hoje), text=f"Progresso da Meta Diária: {revisados_hoje} de {meta_hoje} cards")
+    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+    st.progress(min(1.0, revisados_hoje / meta_hoje), text=f"Meta Diária de Flashcards: {revisados_hoje} de {meta_hoje} cards revisados hoje")
 
     st.markdown("---")
-    tab_sim, tab_erros, tab_caso = st.tabs([
-        "📝 Simulados & Evolução",
+    tab_rev, tab_listas, tab_erros, tab_caso = st.tabs([
+        "🎯 Revisões Estratégicas & Estatísticas",
+        "📋 Listas de Questões & Simulados",
         "❌ Caderno de Erros → Card V5",
         "🩺 Casos Clínicos do Baralho (IA)",
     ])
 
-    with tab_sim:
-        col_form, col_chart = st.columns([1, 1.5], gap="large")
-        with col_form:
+    # ---- TAB 1: REVISÕES ESTRATÉGICAS & RADAR DE DESEMPENHO ----
+    with tab_rev:
+        col_stat, col_fila = st.columns([1.15, 1.35], gap="large")
+
+        with col_stat:
             with st.container(border=True):
-                st.subheader("Registrar Simulado / Prova")
-                inst = st.text_input("Instituição / Simulado", placeholder="Ex: USP-SP 2025 / Simulado 04")
-                area_sim = st.selectbox("Área Principal", ["Geral (Todas)"] + GRANDES_AREAS)
+                st.subheader("📊 Desempenho por Grande Área")
+                df_areas = pd.DataFrame(est["resumo_areas"])
+                if df_areas["Tem Questões"].any():
+                    st.bar_chart(df_areas.set_index("Área")["% Acerto"], height=230)
+                else:
+                    st.info(
+                        "Registre seus acertos do **MEDCURSO 2026** (em *📈 Progresso MEDCURSO & MED*) ou suas **Listas de Questões** na aba ao lado para gerar o gráfico de desempenho real por Grande Área!"
+                    )
+                st.dataframe(
+                    df_areas[["Área", "Aulas Concluídas", "Questões", "% Acerto", "Dificuldade Média", "Erros no Caderno"]],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+        with col_fila:
+            with st.container(border=True):
+                st.subheader("🔥 Fila Inteligente de Revisão Espaçada")
+                st.caption(
+                    "Priorização automática combinando **menor % de acerto + maior dificuldade + erros no caderno + dias desde a última revisão** (intervalos de 7d / 14d / 21d / 35d)."
+                )
+                revs = est["revisoes"]
+                if not revs:
+                    st.info(
+                        "Nenhuma aula ou lista registrada ainda. Vá em **📈 Progresso MEDCURSO & MED** para carregar o cronograma oficial (1 clique!) e registrar suas dificuldades e acertos."
+                    )
+                else:
+                    filtro_faixa = st.radio(
+                        "Filtrar prioridade",
+                        ["Todas", "🔴 Prioritária", "🟡 Reforço", "🟢 Em dia"],
+                        horizontal=True,
+                        label_visibility="collapsed",
+                    )
+                    revs_filt = [r for r in revs if filtro_faixa == "Todas" or r["faixa"] == filtro_faixa]
+                    st.caption(f"Mostrando top {min(10, len(revs_filt))} de {len(revs_filt)} temas")
+                    for i_rv, rv in enumerate(revs_filt[:10]):
+                        with st.container(border=True):
+                            rc_txt, rc_act = st.columns([2.4, 1.2])
+                            pct_lbl = f"{rv['pct_acerto']}% ({rv['acertos']}/{rv['questoes']})" if rv["pct_acerto"] is not None else "Sem questões"
+                            atraso_lbl = f"atrasada {rv['atraso_dias']}d" if rv["atraso_dias"] > 0 else f"próxima: {rv['proxima_revisao']}"
+                            rc_txt.markdown(f"**{rv['faixa']} • {rv['tema']}**")
+                            rc_txt.caption(
+                                f"{rv['area']} ({rv['ciclo']}) • Acerto: **{pct_lbl}** • Dif.: {'★' * rv['dificuldade']} • {atraso_lbl}"
+                            )
+                            if rv["idx_progresso"] is not None:
+                                if rc_act.button("✅ Revisado Hoje", key=f"rev_ok_{rv['id']}_{i_rv}", type="primary", use_container_width=True):
+                                    dados["progresso_aulas"][rv["idx_progresso"]]["ultima_revisao"] = hoje_str
+                                    salvar_dados(dados)
+                                    st.success(f"Revisão de '{rv['tema']}' registrada! Próxima data recalculada.")
+                                    st.rerun()
+                            if rc_act.button("⚡ Cards V5", key=f"rev_v5_{rv['id']}_{i_rv}", use_container_width=True):
+                                if not api_key:
+                                    st.error("Configure a Gemini API na barra lateral.")
+                                else:
+                                    try:
+                                        with st.spinner(f"Gerando 3 cards V5 focados em '{rv['tema']}'..."):
+                                            st.session_state.rev_cards_v5 = ai_engine.gerar_flashcards_ia(
+                                                api_key=api_key,
+                                                conteudo=f"Revisão estratégica de ponto fraco em {rv['area']}: {rv['tema']} (acerto atual: {pct_lbl}, dificuldade {rv['dificuldade']}/5). Foque nas pegadinhas clássicas e condutas que mais derrubam candidatos.",
+                                                area=rv["area"],
+                                                subtema=rv["tema"],
+                                                quantidade=3,
+                                                cards_existentes=buscar_relacionados(rv["tema"], limite=8),
+                                                modelo=modelo_ia,
+                                            )
+                                    except Exception as e:
+                                        st.error(f"Erro ao gerar cards: {e}")
+
+        if st.session_state.rev_cards_v5:
+            st.markdown("### ⚡ Cards V5 da Revisão Prioritária")
+            anki_bridge.render_anki_send_widget(
+                st.session_state.rev_cards_v5, widget_id="rev_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+            )
+            anki_bridge.renderizar_preview_anki(st.session_state.rev_cards_v5, modo_escuro=modo_escuro_cards, altura=460)
+
+    # ---- TAB 2: LISTAS DE QUESTÕES & SIMULADOS ----
+    with tab_listas:
+        col_lform, col_sform = st.columns(2, gap="large")
+        with col_lform:
+            with st.container(border=True):
+                st.subheader("📝 Registrar Lista de Questões")
+                st.caption("Envie listas retrospectivas do MEDCURSO ou atuais do MED — alimenta automaticamente o Radar de Revisões!")
+                lc1, lc2 = st.columns(2)
+                ciclo_lst = lc1.selectbox("Ciclo", ["MEDCURSO 2026", "MED 2027", "Avulso / Revisão"], key="lst_ciclo")
+                area_lst = lc2.selectbox("Grande Área", GRANDES_AREAS, key="lst_area")
+                tema_lst = st.text_input("Tema / Lista", placeholder="Ex: Síndromes Coronarianas (Lista 30q)", key="lst_tema")
+                lc3, lc4, lc5, lc6 = st.columns(4)
+                dt_lst = lc3.date_input("Data", value=date.today(), key="lst_dt")
+                tot_lst = lc4.number_input("Questões", min_value=1, max_value=300, value=20, key="lst_tot")
+                ac_lst = lc5.number_input("Acertos", min_value=0, max_value=300, value=14, key="lst_ac")
+                dif_lst = lc6.slider("Dif. (1–5)", 1, 5, 3, key="lst_dif")
+                err_lst = st.text_input("Principais dificuldades / o que errei (opcional)", placeholder="Ex: Confundi indicação de trombolítico x angioplastia...", key="lst_err")
+                if st.button("💾 Salvar Lista de Questões", type="primary", use_container_width=True):
+                    if tema_lst.strip():
+                        ac_valid = min(int(ac_lst), int(tot_lst))
+                        dados["listas_questoes"].insert(0, {
+                            "data": dt_lst.isoformat(),
+                            "ciclo": ciclo_lst,
+                            "area": area_lst,
+                            "tema": tema_lst.strip(),
+                            "total": int(tot_lst),
+                            "acertos": ac_valid,
+                            "pct": round(ac_valid / int(tot_lst) * 100, 1),
+                            "dificuldade": int(dif_lst),
+                            "pontos_erro": err_lst.strip(),
+                        })
+                        salvar_dados(dados)
+                        st.success("Lista salva e contabilizada nas estatísticas!")
+                        st.rerun()
+
+        with col_sform:
+            with st.container(border=True):
+                st.subheader("🎯 Registrar Simulado / Prova na Íntegra")
+                inst = st.text_input("Instituição / Simulado", placeholder="Ex: USP-SP 2026 / Simulado Medgrupo 04")
+                sc1, sc2 = st.columns(2)
+                area_sim = sc1.selectbox("Área Principal", ["Geral (Todas)"] + GRANDES_AREAS)
+                dt_sim = sc2.date_input("Data da Prova", value=date.today(), key="sim_dt")
                 col_a, col_t = st.columns(2)
                 acertos = col_a.number_input("Acertos", min_value=0, max_value=200, value=70)
                 total = col_t.number_input("Total de Questões", min_value=1, max_value=200, value=100)
-                if st.button("Salvar Simulado", type="primary", use_container_width=True):
+                if st.button("💾 Salvar Simulado", type="primary", use_container_width=True):
                     if inst.strip():
+                        ac_s = min(int(acertos), int(total))
                         dados["simulados"].append({
-                            "data": hoje_str,
+                            "data": dt_sim.isoformat(),
                             "instituicao": inst.strip(),
                             "area": area_sim,
-                            "acertos": int(acertos),
+                            "acertos": ac_s,
                             "total": int(total),
-                            "pct": round(acertos / total * 100, 1),
+                            "pct": round(ac_s / int(total) * 100, 1),
                         })
                         salvar_dados(dados)
                         st.success("Simulado salvo!")
                         st.rerun()
-        with col_chart:
+
+        st.markdown("---")
+        ch_l, ch_s = st.columns(2, gap="large")
+        with ch_l:
             with st.container(border=True):
-                st.subheader("Evolução nos Simulados (%)")
+                st.subheader(f"📚 Histórico de Listas ({len(dados['listas_questoes'])})")
+                if dados["listas_questoes"]:
+                    df_l = pd.DataFrame(dados["listas_questoes"])
+                    st.dataframe(
+                        df_l[["data", "ciclo", "area", "tema", "acertos", "total", "pct", "dificuldade"]],
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                else:
+                    st.info("Nenhuma lista registrada ainda.")
+        with ch_s:
+            with st.container(border=True):
+                st.subheader(f"📈 Evolução nos Simulados ({len(simulados)})")
                 if simulados:
                     df_sim = pd.DataFrame(simulados)
-                    st.line_chart(df_sim.set_index("instituicao")["pct"], height=250)
+                    st.line_chart(df_sim.set_index("instituicao")["pct"], height=220)
                     st.dataframe(df_sim[["data", "instituicao", "area", "acertos", "total", "pct"]], use_container_width=True, hide_index=True)
                 else:
-                    st.info("Nenhum simulado registrado ainda. Adicione o primeiro ao lado!")
+                    st.info("Nenhum simulado registrado ainda.")
 
+    # ---- TAB 3: CADERNO DE ERROS ----
     with tab_erros:
         with st.container(border=True):
             st.subheader("Registrar Erro de Questão")
@@ -474,7 +659,7 @@ if pagina == "📊 Dashboard & Provas":
                             st.error("Configure a Gemini API na barra lateral.")
                         else:
                             try:
-                                with st.spinner("Montando card V5 estratégico com Visão do Tema Maior..."):
+                                with st.spinner("Montando card V5 estratégico com Visão Macro..."):
                                     novos_err = ai_engine.gerar_flashcards_ia(
                                         api_key=api_key,
                                         conteudo=f"Erro em questão de {err['area']} sobre {err['tema']}: {err['motivo']}",
@@ -493,6 +678,7 @@ if pagina == "📊 Dashboard & Provas":
                             except Exception as e:
                                 st.error(f"Erro ao gerar card: {e}")
 
+    # ---- TAB 4: CASOS CLÍNICOS DO BARALHO ----
     with tab_caso:
         st.subheader("🩺 Simulador de Casos Clínicos do SEU Baralho")
         st.caption("Transforma seus flashcards reais em vinhetas clínicas inéditas (A–E) estilo Residência Médica.")
@@ -569,7 +755,663 @@ if pagina == "📊 Dashboard & Provas":
 
 
 # ========================
-# PÁGINA 2: CENTRAL ANKI (TUDO DE ANKI & FLASHCARDS UNIFICADO!)
+# PÁGINA 2: PROGRESSO MEDCURSO 2026 & MED 2027 + CALENDÁRIO
+# ========================
+elif pagina == "📈 Progresso MEDCURSO & MED":
+    st.title("📈 Calendário MED, Progresso & Semana a Semana")
+    st.caption("Planeje sua rotina no **Calendário MED**, acompanhe o **MED 2027 semana a semana** e mantenha seu histórico retrospectivo do **MEDCURSO 2026**.")
+
+    study_analytics.garantir_campos_semanais(dados["progresso_aulas"])
+    est_p = study_analytics.calcular_estatisticas_progresso(dados)
+
+    def _render_aba_ciclo(nome_ciclo: str, key_pref: str, descricao: str):
+        itens_ciclo = [p for p in dados["progresso_aulas"] if p.get("ciclo") == nome_ciclo]
+        res_c = est_p["medcurso"] if "MEDCURSO" in nome_ciclo else est_p["med"]
+
+        # Calcula semanas totais e semanas fechadas
+        semanas_map: dict[int, list[dict]] = {}
+        for it in itens_ciclo:
+            s_num = int(it.get("semana") or 1)
+            semanas_map.setdefault(s_num, []).append(it)
+        semanas_ord = sorted(semanas_map.keys())
+        tot_sems = len(semanas_ord)
+        sems_conc = sum(1 for s in semanas_ord if all(a.get("status") == "Concluída" for a in semanas_map[s]))
+
+        st.markdown(f"#### {descricao}")
+
+        # 1. Faixa minimalista horizontal (substitui st.metric empilhado!)
+        st.markdown(
+            study_analytics.renderizar_resumo_ciclo_minimalista_html(
+                res_c,
+                total_semanas=tot_sems,
+                semanas_concluidas=sems_conc,
+                modo_escuro=site_escuro,
+                cor_accent=cor_accent,
+            ),
+            unsafe_allow_html=True,
+        )
+
+        # 2. Ações rápidas de cronograma
+        ac_a, ac_b = st.columns([1.4, 1.6])
+        if ac_a.button(
+            f"📥 Carregar Cronograma Oficial Base ({nome_ciclo})",
+            key=f"tpl_{key_pref}",
+            type="primary" if not itens_ciclo else "secondary",
+            use_container_width=True,
+        ):
+            existentes_temas = {p["tema"].lower() for p in itens_ciclo}
+            novos_tpl = [x for x in study_analytics.gerar_itens_template_ciclo(nome_ciclo) if x["tema"].lower() not in existentes_temas]
+            dados["progresso_aulas"].extend(novos_tpl)
+            salvar_dados(dados)
+            st.success(f"{len(novos_tpl)} aulas organizadas por semana carregadas para {nome_ciclo}!")
+            st.rerun()
+
+        if "MED 2027" in nome_ciclo and itens_ciclo:
+            if ac_b.button("📅 Enviar Aulas com Data para o Calendário MED", key=f"push_cal_{key_pref}", use_container_width=True):
+                exist_cal = {(e.get("data"), e.get("titulo")) for e in dados["calendario_med"]}
+                add_c = 0
+                for it in itens_ciclo:
+                    dt_it = (it.get("data_estudo") or "").strip()[:10]
+                    if dt_it and (dt_it, it["tema"]) not in exist_cal:
+                        dados["calendario_med"].append({
+                            "data": dt_it,
+                            "tipo": "Aula MED",
+                            "area": it.get("area", "Clínica Médica"),
+                            "titulo": it["tema"],
+                            "concluido": it.get("status") == "Concluída",
+                        })
+                        add_c += 1
+                if add_c:
+                    salvar_dados(dados)
+                    st.success(f"📅 {add_c} aula(s) agendadas no Calendário MED!")
+                else:
+                    st.info("Preencha a coluna `Data` (ex: 2027-02-10) nas aulas abaixo para sincronizá-las no calendário.")
+
+        # 3. Caixinha de Semanas & Aulas + Painel Prático Semana a Semana (Checklist + Meta + Plano Tático IA!)
+        semana_filtro_num: int | None = None
+        if itens_ciclo and semanas_ord:
+            # Sugere automaticamente a primeira semana não concluída como ativa
+            sem_padrao = next(
+                (s for s in semanas_ord if not all(a.get("status") == "Concluída" for a in semanas_map[s])),
+                semanas_ord[0],
+            )
+            sw_c1, sw_c2, sw_c3 = st.columns([1.4, 1.1, 1.3])
+            opcoes_sem = ["Todas as semanas"] + [f"Semana {s:02d}" for s in semanas_ord]
+            idx_sem_def = opcoes_sem.index(f"Semana {sem_padrao:02d}") if "MED 2027" in nome_ciclo else 0
+            sem_sel_lbl = sw_c1.selectbox("🗓️ Focar na Semana", opcoes_sem, index=idx_sem_def, key=f"sem_sel_{key_pref}")
+            meta_q_sem = sw_c2.number_input("🎯 Meta semanal (questões)", min_value=10, max_value=500, value=100, step=10, key=f"meta_qs_{key_pref}")
+            semana_ativa_num = int(sem_sel_lbl.split()[-1]) if sem_sel_lbl.startswith("Semana") else sem_padrao
+            semana_filtro_num = int(sem_sel_lbl.split()[-1]) if sem_sel_lbl.startswith("Semana") else None
+
+            if sw_c3.button(f"🤖 Plano Tático da Sem {semana_ativa_num:02d}", key=f"plano_ia_{key_pref}", use_container_width=True):
+                if not api_key:
+                    st.error("Configure a Gemini API na barra lateral.")
+                else:
+                    try:
+                        fracos_sem = [r["tema"] for r in est_p["revisoes"][:10] if r["faixa"].startswith("🔴")]
+                        with st.spinner(f"Montando roteiro Seg–Dom da Semana {semana_ativa_num:02d} com `{modelo_ia}`..."):
+                            st.session_state[f"plano_sem_{key_pref}"] = study_analytics.gerar_plano_tatico_semana_ia(
+                                api_key=api_key,
+                                ciclo=nome_ciclo,
+                                semana_num=semana_ativa_num,
+                                aulas_semana=semanas_map.get(semana_ativa_num, []),
+                                temas_fracos=fracos_sem,
+                                meta_questoes_semana=int(meta_q_sem),
+                                banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                modelo=modelo_ia,
+                            )
+                    except Exception as e:
+                        st.error(f"Erro ao gerar plano tático: {e}")
+
+            # Caixinha visual de todas as semanas e suas aulas
+            st.markdown(
+                study_analytics.renderizar_mapa_semanas_html(
+                    itens_ciclo,
+                    semana_ativa=semana_ativa_num,
+                    modo_escuro=site_escuro,
+                    cor_accent=cor_accent,
+                ),
+                unsafe_allow_html=True,
+            )
+
+            # Checklist Prático de Residência da Semana Ativa (Aula • Resumo • Questões • Rev D+7)
+            aulas_sem_ativa = semanas_map.get(semana_ativa_num, [])
+            if aulas_sem_ativa:
+                q_feitas_sem = sum(int(a.get("questoes") or 0) for a in aulas_sem_ativa)
+                ac_feitas_sem = sum(int(a.get("acertos") or 0) for a in aulas_sem_ativa)
+                pct_sem_ac = f"{round(ac_feitas_sem / q_feitas_sem * 100, 1)}%" if q_feitas_sem > 0 else "—"
+                with st.container(border=True):
+                    st.markdown(f"##### ✅ Checklist Prático — Semana {semana_ativa_num:02d} ({len(aulas_sem_ativa)} aula(s) • Acerto: **{pct_sem_ac}**)")
+                    st.progress(
+                        min(1.0, q_feitas_sem / max(1, int(meta_q_sem))),
+                        text=f"Meta da Semana {semana_ativa_num:02d}: {q_feitas_sem} de {int(meta_q_sem)} questões feitas",
+                    )
+                    mudou_chk = False
+                    for a_obj in aulas_sem_ativa:
+                        aid = a_obj.get("id", "")
+                        cc_tit, cc_1, cc_2, cc_3, cc_4 = st.columns([2.2, 0.7, 0.75, 0.8, 0.8])
+                        cc_tit.markdown(f"**{a_obj.get('tema', '')}**  \n`{a_obj.get('area', '')}`")
+                        v_aula = cc_1.checkbox("🎬 Aula", value=bool(a_obj.get("aula_ok")), key=f"ck_a_{key_pref}_{aid}")
+                        v_res = cc_2.checkbox("📓 Resumo", value=bool(a_obj.get("resumo_ok")), key=f"ck_r_{key_pref}_{aid}")
+                        v_qst = cc_3.checkbox("📝 Questões", value=bool(a_obj.get("questoes_ok")), key=f"ck_q_{key_pref}_{aid}")
+                        v_d7 = cc_4.checkbox("🔁 Rev D+7", value=bool(a_obj.get("revisao_d7_ok")), key=f"ck_d7_{key_pref}_{aid}")
+                        if (
+                            v_aula != bool(a_obj.get("aula_ok"))
+                            or v_res != bool(a_obj.get("resumo_ok"))
+                            or v_qst != bool(a_obj.get("questoes_ok"))
+                            or v_d7 != bool(a_obj.get("revisao_d7_ok"))
+                        ):
+                            a_obj["aula_ok"] = v_aula
+                            a_obj["resumo_ok"] = v_res
+                            a_obj["questoes_ok"] = v_qst
+                            a_obj["revisao_d7_ok"] = v_d7
+                            if v_aula and v_qst:
+                                a_obj["status"] = "Concluída"
+                                if not a_obj.get("ultima_revisao"):
+                                    a_obj["ultima_revisao"] = date.today().isoformat()
+                            elif v_aula or v_res or v_qst:
+                                a_obj["status"] = "Em andamento"
+                            mudou_chk = True
+                    if mudou_chk:
+                        salvar_dados(dados)
+                        st.rerun()
+
+            if st.session_state.get(f"plano_sem_{key_pref}"):
+                with st.container(border=True):
+                    pl_h1, pl_h2 = st.columns([3.5, 0.5])
+                    pl_h1.markdown(f"#### 🤖 Plano Tático — Semana {semana_ativa_num:02d}")
+                    if pl_h2.button("✖️", key=f"clr_pl_{key_pref}"):
+                        st.session_state[f"plano_sem_{key_pref}"] = ""
+                        st.rerun()
+                    st.markdown(st.session_state[f"plano_sem_{key_pref}"])
+
+        # 4. Importador Retrospectivo / Oficial (Texto, CSV ou Print/PDF com IA!)
+        with st.expander(f"📤 Importar seu Cronograma / Histórico ({nome_ciclo}) via CSV, Texto ou Print/PDF com IA"):
+            ic1, ic2 = st.columns(2)
+            with ic1:
+                st.markdown("**Opção 1: Colar texto ou CSV**")
+                st.caption("Formato livre (1 tema por linha) OU `Área | Tema | Data (AAAA-MM-DD) | Questões | Acertos | Dificuldade (1-5)`")
+                txt_cron = st.text_area("Cole aqui seu cronograma ou histórico:", height=120, key=f"txt_cr_{key_pref}")
+                up_csv = st.file_uploader("Ou suba um .csv / .txt", type=["csv", "txt"], key=f"csv_cr_{key_pref}")
+                if st.button("📥 Importar Linhas", key=f"btn_imp_{key_pref}", use_container_width=True):
+                    conteudo_imp = up_csv.read().decode("utf-8", errors="ignore") if up_csv else txt_cron
+                    novos_imp = study_analytics.parsear_cronograma_texto_ou_csv(conteudo_imp, nome_ciclo)
+                    if novos_imp:
+                        study_analytics.garantir_campos_semanais(novos_imp)
+                        dados["progresso_aulas"].extend(novos_imp)
+                        salvar_dados(dados)
+                        st.success(f"✅ {len(novos_imp)} aula(s) importadas para {nome_ciclo}!")
+                        st.rerun()
+                    else:
+                        st.warning("Nenhuma linha válida encontrada.")
+            with ic2:
+                st.markdown("**Opção 2: Extrair Cronograma de Print ou PDF com IA**")
+                up_ia_cr = st.file_uploader("Suba print ou PDF do cronograma oficial", type=["pdf", "png", "jpg", "jpeg", "webp"], accept_multiple_files=True, key=f"ia_cr_{key_pref}")
+                if st.button("🤖 Ler Cronograma com IA", key=f"btn_ia_cr_{key_pref}", type="primary", use_container_width=True):
+                    if not api_key:
+                        st.error("Configure a Gemini API na barra lateral.")
+                    elif not up_ia_cr:
+                        st.warning("Anexe ao menos um PDF ou imagem do cronograma.")
+                    else:
+                        try:
+                            anex_cr = [(f.name, f.read()) for f in up_ia_cr]
+                            with st.spinner("Extraindo aulas e datas do cronograma com Gemini..."):
+                                ext_ia = study_analytics.extrair_cronograma_ia(api_key, nome_ciclo, anexos=anex_cr, modelo=modelo_ia)
+                            if ext_ia:
+                                study_analytics.garantir_campos_semanais(ext_ia)
+                                dados["progresso_aulas"].extend(ext_ia)
+                                salvar_dados(dados)
+                                st.success(f"✅ {len(ext_ia)} aulas extraídas e salvas em {nome_ciclo}!")
+                                st.rerun()
+                            else:
+                                st.warning("Não foi possível extrair aulas deste arquivo.")
+                        except Exception as e:
+                            st.error(f"Erro na extração IA: {e}")
+
+        # 5. Adicionar 1 aula manualmente
+        with st.expander(f"➕ Adicionar 1 Aula Manualmente em {nome_ciclo}"):
+            m0, m1, m2, m3 = st.columns([0.65, 1.2, 1.8, 0.95])
+            m_sem = m0.number_input("Sem.", min_value=1, max_value=52, value=max(1, len(semanas_ord)), key=f"msem_{key_pref}")
+            m_area = m1.selectbox("Grande Área", study_analytics.GRANDES_AREAS_OFICIAIS, key=f"ma_{key_pref}")
+            m_tema = m2.text_input("Nome da Aula / Tema", placeholder="Ex: CAR 3 - Síndromes Coronarianas", key=f"mt_{key_pref}")
+            m_status = m3.selectbox("Status", ["Concluída", "Em andamento", "Pendente"], index=0 if "MEDCURSO" in nome_ciclo else 2, key=f"ms_{key_pref}")
+            m4, m5, m6, m7 = st.columns(4)
+            m_dt = m4.date_input("Data", value=date.today(), key=f"md_{key_pref}")
+            m_q = m5.number_input("Questões", min_value=0, max_value=500, value=0, key=f"mq_{key_pref}")
+            m_ac = m6.number_input("Acertos", min_value=0, max_value=500, value=0, key=f"mac_{key_pref}")
+            m_dif = m7.slider("Dificuldade (1–5)", 1, 5, 3, key=f"mdif_{key_pref}")
+            m_obs = st.text_input("Observações / pontos que errei (opcional)", key=f"mobs_{key_pref}")
+            if st.button("➕ Adicionar Aula", key=f"btn_add_{key_pref}", type="primary"):
+                if m_tema.strip():
+                    ac_ok = min(int(m_ac), int(m_q)) if int(m_q) > 0 else 0
+                    dados["progresso_aulas"].append({
+                        "id": f"man_{key_pref}_{len(dados['progresso_aulas']) + 1}_{abs(hash(m_tema)) % 9999}",
+                        "ciclo": nome_ciclo,
+                        "semana": int(m_sem),
+                        "area": m_area,
+                        "tema": m_tema.strip(),
+                        "status": m_status,
+                        "data_estudo": m_dt.isoformat(),
+                        "questoes": int(m_q),
+                        "acertos": ac_ok,
+                        "dificuldade": int(m_dif),
+                        "ultima_revisao": m_dt.isoformat() if m_status == "Concluída" else "",
+                        "observacoes": m_obs.strip(),
+                        "aula_ok": m_status == "Concluída",
+                        "resumo_ok": False,
+                        "questoes_ok": int(m_q) > 0,
+                        "revisao_d7_ok": False,
+                    })
+                    salvar_dados(dados)
+                    st.success("Aula adicionada!")
+                    st.rerun()
+
+        # 6. Tabela Editável em Lote (com coluna Sem.!)
+        if itens_ciclo:
+            st.markdown("---")
+            f_c1, f_c2 = st.columns([1.2, 1.8])
+            filtro_ar_c = f_c1.selectbox("Filtrar por Área", ["Todas"] + study_analytics.GRANDES_AREAS_OFICIAIS, key=f"far_{key_pref}")
+            filtro_st_c = f_c2.radio("Status", ["Todos", "Concluída", "Em andamento", "Pendente"], horizontal=True, key=f"fst_{key_pref}")
+
+            visiveis = [
+                p for p in itens_ciclo
+                if (semana_filtro_num is None or int(p.get("semana") or 1) == semana_filtro_num)
+                and (filtro_ar_c == "Todas" or p.get("area") == filtro_ar_c)
+                and (filtro_st_c == "Todos" or p.get("status") == filtro_st_c)
+            ]
+
+            if visiveis:
+                st.caption("✏️ Edite em lote (Semana, Status, Data AAAA-MM-DD, Questões, Acertos, Dificuldade 1–5 e Observações) e clique em **Salvar Alterações**!")
+                df_ed = pd.DataFrame([
+                    {
+                        "_id": p.get("id", ""),
+                        "Sem.": int(p.get("semana") or 1),
+                        "Área": p.get("area", "Clínica Médica"),
+                        "Tema / Aula": p.get("tema", ""),
+                        "Status": p.get("status", "Pendente"),
+                        "Data": p.get("data_estudo", ""),
+                        "Questões": int(p.get("questoes") or 0),
+                        "Acertos": int(p.get("acertos") or 0),
+                        "%": round(int(p.get("acertos") or 0) / int(p.get("questoes") or 1) * 100, 1) if int(p.get("questoes") or 0) > 0 else 0.0,
+                        "Dif. (1-5)": int(p.get("dificuldade") or 3),
+                        "Observações": p.get("observacoes", ""),
+                    }
+                    for p in visiveis
+                ])
+                edited_prog = st.data_editor(
+                    df_ed.drop(columns=["_id"]),
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Sem.": st.column_config.NumberColumn("Sem.", min_value=1, max_value=52, step=1),
+                        "Área": st.column_config.SelectboxColumn("Área", options=study_analytics.GRANDES_AREAS_OFICIAIS),
+                        "Status": st.column_config.SelectboxColumn("Status", options=["Concluída", "Em andamento", "Pendente"]),
+                        "Questões": st.column_config.NumberColumn("Questões", min_value=0, max_value=500, step=1),
+                        "Acertos": st.column_config.NumberColumn("Acertos", min_value=0, max_value=500, step=1),
+                        "%": st.column_config.NumberColumn("%", disabled=True, format="%.1f%%"),
+                        "Dif. (1-5)": st.column_config.NumberColumn("Dif. (1-5)", min_value=1, max_value=5, step=1),
+                    },
+                    key=f"ed_prog_{key_pref}",
+                )
+                if st.button(f"💾 Salvar Alterações de {nome_ciclo}", key=f"save_ed_{key_pref}", type="primary", use_container_width=True):
+                    id_map = {p.get("id"): p for p in dados["progresso_aulas"]}
+                    for row_i, row_id in enumerate(df_ed["_id"].tolist()):
+                        target = id_map.get(row_id)
+                        if target is not None:
+                            q_n = int(edited_prog.iloc[row_i]["Questões"] or 0)
+                            ac_n = min(q_n, int(edited_prog.iloc[row_i]["Acertos"] or 0)) if q_n > 0 else 0
+                            target["semana"] = max(1, int(edited_prog.iloc[row_i]["Sem."] or 1))
+                            target["area"] = str(edited_prog.iloc[row_i]["Área"])
+                            target["tema"] = str(edited_prog.iloc[row_i]["Tema / Aula"])
+                            target["status"] = str(edited_prog.iloc[row_i]["Status"])
+                            target["data_estudo"] = str(edited_prog.iloc[row_i]["Data"] or "").strip()[:10]
+                            target["questoes"] = q_n
+                            target["acertos"] = ac_n
+                            target["dificuldade"] = max(1, min(5, int(edited_prog.iloc[row_i]["Dif. (1-5)"] or 3)))
+                            target["observacoes"] = str(edited_prog.iloc[row_i]["Observações"] or "")
+                            if target["status"] == "Concluída" and not target.get("ultima_revisao"):
+                                target["ultima_revisao"] = target["data_estudo"] or date.today().isoformat()
+                    salvar_dados(dados)
+                    st.success(f"✅ Progresso de {nome_ciclo} salvo na nuvem e Radar de Revisões atualizado!")
+                    st.rerun()
+        else:
+            st.info(f"Ainda não há aulas em **{nome_ciclo}**. Clique no botão principal acima para carregar o cronograma oficial base em 1 clique ou importe o seu!")
+
+    # ORDEM EXATA: 1º Calendário | 2º MED 2027 | 3º MEDCURSO 2026 (Retrospectivo)
+    tab_cal, tab_med, tab_mc = st.tabs([
+        "📅 Calendário MED & Revisões",
+        "📗 MED 2027 (Semana a Semana)",
+        "📘 MEDCURSO 2026 (Retrospectivo)",
+    ])
+
+    with tab_cal:
+        # Barra de controle do calendário limpa e bem diagramada (2 faixas alinhadas!)
+        with st.container(border=True):
+            cal_r1_l, cal_r1_c, cal_r1_r = st.columns([1, 2.2, 1])
+            if cal_r1_l.button("◀ Mês Anterior", use_container_width=True, key="cal_prev_btn"):
+                if st.session_state.cal_mes == 1:
+                    st.session_state.cal_mes = 12
+                    st.session_state.cal_ano -= 1
+                else:
+                    st.session_state.cal_mes -= 1
+                st.rerun()
+            cal_r1_c.markdown(
+                f"<div style='text-align:center;font-weight:800;font-size:1.15rem;padding-top:5px;'>📅 {study_analytics.MESES_PT[st.session_state.cal_mes]} de {st.session_state.cal_ano}</div>",
+                unsafe_allow_html=True,
+            )
+            if cal_r1_r.button("Próximo Mês ▶", use_container_width=True, key="cal_next_btn"):
+                if st.session_state.cal_mes == 12:
+                    st.session_state.cal_mes = 1
+                    st.session_state.cal_ano += 1
+                else:
+                    st.session_state.cal_mes += 1
+                st.rerun()
+
+            cal_r2_1, cal_r2_2, cal_r2_3, cal_r2_4 = st.columns([1.15, 0.85, 1.15, 1.15])
+            mes_escolhido = cal_r2_1.selectbox(
+                "Mês",
+                list(range(1, 13)),
+                index=st.session_state.cal_mes - 1,
+                format_func=lambda m: study_analytics.MESES_PT[m],
+                label_visibility="collapsed",
+                key="cal_mes_jump",
+            )
+            anos_opts = [2026, 2027, 2028]
+            ano_idx = anos_opts.index(st.session_state.cal_ano) if st.session_state.cal_ano in anos_opts else 1
+            ano_escolhido = cal_r2_2.selectbox(
+                "Ano",
+                anos_opts,
+                index=ano_idx,
+                label_visibility="collapsed",
+                key="cal_ano_jump",
+            )
+            if mes_escolhido != st.session_state.cal_mes or ano_escolhido != st.session_state.cal_ano:
+                st.session_state.cal_mes = mes_escolhido
+                st.session_state.cal_ano = ano_escolhido
+                st.rerun()
+
+            if cal_r2_3.button("🚀 Início MED (Jan/27)", use_container_width=True, key="cal_jan27"):
+                st.session_state.cal_ano = 2027
+                st.session_state.cal_mes = 1
+                st.rerun()
+            mostrar_rev_auto = cal_r2_4.toggle("🔁 Revisões Auto", value=True, key="cal_rev_auto_tog")
+
+        cal_html = study_analytics.renderizar_calendario_mensal_html(
+            ano=st.session_state.cal_ano,
+            mes=st.session_state.cal_mes,
+            eventos=dados.get("calendario_med", []),
+            revisoes_auto=est_p["revisoes"] if mostrar_rev_auto else [],
+            modo_escuro=site_escuro,
+            cor_accent=cor_accent,
+        )
+        st.markdown(cal_html, unsafe_allow_html=True)
+
+        st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
+        cc_add, cc_list = st.columns([1.05, 1.45], gap="large")
+        with cc_add:
+            with st.container(border=True):
+                st.subheader("➕ Agendar no Calendário")
+                ev_dt = st.date_input("Data", value=date(st.session_state.cal_ano, st.session_state.cal_mes, 1), key="cal_ev_dt")
+                ev_tipo = st.selectbox("Tipo", ["Aula MED", "Revisão", "Simulado", "Meta / Prova"], key="cal_ev_tipo")
+                ev_area = st.selectbox("Grande Área", study_analytics.GRANDES_AREAS_OFICIAIS + ["Geral"], key="cal_ev_area")
+                ev_tit = st.text_input("Título / Aula", placeholder="Ex: MED CM 1 - Cardiologia / Simulado 01", key="cal_ev_tit")
+                if st.button("📅 Adicionar ao Calendário", type="primary", use_container_width=True):
+                    if ev_tit.strip():
+                        dados["calendario_med"].append({
+                            "data": ev_dt.isoformat(),
+                            "tipo": ev_tipo,
+                            "area": ev_area,
+                            "titulo": ev_tit.strip(),
+                            "concluido": False,
+                        })
+                        dados["calendario_med"].sort(key=lambda x: x.get("data", ""))
+                        salvar_dados(dados)
+                        st.success("Evento agendado!")
+                        st.rerun()
+
+        with cc_list:
+            with st.container(border=True):
+                prefixo_mes = f"{st.session_state.cal_ano:04d}-{st.session_state.cal_mes:02d}"
+                evs_mes = [(i, e) for i, e in enumerate(dados.get("calendario_med", [])) if str(e.get("data", "")).startswith(prefixo_mes)]
+                st.subheader(f"📋 Agenda de {study_analytics.MESES_PT[st.session_state.cal_mes]}/{st.session_state.cal_ano} ({len(evs_mes)})")
+                if not evs_mes:
+                    st.info("Nenhum evento agendado manualmente neste mês ainda. Adicione ao lado ou envie suas aulas com data da aba **📗 MED 2027**!")
+                else:
+                    for idx_real, ev in evs_mes:
+                        e_c1, e_c2, e_c3 = st.columns([0.45, 2.7, 0.55])
+                        feito_novo = e_c1.checkbox("", value=bool(ev.get("concluido")), key=f"ev_chk_{idx_real}")
+                        if feito_novo != bool(ev.get("concluido")):
+                            dados["calendario_med"][idx_real]["concluido"] = feito_novo
+                            salvar_dados(dados)
+                            st.rerun()
+                        e_c2.markdown(f"**{ev.get('data', '')[8:10]}/{ev.get('data', '')[5:7]}** • `{ev.get('tipo', '')}` — {ev.get('titulo', '')}")
+                        if e_c3.button("🗑️", key=f"ev_del_{idx_real}", help="Remover"):
+                            dados["calendario_med"].pop(idx_real)
+                            salvar_dados(dados)
+                            st.rerun()
+
+    with tab_med:
+        _render_aba_ciclo("MED 2027", "med27", "📗 Ciclo MED 2027 — Acompanhamento Semana a Semana")
+
+    with tab_mc:
+        _render_aba_ciclo("MEDCURSO 2026", "mc26", "📘 Ciclo MEDCURSO 2026 — Histórico Retrospectivo & Pontos Fracos")
+
+
+# ========================
+# PÁGINA 3: BIBLIOTECA DE APOSTILAS & NOTAS SALVAS
+# ========================
+elif pagina == "📚 Apostilas & Notas":
+    st.title("📚 Biblioteca de Apostilas & Notas de Estudo")
+    st.caption("Suba suas apostilas (PDF/TXT/MD), leia e pesquise direto no site, mapeie conteúdos com IA cruzando com seus pontos fracos e guarde suas notas/macetes!")
+
+    tab_ap, tab_notas = st.tabs([
+        f"📖 Biblioteca de Apostilas ({len(dados.get('apostilas', []))})",
+        f"📝 Notas & Macetes Salvos ({len(dados.get('notas_estudo', []))})",
+    ])
+
+    with tab_ap:
+        with st.expander("➕ Enviar Nova Apostila para a Biblioteca (PDF, TXT ou MD)", expanded=not bool(dados.get("apostilas"))):
+            ap_c1, ap_c2, ap_c3 = st.columns([1.8, 1.2, 1])
+            ap_tit = ap_c1.text_input("Nome da Apostila (opcional — usa o nome do arquivo se vazio)", placeholder="Ex: MEDCURSO CAR 3 - Síndromes Coronarianas")
+            ap_area = ap_c2.selectbox("Grande Área", study_analytics.GRANDES_AREAS_OFICIAIS, key="ap_up_area")
+            ap_ciclo = ap_c3.selectbox("Ciclo", ["MEDCURSO 2026", "MED 2027", "Extra / Diretriz"], key="ap_up_ciclo")
+            ap_file = st.file_uploader("Selecione o arquivo da apostila (.pdf, .txt ou .md)", type=["pdf", "txt", "md"], key="ap_file_up")
+            if ap_file and st.button("💾 Salvar & Indexar Apostila", type="primary", use_container_width=True):
+                try:
+                    with st.spinner("Extraindo páginas, sumário e indexando a apostila..."):
+                        reg = study_analytics.salvar_apostila_biblioteca(
+                            ap_file.name, ap_file.read(), area=ap_area, ciclo=ap_ciclo, titulo=ap_tit
+                        )
+                        dados["apostilas"].insert(0, reg)
+                        salvar_dados(dados)
+                        st.success(f"✅ Apostila '{reg['titulo']}' salva ({reg['num_paginas']} páginas indexadas)!")
+                        st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao processar apostila: {e}")
+
+        apostilas = dados.get("apostilas", [])
+        if not apostilas:
+            st.info("Nenhuma apostila salva ainda. Envie seu primeiro PDF acima para ler, pesquisar e mapear os conteúdos automaticamente!")
+        else:
+            fa1, fa2 = st.columns([1.5, 2.5])
+            filtro_ap_area = fa1.selectbox("Filtrar por Área", ["Todas"] + study_analytics.GRANDES_AREAS_OFICIAIS, key="ap_flt_area")
+            ap_filtradas = [a for a in apostilas if filtro_ap_area == "Todas" or a.get("area") == filtro_ap_area]
+            if not ap_filtradas:
+                st.info("Nenhuma apostila nesta área.")
+            else:
+                ap_sel = fa2.selectbox(
+                    "Selecione uma apostila para abrir",
+                    ap_filtradas,
+                    format_func=lambda a: f"📖 [{a.get('ciclo', '')}] {a.get('titulo', '')} ({a.get('num_paginas', 0)} págs • {a.get('area', '')})",
+                )
+                idx_ap_real = next((i for i, a in enumerate(apostilas) if a.get("id") == ap_sel.get("id")), 0)
+                paginas_txt = study_analytics.ler_paginas_apostila_salva(ap_sel)
+
+                with st.container(border=True):
+                    ah1, ah2, ah3 = st.columns([2.2, 1.1, 0.7])
+                    ah1.markdown(f"### 📖 {ap_sel.get('titulo', '')}")
+                    ah1.caption(
+                        f"**{ap_sel.get('area', '')}** • {ap_sel.get('ciclo', '')} • {ap_sel.get('num_paginas', len(paginas_txt))} páginas • {ap_sel.get('tamanho_kb', 0)} KB • Enviada em {ap_sel.get('data_upload', '')}"
+                    )
+                    if ah2.button("🗺️ Mapear Conteúdos com IA", type="primary", use_container_width=True):
+                        if not api_key:
+                            st.error("Configure a Gemini API na barra lateral.")
+                        elif not paginas_txt:
+                            st.warning("Arquivo sem texto legível disponível localmente.")
+                        else:
+                            try:
+                                est_ap = study_analytics.calcular_estatisticas_progresso(dados)
+                                fracos = [r["tema"] for r in est_ap["revisoes"][:12] if r["faixa"].startswith("🔴")]
+                                with st.spinner(f"Lendo e mapeando todos os conteúdos de '{ap_sel['titulo']}' com `{modelo_ia}`..."):
+                                    mapa_md, tops = study_analytics.mapear_conteudos_apostila_ia(
+                                        api_key, ap_sel, paginas_txt, temas_fracos=fracos, modelo=modelo_ia
+                                    )
+                                    dados["apostilas"][idx_ap_real]["mapa_ia"] = mapa_md
+                                    dados["apostilas"][idx_ap_real]["topicos_mapeados"] = tops
+                                    salvar_dados(dados)
+                                    st.success(f"✅ Mapeamento concluído ({len(tops)} tópicos detectados)!")
+                                    st.rerun()
+                            except Exception as e:
+                                st.error(f"Erro ao mapear apostila: {e}")
+                    if ah3.button("🗑️ Excluir", use_container_width=True):
+                        study_analytics.excluir_apostila_biblioteca(ap_sel)
+                        dados["apostilas"].pop(idx_ap_real)
+                        salvar_dados(dados)
+                        st.rerun()
+
+                at_mapa, at_ler, at_acao = st.tabs([
+                    "🗺️ Mapa de Conteúdos & Tópicos",
+                    "🔍 Ler & Pesquisar na Apostila",
+                    "⚡ Gerar Cards V5 ou Resumo Notion",
+                ])
+
+                with at_mapa:
+                    if ap_sel.get("topicos_mapeados"):
+                        chips_ap = "".join(f'<span class="criteria-chip">📌 {t}</span>' for t in ap_sel["topicos_mapeados"][:25])
+                        st.markdown(f"<div style='margin-bottom:10px;'>{chips_ap}</div>", unsafe_allow_html=True)
+                    if ap_sel.get("mapa_ia"):
+                        st.markdown(ap_sel["mapa_ia"])
+                    elif ap_sel.get("toc_nativo"):
+                        st.markdown("**📑 Sumário nativo extraído do PDF:**")
+                        st.code("\n".join(ap_sel["toc_nativo"][:80]), language="text")
+                    else:
+                        st.info("Clique em **🗺️ Mapear Conteúdos com IA** acima para gerar o índice completo de assuntos e cruzar com seus temas mais fracos!")
+
+                with at_ler:
+                    if not paginas_txt:
+                        st.warning("Texto completo disponível quando o arquivo está salvo localmente.")
+                    else:
+                        q_ap = st.text_input("🔎 Buscar termo dentro desta apostila", placeholder="Ex: critérios, tratamento, dose, contraindicação...", key="ap_search_in")
+                        if q_ap.strip():
+                            achados = study_analytics.buscar_na_apostila(paginas_txt, q_ap)
+                            st.caption(f"**{len(achados)}** ocorrência(s) encontrada(s)")
+                            for ac_item in achados:
+                                with st.container(border=True):
+                                    st.markdown(f"**Página {ac_item['pagina']}**")
+                                    st.caption(f"...{ac_item['trecho']}...")
+                        else:
+                            num_p = st.number_input("Ler página", min_value=1, max_value=max(1, len(paginas_txt)), value=1, key="ap_page_num")
+                            st.text_area(f"Conteúdo da Página {num_p} de {len(paginas_txt)}", value=paginas_txt[int(num_p) - 1], height=360)
+
+                with at_acao:
+                    st.caption("Transforme um trecho ou páginas selecionadas desta apostila direto em **Flashcards V5** ou em um **Resumo Padrão Ouro para o Notion**!")
+                    aa1, aa2 = st.columns(2)
+                    p_ini = aa1.number_input("Da página", min_value=1, max_value=max(1, len(paginas_txt)), value=1, key="ap_p_ini")
+                    p_fim = aa2.number_input("Até a página", min_value=1, max_value=max(1, len(paginas_txt)), value=min(4, max(1, len(paginas_txt))), key="ap_p_fim")
+                    trecho_sel = "\n\n".join(paginas_txt[int(p_ini) - 1 : int(p_fim)])[:12000] if paginas_txt else ""
+
+                    ab1, ab2 = st.columns(2)
+                    if ab1.button("⚡ Gerar 4 Cards V5 deste Trecho", type="primary", use_container_width=True):
+                        if not api_key:
+                            st.error("Configure a Gemini API.")
+                        elif not trecho_sel.strip():
+                            st.warning("Trecho sem texto.")
+                        else:
+                            try:
+                                with st.spinner("Criando 4 flashcards V5 com Tabela Macro a partir da apostila..."):
+                                    st.session_state.apostila_cards_v5 = ai_engine.gerar_flashcards_ia(
+                                        api_key=api_key,
+                                        conteudo=trecho_sel,
+                                        area=ap_sel.get("area", "Clínica Médica"),
+                                        subtema=ap_sel.get("titulo", ""),
+                                        quantidade=4,
+                                        modelo=modelo_ia,
+                                    )
+                            except Exception as e:
+                                st.error(f"Erro ao gerar cards: {e}")
+
+                    if ab2.button("📓 Gerar Resumo Padrão Ouro (enviar p/ Notion Studio)", use_container_width=True):
+                        if not api_key:
+                            st.error("Configure a Gemini API.")
+                        elif not trecho_sel.strip():
+                            st.warning("Trecho sem texto.")
+                        else:
+                            try:
+                                with st.spinner("Compilando resumo Padrão Ouro a partir da apostila..."):
+                                    doc_ap = notion_engine.criar_resumo_notion_estruturado_ia(
+                                        api_key=api_key,
+                                        titulo=f"{ap_sel.get('titulo', 'Resumo')} (pp. {int(p_ini)}-{int(p_fim)})",
+                                        topicos=ap_sel.get("mapa_ia", "")[:2500],
+                                        area=ap_sel.get("area", "Clínica Médica"),
+                                        banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                        material_extra=trecho_sel,
+                                        modelo=modelo_ia,
+                                    )
+                                    st.session_state.notion_doc_ativo = doc_ap
+                                    st.success("✅ Resumo pronto! Abra a página **📓 Notion Studio** na barra lateral para revisar e criar a cópia no Notion!")
+                            except Exception as e:
+                                st.error(f"Erro ao gerar resumo: {e}")
+
+                    if st.session_state.apostila_cards_v5:
+                        anki_bridge.render_anki_send_widget(
+                            st.session_state.apostila_cards_v5, widget_id="ap_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+                        )
+                        anki_bridge.renderizar_preview_anki(st.session_state.apostila_cards_v5, modo_escuro=modo_escuro_cards, altura=500)
+
+    # ---- TAB 2: NOTAS & MACETES SALVOS ----
+    with tab_notas:
+        with st.container(border=True):
+            st.subheader("📝 Salvar Nova Nota / Macete / Lembrete")
+            nc1, nc2, nc3 = st.columns([1.2, 2, 0.7])
+            n_area = nc1.selectbox("Grande Área", study_analytics.GRANDES_AREAS_OFICIAIS + ["Geral"], key="nota_area")
+            n_tema = nc2.text_input("Título / Tema da Nota", placeholder="Ex: Macetes de ECG na Emergência", key="nota_tema")
+            n_fix = nc3.checkbox("📌 Fixar", value=False, key="nota_fix")
+            n_txt = st.text_area("Conteúdo da nota:", height=110, placeholder="Escreva seus macetes, valores de corte, regras de prova ou pendências...", key="nota_txt")
+            if st.button("💾 Salvar Nota na Nuvem", type="primary"):
+                if n_tema.strip() and n_txt.strip():
+                    dados["notas_estudo"].insert(0, {
+                        "data": date.today().isoformat(),
+                        "area": n_area,
+                        "tema": n_tema.strip(),
+                        "conteudo": n_txt.strip(),
+                        "fixada": bool(n_fix),
+                    })
+                    salvar_dados(dados)
+                    st.success("Nota salva!")
+                    st.rerun()
+
+        notas_list = dados.get("notas_estudo", [])
+        if notas_list:
+            q_nota = st.text_input("🔎 Buscar nas notas salvas", placeholder="Digite tema, área ou palavra...", key="q_nota_busca").strip().lower()
+            ordenadas = sorted(enumerate(notas_list), key=lambda x: (not x[1].get("fixada", False), x[0]))
+            for idx_n, nt in ordenadas:
+                if q_nota and q_nota not in f"{nt.get('tema','')} {nt.get('area','')} {nt.get('conteudo','')}".lower():
+                    continue
+                with st.container(border=True):
+                    nh_l, nh_r = st.columns([3.2, 0.6])
+                    pin = "📌 " if nt.get("fixada") else ""
+                    nh_l.markdown(f"**{pin}[{nt.get('area', '')}] {nt.get('tema', '')}** — *{nt.get('data', '')}*")
+                    nh_l.markdown(nt.get("conteudo", ""))
+                    if nh_r.button("🗑️", key=f"del_nota_{idx_n}"):
+                        dados["notas_estudo"].pop(idx_n)
+                        salvar_dados(dados)
+                        st.rerun()
+        else:
+            st.info("Nenhuma nota salva ainda. Guarde seus macetes e lembretes rápidos acima!")
+
+
+# ========================
+# PÁGINA 4: CENTRAL ANKI (TUDO DE ANKI & FLASHCARDS UNIFICADO!)
 # ========================
 elif pagina == "🃏 Central Anki":
     st.title("🃏 Central Anki & Flashcards V5")
@@ -724,18 +1566,27 @@ elif pagina == "🃏 Central Anki":
         # Área unificada de Preview, Edição e Envio para Anki
         if st.session_state.cards_gerados:
             st.markdown("---")
-            c_h1, c_h2, c_h3 = st.columns([2.2, 1, 0.7])
+            c_h1, c_h2, c_h3, c_h4 = st.columns([1.8, 1.0, 1.0, 0.65])
             c_h1.subheader(f"🃏 Cards V5 Prontos ({len(st.session_state.cards_gerados)})")
-            if c_h2.button("💾 Salvar no Acervo da Nuvem", use_container_width=True):
+            if c_h2.button("💾 Salvar no Acervo", use_container_width=True):
                 atualizar_acervo(st.session_state.cards_gerados + st.session_state.acervo)
                 st.success("Salvo no acervo e sincronizado com o GitHub!")
-            if c_h3.button("🧹 Limpar", use_container_width=True):
+            if c_h3.button("📱 Enfileirar p/ Anki (PC)", use_container_width=True, help="Ideal no celular: salva os cards na fila da nuvem para enviar ao Anki em 1 clique no PC"):
+                anki_cloud["novos_pendentes"].extend(st.session_state.cards_gerados)
+                st.session_state.anki_novos_pendentes = anki_cloud["novos_pendentes"]
+                salvar_dados(dados)
+                st.success(f"☁️ {len(st.session_state.cards_gerados)} card(s) salvos na Fila Mobile → Anki!")
+            if c_h4.button("🧹 Limpar", use_container_width=True):
                 st.session_state.cards_gerados = []
                 st.session_state.gap_resultado = ""
                 st.rerun()
 
             anki_bridge.render_anki_send_widget(
-                st.session_state.cards_gerados, widget_id="gen_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+                st.session_state.cards_gerados,
+                widget_id="gen_v5_sender",
+                modo_escuro=site_escuro,
+                cor_destaque=cor_accent,
+                anki_url=anki_url_ativa,
             )
 
             sub_prev, sub_edit, sub_copy = st.tabs(["👁️ Preview Visual Anki", "✏️ Editar / Refinar com IA", "📋 Copiar (Frente | Verso)"])
@@ -821,40 +1672,41 @@ elif pagina == "🃏 Central Anki":
             ),
         )
 
-        # Painel de critérios numéricos explícitos
-        with st.container(border=True):
-            st.markdown("##### 📐 Critérios de Seleção por Caracteres (texto limpo, sem tags HTML)")
-            st.caption("Deixe o **Máximo = 0** quando não quiser limitar o teto superior.")
+        # Filtros simples e intuitivos na frente + ajuste fino de caracteres em expander limpo
+        todas_tags_otim = sorted({t for item in indice_acervo for t in item["tags"]})
+        r2c1, r2c2, r2c3 = st.columns([1.5, 1.1, 1.1])
+        filtro_tema_otim = r2c1.text_input("🔎 Filtrar por tema ou palavra (opcional)", placeholder="Ex: cardiologia, sepse, rim...")
+        filtro_tag_otim = r2c2.selectbox("🏷️ Tag", ["Todas"] + todas_tags_otim, key="otim_tag_sel")
+        ordenacao_otim = r2c3.selectbox(
+            "🔃 Ordenar fila por",
+            [
+                "Mais longos primeiro",
+                "Mais curtos primeiro",
+                "Verso mais curto primeiro",
+                "Verso mais longo primeiro",
+                "Frente mais longa primeiro",
+                "Aleatório",
+            ],
+        )
 
+        with st.expander(
+            "⚙️ Ajuste fino de caracteres (Frente / Verso / Total) e filtros avançados",
+            expanded=preset_sel.startswith("⚙️"),
+        ):
+            st.caption("Contagem em caracteres de texto limpo (ignorando tags HTML). Deixe o **Máximo = 0** para não limitar o teto.")
             r1c1, r1c2, r1c3, r1c4, r1c5, r1c6 = st.columns(6)
             min_f = r1c1.number_input("Frente Mín.", min_value=0, max_value=5000, step=20, key="otim_min_f")
             max_f = r1c2.number_input("Frente Máx.", min_value=0, max_value=5000, step=20, key="otim_max_f")
             min_v = r1c3.number_input("Verso Mín.", min_value=0, max_value=10000, step=20, key="otim_min_v")
             max_v = r1c4.number_input("Verso Máx.", min_value=0, max_value=10000, step=20, key="otim_max_v")
-            min_t = r1c5.number_input("Total (F+V) Mín.", min_value=0, max_value=15000, step=25, key="otim_min_t")
-            max_t = r1c6.number_input("Total (F+V) Máx.", min_value=0, max_value=15000, step=25, key="otim_max_t")
-
-            todas_tags_otim = sorted({t for item in indice_acervo for t in item["tags"]})
-            r2c1, r2c2, r2c3 = st.columns([1.4, 1.1, 1.1])
-            filtro_tema_otim = r2c1.text_input("Filtrar por tema ou palavra (opcional)", placeholder="Ex: cardiologia, sepse, rim...")
-            filtro_tag_otim = r2c2.selectbox("Filtrar por Tag", ["Todas"] + todas_tags_otim, key="otim_tag_sel")
-            ordenacao_otim = r2c3.selectbox(
-                "Ordenar fila por",
-                [
-                    "Mais longos primeiro",
-                    "Mais curtos primeiro",
-                    "Verso mais curto primeiro",
-                    "Verso mais longo primeiro",
-                    "Frente mais longa primeiro",
-                    "Aleatório",
-                ],
-            )
+            min_t = r1c5.number_input("Total Mín.", min_value=0, max_value=15000, step=25, key="otim_min_t")
+            max_t = r1c6.number_input("Total Máx.", min_value=0, max_value=15000, step=25, key="otim_max_t")
 
             r3c1, r3c2, r3c3, r3c4 = st.columns(4)
-            ign_v5 = r3c1.checkbox("Ignorar cards já no Padrão V5", key="otim_ign_v5")
-            ign_img = r3c2.checkbox("Ignorar cards com imagens (<img>)", key="otim_ign_img", help="Evita perder imagens locais do Anki ao reescrever o HTML.")
-            only_nid = r3c3.checkbox("Apenas vinculados (com note_id)", key="otim_only_nid")
-            only_cloze = r3c4.checkbox("Apenas Cloze legado ({{c1::}})", key="otim_only_cloze")
+            ign_v5 = r3c1.checkbox("Ignorar já V5", key="otim_ign_v5")
+            ign_img = r3c2.checkbox("Ignorar com <img>", key="otim_ign_img", help="Evita perder imagens locais do Anki ao reescrever o HTML.")
+            only_nid = r3c3.checkbox("Apenas com note_id", key="otim_only_nid")
+            only_cloze = r3c4.checkbox("Apenas Cloze legado", key="otim_only_cloze")
 
         # Filtragem transparente
         elegiveis = srs_engine.filtrar_cards_por_criterios(
@@ -1025,23 +1877,203 @@ elif pagina == "🃏 Central Anki":
             )
 
     # ------------------------
-    # ABA 3: ESTUDO ATIVO (SRS)
+    # ABA 3: ESTUDO ATIVO (AGENDA DE HOJE DO ANKI + SYNC + OTIMIZAÇÃO EM TEMPO REAL!)
     # ------------------------
     with tab_srs:
-        todas_tags_srs = sorted({t for item in indice_acervo for t in item["tags"]})
-        col_f1, col_f2, col_f3 = st.columns([1.2, 1.5, 1])
-        tag_sel = col_f1.selectbox("Filtrar por Tag", ["Todas"] + todas_tags_srs, key="srs_tag")
-        busca_srs = col_f2.text_input("Buscar no card", placeholder="Ex: sepse, pré-eclâmpsia, rim, ATLS...", key="srs_busca")
-        apenas_pend = col_f3.checkbox("Apenas pendentes hoje", value=True, key="srs_pend")
-
-        fila = srs_engine.montar_fila_estudo(
-            acervo, dados["srs"], filtro_tag=tag_sel, busca=busca_srs, apenas_pendentes=apenas_pend, limite=50, indice=indice_acervo
+        modo_estudo = st.radio(
+            "Fonte dos cards para estudar",
+            ["📅 Agenda de Hoje do Anki (Sincronizável)", "📚 Acervo do Site (SRS Local)"],
+            horizontal=True,
+            label_visibility="collapsed",
+            key="srs_modo_fonte",
         )
 
-        if not fila:
-            st.success("🎉 Parabéns! Nenhum card pendente para esse filtro hoje.")
+        # Painel de Sincronização Unificado (Celular <-> Nuvem <-> Anki Desktop)
+        pend_resp = anki_cloud.get("respostas_pendentes", [])
+        pend_ed = anki_cloud.get("edicoes_pendentes", [])
+        pend_nov = anki_cloud.get("novos_pendentes", [])
+        st.session_state.anki_respostas_pendentes = pend_resp
+        st.session_state.anki_edicoes_pendentes = pend_ed
+        st.session_state.anki_novos_pendentes = pend_nov
+
+        total_fila_cloud = len(pend_resp) + len(pend_ed) + len(pend_nov)
+        if total_fila_cloud > 0:
+            with st.container(border=True):
+                n_p = len(pend_resp)
+                c_er = sum(1 for r in pend_resp if r.get("ease") == 1)
+                c_di = sum(1 for r in pend_resp if r.get("ease") == 2)
+                c_bo = sum(1 for r in pend_resp if r.get("ease") == 3)
+                c_fa = sum(1 for r in pend_resp if r.get("ease") == 4)
+                st.markdown(f"#### ☁️ Fila Pronta para Sincronizar com o Anki ({total_fila_cloud} item(ns))")
+                detalhes_fila = []
+                if n_p:
+                    detalhes_fila.append(f"**{n_p} resposta(s)** (🔴{c_er} 🟠{c_di} 🟢{c_bo} 🔵{c_fa})")
+                if pend_ed:
+                    detalhes_fila.append(f"**{len(pend_ed)} otimização(ões) V5 in-place**")
+                if pend_nov:
+                    detalhes_fila.append(f"**{len(pend_nov)} card(s) novo(s)**")
+                st.caption("📱 Salvo na nuvem automaticamente (funciona no Android e sincroniza no PC em 1 clique): " + " • ".join(detalhes_fila))
+
+                sy1, sy2, sy3 = st.columns([1.8, 1.1, 0.8])
+                fazer_web_sync = sy2.checkbox("☁️ Sync AnkiWeb junto", value=True, key="chk_web_sync_ans")
+                if sy1.button(f"🚀 Sincronizar Tudo ({total_fila_cloud}) com Anki Agora", type="primary", use_container_width=True, key="btn_sync_ans_py"):
+                    try:
+                        with st.spinner("Sincronizando respostas, otimizações V5 e cards novos com o Anki..."):
+                            res_s = anki_sync.sincronizar_fila_nuvem_anki(
+                                respostas=pend_resp,
+                                edicoes=pend_ed,
+                                novos=pend_nov,
+                                fazer_sync_web=fazer_web_sync,
+                                url=anki_url_ativa,
+                            )
+                        tot_ok = res_s["respostas_ok"] + res_s["edicoes_ok"] + res_s["novos_ok"]
+                        if tot_ok > 0:
+                            anki_cloud["respostas_pendentes"] = []
+                            anki_cloud["edicoes_pendentes"] = []
+                            anki_cloud["novos_pendentes"] = []
+                            st.session_state.anki_respostas_pendentes = []
+                            st.session_state.anki_edicoes_pendentes = []
+                            st.session_state.anki_novos_pendentes = []
+                            salvar_dados(dados)
+                            web_txt = " + AnkiWeb sincronizado!" if res_s["ankiweb_ok"] else ""
+                            st.success(
+                                f"✅ Sincronizado: {res_s['respostas_ok']} resposta(s), {res_s['edicoes_ok']} edição(ões) V5 e {res_s['novos_ok']} card(s) novo(s){web_txt}"
+                            )
+                            st.rerun()
+                        else:
+                            st.warning("Nenhum item foi gravado. Verifique se o Anki Desktop está aberto.")
+                    except Exception as e:
+                        st.warning(f"Anki não acessível direto pelo servidor ({e}). Se estiver no PC/Streamlit Cloud, use o botão verde logo abaixo; se estiver no celular sem túnel, seus dados já estão salvos na nuvem para sincronizar no PC!")
+                if sy3.button("🧹 Limpar Fila", use_container_width=True, key="btn_clr_ans"):
+                    anki_cloud["respostas_pendentes"] = []
+                    anki_cloud["edicoes_pendentes"] = []
+                    anki_cloud["novos_pendentes"] = []
+                    st.session_state.anki_respostas_pendentes = []
+                    st.session_state.anki_edicoes_pendentes = []
+                    st.session_state.anki_novos_pendentes = []
+                    salvar_dados(dados)
+                    st.rerun()
+
+                # Fallback navegador (funciona no Streamlit Cloud e Android c/ túnel HTTPS!)
+                anki_bridge.render_anki_sync_answers_widget(
+                    pend_resp,
+                    widget_id="srs_ans_sync",
+                    modo_escuro=site_escuro,
+                    cor_destaque=cor_accent,
+                    edicoes=pend_ed,
+                    novos=pend_nov,
+                    anki_url=anki_url_ativa,
+                )
+
+        if modo_estudo.startswith("📅"):
+            # Barra para carregar Agenda de Hoje do Anki (PC -> Nuvem -> Android!)
+            with st.container(border=True):
+                ag1, ag2, ag3, ag4 = st.columns([1.3, 0.75, 1.15, 0.95])
+                ok_loc, _ = anki_sync.check_anki_connection(url=anki_url_ativa)
+                decks_loc = ["Todos"] + anki_sync.get_anki_decks(url=anki_url_ativa) if ok_loc else ["Todos"]
+                deck_ag = ag1.selectbox("Baralho do Anki", decks_loc, key="ag_deck_sel")
+                inc_novos_ag = ag2.checkbox("Incluir novos", value=False, key="ag_inc_new")
+                if ag3.button("📥 Puxar Agenda do Anki", type="primary", use_container_width=True, key="btn_pull_today_py"):
+                    try:
+                        with st.spinner("Buscando cards agendados para hoje (`is:due`) e salvando na nuvem p/ celular..."):
+                            cards_hoje = anki_sync.puxar_agenda_hoje_anki(
+                                deck_name=deck_ag,
+                                incluir_novos=inc_novos_ag,
+                                limite=120,
+                                url=anki_url_ativa,
+                            )
+                        anki_cloud["agenda_hoje"] = cards_hoje
+                        anki_cloud["agenda_data"] = date.today().isoformat()
+                        anki_cloud["agenda_idx"] = 0
+                        salvar_dados(dados)
+                        st.session_state.anki_agenda_hoje = cards_hoje
+                        st.session_state.anki_agenda_idx = 0
+                        st.session_state.estudo_revelado = False
+                        st.session_state.estudo_explicacao = ""
+                        st.session_state.estudo_enriquecido = []
+                        if cards_hoje:
+                            st.success(f"✅ {len(cards_hoje)} card(s) carregados e salvos na nuvem — já disponíveis no seu Android!")
+                        else:
+                            st.info("🎉 Parabéns! Nenhum card devido hoje nesse baralho no Anki.")
+                        st.rerun()
+                    except Exception as e:
+                        st.warning(f"Anki não conectado direto ({e}). No celular, clique em **🔄 Atualizar da Nuvem** ao lado para baixar a agenda que você puxou no PC!")
+
+                if ag4.button("🔄 Atualizar da Nuvem", use_container_width=True, key="btn_pull_cloud_mob", help="Recarrega do GitHub a agenda de hoje puxada no PC ou respostas feitas no Android"):
+                    with st.spinner("Sincronizando agenda e fila com a nuvem..."):
+                        dados_rem = anki_sync.carregar_dados_nuvem(json.loads(json.dumps(DADOS_PADRAO)))
+                        ac_rem = dados_rem.get("anki_cloud") or {}
+                        dados["anki_cloud"] = {
+                            "agenda_hoje": ac_rem.get("agenda_hoje", []),
+                            "agenda_data": ac_rem.get("agenda_data", ""),
+                            "agenda_idx": int(ac_rem.get("agenda_idx", 0) or 0),
+                            "respostas_pendentes": ac_rem.get("respostas_pendentes", []),
+                            "edicoes_pendentes": ac_rem.get("edicoes_pendentes", []),
+                            "novos_pendentes": ac_rem.get("novos_pendentes", []),
+                        }
+                        st.session_state.anki_agenda_hoje = dados["anki_cloud"]["agenda_hoje"]
+                        st.session_state.anki_agenda_idx = dados["anki_cloud"]["agenda_idx"]
+                        st.session_state.anki_respostas_pendentes = dados["anki_cloud"]["respostas_pendentes"]
+                        st.session_state.anki_edicoes_pendentes = dados["anki_cloud"]["edicoes_pendentes"]
+                        st.session_state.anki_novos_pendentes = dados["anki_cloud"]["novos_pendentes"]
+                    st.success(f"☁️ Atualizado! {len(st.session_state.anki_agenda_hoje)} card(s) na agenda • {len(st.session_state.anki_respostas_pendentes)} resposta(s) pendente(s).")
+                    st.rerun()
+
+                if anki_cloud.get("agenda_hoje"):
+                    st.caption(
+                        f"☁️ Agenda sincronizada na nuvem em **{anki_cloud.get('agenda_data') or 'hoje'}** "
+                        f"({len(anki_cloud['agenda_hoje'])} card(s)) • Pode responder pelo **Android** ou **PC** que o progresso acompanha!"
+                    )
+
+                if not ok_loc:
+                    with st.expander("🌐 Usando no Streamlit Cloud (PC) ou Android? Puxe pelo Navegador ou Arquivo", expanded=not bool(st.session_state.anki_agenda_hoje)):
+                        anki_bridge.render_anki_pull_today_widget(
+                            modo_escuro=site_escuro, cor_destaque=cor_accent, anki_url=anki_url_ativa
+                        )
+                        up_ag = st.file_uploader("Suba o arquivo `agenda_hoje_anki.json` baixado acima (salva automaticamente na nuvem p/ Android)", type=["json"], key="up_ag_json")
+                        if up_ag and st.button("📥 Carregar & Salvar na Nuvem p/ Celular", use_container_width=True):
+                            try:
+                                loaded_ag = json.loads(up_ag.read().decode("utf-8"))
+                                anki_cloud["agenda_hoje"] = loaded_ag
+                                anki_cloud["agenda_data"] = date.today().isoformat()
+                                anki_cloud["agenda_idx"] = 0
+                                salvar_dados(dados)
+                                st.session_state.anki_agenda_hoje = loaded_ag
+                                st.session_state.anki_agenda_idx = 0
+                                st.session_state.estudo_revelado = False
+                                st.success(f"✅ {len(loaded_ag)} card(s) carregados e salvos na nuvem p/ Android!")
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Erro ao ler arquivo: {e}")
+
+            fila = st.session_state.anki_agenda_hoje
+            usando_agenda_anki = True
+            idx_key = "anki_agenda_idx"
         else:
-            idx = st.session_state.estudo_idx % len(fila)
+            todas_tags_srs = sorted({t for item in indice_acervo for t in item["tags"]})
+            col_f1, col_f2, col_f3 = st.columns([1.2, 1.5, 1])
+            tag_sel = col_f1.selectbox("Filtrar por Tag", ["Todas"] + todas_tags_srs, key="srs_tag")
+            busca_srs = col_f2.text_input("Buscar no card", placeholder="Ex: sepse, pré-eclâmpsia, rim, ATLS...", key="srs_busca")
+            apenas_pend = col_f3.checkbox("Apenas pendentes hoje", value=True, key="srs_pend")
+
+            fila = srs_engine.montar_fila_estudo(
+                acervo, dados["srs"], filtro_tag=tag_sel, busca=busca_srs, apenas_pendentes=apenas_pend, limite=50, indice=indice_acervo
+            )
+            usando_agenda_anki = False
+            idx_key = "estudo_idx"
+
+        if not fila:
+            if usando_agenda_anki:
+                st.info("Clique em **📥 Puxar Agenda de Hoje do Anki** acima para carregar e responder os seus cards devidos hoje aqui no site!")
+            else:
+                st.success("🎉 Parabéns! Nenhum card pendente para esse filtro hoje.")
+        elif usando_agenda_anki and st.session_state[idx_key] >= len(fila):
+            st.success(f"🎉 Você concluiu todos os **{len(fila)}** cards carregados da agenda de hoje! Clique em **📤 Sincronizar Respostas com Anki** acima para gravar tudo no Anki.")
+            if st.button("🔄 Recarregar / Recomeçar Fila"):
+                st.session_state[idx_key] = 0
+                st.rerun()
+        else:
+            idx = st.session_state[idx_key] if usando_agenda_anki else (st.session_state[idx_key] % len(fila))
             card_atual = fila[idx]
             cid = srs_engine.card_id(card_atual)
             st_card = dados["srs"].get(cid, {})
@@ -1049,9 +2081,16 @@ elif pagina == "🃏 Central Anki":
             lf_c = len(srs_engine.texto_plano_card(card_atual.get("frente", "")))
             lv_c = len(srs_engine.texto_plano_card(card_atual.get("verso", "")))
 
-            st.caption(
-                f"Card {idx + 1} de {len(fila)} na fila • Frente: {lf_c} ch | Verso: {lv_c} ch | Total: {lf_c + lv_c} ch • Tags: {', '.join(tags_card) or 'Geral'}"
-            )
+            if usando_agenda_anki:
+                st.caption(
+                    f"📅 Agenda Hoje: **Card {idx + 1} de {len(fila)}** • Baralho: `{card_atual.get('deck', 'Anki')}` "
+                    f"• Intervalo atual: **{card_atual.get('interval', 0)}d** • Reps: {card_atual.get('reps', 0)} "
+                    f"• Tamanho: {lf_c}F + {lv_c}V = {lf_c + lv_c} ch"
+                )
+            else:
+                st.caption(
+                    f"Card {idx + 1} de {len(fila)} na fila • Frente: {lf_c} ch | Verso: {lv_c} ch | Total: {lf_c + lv_c} ch • Tags: {', '.join(tags_card) or 'Geral'}"
+                )
 
             frente_html = srs_engine.renderizar_conteudo_card_html(card_atual.get("frente", ""), revelar=st.session_state.estudo_revelado)
             verso_html = srs_engine.renderizar_conteudo_card_html(card_atual.get("verso", ""), revelar=True)
@@ -1080,36 +2119,51 @@ elif pagina == "🃏 Central Anki":
                     st.session_state.estudo_revelado = True
                     st.rerun()
                 if col_skip.button("⏭️ Pular", use_container_width=True):
-                    st.session_state.estudo_idx += 1
+                    st.session_state[idx_key] += 1
                     st.session_state.estudo_explicacao = ""
                     st.session_state.estudo_enriquecido = []
                     st.rerun()
             else:
                 b1, b2, b3, b4 = st.columns(4)
+                nxt = card_atual.get("next_reviews") or []
+                l1 = f"🔴 Errei ({nxt[0]})" if len(nxt) >= 1 else "🔴 Errei (1d)"
+                l2 = f"🟠 Difícil ({nxt[1]})" if len(nxt) >= 2 else "🟠 Difícil"
+                l3 = f"🟢 Bom ({nxt[2]})" if len(nxt) >= 3 else "🟢 Bom"
+                l4 = f"🔵 Fácil ({nxt[3]})" if len(nxt) >= 4 else "🔵 Fácil"
 
                 def _avaliar(q: int):
-                    dados["srs"][cid] = srs_engine.calcular_sm2(st_card, q)
                     hoje_s = date.today().isoformat()
                     dados["historico_revisoes"][hoje_s] = dados["historico_revisoes"].get(hoje_s, 0) + 1
+                    if usando_agenda_anki and card_atual.get("card_id") is not None:
+                        anki_cloud["respostas_pendentes"].append({
+                            "card_id": card_atual["card_id"],
+                            "ease": q,
+                            "frente": srs_engine.texto_plano_card(card_atual.get("frente", ""))[:70],
+                            "data": hoje_s,
+                        })
+                        st.session_state.anki_respostas_pendentes = anki_cloud["respostas_pendentes"]
+                        anki_cloud["agenda_idx"] = st.session_state[idx_key] + 1
+                    else:
+                        dados["srs"][cid] = srs_engine.calcular_sm2(st_card, q)
                     salvar_dados(dados)
-                    st.session_state.estudo_idx += 1
+                    st.session_state[idx_key] += 1
                     st.session_state.estudo_revelado = False
                     st.session_state.estudo_explicacao = ""
                     st.session_state.estudo_enriquecido = []
                     st.rerun()
 
-                if b1.button("🔴 Errei (1d)", use_container_width=True):
+                if b1.button(l1, use_container_width=True):
                     _avaliar(1)
-                if b2.button("🟠 Difícil", use_container_width=True):
+                if b2.button(l2, use_container_width=True):
                     _avaliar(2)
-                if b3.button("🟢 Bom", type="primary", use_container_width=True):
+                if b3.button(l3, type="primary", use_container_width=True):
                     _avaliar(3)
-                if b4.button("🔵 Fácil", use_container_width=True):
+                if b4.button(l4, use_container_width=True):
                     _avaliar(4)
 
                 st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
                 ia1, ia2 = st.columns(2)
-                if ia1.button("🤖 Explicar Raciocínio + Mapa do Tema", use_container_width=True):
+                if ia1.button("🤖 Explicar Raciocínio + Mapa Macro", use_container_width=True):
                     if not api_key:
                         st.warning("Configure a Chave Gemini API na barra lateral.")
                     else:
@@ -1120,15 +2174,16 @@ elif pagina == "🃏 Central Anki":
                                 )
                         except Exception as e:
                             st.error(f"Erro na IA: {e}")
-                if ia2.button("♻️ Reciclar Este Card (Otimizar / Enriquecer V5)", use_container_width=True):
+                if ia2.button("♻️ Otimizar Este Card Agora (Padrão V5 Macro)", use_container_width=True):
                     if not api_key:
                         st.warning("Configure a Chave Gemini API na barra lateral.")
                     else:
                         try:
-                            with st.spinner("Reciclando para V5 estratégico..."):
-                                st.session_state.estudo_enriquecido = ai_engine.otimizar_ou_enriquecer_cards_ia(
-                                    api_key, [card_atual], modelo=modelo_ia
+                            with st.spinner("Otimizando card em tempo real para Padrão V5 com Tabela Macro..."):
+                                gc_srs = ai_engine.otimizar_card_unico_ia(
+                                    api_key, card_atual, modelo=modelo_ia
                                 )
+                                st.session_state.estudo_enriquecido = [gc_srs] if gc_srs else []
                         except Exception as e:
                             st.error(f"Erro na IA: {e}")
 
@@ -1137,13 +2192,52 @@ elif pagina == "🃏 Central Anki":
                         st.markdown(st.session_state.estudo_explicacao)
 
                 if st.session_state.estudo_enriquecido:
-                    st.markdown("### ♻️ Reciclagem no Lugar (Antes vs. Depois)")
-                    if st.button("💾 Atualizar também no Acervo do Site", key="rep_site_srs", use_container_width=True):
-                        n_rep = substituir_cards_no_acervo_site(st.session_state.estudo_enriquecido)
-                        if n_rep:
-                            st.success("Card substituído no acervo do site (backup automático salvo)!")
-                            st.session_state.estudo_enriquecido = []
-                            st.rerun()
+                    st.markdown("### ♻️ Otimização em Tempo Real (Antes vs. Depois • Zero Duplicatas)")
+                    opt_card = st.session_state.estudo_enriquecido[0]
+                    c_opt1, c_opt2, c_opt3 = st.columns(3)
+                    if c_opt1.button("💾 Aplicar na Fila & Acervo", key="rep_site_srs", type="primary", use_container_width=True):
+                        if usando_agenda_anki and idx < len(st.session_state.anki_agenda_hoje):
+                            st.session_state.anki_agenda_hoje[idx]["frente"] = opt_card["frente"]
+                            st.session_state.anki_agenda_hoje[idx]["verso"] = opt_card["verso"]
+                            anki_cloud["agenda_hoje"] = st.session_state.anki_agenda_hoje
+                            salvar_dados(dados)
+                        substituir_cards_no_acervo_site(st.session_state.estudo_enriquecido)
+                        st.success("✅ Card atualizado na fila atual e no acervo do site!")
+                        st.rerun()
+                    if opt_card.get("note_id") and c_opt2.button("📱 Enfileirar p/ Anki (Celular→PC)", key="rep_queue_mob_srs", use_container_width=True, help="Salva na fila da nuvem para aplicar no Anki Desktop em 1 clique depois"):
+                        anki_cloud["edicoes_pendentes"] = [
+                            e for e in anki_cloud["edicoes_pendentes"] if e.get("note_id") != opt_card["note_id"]
+                        ] + [{
+                            "note_id": opt_card["note_id"],
+                            "frente": opt_card["frente"],
+                            "verso": opt_card["verso"],
+                        }]
+                        st.session_state.anki_edicoes_pendentes = anki_cloud["edicoes_pendentes"]
+                        if usando_agenda_anki and idx < len(st.session_state.anki_agenda_hoje):
+                            st.session_state.anki_agenda_hoje[idx]["frente"] = opt_card["frente"]
+                            st.session_state.anki_agenda_hoje[idx]["verso"] = opt_card["verso"]
+                            anki_cloud["agenda_hoje"] = st.session_state.anki_agenda_hoje
+                        salvar_dados(dados)
+                        substituir_cards_no_acervo_site(st.session_state.estudo_enriquecido)
+                        st.session_state.estudo_enriquecido = []
+                        st.success("☁️ Otimização V5 salva na Fila Mobile! Ao chegar no PC, 1 clique atualiza no Anki no lugar.")
+                        st.rerun()
+                    if opt_card.get("note_id") and c_opt3.button("⚡ Atualizar Direto no Anki Agora", key="rep_anki_dir_srs", use_container_width=True):
+                        try:
+                            res_ed_now = anki_sync.aplicar_edicoes_anki([opt_card], url=anki_url_ativa)
+                            if res_ed_now["atualizados"] > 0:
+                                if usando_agenda_anki and idx < len(st.session_state.anki_agenda_hoje):
+                                    st.session_state.anki_agenda_hoje[idx]["frente"] = opt_card["frente"]
+                                    st.session_state.anki_agenda_hoje[idx]["verso"] = opt_card["verso"]
+                                    anki_cloud["agenda_hoje"] = st.session_state.anki_agenda_hoje
+                                    salvar_dados(dados)
+                                st.success("♻️ Card atualizado NO LUGAR diretamente no Anki (histórico SM-2/FSRS mantido)!")
+                                st.session_state.estudo_enriquecido = []
+                                st.rerun()
+                            else:
+                                st.warning("Não foi possível localizar a nota no Anki.")
+                        except Exception as e:
+                            st.warning(f"Anki offline agora ({e}). Use **📱 Enfileirar p/ Anki (Celular→PC)** ao lado!")
                     anki_bridge.render_anki_recycle_widget(
                         st.session_state.estudo_enriquecido, widget_id="srs_rec_widget", modo_escuro=site_escuro, cor_destaque=cor_accent
                     )
@@ -1225,26 +2319,59 @@ elif pagina == "🃏 Central Anki":
 
         st.markdown("---")
         st.subheader(f"📚 Explorar Acervo ({len(acervo):,} cards)")
-        busca_acervo = st.text_input("Pesquisar no acervo completo", placeholder="Digite palavra-chave, doença, droga ou tag...")
+        st.caption("Filtros rápidos e intuitivos para encontrar, filtrar e ler qualquer card do seu baralho completo.")
+        todas_tags_exp = sorted({t for item in indice_acervo for t in item["tags"]})
+        ex1, ex2, ex3, ex4 = st.columns([1.8, 1.1, 1.0, 0.9])
+        busca_acervo = ex1.text_input("🔎 Palavra-chave", placeholder="Doença, droga, exame, critério...", key="exp_busca")
+        tag_exp = ex2.selectbox("🏷️ Tag", ["Todas"] + todas_tags_exp, key="exp_tag")
+        tam_exp = ex3.selectbox("📏 Tamanho", ["Todos", "Curtos (< 250 ch)", "Médios (250–600 ch)", "Longos (> 600 ch)"], key="exp_tam")
+        fmt_exp = ex4.selectbox("🎨 Formato", ["Todos", "Padrão V5 ✅", "Legado", "Com Imagem"], key="exp_fmt")
+
         busca_low = busca_acervo.strip().lower()
-        filtrados = []
+        itens_filtrados = []
         for item in indice_acervo:
-            if not busca_low or busca_low in item["search"]:
-                filtrados.append({
-                    "Frente": item["fp"][:140],
-                    "Verso": item["vp"][:160],
-                    "Ch Frente": item["len_f"],
-                    "Ch Verso": item["len_v"],
-                    "Ch Total": item["len_total"],
-                    "Formato": "V5 ✅" if item["tem_v5"] else ("Cloze" if item["eh_cloze"] else "Legado"),
-                    "Tags": ", ".join(item["tags"]),
-                    "ID Anki": item["card"].get("note_id", "—"),
-                })
-                if len(filtrados) >= 120 and not busca_low:
-                    break
-        st.caption(f"Exibindo {min(120, len(filtrados))} cards")
-        if filtrados:
-            st.dataframe(pd.DataFrame(filtrados[:120]), use_container_width=True, hide_index=True)
+            if busca_low and busca_low not in item["search"]:
+                continue
+            if tag_exp != "Todas" and tag_exp not in item["tags"]:
+                continue
+            if tam_exp.startswith("Curtos") and item["len_total"] >= 250:
+                continue
+            elif tam_exp.startswith("Médios") and not (250 <= item["len_total"] <= 600):
+                continue
+            elif tam_exp.startswith("Longos") and item["len_total"] <= 600:
+                continue
+            if fmt_exp.startswith("Padrão V5") and not item["tem_v5"]:
+                continue
+            elif fmt_exp == "Legado" and (item["tem_v5"] or item["eh_cloze"]):
+                continue
+            elif fmt_exp == "Com Imagem" and not item["tem_img"]:
+                continue
+            itens_filtrados.append(item)
+
+        st.caption(f"Encontrados **{len(itens_filtrados):,}** cards (exibindo até 200 na tabela abaixo)")
+        if itens_filtrados:
+            df_exp = pd.DataFrame([
+                {
+                    "Frente": it["fp"][:140],
+                    "Verso": it["vp"][:160],
+                    "Total (ch)": it["len_total"],
+                    "Formato": "V5 ✅" if it["tem_v5"] else ("Cloze" if it["eh_cloze"] else "Legado"),
+                    "Tags": ", ".join(it["tags"]),
+                }
+                for it in itens_filtrados[:200]
+            ])
+            st.dataframe(df_exp, use_container_width=True, hide_index=True)
+
+            # Visualizador rápido do card selecionado no acervo!
+            op_preview = itens_filtrados[:50]
+            card_ver_item = st.selectbox(
+                "👁️ Visualizar card formatado (selecione um dos resultados acima):",
+                op_preview,
+                format_func=lambda it: f"[{it['len_total']} ch] {it['fp'][:95]}",
+                key="exp_preview_sel",
+            )
+            if card_ver_item:
+                anki_bridge.renderizar_preview_anki([card_ver_item["card"]], modo_escuro=modo_escuro_cards, altura=400)
 
 
 # ========================
@@ -2126,6 +3253,54 @@ elif pagina == "🎨 Aparência & Sistema":
                     n_k = len(ai_engine.obter_pool_chaves_gemini(extras_in.strip()))
                     st.success(f"Pool atualizado: {n_k} chave(s) Gemini ativas!")
                     st.rerun()
+
+        with st.container(border=True):
+            st.subheader("📱 Sincronização Anki no Celular (Android)")
+            st.caption(
+                "O **AnkiDroid** não possui AnkiConnect nativo, mas o site já está pronto para você usar no **Android** de 2 formas práticas:"
+            )
+            st.markdown(
+                """
+                - **Modo 1 — Fila na Nuvem (Recomendado, 4G/5G sem PC ligado):** Puxe a *Agenda de Hoje* no PC (1 clique) → abra o site no Android e responda/otimize cards normalmente → ao voltar ao PC, clique em **🚀 Sincronizar Tudo** (grava respostas, aplica cards V5 e sincroniza AnkiWeb!).
+                - **Modo 2 — Tempo Real no Android (Wi-Fi ou Tailscale HTTPS):** Se quiser sincronizar ao vivo direto do celular com o PC ligado, informe abaixo o endereço remoto do seu AnkiConnect (ex.: `https://seu-pc.ts.net` via Tailscale Serve).
+                """
+            )
+            nova_url_anki = st.text_input(
+                "Endereço do AnkiConnect (padrão PC: http://127.0.0.1:8765)",
+                value=anki_url_ativa,
+                placeholder="http://127.0.0.1:8765 ou https://seu-pc.ts.net",
+                key="cfg_anki_url_in",
+            )
+            ca_u1, ca_u2 = st.columns(2)
+            if ca_u1.button("💾 Salvar URL Anki", type="primary", use_container_width=True):
+                cfg["anki_connect_url"] = (nova_url_anki or anki_sync.ANKI_URL_PADRAO).strip().rstrip("/")
+                salvar_dados(dados)
+                st.success(f"URL salva: `{cfg['anki_connect_url']}`")
+                st.rerun()
+            if ca_u2.button("🧪 Testar Conexão Anki", use_container_width=True):
+                ok_au, msg_au = anki_sync.check_anki_connection(url=(nova_url_anki or anki_url_ativa).strip())
+                if ok_au:
+                    st.success(f"✅ {msg_au}")
+                else:
+                    st.warning(f"⚠️ Não alcançado pelo servidor ({msg_au}). Em rede local/Tailscale privado, o navegador do celular ainda pode conectar diretamente.")
+
+            with st.expander("⚙️ Configuração do AnkiConnect no PC (para acesso pelo celular / Wi-Fi / Tailscale)"):
+                st.markdown(
+                    """
+                    No **Anki Desktop** → *Ferramentas → Extensões → AnkiConnect → Configuração*, deixe assim e reinicie o Anki:
+                    ```json
+                    {
+                        "apiKey": null,
+                        "apiLogPath": null,
+                        "ignoreOriginList": [],
+                        "webBindAddress": "0.0.0.0",
+                        "webBindPort": 8765,
+                        "webCorsOriginList": ["*"]
+                    }
+                    ```
+                    💡 **Dica de ouro (Android + Streamlit Cloud HTTPS):** para sincronizar ao vivo no 4G/5G com o PC ligado, instale o **Tailscale** (gratuito) no PC e no Android e rode no PC: `tailscale serve --bg 8765` → cole a URL `https://seu-pc.tailXXXX.ts.net` acima!
+                    """
+                )
 
     with st.expander("🔑 Guia Rápido: Configurar Secrets & Múltiplas Chaves Gemini no Streamlit Cloud"):
         st.markdown(

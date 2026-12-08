@@ -100,10 +100,11 @@ def renderizar_preview_anki(cards: list[dict], modo_escuro: bool = False, altura
     components.html(html_final, height=altura, scrolling=True)
 
 
-def render_anki_sidebar_status():
-    """Widget leve na sidebar que testa a conexão direta Navegador -> Anki Desktop com timeout curto (1.2s) e clique para retestar."""
-    html_code = """
-    <div id="anki-status" title="Clique para retestar conexão com Anki Desktop" style="
+def render_anki_sidebar_status(anki_url: str = "http://127.0.0.1:8765"):
+    """Widget leve na sidebar que testa a conexão direta Navegador -> AnkiConnect (PC ou URL remota/Tailscale)."""
+    url_js = json.dumps((anki_url or "http://127.0.0.1:8765").strip().rstrip("/"))
+    html_code = f"""
+    <div id="anki-status" title="Clique para retestar conexão com AnkiConnect" style="
         font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
         display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
         padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
@@ -113,32 +114,33 @@ def render_anki_sidebar_status():
         <span id="dot">●</span> <span id="txt">Verificando Anki...</span>
     </div>
     <script>
-      async function checkAnki() {
+      const ANKI_SB_URL = {url_js};
+      async function checkAnki() {{
         const box = document.getElementById('anki-status');
         const txt = document.getElementById('txt');
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 1200);
-        try {
-          const res = await fetch('http://127.0.0.1:8765', {
+        const timer = setTimeout(() => ctrl.abort(), 1600);
+        try {{
+          const res = await fetch(ANKI_SB_URL, {{
             method: 'POST',
             signal: ctrl.signal,
-            body: JSON.stringify({ action: 'version', version: 6 })
-          });
+            body: JSON.stringify({{ action: 'version', version: 6 }})
+          }});
           clearTimeout(timer);
           const data = await res.json();
-          if (data && data.result) {
+          if (data && data.result) {{
             box.style.background = 'rgba(16, 185, 129, 0.18)';
             box.style.color = '#34D399';
             box.style.borderColor = 'rgba(16, 185, 129, 0.45)';
             txt.textContent = 'Anki Conectado (v' + data.result + ')';
             return;
-          }
-        } catch (e) { clearTimeout(timer); }
+          }}
+        }} catch (e) {{ clearTimeout(timer); }}
         box.style.background = 'rgba(245, 158, 11, 0.18)';
         box.style.color = '#FBBF24';
         box.style.borderColor = 'rgba(245, 158, 11, 0.45)';
-        txt.textContent = 'Anki Offline (clique p/ testar)';
-      }
+        txt.textContent = 'Anki Offline (Fila Nuvem ativa)';
+      }}
       document.getElementById('anki-status').addEventListener('click', checkAnki);
       checkAnki();
     </script>
@@ -165,6 +167,7 @@ def render_anki_send_widget(
     allow_replace: bool = False,
     modo_escuro: bool = False,
     cor_destaque: str = "#0284C7",
+    anki_url: str = "http://127.0.0.1:8765",
 ):
     """
     Ponte direta Navegador -> Anki Desktop (funciona mesmo no Streamlit Cloud!).
@@ -172,6 +175,8 @@ def render_anki_send_widget(
     Quando allow_replace=True, oferece também substituição explícita e confirmada via updateNoteFields.
     """
     pal = _widget_palette(modo_escuro, cor_destaque)
+    anki_url_clean = (anki_url or "http://127.0.0.1:8765").strip().rstrip("/")
+    anki_url_js = json.dumps(anki_url_clean)
     cards_clean = [
         {
             "frente": limpar_html_card(c.get("frente", "")),
@@ -210,7 +215,7 @@ def render_anki_send_widget(
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <div>
           <div style="font-size:15px; font-weight:700; color:{pal['text']};">🛡️ Envio Blindado para o seu Anki Desktop (HTML V5 Básico)</div>
-          <div id="conn-msg-{widget_id}" style="font-size:12px; color:{pal['muted']}; margin-top:2px;">Conectando ao Anki em 127.0.0.1:8765...</div>
+          <div id="conn-msg-{widget_id}" style="font-size:12px; color:{pal['muted']}; margin-top:2px;">Conectando ao Anki em {html.escape(anki_url_clean)}...</div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <select id="deck-select-{widget_id}" style="
@@ -240,7 +245,7 @@ def render_anki_send_widget(
 
     <script>
       const CARDS = {cards_json};
-      const ANKI_API_URL = 'http://127.0.0.1:8765';
+      const ANKI_API_URL = {anki_url_js};
       const SAFE_ACTIONS = new Set(['version', 'deckNames', 'createDeck', 'modelNames', 'addNotes', 'findNotes', 'notesInfo', 'updateNoteFields', 'sync']);
       const msgEl = document.getElementById('conn-msg-{widget_id}');
       const deckEl = document.getElementById('deck-select-{widget_id}');
@@ -563,7 +568,7 @@ def render_anki_hub_widget(modo_escuro: bool = False, cor_destaque: str = "#0284
       testConnection();
     </script>
     """
-    components.html(html_code, height=245)
+    components.html(html_code, height=265)
 
 
 def renderizar_comparativo_reciclagem(cards: list[dict], modo_escuro: bool = False, altura: int = 580):
@@ -893,3 +898,299 @@ def render_anki_recycle_widget(
     """
     components.html(html_code, height=165 + min(140, len(payload_cards) * 26))
 
+
+
+def render_anki_pull_today_widget(
+    modo_escuro: bool = False,
+    cor_destaque: str = "#0284C7",
+    anki_url: str = "http://127.0.0.1:8765",
+):
+    """
+    Widget direto Navegador -> Anki Desktop para puxar a AGENDA DE HOJE (`is:due`)
+    mesmo quando o site estiver rodando na nuvem (Streamlit Cloud).
+    """
+    pal = _widget_palette(modo_escuro, cor_destaque)
+    anki_url_clean = (anki_url or "http://127.0.0.1:8765").strip().rstrip("/")
+    anki_url_js = json.dumps(anki_url_clean)
+    html_code = f"""
+    <div style="
+        font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
+        background: {pal['bg']}; border: 1px solid {pal['border']}; border-radius: 14px;
+        padding: 14px 16px;
+    ">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div>
+          <div style="font-size:14px; font-weight:800; color:{pal['text']};">📅 Puxar Agenda de Hoje pelo Navegador (PC ou Mobile c/ Túnel)</div>
+          <div id="td-status" style="font-size:12px; color:{pal['muted']}; margin-top:2px;">Verificando cards devidos hoje em {html.escape(anki_url_clean)}...</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <select id="td-deck" style="padding:7px 10px; border-radius:8px; border:1px solid {pal['border']}; background:{pal['bg_sub']}; color:{pal['text']}; font-size:12.5px; font-weight:600; min-width:170px;">
+            <option value="__ALL__">Todos os Baralhos</option>
+          </select>
+          <label style="font-size:12px; color:{pal['body']}; display:flex; align-items:center; gap:4px;">
+            <input type="checkbox" id="td-inc-new" /> Incluir novos
+          </label>
+          <button id="td-pull-btn" disabled style="
+              background: {pal['accent']}; color:#FFF; border:none; border-radius:8px;
+              padding:8px 14px; font-size:12.5px; font-weight:700; cursor:pointer; opacity:0.6;
+          ">⬇️ Baixar Agenda de Hoje (.json)</button>
+        </div>
+      </div>
+      <div id="td-msg" style="margin-top:8px; font-size:12px; font-weight:600; color:{pal['body']};"></div>
+    </div>
+    <script>
+      const ANKI_URL = {anki_url_js};
+      const SAFE_TD = new Set(['version', 'deckNames', 'findCards', 'cardsInfo']);
+      const stEl = document.getElementById('td-status');
+      const dkEl = document.getElementById('td-deck');
+      const incNew = document.getElementById('td-inc-new');
+      const btnPull = document.getElementById('td-pull-btn');
+      const msgEl = document.getElementById('td-msg');
+
+      async function callAnki(action, params = {{}}) {{
+        if (!SAFE_TD.has(action)) throw new Error('Bloqueado: ' + action);
+        const r = await fetch(ANKI_URL, {{ method: 'POST', body: JSON.stringify({{ action, version: 6, params }}) }});
+        const d = await r.json();
+        if (d.error) throw new Error(d.error);
+        return d.result;
+      }}
+
+      async function initToday() {{
+        try {{
+          await callAnki('version');
+          const decks = await callAnki('deckNames');
+          const dueIds = await callAnki('findCards', {{ query: 'is:due' }});
+          dkEl.innerHTML = '<option value="__ALL__">📚 Todos os Baralhos</option>';
+          decks.sort().forEach(d => {{
+            const o = document.createElement('option');
+            o.value = d; o.textContent = d;
+            dkEl.appendChild(o);
+          }});
+          stEl.innerHTML = '<span style="color:#10B981;font-weight:700;">● Conectado</span> • <b>' + dueIds.length + '</b> card(s) agendado(s) para revisão hoje no Anki.';
+          btnPull.disabled = false;
+          btnPull.style.opacity = '1';
+        }} catch (e) {{
+          stEl.innerHTML = '<span style="color:#F59E0B;font-weight:700;">○ Anki não detectado.</span> Abra o Anki Desktop com AnkiConnect (CORS <code>"*"</code>).';
+        }}
+      }}
+
+      btnPull.addEventListener('click', async () => {{
+        btnPull.disabled = true;
+        msgEl.textContent = '⏳ Buscando cards da agenda de hoje...';
+        try {{
+          const dk = dkEl.value;
+          const stFilter = incNew.checked ? '(is:due OR is:new)' : 'is:due';
+          const query = dk === '__ALL__' ? stFilter : ('deck:"' + dk + '" ' + stFilter);
+          const ids = (await callAnki('findCards', {{ query }})).slice(0, 150);
+          if (!ids.length) {{
+            msgEl.textContent = '🎉 Nenhum card pendente para esse filtro hoje!';
+            btnPull.disabled = false;
+            return;
+          }}
+          const infos = await callAnki('cardsInfo', {{ cards: ids }});
+          const out = [];
+          infos.forEach(ci => {{
+            const flds = ci.fields || {{}};
+            const ks = Object.keys(flds);
+            const frente = ks[0] ? (flds[ks[0]].value || '').trim() : (ci.question || '');
+            const verso = ks[1] ? (flds[ks[1]].value || '').trim() : (ci.answer || '');
+            if (frente) {{
+              out.push({{
+                card_id: ci.cardId,
+                note_id: ci.note,
+                deck: ci.deckName || 'Anki',
+                frente,
+                verso,
+                tags: [],
+                interval: ci.interval || 0,
+                reps: ci.reps || 0,
+                lapses: ci.lapses || 0,
+                next_reviews: ci.nextReviews || [],
+                origem: 'Agenda Anki (' + (ci.deckName || 'Hoje') + ')'
+              }});
+            }}
+          }});
+          const blob = new Blob([JSON.stringify(out, null, 2)], {{ type: 'application/json' }});
+          const a = document.createElement('a');
+          a.href = window.URL.createObjectURL(blob);
+          a.download = 'agenda_hoje_anki.json';
+          a.click();
+          msgEl.innerHTML = '<span style="color:#10B981;">✅ ' + out.length + ' card(s) da agenda baixados! Envie o arquivo no campo logo abaixo para responder aqui.</span>';
+        }} catch (e) {{
+          msgEl.innerHTML = '<span style="color:#EF4444;">❌ Erro: ' + e.message + '</span>';
+        }} finally {{
+          btnPull.disabled = false;
+        }}
+      }});
+      initToday();
+    </script>
+    """
+    components.html(html_code, height=130)
+
+
+def render_anki_sync_answers_widget(
+    respostas: list[dict],
+    widget_id: str = "anki_ans_sync",
+    modo_escuro: bool = False,
+    cor_destaque: str = "#0284C7",
+    edicoes: list[dict] | None = None,
+    novos: list[dict] | None = None,
+    anki_url: str = "http://127.0.0.1:8765",
+):
+    """
+    Ponte direta Navegador -> AnkiConnect (PC local ou URL remota/Tailscale) para sincronizar em 1 clique:
+    - Respostas marcadas no site/celular (`answerCards`),
+    - Otimizações V5 feitas no celular (`updateNoteFields` + tag `Reciclado_V5`),
+    - Cards novos enfileirados no celular (`addNotes` na quarentena `Residencia_OS_Inbox`),
+    - e `sync` com AnkiWeb (100% não-destrutivo).
+    """
+    pal = _widget_palette(modo_escuro, cor_destaque)
+    anki_url_clean = (anki_url or "http://127.0.0.1:8765").strip().rstrip("/")
+    anki_url_js = json.dumps(anki_url_clean)
+    payload_ans = [
+        {"cardId": int(r["card_id"]), "ease": max(1, min(4, int(r["ease"])))}
+        for r in (respostas or [])
+        if r.get("card_id") is not None
+    ]
+    payload_ed = [
+        {
+            "note_id": int(e["note_id"]),
+            "frente": limpar_html_card(e.get("frente", "")),
+            "verso": limpar_html_card(e.get("verso", "")),
+        }
+        for e in (edicoes or [])
+        if e.get("note_id") is not None and e.get("frente")
+    ]
+    payload_new = [
+        {
+            "frente": limpar_html_card(c.get("frente", "")),
+            "verso": limpar_html_card(c.get("verso", "")),
+            "tags": c.get("tags", []) if isinstance(c.get("tags"), list) else [],
+        }
+        for c in (novos or [])
+        if c.get("frente")
+    ]
+    total_itens = len(payload_ans) + len(payload_ed) + len(payload_new)
+    resumo_parts = []
+    if payload_ans:
+        resumo_parts.append(f"{len(payload_ans)} resposta(s)")
+    if payload_ed:
+        resumo_parts.append(f"{len(payload_ed)} otimização(ões) V5")
+    if payload_new:
+        resumo_parts.append(f"{len(payload_new)} card(s) novo(s)")
+    resumo_txt = " + ".join(resumo_parts) or "0 itens"
+
+    ans_json = json.dumps(payload_ans, ensure_ascii=False)
+    ed_json = json.dumps(payload_ed, ensure_ascii=False)
+    new_json = json.dumps(payload_new, ensure_ascii=False)
+
+    html_code = f"""
+    <div style="
+        font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
+        background: {pal['bg']}; border: 1px solid {pal['border']}; border-radius: 14px;
+        padding: 14px 16px;
+    ">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <div style="font-size:14.5px; font-weight:800; color:{pal['text']};">🔄 Sincronizar Fila ({resumo_txt}) pelo Navegador</div>
+          <div id="ans-st-{widget_id}" style="font-size:12px; color:{pal['muted']}; margin-top:2px;">Destino: <code>{html.escape(anki_url_clean)}</code> • Grava respostas, atualiza cards V5 e sincroniza AnkiWeb.</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="ans-send-{widget_id}" style="
+              background: linear-gradient(135deg, #059669 0%, #047857 100%);
+              color:#FFF; border:none; border-radius:9px; padding:9px 15px;
+              font-size:12.5px; font-weight:700; cursor:pointer;
+          ">🚀 Sincronizar {total_itens} Item(ns) + AnkiWeb</button>
+        </div>
+      </div>
+      <div id="ans-res-{widget_id}" style="margin-top:8px; font-size:12.5px; font-weight:700; display:none;"></div>
+    </div>
+    <script>
+      const ANSWERS = {ans_json};
+      const EDITS = {ed_json};
+      const NEW_CARDS = {new_json};
+      const ANKI_API = {anki_url_js};
+      const SAFE_ANS = new Set(['version', 'answerCards', 'notesInfo', 'updateNoteFields', 'addTags', 'createDeck', 'modelNames', 'addNotes', 'sync']);
+      const btn = document.getElementById('ans-send-{widget_id}');
+      const resEl = document.getElementById('ans-res-{widget_id}');
+
+      async function callA(action, params = {{}}) {{
+        if (!SAFE_ANS.has(action)) throw new Error('Ação bloqueada: ' + action);
+        const r = await fetch(ANKI_API, {{ method: 'POST', body: JSON.stringify({{ action, version: 6, params }}) }});
+        const d = await r.json();
+        if (d.error) throw new Error(d.error);
+        return d.result;
+      }}
+
+      btn.addEventListener('click', async () => {{
+        btn.disabled = true;
+        btn.textContent = '⏳ Sincronizando...';
+        resEl.style.display = 'block';
+        resEl.style.color = '{pal["accent"]}';
+        resEl.textContent = 'Conectando ao AnkiConnect...';
+        try {{
+          await callA('version');
+          let okAns = 0, okEd = 0, okNew = 0;
+
+          if (ANSWERS.length) {{
+            resEl.textContent = 'Gravando ' + ANSWERS.length + ' resposta(s) no agendador...';
+            const r = await callA('answerCards', {{ answers: ANSWERS }});
+            okAns = (r || []).filter(Boolean).length;
+          }}
+
+          if (EDITS.length) {{
+            resEl.textContent = 'Aplicando ' + EDITS.length + ' otimização(ões) V5 in-place...';
+            for (const ed of EDITS) {{
+              try {{
+                const infos = await callA('notesInfo', {{ notes: [ed.note_id] }});
+                const flds = (infos && infos[0] && infos[0].fields) ? infos[0].fields : {{}};
+                const ks = Object.keys(flds);
+                if (ks.length >= 2) {{
+                  const fields = {{}};
+                  fields[ks[0]] = ed.frente;
+                  fields[ks[1]] = ed.verso;
+                  await callA('updateNoteFields', {{ note: {{ id: ed.note_id, fields }} }});
+                  try {{ await callA('addTags', {{ notes: [ed.note_id], tags: 'Reciclado_V5' }}); }} catch (_) {{}}
+                  okEd++;
+                }}
+              }} catch (_) {{}}
+            }}
+          }}
+
+          if (NEW_CARDS.length) {{
+            resEl.textContent = 'Enviando ' + NEW_CARDS.length + ' card(s) novo(s) para Residencia_OS_Inbox...';
+            try {{ await callA('createDeck', {{ deck: 'Residencia_OS_Inbox' }}); }} catch (_) {{}}
+            const models = await callA('modelNames');
+            const basicModel = (models || []).find(m => m.toLowerCase().includes('básico') || m.toLowerCase().includes('basic')) || 'Basic';
+            const isPt = basicModel.toLowerCase().includes('básico');
+            const notes = NEW_CARDS.map(c => ({{
+              deckName: 'Residencia_OS_Inbox',
+              modelName: basicModel,
+              fields: isPt ? {{ Frente: c.frente, Verso: c.verso }} : {{ Front: c.frente, Back: c.verso }},
+              options: {{ allowDuplicate: false }},
+              tags: Array.from(new Set([...(c.tags || []), 'ResidenciaOS_IA', 'Mobile_Queue']))
+            }}));
+            const added = await callA('addNotes', {{ notes }});
+            okNew = (added || []).filter(x => x !== null).length;
+          }}
+
+          let webMsg = '';
+          try {{
+            await callA('sync');
+            webMsg = ' • ☁️ AnkiWeb sincronizado!';
+          }} catch (e) {{
+            webMsg = ' • (Sync AnkiWeb opcional)';
+          }}
+          resEl.style.color = '#10B981';
+          resEl.textContent = '✅ Concluído: ' + okAns + ' resposta(s), ' + okEd + ' edição(ões) V5 e ' + okNew + ' card(s) novo(s)!' + webMsg + ' Agora clique em "Limpar Fila".';
+        }} catch (err) {{
+          resEl.style.color = '#EF4444';
+          resEl.textContent = '❌ Erro: ' + err.message + ' (confirme se o Anki Desktop está aberto ou configure o túnel HTTPS).';
+        }} finally {{
+          btn.disabled = false;
+          btn.textContent = '🚀 Sincronizar {total_itens} Item(ns) + AnkiWeb';
+        }}
+      }});
+    </script>
+    """
+    components.html(html_code, height=120)

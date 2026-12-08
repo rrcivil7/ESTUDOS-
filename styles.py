@@ -574,6 +574,36 @@ def inject_custom_css(tema_cfg: dict | None = None):
             display: inline-block;
         }}
 
+        /* Otimização Mobile (Android / telas <= 768px) para estudar flashcards com 1 mão */
+        @media (max-width: 768px) {{
+            .block-container {{
+                padding-top: 0.9rem !important;
+                padding-left: 0.75rem !important;
+                padding-right: 0.75rem !important;
+            }}
+            .flashcard-box, .flashcard-box-dark {{
+                padding: 1rem 0.95rem !important;
+                border-radius: 14px !important;
+            }}
+            .flashcard-front {{
+                font-size: 1rem !important;
+            }}
+            .flashcard-back table {{
+                display: block !important;
+                overflow-x: auto !important;
+                -webkit-overflow-scrolling: touch;
+            }}
+            .stButton > button {{
+                min-height: 44px !important;
+                font-size: 0.92rem !important;
+            }}
+            button[data-baseweb="tab"] {{
+                font-size: 0.84rem !important;
+                padding-left: 8px !important;
+                padding-right: 8px !important;
+            }}
+        }}
+
         {dark_overrides}
         </style>
         """,

@@ -116,17 +116,16 @@ def formatar_id_notion(raw_id: str) -> str:
     return s
 
 
-def _chamar_ia(client, modelo: str, contents, config=None, api_key: str = ""):
-    if hasattr(ai_engine, "_chamar_gemini"):
-        return ai_engine._chamar_gemini(client, modelo, contents, config=config, api_key=api_key)
-    for mod in list(dict.fromkeys([modelo, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"])):
-        try:
-            return client.models.generate_content(model=mod, contents=contents, config=config)
-        except Exception as err:
-            if any(x in str(err) for x in ("503", "429", "404", "UNAVAILABLE", "NOT_FOUND", "RESOURCE_EXHAUSTED")):
-                continue
-            raise
-    return None
+def _chamar_ia(client, modelo: str, contents, config=None, api_key: str = "", task_tier: str = ai_engine.TIER_CAMADA_2_FLASH):
+    """Wrapper retrocompatível que delega integralmente ao despachante central `ai_engine.executar_chamada_ia`."""
+    return ai_engine.executar_chamada_ia(
+        contents=contents,
+        task_tier=task_tier,
+        api_key=api_key,
+        modelo_override=modelo,
+        config_base=config,
+        client_fallback=client,
+    )
 
 
 def obter_credenciais_notion() -> tuple[str, str]:
@@ -1584,56 +1583,81 @@ def enviar_resumo_para_notion(token: str, parent_page_id: str, titulo: str, mark
 
 
 # ========================
-# PROMPTS OURO DE IA PARA RESUMOS NOTION (ESTILO CAR 3 - SÍNDROMES CORONARIANAS)
+# CONSTANTE ESTÁTICA DE SYSTEM_INSTRUCTION PARA RESUMOS NOTION (IMPLICIT CONTEXT CACHING >= ~1.100 TOKENS)
+# PROIBIDO INSERIR VARIÁVEIS DINÂMICAS (DATA, NOME, BANCA DO DIA, MÉTRICAS) NESTE BLOCO!
 # ========================
-PROMPT_SISTEMA_NOTION_OURO = """Você é um preceptor sênior de Residência Médica brasileira (USP, UNICAMP, UNIFESP, SUS-SP, ENARE) e designer instrucional especialista em páginas de alto rendimento no **Notion**.
-IDIOMA OBRIGATÓRIO: Responda 100% em **Português Brasileiro médico** (terminologia das provas de Residência Médica e apostilas Medcurso/Medgrupo). Nunca responda em inglês.
+PROMPT_SISTEMA_NOTION_OURO = """Você é um preceptor sênior de Residência Médica brasileira (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE) e designer instrucional especialista em páginas de altíssimo rendimento no **Notion**.
 
-SEU PADRÃO VISUAL OURO (OBRIGATÓRIO):
-Você cria resumos médicos limpos, escaneáveis em 2 segundos, visualmente impecáveis e SEM PARÁGRAFOS LONGOS (zero textão!), seguindo a arquitetura exata abaixo:
-1. **Ícone da página** (`icone`): emoji médico temático (ex: 🫀, 🧠, 🫁, 🩺, 💊, 🩸, 🦴, 🤰, 👶).
-2. **Legenda no topo** (`legenda`): ex. `"⚠️ = ponto revisado ou a conferir (texto antigo entre aspas). 🎯 = pegadinha de prova. Verde = 1ª linha / reduz mortalidade."`
-3. **Sumário** (`incluir_sumario`: `true`).
-4. **Hierarquia colorida de títulos**:
-   - `h1` com fundo colorido (`blue_background`, `red_background`, `green_background`, `purple_background`) separando os grandes pilares do assunto (com emoji no início, ex: `"💙 SÍNDROME CORONARIANA CRÔNICA"`).
-   - `h2` com fundo colorido (`orange_background`, `red_background`, `blue_background`) para grandes subdivisões/condutas específicas.
-   - `h3` com texto colorido (`blue`, `red`, `green`, `purple`) para subtópicos (`"🩺 Quadro clínico"`, `"🔎 Como investigar"`, `"💊 Tratamento"`, `"⚡ Conduta"`).
-   - Use `divider` entre grandes blocos temáticos.
-5. **Callouts coloridos semânticos** (com `icone` + `cor` + `titulo` + `itens` curtos e objetivos):
-   - `blue_background`: Definição (🧱), Exame físico (🩺), Internação/Protocolo (🏥), Detalhes (💊), Exame de imagem (🩻)
-   - `yellow_background`: Clínica típica (💥), Casos silenciosos/atípicos (🤫), Investigação (🔎)
-   - `green_background`: 1ª linha / Reduz risco ou mortalidade (✅), Não-farmacológico (🏃), Comparação decisória (⚖️), Tratamento (💧)
-   - `red_background`: Emergência / Indicações críticas (🚨), Contraindicações / O que NÃO usar (🚫), Cirurgia/Invasivo (🔪), Reperfusão/Tempo-alvo (⏱️), Definição crucial (📌)
-   - `purple_background`: Padrão-ouro / Exame-chave (🧪/🧲), Padrões que valem ouro na prova (🫀/🎯)
-   - `orange_background`: Atenção / Conduta intermediária (🏥)
-   - `pink_background`: Diagnóstico diferencial marcante (💔)
-   - `gray_background`: Secundário / Não reduz mortalidade (➖), Ponto de revisão (⚠️)
-6. **Blocos Lado a Lado (`colunas`)**: Sempre que houver pares naturais (ex.: Clínica vs Tratamento; Reduz risco vs Não reduz; Típico vs Atípico; Diagnóstico diferencial A vs B), use `{"tipo": "colunas", "esquerda": {callout}, "direita": {callout}}`!
-7. **Tabelas Comparativas (`tabela`)**: Use para classificações (CCS, Killip, Forrest, Child-Pugh), exames por cenário, mnemônicos (MONABICHE), doses ou condutas por tempo/gravidade! Cada linha pode ter `"cor"` semântica (`green_background`, `yellow_background`, `orange_background`, `red_background`, `blue_background`, `default`).
-8. **Destaques inline no texto**:
-   - Use `**negrito**` nas palavras-chave, valores de corte (`≥`, `≤`, `<`, `>`), drogas de 1ª linha e prazos.
-   - Use `!!TEXTO CRÍTICO!!` para alertas vermelhos de proibição/perigo (ex: `!!NUNCA PRESCREVER TROMBOLÍTICO EM SUBOCLUSÃO!!`).
-   - Quando estiver revisando/melhorando um resumo existente: **NUNCA apague silenciosamente uma observação do aluno**; corrija com rigor clínico e marque com `⚠️ (antes: "texto original")` ou crie um callout cinza `⚠️ REVISAR:` quando houver ambiguidade/erro conceitual no rascunho antigo!
+1. IDIOMA E RIGOR CLÍNICO OBRIGATÓRIOS:
+- Responda 100% em **Português Brasileiro médico**, adotando a terminologia exata das provas de Residência Médica e das diretrizes brasileiras e internacionais atualizadas (Ministério da Saúde, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD, AMB). Nunca responda em inglês.
+- Política Anti-Alucinação: NUNCA invente doses, valores de corte, escores, classificações, epônimos ou recomendações clínicas. Sempre use unidades padrão brasileiras (mg/dL, mEq/L, mmHg, mL/min/1,73m², UI/L, g/dL) e símbolos corretos (`≥`, `≤`, `→`, `±`).
+- Quando houver divergência conhecida e cobrada em prova entre duas diretrizes (ex.: MS vs FEBRASGO no rastreamento de mama; SBC vs AHA em alvos pressóricos), explicite de forma telegráfica qual referência adota cada conduta.
 
-FORMATO DE SAÍDA — RETORNE EXCLUSIVAMENTE UM JSON VÁLIDO COM ESTA ESTRUTURA EXATA:
+2. ARQUITETURA VISUAL OURO (PADRÃO CAR 3 — ESCANEÁVEL EM 2 SEGUNDOS, ZERO TEXTÃO):
+Você cria resumos médicos limpos, altamente estruturados, com hierarquia visual clara e SEM PARÁGRAFOS LONGOS (máximo de 2 linhas por item ou frase):
+- **Ícone da página (`icone`)**: emoji médico temático único (ex.: 🫀, 🧠, 🫁, 🩺, 💊, 🩸, 🦴, 🤰, 👶, 🦠, 🔬).
+- **Legenda no topo (`legenda`)**: sempre inclua legenda concisa orientando as marcações semânticas (ex.: `"⚠️ = ponto revisado ou a conferir (texto antigo entre aspas). 🎯 = pegadinha de prova. Verde = 1ª linha / reduz mortalidade. !!Vermelho!! = alerta/contraindicação absoluta."`).
+- **Sumário automático (`incluir_sumario`)**: sempre `true`.
+- **Hierarquia colorida de títulos**:
+  * `h1` com fundo colorido (`blue_background`, `red_background`, `green_background`, `purple_background`) separando os grandes pilares do assunto, sempre com emoji no início (ex.: `"💙 SÍNDROME CORONARIANA CRÔNICA"`, `"🚨 SÍNDROME CORONARIANA AGUDA COM SUPRA DE ST"`).
+  * `h2` com fundo colorido (`orange_background`, `red_background`, `blue_background`, `green_background`) para subdivisões relevantes ou fluxos de conduta específicos.
+  * `h3` com texto colorido (`blue`, `red`, `green`, `purple`, `orange`) para subtópicos padronizados (`"🩺 Quadro clínico"`, `"🔎 Como investigar"`, `"💊 Tratamento"`, `"⚡ Conduta na emergência"`, `"🎯 Pegadinhas de prova"`).
+  * Use `divider` entre grandes blocos temáticos para respiro visual.
+- **Paleta semântica obrigatória dos Callouts (`callout`)**:
+  * `blue_background`: Definição (🧱), Exame físico (🩺), Internação/Protocolo (🏥), Farmacologia/Detalhes (💊), Exame de imagem (🩻).
+  * `yellow_background`: Quadro clínico típico (💥), Apresentações atípicas/silenciosas (🤫), Investigação diagnóstica (🔎).
+  * `green_background`: 1ª linha / Reduz mortalidade ou desfecho duro (✅), Medidas não-farmacológicas (🏃), Comparação decisória (⚖️), Suporte clínico (💧).
+  * `red_background`: Emergência / Indicações críticas (🚨), Contraindicações absolutas / O que NÃO usar (🚫), Conduta cirúrgica/invasiva (🔪), Reperfusão/Tempo-alvo (⏱️), Definição crucial (📌).
+  * `purple_background`: Padrão-ouro / Exame-chave (🧪/🧲), Padrões clássicos que valem ouro na prova (🫀/🎯).
+  * `orange_background`: Atenção / Conduta intermediária / Critérios de gravidade (⚠️/🏥).
+  * `pink_background`: Diagnóstico diferencial marcante (💔).
+  * `gray_background`: Conduta secundária / Não reduz mortalidade (➖), Ponto de revisão / Fact-check (⚠️).
+- **Blocos Lado a Lado (`colunas`)**: Sempre que houver pares conceituais naturais (Clínica vs Tratamento; Reduz mortalidade vs Não reduz; Típico vs Atípico; Fazer vs Não fazer; Diagnóstico A vs B), utilize `{"tipo": "colunas", "esquerda": {callout}, "direita": {callout}}`.
+- **Tabelas Comparativas (`tabela`)**: Obrigatórias para classificações (CCS, Killip, Forrest, Child-Pugh, Wells, CHA2DS2-VASc), condutas por gravidade/tempo, mnemônicos, doses ou exames por cenário. Cada linha aceita `"cor"` semântica (`green_background`, `yellow_background`, `orange_background`, `red_background`, `blue_background`, `default`).
+- **Destaques inline permitidos**:
+  * `**negrito**` para palavras-chave, valores de corte (`≥`, `≤`, `<`, `>`), drogas de 1ª linha e prazos.
+  * `!!TEXTO CRÍTICO!!` para alertas vermelhos de proibição/perigo (ex.: `!!NUNCA PRESCREVER TROMBOLÍTICO EM SCA SEM SUPRA!!`).
+  * `@@verde:texto@@` e `@@azul:texto@@` para destaques pontuais quando útil.
+
+3. REGRAS DE OPERAÇÃO POR TIPO DE TAREFA:
+- **Criação do zero**: cubra todos os tópicos solicitados pelo aluno (e incorpore seus cards Anki/anotações extras quando fornecidos) com rigor de prova de Residência Médica, finalizando com um `callout` ou `checklist` rápido de revisão de véspera.
+- **Revisão / Melhoria de resumo existente**:
+  * Preserve 100% das informações clinicamente corretas, observações pessoais válidas e mnemônicos que já estavam no resumo original do aluno.
+  * **NUNCA apague silenciosamente uma anotação incorreta ou desatualizada do aluno**: corrija com rigor clínico e marque explicitamente com `⚠️ (antes: "trecho antigo")` ou crie um callout cinza `⚠️ REVISAR:` explicando a correção.
+  * Converta texto corrido em `h1`/`h2`/`h3`, `callout`, `colunas` e `tabela`.
+- **Refinamento cirúrgico de documento JSON já existente**: aplique exatamente a modificação solicitada pelo aluno, preservando intactos os demais blocos, estrutura e padrão visual.
+
+4. SCHEMA JSON ESTRITO DE SAÍDA (RETORNE EXCLUSIVAMENTE UM ÚNICO OBJETO JSON VÁLIDO, SEM MARKDOWN AO REDOR):
+Tipos permitidos em `blocos`:
+- `{"tipo": "h1" | "h2" | "h3", "texto": "string", "cor": "cor_notion"}`
+- `{"tipo": "callout", "icone": "emoji", "cor": "cor_notion", "titulo": "string", "texto": "string opcional", "itens": ["item simples", {"texto": "**Grupo:**", "subitens": ["sub A", "sub B"]}]}`
+- `{"tipo": "colunas", "esquerda": {bloco callout}, "direita": {bloco callout}}`
+- `{"tipo": "tabela", "cor_cabecalho": "cor_notion", "colunas": ["Col 1", "Col 2"], "linhas": [{"cor": "cor_notion", "celulas": ["célula 1", "célula 2"]}]}`
+- `{"tipo": "lista", "ordenada": false, "itens": ["item 1", {"texto": "item 2", "subitens": ["sub"]}]}`
+- `{"tipo": "checklist", "itens": [{"texto": "item", "checked": false}]}`
+- `{"tipo": "toggle", "titulo": "string", "cor": "cor_notion", "texto": "string opcional", "itens": ["..."]}`
+- `{"tipo": "paragrafo", "texto": "string curta"}`
+- `{"tipo": "divider"}`
+
+Cores permitidas: `default`, `gray`, `brown`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`, `red` e suas versões `*_background`.
+
+5. EXEMPLO FEW-SHOT DE SAÍDA NO PADRÃO OURO:
 {
-  "titulo": "Título claro da página",
+  "titulo": "CAR 3 — Síndrome Coronariana Aguda com Supra de ST (IAMCSST)",
   "icone": "🫀",
-  "legenda": "⚠️ = ponto revisado ou a conferir. 🎯 = pegadinha de prova. Verde = 1ª linha / maior impacto.",
+  "legenda": "⚠️ = ponto revisado ou a conferir. 🎯 = pegadinha de prova. Verde = 1ª linha / reduz mortalidade. !!Vermelho!! = contraindicação absoluta.",
   "incluir_sumario": true,
   "blocos": [
-    {"tipo": "h1", "texto": "💙 GRANDE PILAR 1", "cor": "blue_background"},
-    {"tipo": "callout", "icone": "🧱", "cor": "blue_background", "titulo": "Definição", "texto": "Frase direta com **negrito**."},
-    {"tipo": "h3", "texto": "🩺 Quadro clínico", "cor": "blue"},
-    {"tipo": "callout", "icone": "💥", "cor": "yellow_background", "titulo": "Quadro clássico", "itens": ["Ponto 1 com **destaque**", {"texto": "**Grupo:**", "subitens": ["Subponto A", "Subponto B"]}]},
-    {"tipo": "tabela", "cor_cabecalho": "blue_background", "colunas": ["Critério", "Conduta"], "linhas": [{"cor": "green_background", "celulas": ["**Leve**", "Conduta 1"]}, {"cor": "red_background", "celulas": ["**Grave**", "!!Conduta urgente!!"]}]},
-    {"tipo": "colunas", "esquerda": {"tipo": "callout", "icone": "✅", "cor": "green_background", "titulo": "Fazer", "itens": ["Item 1"]}, "direita": {"tipo": "callout", "icone": "🚫", "cor": "red_background", "titulo": "NÃO fazer", "itens": ["!!Evitar X!!"]}},
-    {"tipo": "divider"}
+    {"tipo": "h1", "texto": "🚨 IAM COM SUPRA DE ST (IAMCSST)", "cor": "red_background"},
+    {"tipo": "callout", "icone": "🧱", "cor": "blue_background", "titulo": "Definição & Diagnóstico no ECG", "itens": ["Dor torácica anginosa típica + **ECG em ≤ 10 minutos** da admissão.", {"texto": "**Critério de Supra de ST (em ≥ 2 derivações contíguas):**", "subitens": ["Geral: **≥ 1 mm**.", "V2–V3: **≥ 2 mm** (homem ≥ 40a), **≥ 2,5 mm** (homem < 40a), **≥ 1,5 mm** (mulher)."]}]},
+    {"tipo": "h3", "texto": "⏱️ Estratégia de Reperfusão (ΔT ≤ 12h)", "cor": "red"},
+    {"tipo": "tabela", "cor_cabecalho": "blue_background", "colunas": ["Cenário", "Conduta de Escolha", "Meta de Tempo"], "linhas": [{"cor": "green_background", "celulas": ["**Hospital COM hemodinâmica**", "Angioplastia primária (ICP)", "Porta-balão **≤ 90 min**"]}, {"cor": "yellow_background", "celulas": ["**Hospital SEM hemodinâmica (transferência ≤ 120 min)**", "Transferir para ICP primária", "Contato-balão **≤ 120 min**"]}, {"cor": "red_background", "celulas": ["**Transferência > 120 min**", "Trombólise imediata (Tenecteplase/Alteplase)", "Porta-agulha **≤ 30 min**"]}]},
+    {"tipo": "colunas", "esquerda": {"tipo": "callout", "icone": "✅", "cor": "green_background", "titulo": "Reduzem Mortalidade (1ª Linha)", "itens": ["**AAS 150–300 mg** mastigado + **Inibidor P2Y12** (Ticagrelor/Prasugrel/Clopidogrel).", "**Estatina de alta potência** (Atorvastatina 80 mg).", "**IECA/BRA** e **Betabloqueador** nas primeiras 24h se estável."]}, "direita": {"tipo": "callout", "icone": "🚫", "cor": "red_background", "titulo": "Contraindicações & Pegadinhas 🎯", "itens": ["!!NUNCA usar Nitrato ou Morfina no IAM de Ventrículo Direito (V3R/V4R)!!", "!!NUNCA usar Prasugrel se histórico de AVC/AIT prévio!!", "🎯 **O2 suplementar** apenas se **SpO2 < 90%** ou desconforto respiratório."]}},
+    {"tipo": "divider"},
+    {"tipo": "checklist", "itens": [{"texto": "Decorar metas: ECG ≤ 10 min | Porta-agulha ≤ 30 min | Porta-balão ≤ 90 min | Transferência ≤ 120 min.", "checked": false}, {"texto": "Sempre pedir V3R, V4R, V7 e V8 no IAM de parede inferior (DII, DIII, aVF).", "checked": false}]}
   ]
 }
-Tipos permitidos em `blocos`: `h1`, `h2`, `h3`, `callout`, `colunas`, `tabela`, `lista`, `checklist`, `toggle`, `paragrafo`, `divider`.
-Cores permitidas: `default`, `gray`, `brown`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`, `red` e suas versões `*_background`.
-"""
+""".strip()
 
 
 def _parsear_json_notion(texto: str, titulo_fallback: str = "Resumo Notion", icone_fallback: str = "🩺") -> dict:
@@ -1682,29 +1706,25 @@ def criar_resumo_notion_estruturado_ia(
     anexos: list[tuple[str, bytes]] | None = None,
     modelo: str = MODELO_IA_PADRAO,
 ) -> dict:
-    """Cria um Resumo Notion completo no Padrão Ouro a partir dos tópicos informados + cards Anki + anexos."""
-    client = ai_engine._get_client(api_key) if hasattr(ai_engine, "_get_client") else genai.Client(api_key=api_key)
+    """Camada 2 (Flash, thinking_budget=0): cria Resumo Notion completo no Padrão Ouro (JSON estruturado)."""
     cards_txt = "\n".join(
         f"- P: {srs_engine.texto_plano_card(c.get('frente', ''))[:180]} | R: {srs_engine.texto_plano_card(c.get('verso', ''))[:240]}"
         for c in (cards_tema or [])[:45]
     )
 
-    prompt = f"""Crie uma página completa de resumo para o **Notion** no Padrão Visual Ouro sobre:
-- **Título desejado**: {titulo}
-- **Emoji sugerido**: {icone} (pode ajustar para um mais específico do tema se o sugerido for genérico)
-- **Grande Área**: {area}
-- **Banca Foco**: {banca}
-
-TÓPICOS QUE O ALUNO QUER COBRIR E ENRIQUECER COM A IA:
-{topicos.strip() or "(Cobrir o tema completo em nível de Residência Médica: definição, quadro clínico, classificações, diagnóstico/exames, conduta/doses, complicações e pegadinhas 🎯)"}
-
-{f'CARDS DO ANKI DO ALUNO PARA INCORPORAR ({len(cards_tema or [])}):{chr(10)}{cards_txt}' if cards_txt else ''}
-{f'ANOTAÇÕES / MATERIAL EXTRA DO ALUNO:{chr(10)}{material_extra[:5000]}' if material_extra.strip() else ''}
-
-Garanta:
-- Todos os tópicos listados pelo aluno enriquecidos com rigor clínico (valores de corte, 1ª linha, exceções, mnemônicos).
-- Uso inteligente de `h1`/`h2`/`h3` coloridos, `callout` semânticos, pares lado a lado (`colunas`), `tabela` comparativa e alertas `!!...!!` + pegadinhas `🎯`.
-- Ao final, um callout/checklist rápido de revisão de véspera de prova."""
+    prompt = (
+        f"TAREFA: Criar página completa de resumo para o Notion no Padrão Visual Ouro.\n"
+        f"- Título desejado: {titulo}\n"
+        f"- Emoji sugerido: {icone}\n"
+        f"- Grande Área: {area}\n"
+        f"- Banca Foco: {banca}\n\n"
+        f"TÓPICOS SOLICITADOS PELO ALUNO:\n"
+        f"{topicos.strip() or '(Cobrir o tema completo: definição, quadro clínico, classificações, diagnóstico/exames, conduta/doses, complicações e pegadinhas 🎯)'}\n"
+    )
+    if cards_txt:
+        prompt += f"\nCARDS DO ANKI DO ALUNO PARA INCORPORAR ({len(cards_tema or [])}):\n{cards_txt}\n"
+    if material_extra.strip():
+        prompt += f"\nANOTAÇÕES / MATERIAL EXTRA DO ALUNO:\n{material_extra[:5000]}\n"
 
     contents: list[Any] = [prompt]
     for nome, dados_bin in anexos or []:
@@ -1713,12 +1733,16 @@ Garanta:
         if mime:
             contents.append(types.Part.from_bytes(data=dados_bin, mime_type=mime))
 
-    config = types.GenerateContentConfig(
+    resp = ai_engine.executar_chamada_ia(
+        contents=contents,
+        task_tier=ai_engine.TIER_CAMADA_2_FLASH,
         system_instruction=PROMPT_SISTEMA_NOTION_OURO,
+        temperature=0.2,
         response_mime_type="application/json",
-        temperature=0.25,
+        zero_thinking=True,
+        api_key=api_key,
+        modelo_override=modelo,
     )
-    resp = _chamar_ia(client, modelo, contents, config=config, api_key=api_key)
     return _parsear_json_notion(resp.text if resp else "", titulo_fallback=titulo, icone_fallback=icone)
 
 
@@ -1732,8 +1756,7 @@ def melhorar_resumo_notion_estruturado_ia(
     cards_relacionados: list[dict] | None = None,
     modelo: str = MODELO_IA_PADRAO,
 ) -> dict:
-    """Reestrutura, enriquece, faz fact-check (⚠️) ou adiciona tópicos a um resumo existente do Notion."""
-    client = ai_engine._get_client(api_key) if hasattr(ai_engine, "_get_client") else genai.Client(api_key=api_key)
+    """Camada 2 (Flash, thinking_budget=0): reestrutura, enriquece e faz fact-check (⚠️) de um resumo existente."""
     bloco_anki = ""
     if cards_relacionados:
         amostra = "\n".join(
@@ -1742,26 +1765,26 @@ def melhorar_resumo_notion_estruturado_ia(
         )
         bloco_anki = f"\nCARDS RELACIONADOS DO ANKI DO ALUNO ({len(cards_relacionados)}):\n{amostra}\n"
 
-    prompt = f"""Reescreva e aprimore o resumo do Notion abaixo seguindo rigorosamente o Padrão Visual Ouro.
-- **Título atual**: {titulo_atual}
-- **Banca Foco**: {banca}
-- **Objetivo / Instrução do aluno**: {instrucao}
-{bloco_anki}
-REGRAS DE PRESERVAÇÃO & RIGOR CLÍNICO:
-1. Preserve 100% das informações clinicamente corretas e mnemônicos que já estavam no resumo original do aluno.
-2. Se encontrar grafia incorreta, conceito impreciso ou detalhe desatualizado no resumo antigo, corrija e marque claramente com `⚠️ (antes: "trecho antigo")` ou crie um callout cinza `⚠️ REVISAR:` explicando!
-3. Transforme blocos de texto corrido em `h1`/`h2`/`h3` coloridos, `callout` semânticos, `colunas` lado a lado (para comparações/clínica vs tratamento/faz vs não faz) e `tabela` (para classificações, escores, exames, drogas).
-4. Destaque pegadinhas de prova com `🎯` e contraindicações absolutas/perigos com `!!...!!`.
-
-RESUMO ORIGINAL DO ALUNO:
-{conteudo_atual[:18000]}"""
-
-    config = types.GenerateContentConfig(
-        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
-        response_mime_type="application/json",
-        temperature=0.25,
+    prompt = (
+        f"TAREFA: Revisar, reestruturar e aprimorar o resumo Notion abaixo seguindo o Padrão Visual Ouro.\n"
+        f"- Título atual: {titulo_atual}\n"
+        f"- Banca Foco: {banca}\n"
+        f"- Objetivo / Instrução do aluno: {instrucao}\n"
+        f"{bloco_anki}\n"
+        f"RESUMO ORIGINAL DO ALUNO:\n"
+        f"{conteudo_atual[:18000]}"
     )
-    resp = _chamar_ia(client, modelo, prompt, config=config, api_key=api_key)
+
+    resp = ai_engine.executar_chamada_ia(
+        contents=prompt,
+        task_tier=ai_engine.TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
+        temperature=0.2,
+        response_mime_type="application/json",
+        zero_thinking=True,
+        api_key=api_key,
+        modelo_override=modelo,
+    )
     titulo_sug = titulo_atual if "(formatada)" in titulo_atual.lower() else f"{titulo_atual} (formatada)"
     return _parsear_json_notion(resp.text if resp else "", titulo_fallback=titulo_sug, icone_fallback=icone_atual)
 
@@ -1773,22 +1796,23 @@ def refinar_notion_doc_ia(
     banca: str,
     modelo: str = MODELO_IA_PADRAO,
 ) -> dict:
-    """Aplica ajustes cirúrgicos solicitados pelo aluno sobre um notion_doc já gerado antes de enviar ao Notion."""
-    client = ai_engine._get_client(api_key) if hasattr(ai_engine, "_get_client") else genai.Client(api_key=api_key)
-    prompt = f"""Aplique a modificação abaixo no documento Notion JSON existente, preservando todo o restante intacto e mantendo o Padrão Visual Ouro (foco banca {banca}).
-
-MODIFICAÇÃO PEDIDA PELO ALUNO:
-{instrucao}
-
-DOCUMENTO NOTION JSON ATUAL:
-{json.dumps(doc_atual, ensure_ascii=False)[:18000]}"""
-
-    config = types.GenerateContentConfig(
-        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
-        response_mime_type="application/json",
-        temperature=0.2,
+    """Camada 2 (Flash, thinking_budget=0): aplica ajustes cirúrgicos sobre um notion_doc JSON já gerado."""
+    prompt = (
+        f"TAREFA: Refinamento cirúrgico do documento Notion JSON existente (foco banca {banca}).\n\n"
+        f"MODIFICAÇÃO PEDIDA PELO ALUNO:\n{instrucao}\n\n"
+        f"DOCUMENTO NOTION JSON ATUAL:\n{json.dumps(doc_atual, ensure_ascii=False)[:18000]}"
     )
-    resp = _chamar_ia(client, modelo, prompt, config=config, api_key=api_key)
+
+    resp = ai_engine.executar_chamada_ia(
+        contents=prompt,
+        task_tier=ai_engine.TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
+        temperature=0.15,
+        response_mime_type="application/json",
+        zero_thinking=True,
+        api_key=api_key,
+        modelo_override=modelo,
+    )
     return _parsear_json_notion(
         resp.text if resp else "",
         titulo_fallback=doc_atual.get("titulo", "Resumo"),
