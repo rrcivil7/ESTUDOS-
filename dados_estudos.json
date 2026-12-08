@@ -6,7 +6,7 @@
     "anki_url": "http://127.0.0.1:8765/api/v1",
     "anki_deck": "Default",
     "tema": {
-      "modo_site": "Claro",
+      "modo_site": "Escuro",
       "paleta": "Cardio Crimson",
       "cor_personalizada": "#0284C7",
       "sidebar_escura": false,
@@ -17,7 +17,7 @@
   },
   "srs": {},
   "historico_revisoes": {
-    "2026-12-08": 1
+    "2026-12-08": 2
   },
   "simulados": [],
   "erros": [],
@@ -2731,12 +2731,18 @@
       }
     ],
     "agenda_data": "2026-12-08",
-    "agenda_idx": 1,
+    "agenda_idx": 2,
     "respostas_pendentes": [
       {
         "card_id": 1770067023297,
         "ease": 3,
         "frente": "Paciente que não havia sangrado com progesterona isolada, apresentou s",
+        "data": "2026-12-08"
+      },
+      {
+        "card_id": 1768586228109,
+        "ease": 4,
+        "frente": "Paciente nuligesta (nunca engravidou) pode usar DIU (Cobre ou Hormonal",
         "data": "2026-12-08"
       }
     ],
