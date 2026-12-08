@@ -5,12 +5,22 @@ from datetime import date, timedelta
 
 
 def normalizar_tags(tags) -> list[str]:
-    """Garante que tags sempre sejam retornadas como list[str] limpa."""
+    """Garante que tags sempre sejam retornadas como list[str] limpa, ignorando lixo HTML de importações antigas."""
     if not tags:
         return []
-    if isinstance(tags, list):
-        return [str(t).strip() for t in tags if str(t).strip()]
-    return [t.strip() for t in re.split(r"[\s,]+", str(tags)) if t.strip()]
+    raw_list = (
+        [str(t).strip() for t in tags]
+        if isinstance(tags, list)
+        else [t.strip() for t in re.split(r"[\s,]+", str(tags))]
+    )
+    limpas = []
+    for t in raw_list:
+        if not t or len(t) > 60:
+            continue
+        if any(ch in t for ch in ("<", ">", "=", '"', "'", ";")):
+            continue
+        limpas.append(t)
+    return limpas
 
 
 def limpar_html_card(texto: str) -> str:
@@ -131,19 +141,28 @@ def calcular_sm2(estado_atual: dict | None, qualidade: int) -> dict:
 
 def indexar_acervo(acervo: list[dict]) -> list[dict]:
     """
-    Pré-calcula texto plano, busca minúscula, tags normalizadas, tamanho e ID de cada card
+    Pré-calcula texto plano, busca minúscula, tags normalizadas, contagem exata de caracteres
+    (frente, verso e total), flags de formato (V5, Cloze, imagem, note_id) e ID de cada card
     UMA ÚNICA VEZ em memória (elimina dezenas de milhares de regex por clique).
     """
     indice = []
-    for c in acervo:
-        fp = texto_plano_card(c.get("frente", ""))
+    for idx_orig, c in enumerate(acervo):
+        frente_raw = c.get("frente", "")
+        verso_raw = c.get("verso", "")
+        fp = texto_plano_card(frente_raw)
         if not fp or "atualize para a versão mais recente do anki" in fp.lower():
             continue
-        vp = texto_plano_card(c.get("verso", ""))
+        vp = texto_plano_card(verso_raw)
         tags = normalizar_tags(c.get("tags", []))
         fp_low = fp.lower()
         cid = hashlib.md5(fp_low.encode("utf-8")).hexdigest()[:12]
+        len_f = len(fp)
+        len_v = len(vp)
+        tem_v5 = "VISÃO DO TEMA MAIOR" in verso_raw
+        eh_cloze = bool(re.search(r"\{\{c\d+::", frente_raw))
+        tem_img = "<img" in frente_raw.lower() or "<img" in verso_raw.lower()
         indice.append({
+            "idx": idx_orig,
             "card": c,
             "fp": fp,
             "vp": vp,
@@ -151,11 +170,104 @@ def indexar_acervo(acervo: list[dict]) -> list[dict]:
             "search": f"{fp_low} {vp.lower()} {' '.join(tags).lower()}",
             "tags": tags,
             "cid": cid,
-            "len_total": len(fp) + len(vp),
-            "len_v": len(vp),
-            "sem_mapa": "VISÃO DO TEMA MAIOR" not in c.get("verso", ""),
+            "len_f": len_f,
+            "len_v": len_v,
+            "len_total": len_f + len_v,
+            "tem_v5": tem_v5,
+            "sem_mapa": not tem_v5,
+            "eh_cloze": eh_cloze,
+            "tem_img": tem_img,
+            "tem_note_id": bool(c.get("note_id")),
         })
     return indice
+
+
+def estatisticas_acervo(indice: list[dict]) -> dict:
+    """Retorna métricas resumidas de tamanho e qualidade do acervo para orientar critérios de otimização."""
+    n = len(indice)
+    if not n:
+        return {
+            "total": 0,
+            "media_f": 0,
+            "media_v": 0,
+            "media_total": 0,
+            "com_v5": 0,
+            "cloze": 0,
+            "com_note_id": 0,
+            "com_img": 0,
+        }
+    return {
+        "total": n,
+        "media_f": round(sum(i["len_f"] for i in indice) / n),
+        "media_v": round(sum(i["len_v"] for i in indice) / n),
+        "media_total": round(sum(i["len_total"] for i in indice) / n),
+        "com_v5": sum(1 for i in indice if i["tem_v5"]),
+        "cloze": sum(1 for i in indice if i["eh_cloze"]),
+        "com_note_id": sum(1 for i in indice if i["tem_note_id"]),
+        "com_img": sum(1 for i in indice if i["tem_img"]),
+    }
+
+
+def filtrar_cards_por_criterios(
+    indice: list[dict],
+    busca: str = "",
+    tag: str = "Todas",
+    min_frente: int = 0,
+    max_frente: int = 0,
+    min_verso: int = 0,
+    max_verso: int = 0,
+    min_total: int = 0,
+    max_total: int = 0,
+    ignorar_ja_v5: bool = False,
+    ignorar_com_img: bool = True,
+    apenas_com_note_id: bool = False,
+    apenas_cloze: bool = False,
+    ordenacao: str = "Mais longos primeiro",
+) -> list[dict]:
+    """
+    Aplica filtros transparentes e explícitos de tamanho (caracteres de texto limpo em Frente, Verso e Total)
+    e atributos do card. Valores máximos iguais a 0 significam 'sem limite superior'.
+    """
+    busca_low = (busca or "").strip().lower()
+    elegiveis = []
+    for item in indice:
+        if tag != "Todas" and tag not in item["tags"]:
+            continue
+        if busca_low and busca_low not in item["search"]:
+            continue
+        if item["len_f"] < min_frente:
+            continue
+        if max_frente > 0 and item["len_f"] > max_frente:
+            continue
+        if item["len_v"] < min_verso:
+            continue
+        if max_verso > 0 and item["len_v"] > max_verso:
+            continue
+        if item["len_total"] < min_total:
+            continue
+        if max_total > 0 and item["len_total"] > max_total:
+            continue
+        if ignorar_ja_v5 and item["tem_v5"]:
+            continue
+        if ignorar_com_img and item["tem_img"]:
+            continue
+        if apenas_com_note_id and not item["tem_note_id"]:
+            continue
+        if apenas_cloze and not item["eh_cloze"]:
+            continue
+        elegiveis.append(item)
+
+    if ordenacao == "Mais longos primeiro":
+        elegiveis.sort(key=lambda x: x["len_total"], reverse=True)
+    elif ordenacao == "Mais curtos primeiro":
+        elegiveis.sort(key=lambda x: x["len_total"])
+    elif ordenacao == "Verso mais curto primeiro":
+        elegiveis.sort(key=lambda x: x["len_v"])
+    elif ordenacao == "Verso mais longo primeiro":
+        elegiveis.sort(key=lambda x: x["len_v"], reverse=True)
+    elif ordenacao == "Frente mais longa primeiro":
+        elegiveis.sort(key=lambda x: x["len_f"], reverse=True)
+    return elegiveis
 
 
 def montar_fila_estudo(

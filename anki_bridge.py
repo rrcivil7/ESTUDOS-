@@ -146,12 +146,32 @@ def render_anki_sidebar_status():
     components.html(html_code, height=40)
 
 
-def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender", allow_replace: bool = False):
+def _widget_palette(modo_escuro: bool = False, cor_destaque: str = "#0284C7") -> dict:
+    return {
+        "bg": "#131C2E" if modo_escuro else "#FFFFFF",
+        "bg_sub": "#1A253A" if modo_escuro else "#F8FAFC",
+        "bg_btn_sec": "#1E293B" if modo_escuro else "#F1F5F9",
+        "text": "#F1F5F9" if modo_escuro else "#0F172A",
+        "muted": "#94A3B8" if modo_escuro else "#64748B",
+        "body": "#CBD5E1" if modo_escuro else "#334155",
+        "border": "#334155" if modo_escuro else "#CBD5E1",
+        "accent": cor_destaque or "#0284C7",
+    }
+
+
+def render_anki_send_widget(
+    cards: list[dict],
+    widget_id: str = "anki_sender",
+    allow_replace: bool = False,
+    modo_escuro: bool = False,
+    cor_destaque: str = "#0284C7",
+):
     """
     Ponte direta Navegador -> Anki Desktop (funciona mesmo no Streamlit Cloud!).
     Envia cards no modelo Básico preservando 100% do HTML V5 estratégico com proteção blindada.
     Quando allow_replace=True, oferece também substituição explícita e confirmada via updateNoteFields.
     """
+    pal = _widget_palette(modo_escuro, cor_destaque)
     cards_clean = [
         {
             "frente": limpar_html_card(c.get("frente", "")),
@@ -166,8 +186,8 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender", a
     cards_json = json.dumps(cards_clean, ensure_ascii=False)
     replace_ui = (
         f"""
-      <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #CBD5E1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-        <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:#92400E;">
+      <div style="margin-top:10px; padding-top:10px; border-top:1px dashed {pal['border']}; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:#F59E0B;">
           <input type="checkbox" id="confirm-rep-{widget_id}" />
           <label for="confirm-rep-{widget_id}"><b>Substituir originais no Anki:</b> atualiza os campos dos cards antigos correspondentes (não apaga nada).</label>
         </div>
@@ -184,33 +204,33 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender", a
     html_code = f"""
     <div style="
         font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
-        background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 14px;
-        padding: 16px 18px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+        background: {pal['bg']}; border: 1px solid {pal['border']}; border-radius: 14px;
+        padding: 16px 18px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
     ">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <div>
-          <div style="font-size:15px; font-weight:700; color:#0F172A;">🛡️ Envio Blindado para o seu Anki Desktop (HTML V5 Básico)</div>
-          <div id="conn-msg-{widget_id}" style="font-size:12px; color:#64748B; margin-top:2px;">Conectando ao Anki em 127.0.0.1:8765...</div>
+          <div style="font-size:15px; font-weight:700; color:{pal['text']};">🛡️ Envio Blindado para o seu Anki Desktop (HTML V5 Básico)</div>
+          <div id="conn-msg-{widget_id}" style="font-size:12px; color:{pal['muted']}; margin-top:2px;">Conectando ao Anki em 127.0.0.1:8765...</div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <select id="deck-select-{widget_id}" style="
-              padding: 8px 12px; border-radius: 8px; border: 1px solid #CBD5E1;
-              font-size: 13px; font-weight: 600; color: #0F172A; background: #F8FAFC; min-width: 190px;
+              padding: 8px 12px; border-radius: 8px; border: 1px solid {pal['border']};
+              font-size: 13px; font-weight: 600; color: {pal['text']}; background: {pal['bg_sub']}; min-width: 190px;
           ">
             <option value="Residencia_OS_Inbox">Residencia_OS_Inbox</option>
           </select>
           <button id="btn-send-{widget_id}" disabled style="
-              background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
+              background: {pal['accent']};
               color: #FFFFFF; border: none; border-radius: 9px; padding: 9px 16px;
               font-size: 13px; font-weight: 700; cursor: pointer; opacity: 0.6;
           ">📤 Enviar {len(cards_clean)} Novo(s) ao Anki</button>
           <button id="btn-sync-{widget_id}" disabled style="
-              background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1;
+              background: {pal['bg_btn_sec']}; color: {pal['text']}; border: 1px solid {pal['border']};
               border-radius: 9px; padding: 9px 12px; font-size: 13px; font-weight: 600; cursor: pointer; opacity: 0.6;
           ">☁️ Sync AnkiWeb</button>
         </div>
       </div>
-      <div style="margin-top:8px; display:flex; align-items:center; gap:8px; font-size:12px; color:#334155;">
+      <div style="margin-top:8px; display:flex; align-items:center; gap:8px; font-size:12px; color:{pal['body']};">
         <input type="checkbox" id="safe-inbox-{widget_id}" checked />
         <label for="safe-inbox-{widget_id}"><b>Modo Blindado (Quarentena):</b> enviar novos cards para <code>Residencia_OS_Inbox</code> + tag <code>ResidenciaOS_IA</code>.</label>
       </div>
@@ -391,30 +411,34 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender", a
     components.html(html_code, height=widget_height)
 
 
-def render_anki_hub_widget():
-    """Painel completo de conexão direta Navegador -> Anki Desktop na página Conexão Anki."""
-    html_code = """
+def render_anki_hub_widget(modo_escuro: bool = False, cor_destaque: str = "#0284C7"):
+    """Painel completo de conexão direta Navegador -> Anki Desktop na Central Anki."""
+    pal = _widget_palette(modo_escuro, cor_destaque)
+    help_bg = "rgba(245, 158, 11, 0.12)" if modo_escuro else "#FFFBEB"
+    help_border = "rgba(245, 158, 11, 0.35)" if modo_escuro else "#FDE68A"
+    help_color = "#FCD34D" if modo_escuro else "#92400E"
+    html_code = f"""
     <div style="
         font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
-        background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 16px;
-        padding: 20px 22px; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+        background: {pal['bg']}; border: 1px solid {pal['border']}; border-radius: 16px;
+        padding: 20px 22px; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
     ">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
-          <div style="font-size:17px; font-weight:800; color:#0F172A;">🔌 Ponte Direta Navegador ↔ Anki Desktop</div>
-          <div id="hub-status" style="font-size:13px; color:#64748B; margin-top:4px;">Testando conexão com http://127.0.0.1:8765...</div>
+          <div style="font-size:17px; font-weight:800; color:{pal['text']};">🔌 Ponte Direta Navegador ↔ Anki Desktop</div>
+          <div id="hub-status" style="font-size:13px; color:{pal['muted']}; margin-top:4px;">Testando conexão com http://127.0.0.1:8765...</div>
         </div>
         <button id="hub-retry" style="
-            background: #0284C7; color: #FFFFFF; border: none; border-radius: 9px;
+            background: {pal['accent']}; color: #FFFFFF; border: none; border-radius: 9px;
             padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
         ">🔄 Testar Conexão</button>
       </div>
 
-      <div id="hub-connected-panel" style="display:none; margin-top:16px; padding-top:16px; border-top:1px solid #E2E8F0;">
+      <div id="hub-connected-panel" style="display:none; margin-top:16px; padding-top:16px; border-top:1px solid {pal['border']};">
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
           <select id="hub-deck" style="
-              padding: 9px 12px; border-radius: 8px; border: 1px solid #CBD5E1;
-              font-size: 13px; font-weight: 600; color: #0F172A; background: #F8FAFC; min-width: 240px;
+              padding: 9px 12px; border-radius: 8px; border: 1px solid {pal['border']};
+              font-size: 13px; font-weight: 600; color: {pal['text']}; background: {pal['bg_sub']}; min-width: 240px;
           "></select>
           <button id="hub-export" style="
               background: linear-gradient(135deg, #059669 0%, #047857 100%);
@@ -422,14 +446,14 @@ def render_anki_hub_widget():
               font-size: 13px; font-weight: 700; cursor: pointer;
           ">⬇️ Puxar Baralho do Anki (HTML Preservado)</button>
           <button id="hub-sync" style="
-              background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1;
+              background: {pal['bg_btn_sec']}; color: {pal['text']}; border: 1px solid {pal['border']};
               border-radius: 9px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
           ">☁️ Sincronizar AnkiWeb</button>
         </div>
-        <div id="hub-stats" style="margin-top:12px; font-size:13px; color:#334155;"></div>
+        <div id="hub-stats" style="margin-top:12px; font-size:13px; color:{pal['body']};"></div>
       </div>
 
-      <div id="hub-help-panel" style="display:none; margin-top:14px; background:#FFFBEB; border:1px solid #FDE68A; border-radius:10px; padding:12px 14px; font-size:13px; color:#92400E; line-height:1.5;">
+      <div id="hub-help-panel" style="display:none; margin-top:14px; background:{help_bg}; border:1px solid {help_border}; border-radius:10px; padding:12px 14px; font-size:13px; color:{help_color}; line-height:1.5;">
         <b>Como conectar em 30 segundos (funciona direto no site na nuvem!):</b><br>
         1. No Anki, abra <b>Ferramentas → Extensões → Anki-Connect → Configurar</b>.<br>
         2. Em <code>"webCorsOriginList"</code>, deixe assim: <code>["http://localhost", "*"]</code> e clique em <b>OK</b>.<br>
@@ -446,96 +470,95 @@ def render_anki_hub_widget():
       const deckSel = document.getElementById('hub-deck');
       const statsEl = document.getElementById('hub-stats');
 
-      async function callAnki(action, params = {}) {
-        if (!SAFE_HUB_ACTIONS.has(action)) {
+      async function callAnki(action, params = {{}}) {{
+        if (!SAFE_HUB_ACTIONS.has(action)) {{
           throw new Error('Ação bloqueada por segurança: ' + action);
-        }
-        const r = await fetch(ANKI_API_URL, { method: 'POST', body: JSON.stringify({ action, version: 6, params }) });
+        }}
+        const r = await fetch(ANKI_API_URL, {{ method: 'POST', body: JSON.stringify({{ action, version: 6, params }}) }});
         const d = await r.json();
         if (d.error) throw new Error(d.error);
         return d.result;
-      }
+      }}
 
-      async function testConnection() {
+      async function testConnection() {{
         statusEl.textContent = 'Testando conexão com http://127.0.0.1:8765...';
-        try {
+        try {{
           const ver = await callAnki('version');
           const decks = await callAnki('deckNames');
           const reviewedToday = await callAnki('getNumCardsReviewedToday');
-          statusEl.innerHTML = '<span style="color:#059669; font-weight:700;">✅ CONECTADO!</span> AnkiConnect v' + ver + ' • ' + decks.length + ' baralhos encontrados • ' + reviewedToday + ' cards revisados hoje no Anki.';
+          statusEl.innerHTML = '<span style="color:#10B981; font-weight:700;">✅ CONECTADO!</span> AnkiConnect v' + ver + ' • ' + decks.length + ' baralhos encontrados • ' + reviewedToday + ' cards revisados hoje no Anki.';
           deckSel.innerHTML = '';
           const optAll = document.createElement('option');
           optAll.value = '__ALL__'; optAll.textContent = '📚 TODOS OS BARALHOS (Coleção Completa)';
           deckSel.appendChild(optAll);
-          decks.sort().forEach(d => {
+          decks.sort().forEach(d => {{
             const o = document.createElement('option');
             o.value = d; o.textContent = d;
             deckSel.appendChild(o);
-          });
+          }});
           connPanel.style.display = 'block';
           helpPanel.style.display = 'none';
-        } catch (e) {
-          statusEl.innerHTML = '<span style="color:#D97706; font-weight:700;">⚠️ Não conectado ainda.</span> Veja o passo simples abaixo.';
+        }} catch (e) {{
+          statusEl.innerHTML = '<span style="color:#F59E0B; font-weight:700;">⚠️ Não conectado ainda.</span> Veja o passo simples abaixo.';
           connPanel.style.display = 'none';
           helpPanel.style.display = 'block';
-        }
-      }
+        }}
+      }}
 
       document.getElementById('hub-retry').addEventListener('click', testConnection);
 
-      document.getElementById('hub-sync').addEventListener('click', async () => {
+      document.getElementById('hub-sync').addEventListener('click', async () => {{
         statsEl.textContent = '⏳ Sincronizando com AnkiWeb...';
-        try {
+        try {{
           await callAnki('sync');
-          statsEl.innerHTML = '<span style="color:#059669; font-weight:700;">☁️ Sincronização com AnkiWeb concluída!</span>';
-        } catch (e) {
-          statsEl.innerHTML = '<span style="color:#DC2626;">Erro: ' + e.message + '</span>';
-        }
-      });
+          statsEl.innerHTML = '<span style="color:#10B981; font-weight:700;">☁️ Sincronização com AnkiWeb concluída!</span>';
+        }} catch (e) {{
+          statsEl.innerHTML = '<span style="color:#EF4444;">Erro: ' + e.message + '</span>';
+        }}
+      }});
 
-      document.getElementById('hub-export').addEventListener('click', async () => {
+      document.getElementById('hub-export').addEventListener('click', async () => {{
         const deck = deckSel.value;
         const query = deck === '__ALL__' ? 'deck:*' : 'deck:"' + deck + '"';
         const label = deck === '__ALL__' ? 'Coleção Completa' : deck;
         statsEl.textContent = '⏳ Lendo cards de "' + label + '" (preservando HTML)...';
-        try {
-          const noteIds = await callAnki('findNotes', { query });
-          if (!noteIds.length) {
+        try {{
+          const noteIds = await callAnki('findNotes', {{ query }});
+          if (!noteIds.length) {{
             statsEl.textContent = 'Nenhum card encontrado.';
             return;
-          }
-          // Lê em lotes de 500 para suportar coleções enormes sem travar
+          }}
           const cards = [];
-          for (let i = 0; i < noteIds.length; i += 500) {
+          for (let i = 0; i < noteIds.length; i += 500) {{
             const batch = noteIds.slice(i, i + 500);
             statsEl.textContent = '⏳ Importando lote ' + Math.min(i + 500, noteIds.length) + ' de ' + noteIds.length + '...';
-            const infos = await callAnki('notesInfo', { notes: batch });
-            infos.forEach(n => {
-              const keys = Object.keys(n.fields || {});
+            const infos = await callAnki('notesInfo', {{ notes: batch }});
+            infos.forEach(n => {{
+              const keys = Object.keys(n.fields || {{}});
               const frente = keys[0] ? (n.fields[keys[0]].value || '').trim() : '';
               const verso = keys[1] ? (n.fields[keys[1]].value || '').trim() : '';
-              if (frente) {
-                cards.push({
+              if (frente) {{
+                cards.push({{
                   note_id: n.noteId,
                   frente,
                   verso,
                   tags: n.tags || [],
                   origem: 'Anki (' + label + ')'
-                });
-              }
-            });
-          }
+                }});
+              }}
+            }});
+          }}
 
-          const blob = new Blob([JSON.stringify(cards, null, 2)], { type: 'application/json' });
+          const blob = new Blob([JSON.stringify(cards, null, 2)], {{ type: 'application/json' }});
           const a = document.createElement('a');
           a.href = window.URL.createObjectURL(blob);
           a.download = 'anki_sync_' + label.replace(/[^a-zA-Z0-9]/g, '_') + '.json';
           a.click();
-          statsEl.innerHTML = '<span style="color:#059669; font-weight:700;">✅ ' + cards.length + ' cards puxados com HTML intacto!</span> Envie o arquivo baixado no importador logo abaixo.';
-        } catch (e) {
-          statsEl.innerHTML = '<span style="color:#DC2626;">Erro ao puxar: ' + e.message + '</span>';
-        }
-      });
+          statsEl.innerHTML = '<span style="color:#10B981; font-weight:700;">✅ ' + cards.length + ' cards puxados com HTML intacto!</span> Envie o arquivo baixado no importador logo abaixo.';
+        }} catch (e) {{
+          statsEl.innerHTML = '<span style="color:#EF4444;">Erro ao puxar: ' + e.message + '</span>';
+        }}
+      }});
 
       testConnection();
     </script>
@@ -558,23 +581,26 @@ def renderizar_comparativo_reciclagem(cards: list[dict], modo_escuro: bool = Fal
         old_v = limpar_html_card(c.get("_orig_verso", ""))
         new_f = limpar_html_card(c.get("frente", ""))
         new_v = limpar_html_card(c.get("verso", ""))
-        titulo = texto_plano_card(new_f)[:110]
+        old_lf, old_lv = len(texto_plano_card(old_f)), len(texto_plano_card(old_v))
+        new_lf, new_lv = len(texto_plano_card(new_f)), len(texto_plano_card(new_v))
+        titulo = texto_plano_card(new_f)[:95]
 
         blocos.append(
             f'<details class="rec-item" {"open" if len(cards) <= 2 else ""} style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:12px;margin-bottom:12px;overflow:hidden;font-family:\'Plus Jakarta Sans\',sans-serif;">'
-            f'<summary style="list-style:none;cursor:pointer;padding:12px 16px;background:{bg_sum};display:flex;align-items:center;justify-content:space-between;gap:10px;">'
+            f'<summary style="list-style:none;cursor:pointer;padding:12px 16px;background:{bg_sum};display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">'
             f'<span style="font-size:13.5px;font-weight:700;">♻️ Card #{idx}: {html.escape(titulo)}</span>'
-            f'<span style="font-size:11px;opacity:0.75;border:1px solid {borda};padding:2px 8px;border-radius:8px;">Antes vs. Depois</span>'
+            f'<span style="font-size:11px;opacity:0.85;border:1px solid {borda};padding:2px 9px;border-radius:8px;font-family:monospace;">'
+            f'Frente {old_lf}→{new_lf} • Verso {old_lv}→{new_lv} • Total {old_lf + old_lv}→{new_lf + new_lv} chars</span>'
             f'</summary>'
             f'<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px;border-top:1px solid {borda};">'
             f'<div style="background:{bg_old};border:1px solid rgba(239,68,68,0.28);border-radius:10px;padding:12px;">'
-            f'<div style="font-size:11px;font-weight:800;color:#EF4444;margin-bottom:6px;">❌ CARD ANTIGO (SERÁ SUBSTITUÍDO)</div>'
+            f'<div style="font-size:11px;font-weight:800;color:#EF4444;margin-bottom:6px;">❌ CARD ANTIGO ({old_lf}F + {old_lv}V = {old_lf + old_lv} chars)</div>'
             f'<div style="font-size:13px;margin-bottom:8px;">{old_f or "<i>(Original)</i>"}</div>'
             f'<hr style="border:none;border-top:1px dashed rgba(239,68,68,0.3);margin:8px 0;">'
             f'<div style="font-size:12.5px;opacity:0.9;">{old_v or "<i>(Verso vazio)</i>"}</div>'
             f'</div>'
             f'<div style="background:{bg_new};border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:12px;">'
-            f'<div style="font-size:11px;font-weight:800;color:#10B981;margin-bottom:6px;">✅ NOVO CARD V5 (NO MESMO LUGAR)</div>'
+            f'<div style="font-size:11px;font-weight:800;color:#10B981;margin-bottom:6px;">✅ NOVO CARD V5 ({new_lf}F + {new_lv}V = {new_lf + new_lv} chars)</div>'
             f'<div style="margin-bottom:8px;">{new_f}</div>'
             f'<hr style="border:none;border-top:1px dashed rgba(16,185,129,0.35);margin:8px 0;">'
             f'<div>{new_v}</div>'
@@ -591,12 +617,18 @@ def renderizar_comparativo_reciclagem(cards: list[dict], modo_escuro: bool = Fal
     components.html(html_final, height=altura, scrolling=True)
 
 
-def render_anki_recycle_widget(cards: list[dict], widget_id: str = "anki_recycler"):
+def render_anki_recycle_widget(
+    cards: list[dict],
+    widget_id: str = "anki_recycler",
+    modo_escuro: bool = False,
+    cor_destaque: str = "#0284C7",
+):
     """
     Widget dedicado à RECICLAGEM NO LUGAR (ZERO DUPLICATAS NO ANKI).
     Localiza automaticamente a nota original no Anki (por note_id ou busca inteligente sem HTML),
     atualiza Frente/Verso mantendo 100% do histórico de revisões (SM-2/FSRS) e nunca cria card repetido.
     """
+    pal = _widget_palette(modo_escuro, cor_destaque)
     payload_cards = [
         {
             "frente": limpar_html_card(c.get("frente", "")),
@@ -612,13 +644,13 @@ def render_anki_recycle_widget(cards: list[dict], widget_id: str = "anki_recycle
     html_code = f"""
     <div style="
         font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
-        background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 14px;
-        padding: 16px 18px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+        background: {pal['bg']}; border: 1px solid {pal['border']}; border-radius: 14px;
+        padding: 16px 18px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
     ">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <div>
-          <div style="font-size:15px; font-weight:800; color:#0F172A;">♻️ Reciclagem no Lugar no Anki (Zero Duplicatas • Mantém Agendamento)</div>
-          <div id="rec-status-{widget_id}" style="font-size:12.5px; color:#64748B; margin-top:3px;">Localizando os cards originais no seu Anki Desktop...</div>
+          <div style="font-size:15px; font-weight:800; color:{pal['text']};">♻️ Reciclagem no Lugar no Anki (Zero Duplicatas • Mantém Agendamento)</div>
+          <div id="rec-status-{widget_id}" style="font-size:12.5px; color:{pal['muted']}; margin-top:3px;">Localizando os cards originais no seu Anki Desktop...</div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <button id="rec-apply-{widget_id}" disabled style="
@@ -627,16 +659,16 @@ def render_anki_recycle_widget(cards: list[dict], widget_id: str = "anki_recycle
               font-size: 13px; font-weight: 700; cursor: pointer; opacity: 0.55;
           ">♻️ Substituir no Lugar no Anki</button>
           <button id="rec-add-unmatched-{widget_id}" style="
-              display:none; background: #0284C7; color: #FFFFFF; border: none;
+              display:none; background: {pal['accent']}; color: #FFFFFF; border: none;
               border-radius: 9px; padding: 9px 14px; font-size: 12.5px; font-weight: 700; cursor: pointer;
           ">📤 Enviar Não-Localizados</button>
           <button id="rec-sync-{widget_id}" disabled style="
-              background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1;
+              background: {pal['bg_btn_sec']}; color: {pal['text']}; border: 1px solid {pal['border']};
               border-radius: 9px; padding: 9px 12px; font-size: 13px; font-weight: 600; cursor: pointer; opacity: 0.55;
           ">☁️ Sync AnkiWeb</button>
         </div>
       </div>
-      <div id="rec-list-{widget_id}" style="margin-top:10px; font-size:12px; color:#334155; display:flex; flex-direction:column; gap:4px;"></div>
+      <div id="rec-list-{widget_id}" style="margin-top:10px; font-size:12px; color:{pal['body']}; display:flex; flex-direction:column; gap:4px;"></div>
       <div id="rec-result-{widget_id}" style="margin-top:10px; font-size:13px; font-weight:700; display:none;"></div>
     </div>
 

@@ -255,13 +255,19 @@ def otimizar_ou_enriquecer_cards_ia(
     Preserva referência ao card original (_orig_frente, _note_id) para permitir substituição segura.
     """
     client = _get_client(api_key)
-    lote = cards_candidatos[:5]
+    lote = cards_candidatos[:8]
     lista = "\n".join(
-        f"{i+1}. FRENTE: {texto_plano_card(c.get('frente', ''))[:320]} | VERSO ATUAL: {texto_plano_card(c.get('verso', ''))[:600]}"
+        f"{i+1}. FRENTE ({len(texto_plano_card(c.get('frente', '')))} chars): {texto_plano_card(c.get('frente', ''))[:360]} | "
+        f"VERSO ATUAL ({len(texto_plano_card(c.get('verso', '')))} chars): {texto_plano_card(c.get('verso', ''))[:700]}"
         for i, c in enumerate(lote)
     )
 
-    if "Compactar" in modo:
+    if "Cloze" in modo:
+        instrucao_modo = (
+            "MODO CONVERSÃO CLOZE → BÁSICO V5: Os cards abaixo estão em formato Cloze ({{c1::...}}). "
+            "Converta cada um para pergunta ativa na Frente (ZERO Cloze!) e Verso V5 completo com Resposta Principal Azul + Mecanismo/Pegadinha + 🗺️ Visão do Tema Maior."
+        )
+    elif "Compactar" in modo:
         instrucao_modo = (
             "MODO COMPACTAÇÃO & ORGANIZAÇÃO (ANTI-TEXTÃO): Os cards abaixo estão longos, verbosos ou desorganizados. "
             "Condense e reorganize o conteúdo em blocos visuais escaneáveis V5 (Resposta Principal Azul curta + tópicos/tabela/passos enxutos + Pegadinha se houver + 🗺️ Visão do Tema Maior em 1-2 linhas), "
