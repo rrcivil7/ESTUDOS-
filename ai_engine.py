@@ -9,24 +9,21 @@ from google.genai import types
 
 from srs_engine import texto_plano_card
 
-MODELO_IA_PADRAO = "gemini-2.5-flash"
+MODELO_IA_PADRAO = "gemini-3.8-flash"
 MODELOS_DISPONIVEIS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
     "gemini-4-hydrogen",
-    "gemini-2.5-pro",
 ]
 MODELOS_FALLBACK_CADEIA = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
     "gemini-4-hydrogen",
-    "gemini-2.5-pro",
 ]
 _CLIENT_CACHE: dict[str, genai.Client] = {}
 _CHAVE_COOLDOWN: dict[str, float] = {}
+_MODELOS_VIVOS_CACHE: dict[str, tuple[float, list[str]]] = {}
+_MODELOS_404_CONHECIDOS: set[str] = set()
 _ULTIMO_MODELO_USADO: str = ""
 _ULTIMA_CHAVE_IDX: int = 1
 
@@ -76,15 +73,95 @@ def obter_info_ultima_chamada() -> tuple[str, int]:
 
 
 def _get_client(api_key: str) -> genai.Client:
-    """Reutiliza o cliente Gemini/TLS em memória com timeout de 90s (ideal para resumos longos do Notion)."""
+    """Reutiliza o cliente Gemini/TLS em memória com timeout ágil de 45s para evitar travamentos."""
     cli = _CLIENT_CACHE.get(api_key)
     if cli is None:
         cli = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=90_000),
+            http_options=types.HttpOptions(timeout=45_000),
         )
         _CLIENT_CACHE[api_key] = cli
     return cli
+
+
+def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -> list[str]:
+    """
+    Consulta `client.models.list()` (cache 10 min) para detectar os modelos Gemini de texto
+    efetivamente ativos na conta do usuário — eliminando chamadas 404 a modelos descontinuados.
+    """
+    chaves = obter_pool_chaves_gemini(api_key)
+    if not chaves:
+        return list(MODELOS_DISPONIVEIS)
+    chave_ref = chaves[0]
+    agora = time.time()
+    cached = _MODELOS_VIVOS_CACHE.get(chave_ref)
+    if not forcar and cached and (agora - cached[0]) < 600:
+        return cached[1]
+
+    encontrados: list[str] = []
+    ignorar = ("embedding", "imagen", "veo", "tts", "audio", "live", "robotics", "computer-use", "aqa", "bisect", "learnlm")
+    try:
+        cli = _get_client(chave_ref)
+        for m in cli.models.list():
+            nome_raw = getattr(m, "name", "") or ""
+            nome = nome_raw.replace("models/", "").strip()
+            low = nome.lower()
+            if not low.startswith("gemini-"):
+                continue
+            if any(x in low for x in ignorar):
+                continue
+            acoes = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            if acoes and not any("generatecontent" in str(a).lower() for a in acoes):
+                continue
+            encontrados.append(nome)
+    except Exception:
+        return list(MODELOS_DISPONIVEIS)
+
+    if not encontrados:
+        return list(MODELOS_DISPONIVEIS)
+
+    # Prioriza modelos Flash mais novos (3.8-flash, 3.5-flash-lite, etc.) e depois modelos Pro/Hydrogen
+    def _prioridade(m_name: str) -> tuple[int, str]:
+        l = m_name.lower()
+        if l == "gemini-3.8-flash":
+            return (0, l)
+        if l == "gemini-3.5-flash-lite":
+            return (1, l)
+        if "flash" in l and "lite" not in l and "exp" not in l:
+            return (2, l)
+        if "flash-lite" in l:
+            return (3, l)
+        if l == "gemini-4-hydrogen":
+            return (4, l)
+        if "flash" in l:
+            return (5, l)
+        return (6, l)
+
+    ordenados = sorted(list(dict.fromkeys(encontrados)), key=_prioridade)
+    _MODELOS_VIVOS_CACHE[chave_ref] = (agora, ordenados)
+    return ordenados
+
+
+def testar_conexao_ia(api_key: str = "", modelo: str = MODELO_IA_PADRAO) -> tuple[bool, str]:
+    """Executa um teste ultrarrápido ('OK') para medir latência real e confirmar qual modelo/chave respondeu."""
+    chaves = obter_pool_chaves_gemini(api_key)
+    if not chaves:
+        return False, "Nenhuma chave Gemini API configurada."
+    t0 = time.perf_counter()
+    try:
+        resp = _chamar_gemini(
+            _get_client(chaves[0]),
+            modelo,
+            "Responda apenas com a palavra: OK",
+            api_key=api_key,
+        )
+        dt = time.perf_counter() - t0
+        mod_u, k_idx = obter_info_ultima_chamada()
+        txt = (resp.text or "").strip()[:40] if resp else ""
+        return True, f"Respondeu '{txt}' em {dt:.1f}s usando `{mod_u}` (Chave #{k_idx} de {len(chaves)})"
+    except Exception as e:
+        dt = time.perf_counter() - t0
+        return False, f"Falhou após {dt:.1f}s: {e}"
 
 
 PROMPT_SISTEMA_FLASHCARD_V5 = """
@@ -138,16 +215,16 @@ ARSENAL DE COMPONENTES HTML INLINE V5:
 
 def _chamar_gemini(client, modelo: str, contents, config=None, api_key: str = ""):
     """
-    Motor ultra-resiliente anti-503/429:
-    - Rotaciona automaticamente entre todas as chaves Gemini configuradas (GEMINI_API_KEY, GEMINI_API_KEY_2..10, GEMINI_API_KEYS).
-    - Faz fallback automático pela cadeia completa de modelos ativos (2.5-flash, 2.5-flash-lite, 2.0-flash, 3.5-flash-lite, 4-hydrogen, 2.5-pro).
-    - Aplica backoff curto em picos temporários (503 UNAVAILABLE) antes de falhar.
+    Motor rápido e resiliente anti-503/429/404:
+    - Pula imediatamente modelos marcados como 404 (descontinuados) sem desperdiçar tempo.
+    - Descobre modelos vivos reais na conta (ex.: gemini-3.8-flash, gemini-3.5-flash-lite, etc.).
+    - Em 503 (sobrecarga), alterna imediatamente para o próximo modelo rápido sem travar.
+    - Em 429 (cota), gira automaticamente para a próxima chave do pool.
     """
     global _ULTIMO_MODELO_USADO, _ULTIMA_CHAVE_IDX
 
     chaves = obter_pool_chaves_gemini(api_key)
     agora = time.time()
-    # Prioriza chaves fora de cooldown (429 recente)
     chaves_ordenadas = sorted(chaves, key=lambda k: _CHAVE_COOLDOWN.get(k, 0.0) > agora)
     clientes_tentativa: list[tuple[int, str, genai.Client]] = []
     if chaves_ordenadas:
@@ -156,43 +233,47 @@ def _chamar_gemini(client, modelo: str, contents, config=None, api_key: str = ""
     elif client is not None:
         clientes_tentativa.append((1, api_key or "default", client))
 
-    modelos_tentativa = list(dict.fromkeys([modelo] + MODELOS_FALLBACK_CADEIA))
+    vivos = listar_modelos_gemini_disponiveis(api_key) if chaves_ordenadas else MODELOS_FALLBACK_CADEIA
+    candidatos_raw = list(dict.fromkeys([modelo] + MODELOS_FALLBACK_CADEIA + vivos[:5]))
+    modelos_tentativa = [m for m in candidatos_raw if m and m not in _MODELOS_404_CONHECIDOS][:6]
+    if not modelos_tentativa:
+        modelos_tentativa = [modelo or MODELO_IA_PADRAO]
+
     ultimo_erro = None
 
     for mod in modelos_tentativa:
-        for idx_k, key_str, cli in clientes_tentativa:
-            for tentativa in range(2):
-                try:
-                    resp = cli.models.generate_content(model=mod, contents=contents, config=config)
-                    _ULTIMO_MODELO_USADO = mod
-                    _ULTIMA_CHAVE_IDX = idx_k
-                    return resp
-                except Exception as err:
-                    ultimo_erro = err
-                    msg = str(err)
-                    eh_quota = any(x in msg for x in ("429", "RESOURCE_EXHAUSTED", "QUOTA"))
-                    eh_indisp = any(x in msg for x in ("503", "500", "502", "504", "UNAVAILABLE", "OVERLOADED", "DEADLINE_EXCEEDED", "timed out"))
-                    eh_nao_enc = any(x in msg for x in ("404", "NOT_FOUND", "is not found", "does not exist"))
-                    eh_chave_inv = any(x in msg for x in ("401", "403", "API_KEY_INVALID", "PERMISSION_DENIED"))
+        modelo_inexistente = False
+        modelo_sobrecarregado = False
 
-                    if eh_nao_enc:
-                        # Modelo inexistente: pula direto para o próximo modelo
-                        break
-                    if eh_quota or eh_chave_inv:
-                        # Cota esgotada nesta chave: coloca em cooldown de 60s e tenta próxima chave
-                        _CHAVE_COOLDOWN[key_str] = time.time() + 60.0
-                        break
-                    if eh_indisp:
-                        if tentativa == 0:
-                            time.sleep(1.2)
-                            continue
-                        break
-                    raise
-            else:
-                continue
-            # Se modelo não existe (404), sai do loop de chaves e tenta próximo modelo
-            if ultimo_erro and any(x in str(ultimo_erro) for x in ("404", "NOT_FOUND", "is not found", "does not exist")):
-                break
+        for idx_k, key_str, cli in clientes_tentativa:
+            try:
+                resp = cli.models.generate_content(model=mod, contents=contents, config=config)
+                _ULTIMO_MODELO_USADO = mod
+                _ULTIMA_CHAVE_IDX = idx_k
+                return resp
+            except Exception as err:
+                ultimo_erro = err
+                msg = str(err)
+                eh_nao_enc = any(x in msg for x in ("404", "NOT_FOUND", "is not found", "no longer available", "does not exist"))
+                eh_quota = any(x in msg for x in ("429", "RESOURCE_EXHAUSTED", "QUOTA"))
+                eh_chave_inv = any(x in msg for x in ("401", "403", "API_KEY_INVALID", "PERMISSION_DENIED"))
+                eh_indisp = any(x in msg for x in ("503", "500", "502", "504", "UNAVAILABLE", "OVERLOADED", "DEADLINE_EXCEEDED", "timed out"))
+
+                if eh_nao_enc:
+                    _MODELOS_404_CONHECIDOS.add(mod)
+                    modelo_inexistente = True
+                    break
+                if eh_quota or eh_chave_inv:
+                    _CHAVE_COOLDOWN[key_str] = time.time() + 60.0
+                    continue  # tenta próxima chave no mesmo modelo
+                if eh_indisp:
+                    # 503 é sobrecarga do modelo nos servidores do Google: muda imediatamente para o próximo modelo!
+                    modelo_sobrecarregado = True
+                    break
+                raise
+
+        if modelo_inexistente or modelo_sobrecarregado:
+            continue
 
     if ultimo_erro:
         raise ultimo_erro

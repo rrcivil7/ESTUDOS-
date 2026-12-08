@@ -15,7 +15,7 @@ from google.genai import types
 import ai_engine
 import srs_engine
 
-MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-2.5-flash")
+MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-3.8-flash")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
 
@@ -119,7 +119,7 @@ def formatar_id_notion(raw_id: str) -> str:
 def _chamar_ia(client, modelo: str, contents, config=None, api_key: str = ""):
     if hasattr(ai_engine, "_chamar_gemini"):
         return ai_engine._chamar_gemini(client, modelo, contents, config=config, api_key=api_key)
-    for mod in list(dict.fromkeys([modelo, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"])):
+    for mod in list(dict.fromkeys([modelo, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"])):
         try:
             return client.models.generate_content(model=mod, contents=contents, config=config)
         except Exception as err:
@@ -196,10 +196,15 @@ def _extrair_icone_pagina(page_obj: dict) -> str:
     return "📄"
 
 
-def listar_paginas_notion(token: str, busca: str = "", limite: int = 250) -> list[dict]:
+def chave_ordenacao_natural(texto: str) -> list:
+    """Ordenação natural: 'CAR 1', 'CAR 2', ..., 'CAR 9', 'CAR 10' (em vez de CAR 1, CAR 10, CAR 2)."""
+    return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", str(texto or ""))]
+
+
+def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000) -> list[dict]:
     """
-    Lista TODAS as páginas compartilhadas com a integração no Notion (com paginação completa),
-    resolvendo o nome da pasta/página-mãe ou database de cada uma para navegação hierárquica.
+    Lista TODAS as páginas compartilhadas com a integração no Notion (paginação até 1000 páginas),
+    resolvendo o nome da pasta-mãe ou database e o pai efetivo (para hierarquia MEDGRUPO → Área → Aula).
     """
     paginas: list[dict] = []
     cursor = None
@@ -232,42 +237,159 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 250) -> lis
                 "last_edited_time": (item.get("last_edited_time") or "")[:10],
                 "parent_type": parent_type,
                 "parent_id": parent_id,
+                "parent_page_efetivo": parent_id if parent_type == "page_id" else "",
                 "pasta": "",
             })
         if not res.get("has_more") or not res.get("next_cursor"):
             break
         cursor = res["next_cursor"]
 
-    # Resolve o nome da pasta-mãe (páginas-pai já estão no mapa; databases são consultados em paralelo)
+    # Resolve metadados das databases (título + qual página hospeda a database!)
     id_para_titulo = {p["id"]: p["titulo"] for p in paginas}
     db_ids = list({p["parent_id"] for p in paginas if p["parent_type"] == "database_id" and p["parent_id"]})
-    db_nomes: dict[str, str] = {}
+    db_info: dict[str, dict] = {}
     if db_ids:
-        def _fetch_db(did: str) -> tuple[str, str]:
+        def _fetch_db(did: str) -> tuple[str, dict]:
             try:
                 db = _notion_request("GET", f"/databases/{did}", token, timeout=8)
                 tit = "".join(t.get("plain_text", "") for t in (db.get("title") or [])).strip()
-                return did, tit or "Database"
+                par = db.get("parent") or {}
+                pt = par.get("type", "")
+                pid_owner = par.get(pt, "") if pt == "page_id" else ""
+                return did, {"titulo": tit or "Database", "owner_page_id": pid_owner}
             except Exception:
-                return did, "Database"
+                return did, {"titulo": "Database", "owner_page_id": ""}
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(db_ids))) as ex:
-            for did, nome in ex.map(_fetch_db, db_ids[:15]):
-                db_nomes[did] = nome
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(db_ids))) as ex:
+            for did, info in ex.map(_fetch_db, db_ids[:40]):
+                db_info[did] = info
 
     for p in paginas:
         pt = p["parent_type"]
         pid = p["parent_id"]
         if pt == "page_id" and pid in id_para_titulo:
             p["pasta"] = id_para_titulo[pid]
-        elif pt == "database_id" and pid in db_nomes:
-            p["pasta"] = db_nomes[pid]
+            p["parent_page_efetivo"] = pid
+        elif pt == "database_id" and pid in db_info:
+            info = db_info[pid]
+            owner = info.get("owner_page_id", "")
+            p["parent_page_efetivo"] = owner or pid
+            p["pasta"] = id_para_titulo.get(owner) or info.get("titulo") or "Database"
         elif pt == "workspace":
             p["pasta"] = "Raiz do Workspace"
         else:
             p["pasta"] = "Outras Páginas"
 
     return paginas
+
+
+def construir_navegacao_medgrupo(paginas: list[dict], apenas_medgrupo: bool = True) -> dict:
+    """
+    Constrói a hierarquia limpa do Notion focada em MEDGRUPO:
+    - Encontra a página raiz 'MEDGRUPO' (se existir).
+    - Retorna `abas_topo`: lista de abas/cursos dentro de MEDGRUPO (ex.: MEDCURSO, MED, etc.).
+    - Retorna `filhos_por_id`: mapa page_id -> lista de páginas filhas diretas (incluindo itens de databases embutidas).
+    """
+    by_id = {p["id"]: p for p in paginas}
+    filhos_por_id: dict[str, list[dict]] = {}
+    for p in paginas:
+        pai = p.get("parent_page_efetivo") or p.get("parent_id") or ""
+        if pai:
+            filhos_por_id.setdefault(pai, []).append(p)
+
+    # Localiza a página MEDGRUPO
+    medgrupo_page = next(
+        (p for p in paginas if "medgrupo" in p["titulo"].lower()),
+        None,
+    )
+
+    abas_topo: list[dict] = []
+    if apenas_medgrupo and medgrupo_page:
+        # Abas filhas diretas de MEDGRUPO (ex.: MEDCURSO, MED, etc.)
+        filhas_mg = filhos_por_id.get(medgrupo_page["id"], [])
+        # Se as filhas de MEDGRUPO têm subpáginas (ex.: MEDCURSO -> 22 áreas), elas são as abas do seletor superior!
+        abas_com_filhos = [f for f in filhas_mg if filhos_por_id.get(f["id"])]
+        if abas_com_filhos:
+            abas_topo = sorted(abas_com_filhos, key=lambda x: chave_ordenacao_natural(x["titulo"]))
+        elif filhas_mg:
+            # Caso MEDGRUPO já contenha diretamente as áreas, coloca o próprio MEDGRUPO como pasta selecionada
+            abas_topo = [medgrupo_page]
+    else:
+        # Modo todas as pastas: todas as páginas que contêm filhas
+        pastas_ids = [pid for pid, ch in filhos_por_id.items() if ch and pid in by_id]
+        abas_topo = sorted([by_id[pid] for pid in pastas_ids], key=lambda x: chave_ordenacao_natural(x["titulo"]))
+
+    # Se não achou MEDGRUPO explícito mas existe MEDCURSO/MED, oferece como abas principais
+    if not abas_topo and apenas_medgrupo:
+        candidatos = [
+            p for p in paginas
+            if (
+                p["titulo"].strip().lower() == "med"
+                or any(k in p["titulo"].lower() for k in ("medcurso", "medgrupo", "med ", "med-", "cpmed", "residência", "residencia"))
+            )
+            and filhos_por_id.get(p["id"])
+        ]
+        if candidatos:
+            abas_topo = sorted(candidatos, key=lambda x: chave_ordenacao_natural(x["titulo"]))
+        else:
+            pastas_ids = [pid for pid, ch in filhos_por_id.items() if ch and pid in by_id]
+            abas_topo = sorted([by_id[pid] for pid in pastas_ids], key=lambda x: chave_ordenacao_natural(x["titulo"]))
+
+    return {
+        "medgrupo_encontrado": medgrupo_page is not None,
+        "medgrupo_titulo": medgrupo_page["titulo"] if medgrupo_page else "",
+        "abas_topo": abas_topo,
+        "filhos_por_id": filhos_por_id,
+        "by_id": by_id,
+    }
+
+
+def listar_aulas_da_area_notion(token: str, area_id: str, filhos_por_id: dict[str, list[dict]]) -> list[dict]:
+    """
+    Retorna as aulas específicas dentro de uma Área (ex.: CARDIOLOGIA -> CAR 1, CAR 2, CAR 3...).
+    Usa primeiro a árvore já em memória (0 ms); se vazia, consulta diretamente os blocos filhos e
+    eventuais databases embutidas dentro da página da Área para garantir 100% de cobertura.
+    """
+    em_memoria = filhos_por_id.get(area_id, [])
+    if em_memoria:
+        return sorted(em_memoria, key=lambda x: chave_ordenacao_natural(x["titulo"]))
+
+    # Fallback direto via API (para child_page ou child_database que não vieram no search)
+    encontradas: list[dict] = []
+    try:
+        pid = formatar_id_notion(area_id)
+        res = _notion_request("GET", f"/blocks/{pid}/children?page_size=100", token, timeout=12)
+        for blk in res.get("results", []):
+            bt = blk.get("type", "")
+            if bt == "child_page":
+                encontradas.append({
+                    "id": blk["id"],
+                    "titulo": (blk.get("child_page") or {}).get("title", "Aula"),
+                    "icone": "📄",
+                    "url": "",
+                    "last_edited_time": (blk.get("last_edited_time") or "")[:10],
+                    "pasta": "",
+                })
+            elif bt == "child_database":
+                try:
+                    qres = _notion_request("POST", f"/databases/{blk['id']}/query", token, body={"page_size": 100}, timeout=12)
+                    for item in qres.get("results", []):
+                        if item.get("archived"):
+                            continue
+                        tit, _ = _extrair_titulo_e_prop_pagina(item)
+                        encontradas.append({
+                            "id": item["id"],
+                            "titulo": tit,
+                            "icone": _extrair_icone_pagina(item),
+                            "url": item.get("url", ""),
+                            "last_edited_time": (item.get("last_edited_time") or "")[:10],
+                            "pasta": "",
+                        })
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return sorted(encontradas, key=lambda x: chave_ordenacao_natural(x["titulo"]))
 
 
 def obter_metadados_pagina(token: str, page_id: str) -> dict:
@@ -1465,6 +1587,7 @@ def enviar_resumo_para_notion(token: str, parent_page_id: str, titulo: str, mark
 # PROMPTS OURO DE IA PARA RESUMOS NOTION (ESTILO CAR 3 - SÍNDROMES CORONARIANAS)
 # ========================
 PROMPT_SISTEMA_NOTION_OURO = """Você é um preceptor sênior de Residência Médica brasileira (USP, UNICAMP, UNIFESP, SUS-SP, ENARE) e designer instrucional especialista em páginas de alto rendimento no **Notion**.
+IDIOMA OBRIGATÓRIO: Responda 100% em **Português Brasileiro médico** (terminologia das provas de Residência Médica e apostilas Medcurso/Medgrupo). Nunca responda em inglês.
 
 SEU PADRÃO VISUAL OURO (OBRIGATÓRIO):
 Você cria resumos médicos limpos, escaneáveis em 2 segundos, visualmente impecáveis e SEM PARÁGRAFOS LONGOS (zero textão!), seguindo a arquitetura exata abaixo:

@@ -189,6 +189,9 @@ for _k, _v in {
     "erro_card_v5": [],
     "notion_paginas_cache": [],
     "notion_content_cache": {},
+    "notion_aulas_cache": {},
+    "notion_area_sel_id": "",
+    "notion_area_sel_titulo": "",
     "notion_pagina_lida": None,
     "notion_pasta_aberta": "",
     "notion_pag_nav": 0,
@@ -315,11 +318,13 @@ with st.sidebar:
         if api_key_manual.strip():
             st.session_state.gemini_chaves_extras_sessao = api_key_manual.strip()
 
+    modelos_vivos = ai_engine.listar_modelos_gemini_disponiveis(api_key) if api_key else list(ai_engine.MODELOS_DISPONIVEIS)
+    modelos_opts = list(dict.fromkeys(ai_engine.MODELOS_DISPONIVEIS + modelos_vivos))[:10]
     modelo_ia = st.selectbox(
         "Modelo IA",
-        ai_engine.MODELOS_DISPONIVEIS,
+        modelos_opts,
         index=0,
-        help="gemini-2.5-flash = rápido e muito estável (recomendado). Em caso de 503/429 o sistema alterna automaticamente entre modelos e chaves.",
+        help="gemini-3.8-flash = padrão rápido e estável recomendado pela API do Google. Em caso de 503/429 o sistema alterna automaticamente.",
     )
 
     # Toggle rápido de tema do site na sidebar
@@ -1300,303 +1305,376 @@ elif pagina == "📓 Notion Studio":
     ])
 
     # ------------------------
-    # ABA 1: EXPLORADOR ESTILO NOTION (LADO A LADO: NAVEGADOR + LEITOR & IA)
+    # ABA 1: EXPLORADOR HIERÁRQUICO MEDGRUPO (PASTA TOPO -> ÁREA À ESQUERDA | AULA AO LADO -> LEITOR EMBAIXO)
     # ------------------------
     with tab_ler:
-        # Carrega índice paginado completo na 1ª entrada
+        # Carrega índice paginado completo na 1ª entrada (até 1000 páginas!)
         if notion_token and not st.session_state.notion_paginas_cache:
             try:
-                with st.spinner("Indexando suas pastas e páginas do Notion..."):
-                    st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=250)
+                with st.spinner("Indexando suas pastas, áreas e aulas do Notion..."):
+                    st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=1000)
             except Exception as e:
                 st.error(f"Erro ao listar páginas do Notion: {e}")
 
-        col_nav, col_reader = st.columns([1.05, 2.25], gap="large")
+        pags_todas = st.session_state.notion_paginas_cache
 
-        # --- COLUNA ESQUERDA: EXPLORADOR RÁPIDO (BUSCA 0ms + PASTAS + LISTA CLICÁVEL) ---
-        with col_nav:
+        if notion_token and pags_todas:
+            # Barra superior: Pasta dentro de MEDGRUPO + Busca global instantânea + Sync
             with st.container(border=True):
-                nh1, nh2 = st.columns([3, 1])
-                pags_todas = st.session_state.notion_paginas_cache
-                nh1.markdown(f"#### 🗂️ Páginas ({len(pags_todas)})")
-                if nh2.button("🔄", help="Recarregar lista do Notion", use_container_width=True, disabled=not bool(notion_token)):
+                tb1, tb2, tb3, tb4 = st.columns([1.55, 1.45, 0.85, 0.45])
+                ver_todas_pastas = tb3.toggle("Todas pastas", value=False, help="Desligado = mostra apenas as abas dentro de MEDGRUPO.")
+                hier = notion_engine.construir_navegacao_medgrupo(pags_todas, apenas_medgrupo=not ver_todas_pastas)
+                abas_topo = hier["abas_topo"]
+                filhos_por_id = hier["filhos_por_id"]
+
+                # Padrão: seleciona MEDCURSO automaticamente se existir nas abas de MEDGRUPO
+                idx_def_aba = 0
+                for idx_a, a in enumerate(abas_topo):
+                    if "medcurso" in a["titulo"].lower():
+                        idx_def_aba = idx_a
+                        break
+
+                if abas_topo:
+                    rotulo_topo = (
+                        f"📁 Aba dentro de {hier['medgrupo_titulo'] or 'MEDGRUPO'}"
+                        if not ver_todas_pastas
+                        else "📁 Pasta Raiz do Notion"
+                    )
+                    aba_sel = tb1.selectbox(
+                        rotulo_topo,
+                        abas_topo,
+                        index=idx_def_aba,
+                        format_func=lambda p: f"{p['icone']} {p['titulo']} ({len(filhos_por_id.get(p['id'], []))} áreas)",
+                        key="not_aba_topo_sel",
+                    )
+                else:
+                    aba_sel = None
+                    tb1.warning("Nenhuma pasta com subpáginas encontrada.")
+
+                busca_rapida = tb2.text_input(
+                    "🔎 Buscar aula em qualquer área",
+                    placeholder="Ex: coronarianas, delirium, pancreatite...",
+                    key="not_busca_global",
+                )
+                if tb4.button("🔄", help="Recarregar árvore completa do Notion", use_container_width=True):
                     try:
-                        with st.spinner("Sincronizando lista do Notion..."):
-                            st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=250)
+                        with st.spinner("Sincronizando todas as pastas e aulas do Notion..."):
+                            st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=1000)
                             st.session_state.notion_content_cache = {}
+                            st.session_state.notion_aulas_cache = {}
                         st.rerun()
                     except Exception as e:
                         st.error(f"Erro: {e}")
 
-                if notion_token and pags_todas:
-                    busca_local = st.text_input(
-                        "Pesquisar instantaneamente",
-                        placeholder="🔎 Filtrar título ou pasta...",
-                        label_visibility="collapsed",
-                        key="not_busca_inst",
-                    )
-                    pastas_disp = sorted({p.get("pasta", "Outras Páginas") for p in pags_todas})
-                    pasta_sel = st.selectbox(
-                        "📁 Pasta / Matéria",
-                        ["Todas as pastas"] + pastas_disp,
-                        key="not_pasta_sel",
-                    )
-                    ordem_nav = st.radio(
-                        "Ordenar",
-                        ["Recentes", "A → Z"],
-                        horizontal=True,
-                        label_visibility="collapsed",
-                        key="not_ordem_nav",
-                    )
+            # 2 Colunas lado a lado: ESQUERDA = Área / Matéria | DIREITA = Aula Específica!
+            col_area, col_aula = st.columns([1.05, 1.35], gap="large")
 
-                    # Filtragem instantânea em memória (0 ms!)
-                    q_low = busca_local.strip().lower()
-                    pags_filt = [
-                        p for p in pags_todas
-                        if (pasta_sel == "Todas as pastas" or p.get("pasta") == pasta_sel)
-                        and (not q_low or q_low in p["titulo"].lower() or q_low in p.get("pasta", "").lower())
-                    ]
-                    if ordem_nav == "A → Z":
-                        pags_filt = sorted(pags_filt, key=lambda x: x["titulo"].lower())
-
-                    por_pagina = 12
-                    total_pags_ui = max(1, (len(pags_filt) + por_pagina - 1) // por_pagina)
-                    if st.session_state.notion_pag_nav >= total_pags_ui:
-                        st.session_state.notion_pag_nav = 0
-                    ini = st.session_state.notion_pag_nav * por_pagina
-                    fatia = pags_filt[ini : ini + por_pagina]
-
-                    st.caption(f"Mostrando {len(fatia)} de {len(pags_filt)} página(s)")
-
-                    id_aberta = st.session_state.notion_origem_page_id
-                    for p in fatia:
-                        ativa = p["id"] == id_aberta
-                        rotulo = f"{p['icone']} {p['titulo'][:42]}"
-                        if st.button(
-                            rotulo,
-                            key=f"open_not_{p['id']}",
-                            type="primary" if ativa else "secondary",
-                            use_container_width=True,
-                            help=f"Pasta: {p.get('pasta', '')} • Editada em {p.get('last_edited_time', '')}",
-                        ):
-                            try:
-                                _abrir_pagina_notion(p["id"], p["titulo"], p.get("pasta", ""))
-                                st.rerun()
-                            except Exception as e:
-                                st.error(f"Erro ao abrir página: {e}")
-                        st.caption(f"📁 {p.get('pasta', '')[:28]} • {p.get('last_edited_time', '')}")
-
-                    if total_pags_ui > 1:
-                        pg1, pg2, pg3 = st.columns([1, 1.1, 1])
-                        if pg1.button("◀", key="not_prev_pg", disabled=st.session_state.notion_pag_nav == 0, use_container_width=True):
-                            st.session_state.notion_pag_nav -= 1
-                            st.rerun()
-                        pg2.markdown(
-                            f"<div style='text-align:center;font-size:0.82rem;padding-top:6px;'>{st.session_state.notion_pag_nav + 1}/{total_pags_ui}</div>",
-                            unsafe_allow_html=True,
-                        )
-                        if pg3.button("▶", key="not_next_pg", disabled=st.session_state.notion_pag_nav >= total_pags_ui - 1, use_container_width=True):
-                            st.session_state.notion_pag_nav += 1
-                            st.rerun()
-                elif notion_token:
-                    st.info("Nenhuma página compartilhada encontrada. Conecte a integração às suas páginas no Notion (`⋯ → Conectar a`).")
-                else:
-                    st.info("Configure o `NOTION_TOKEN` acima para navegar nas suas páginas do Notion.")
-
-            with st.expander("📋 Colar / subir resumo manual (.md / .txt)"):
-                up_res = st.file_uploader("Subir .md ou .txt", type=["md", "txt"], key="up_md_notion")
-                txt_manual_init = up_res.read().decode("utf-8", errors="ignore") if up_res is not None else ""
-                tit_man = st.text_input("Título", value="Resumo Importado")
-                txt_man = st.text_area("Conteúdo:", value=txt_manual_init, height=130)
-                if st.button("📥 Abrir no Leitor / IA", use_container_width=True):
-                    if txt_man.strip():
-                        st.session_state.notion_pagina_lida = {
-                            "meta": {"id": "", "titulo": tit_man.strip(), "icone": "📓", "url": ""},
-                            "blocos": [],
-                            "markdown": txt_man.strip(),
-                            "subpaginas": [],
-                            "secoes": notion_engine.extrair_secoes_markdown(txt_man.strip()),
-                        }
-                        st.session_state.notion_origem_page_id = ""
-                        st.session_state.notion_origem_titulo = tit_man.strip()
-                        st.session_state.notion_pasta_aberta = "Importado manualmente"
-                        st.rerun()
-
-        # --- COLUNA DIREITA: LEITOR ABERTO + SUBPÁGINAS + EDIÇÃO POR TÓPICO OU PÁGINA INTEIRA ---
-        with col_reader:
-            pag_lida = st.session_state.notion_pagina_lida
-            if not pag_lida:
+            # --- COLUNA ESQUERDA: ÁREA / MATÉRIA (dentro da aba selecionada acima, ex.: MEDCURSO) ---
+            with col_area:
                 with st.container(border=True):
-                    st.markdown("### 👈 Selecione uma página do Notion ao lado")
-                    st.caption(
-                        "Clique em qualquer resumo na coluna esquerda (use a busca instantânea ou filtre por pasta/matéria) para **ler aqui no visual do Notion** e **melhorar a página inteira ou tópicos específicos com IA**."
+                    areas_raw = filhos_por_id.get(aba_sel["id"], []) if aba_sel else []
+                    ac_h1, ac_h2 = st.columns([2, 1.1])
+                    ac_h1.markdown(f"#### 📚 Áreas em {aba_sel['titulo'] if aba_sel else 'Notion'} ({len(areas_raw)})")
+                    ord_areas = ac_h2.radio("Ordem áreas", ["A → Z", "Recentes"], horizontal=True, label_visibility="collapsed", key="not_ord_areas")
+
+                    filtro_area_txt = st.text_input(
+                        "Filtrar área",
+                        placeholder="🔎 Filtrar área (ex: cardio, neuro, psiq)...",
+                        label_visibility="collapsed",
+                        key="not_filtro_area",
                     )
-                    if st.session_state.notion_paginas_cache:
-                        st.markdown("**Acesso rápido às últimas editadas:**")
-                        rec6 = st.session_state.notion_paginas_cache[:6]
-                        for row_i in range(0, len(rec6), 2):
-                            rc1, rc2 = st.columns(2)
-                            for col_btn, p_r in zip((rc1, rc2), rec6[row_i : row_i + 2]):
-                                if col_btn.button(f"{p_r['icone']} {p_r['titulo'][:38]}", key=f"quick_not_{p_r['id']}", use_container_width=True):
-                                    try:
-                                        _abrir_pagina_notion(p_r["id"], p_r["titulo"], p_r.get("pasta", ""))
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Erro ao abrir: {e}")
-            else:
-                meta_p = pag_lida["meta"]
-                secoes_p = pag_lida.get("secoes") or []
-                subpags_p = pag_lida.get("subpaginas") or []
-                md_pag = pag_lida.get("markdown") or ""
+                    fa_low = filtro_area_txt.strip().lower()
+                    areas_filt = [a for a in areas_raw if not fa_low or fa_low in a["titulo"].lower()]
+                    if ord_areas == "A → Z":
+                        areas_filt = sorted(areas_filt, key=lambda x: notion_engine.chave_ordenacao_natural(x["titulo"]))
 
-                # Cabeçalho da página aberta
-                top_r1, top_r2, top_r3 = st.columns([2.6, 0.75, 0.95])
-                top_r1.markdown(f"### {meta_p.get('icone', '📄')} {meta_p.get('titulo', 'Página Aberta')}")
-                pasta_lbl = st.session_state.notion_pasta_aberta or "Notion"
-                top_r1.caption(f"📁 {pasta_lbl} • {len(secoes_p)} tópico(s) • {len(md_pag):,} caracteres")
-                if meta_p.get("id") and top_r2.button("🔄 Recarregar", use_container_width=True):
-                    try:
-                        _abrir_pagina_notion(meta_p["id"], meta_p.get("titulo", ""), pasta_lbl, forcar_reload=True)
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Erro ao recarregar: {e}")
-                if meta_p.get("url"):
-                    top_r3.link_button("↗️ Abrir no Notion", meta_p["url"], use_container_width=True)
+                    # Garante área selecionada válida
+                    ids_areas_vis = {a["id"] for a in areas_filt}
+                    if st.session_state.notion_area_sel_id not in ids_areas_vis and areas_filt:
+                        # Se a área anteriormente selecionada não pertence à nova aba (ex.: trocou MEDCURSO -> MED), limpa
+                        if st.session_state.notion_area_sel_id not in {a["id"] for a in areas_raw}:
+                            st.session_state.notion_area_sel_id = areas_filt[0]["id"]
+                            st.session_state.notion_area_sel_titulo = areas_filt[0]["titulo"]
 
-                # Subpáginas clicáveis (caso seja uma página-pasta no Notion)
-                if subpags_p:
-                    with st.container(border=True):
-                        st.markdown(f"**📂 Subpáginas dentro de {meta_p.get('titulo', '')} ({len(subpags_p)}):**")
-                        for s_i in range(0, min(len(subpags_p), 18), 3):
-                            scols = st.columns(3)
-                            for c_sub, sp in zip(scols, subpags_p[s_i : s_i + 3]):
-                                if c_sub.button(f"📄 {sp['titulo'][:30]}", key=f"subpg_{sp['id']}", use_container_width=True):
-                                    try:
-                                        _abrir_pagina_notion(sp["id"], sp["titulo"], meta_p.get("titulo", ""))
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Erro ao abrir subpágina: {e}")
-
-                # Abas principais da página aberta (Ler PRIMEIRO e aberto!)
-                rt_ler, rt_ia, rt_cards = st.tabs([
-                    "📖 Ler Resumo",
-                    "✨ Melhorar / Editar com IA",
-                    "⚡ Extrair Cards V5 & .md",
-                ])
-
-                with rt_ler:
-                    if pag_lida.get("blocos"):
-                        html_atual = notion_engine.blocos_api_para_html(
-                            pag_lida["blocos"],
-                            titulo=meta_p.get("titulo", ""),
-                            icone=meta_p.get("icone", "📄"),
-                            modo_escuro=site_escuro,
-                        )
-                        st.markdown(html_atual, unsafe_allow_html=True)
+                    # Exibe as Áreas em grade compacta de 2 colunas para caber tudo limpo sem scroll infinito!
+                    if areas_filt:
+                        for i_ar in range(0, len(areas_filt), 2):
+                            c_ar1, c_ar2 = st.columns(2)
+                            for c_ar, area_obj in zip((c_ar1, c_ar2), areas_filt[i_ar : i_ar + 2]):
+                                n_aulas = len(filhos_por_id.get(area_obj["id"], []))
+                                badge_n = f" ({n_aulas})" if n_aulas else ""
+                                ativa_ar = area_obj["id"] == st.session_state.notion_area_sel_id
+                                if c_ar.button(
+                                    f"{area_obj['icone']} {area_obj['titulo'][:24]}{badge_n}",
+                                    key=f"sel_area_{area_obj['id']}",
+                                    type="primary" if ativa_ar else "secondary",
+                                    use_container_width=True,
+                                    help=f"{area_obj['titulo']} • {n_aulas} sub-aula(s)",
+                                ):
+                                    st.session_state.notion_area_sel_id = area_obj["id"]
+                                    st.session_state.notion_area_sel_titulo = area_obj["titulo"]
+                                    # Se esta área não tem sub-aulas (ela mesma é o resumo, como PSIQUIATRIA), já abre no leitor!
+                                    if n_aulas == 0:
+                                        try:
+                                            aulas_check = notion_engine.listar_aulas_da_area_notion(notion_token, area_obj["id"], filhos_por_id)
+                                            st.session_state.notion_aulas_cache[area_obj["id"]] = aulas_check
+                                            if not aulas_check:
+                                                _abrir_pagina_notion(
+                                                    area_obj["id"],
+                                                    area_obj["titulo"],
+                                                    aba_sel["titulo"] if aba_sel else "Notion",
+                                                )
+                                        except Exception:
+                                            pass
+                                    st.rerun()
                     else:
-                        with st.container(border=True):
-                            st.markdown(md_pag)
+                        st.info("Nenhuma área encontrada neste filtro.")
 
-                with rt_ia:
-                    with st.container(border=True):
-                        st.markdown("#### ✨ Alterar / Reformatar no Padrão Ouro (Cópia Segura)")
-
-                        # Escolha de escopo: Página inteira OU 1 Tópico específico (ideal para páginas gigantes como PSIQUIATRIA!)
-                        conteudo_alvo = md_pag
-                        titulo_alvo = meta_p.get("titulo", "Resumo")
-                        if len(secoes_p) >= 2:
-                            escopo = st.radio(
-                                "Escopo da edição com IA:",
-                                ["📄 Página inteira", "🎯 Apenas 1 tópico/seção específica (mais rápido e preciso)"],
-                                horizontal=True,
-                                key="not_escopo_ia",
-                            )
-                            if escopo.startswith("🎯"):
-                                sec_sel = st.selectbox(
-                                    "Escolha qual tópico desta página deseja melhorar:",
-                                    secoes_p,
-                                    format_func=lambda s: f"{'  ' * (s['nivel'] - 1)}📌 {s['titulo']} ({len(s.get('markdown', '')):,} chars)",
-                                )
-                                conteudo_alvo = sec_sel.get("markdown", "")
-                                titulo_alvo = f"{meta_p.get('titulo', '')} — {sec_sel['titulo']} (formatada)"
-
-                        modos_melhoria = [
-                            "🎨 Reformatar no Padrão Ouro (Legenda + Sumário + Callouts coloridos + Colunas + Tabelas + ⚠️)",
-                            "➕ Adicionar e Enriquecer Novos Tópicos neste Resumo",
-                            "🩺 Revisão Médica & Fact-Check (corrigir imprecisões e sinalizar com ⚠️)",
-                            "🔄 Enriquecer Cruzando com Meu Baralho Anki",
-                            "✏️ Instrução Personalizada Livre",
+            # --- COLUNA DIREITA (AO LADO): AULA ESPECÍFICA ---
+            with col_aula:
+                with st.container(border=True):
+                    q_glob = busca_rapida.strip().lower()
+                    if q_glob:
+                        # Busca instantânea global por aula
+                        res_glob = [
+                            p for p in pags_todas
+                            if q_glob in p["titulo"].lower() or q_glob in p.get("pasta", "").lower()
                         ]
-                        m_col1, m_col2 = st.columns([2.2, 1])
-                        modo_mel = m_col1.selectbox("O que fazer?", modos_melhoria)
-                        cruzar_anki_mel = m_col2.checkbox("Cruzar com meu Baralho Anki", value=True, key="not_mel_anki")
-
-                        inst_extra_mel = st.text_area(
-                            "Instruções extras ou novos tópicos para adicionar (opcional):",
-                            height=85,
-                            placeholder="Ex: Adicione tabela comparativa de doses, callout de pegadinhas e destaque contraindicações...",
-                        )
-                        if st.button("✨ Gerar Versão Melhorada (Padrão Ouro)", type="primary", use_container_width=True):
-                            if not api_key:
-                                st.error("Configure ao menos uma Chave Gemini API na barra lateral ou em Aparência & Sistema.")
-                            elif not conteudo_alvo.strip():
-                                st.warning("A página/seção selecionada não possui texto para melhorar.")
-                            else:
+                        res_glob = sorted(res_glob, key=lambda x: notion_engine.chave_ordenacao_natural(x["titulo"]))
+                        st.markdown(f"#### 🔎 Resultados para '{busca_rapida.strip()}' ({len(res_glob)})")
+                        if not res_glob:
+                            st.info("Nenhuma aula encontrada com esse termo.")
+                        for p in res_glob[:20]:
+                            ativa_p = p["id"] == st.session_state.notion_origem_page_id
+                            if st.button(
+                                f"{p['icone']} {p['titulo'][:52]}  •  📁 {p.get('pasta', '')[:20]}",
+                                key=f"glob_aula_{p['id']}",
+                                type="primary" if ativa_p else "secondary",
+                                use_container_width=True,
+                            ):
                                 try:
-                                    rel_cards = buscar_relacionados(f"{titulo_alvo} {conteudo_alvo[:500]}", limite=25) if cruzar_anki_mel else []
-                                    instrucao_final = f"{modo_mel}\n{inst_extra_mel}".strip()
-                                    with st.spinner(f"Reestruturando '{titulo_alvo}' no Padrão Ouro (fallback automático anti-503 ativo)..."):
-                                        doc_novo = notion_engine.melhorar_resumo_notion_estruturado_ia(
-                                            api_key=api_key,
-                                            titulo_atual=titulo_alvo,
-                                            conteudo_atual=conteudo_alvo,
-                                            instrucao=instrucao_final,
-                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
-                                            icone_atual=meta_p.get("icone", "🩺"),
-                                            cards_relacionados=rel_cards,
-                                            modelo=modelo_ia,
-                                        )
-                                        st.session_state.notion_doc_ativo = doc_novo
-                                        st.session_state.notion_cards_v5 = []
-                                        mod_usado, key_idx = ai_engine.obter_info_ultima_chamada()
-                                        st.success(f"✅ Versão Padrão Ouro pronta logo abaixo! (Gerado com `{mod_usado}` • Chave #{key_idx})")
+                                    _abrir_pagina_notion(p["id"], p["titulo"], p.get("pasta", ""))
+                                    st.rerun()
                                 except Exception as e:
-                                    st.error(f"Erro ao melhorar resumo: {e}")
+                                    st.error(f"Erro ao abrir aula: {e}")
+                    else:
+                        area_id_at = st.session_state.notion_area_sel_id
+                        area_tit_at = st.session_state.notion_area_sel_titulo
+                        if area_id_at:
+                            if area_id_at not in st.session_state.notion_aulas_cache:
+                                aulas_area = notion_engine.listar_aulas_da_area_notion(notion_token, area_id_at, filhos_por_id)
+                                st.session_state.notion_aulas_cache[area_id_at] = aulas_area
+                            else:
+                                aulas_area = st.session_state.notion_aulas_cache[area_id_at]
 
-                with rt_cards:
-                    c_ex_a, c_ex_b = st.columns(2)
-                    if c_ex_a.button("⚡ Gerar 5 Cards V5 desta Página (Alça Fechada)", type="primary", use_container_width=True):
+                            au_h1, au_h2 = st.columns([2.2, 1])
+                            au_h1.markdown(f"#### 📄 Aulas de {area_tit_at} ({len(aulas_area)})")
+                            if au_h2.button("📖 Abrir página da Área", key="open_area_self", use_container_width=True):
+                                try:
+                                    _abrir_pagina_notion(area_id_at, area_tit_at, aba_sel["titulo"] if aba_sel else "Notion")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Erro ao abrir: {e}")
+
+                            if aulas_area:
+                                id_aberta = st.session_state.notion_origem_page_id
+                                for aula in aulas_area:
+                                    ativa_au = aula["id"] == id_aberta
+                                    if st.button(
+                                        f"{aula.get('icone', '📄')} {aula['titulo'][:62]}",
+                                        key=f"open_aula_{aula['id']}",
+                                        type="primary" if ativa_au else "secondary",
+                                        use_container_width=True,
+                                    ):
+                                        try:
+                                            _abrir_pagina_notion(aula["id"], aula["titulo"], f"{aba_sel['titulo'] if aba_sel else ''} / {area_tit_at}")
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Erro ao abrir aula: {e}")
+                            else:
+                                st.info(
+                                    f"**{area_tit_at}** não possui sub-aulas separadas — o resumo está escrito diretamente na página da área. "
+                                    f"Clique em **📖 Abrir página da Área** acima para ler e editar!"
+                                )
+                        else:
+                            st.info("👈 Selecione uma **Área** ao lado para listar as aulas específicas.")
+        elif notion_token:
+            st.info("Nenhuma página compartilhada encontrada. Conecte a integração às suas páginas no Notion (`⋯ → Conectar a`).")
+        else:
+            st.info("Configure o `NOTION_TOKEN` acima para navegar nas suas pastas e aulas do Notion.")
+
+        with st.expander("📋 Ou colar / subir resumo manual (.md / .txt)"):
+            up_res = st.file_uploader("Subir .md ou .txt", type=["md", "txt"], key="up_md_notion")
+            txt_manual_init = up_res.read().decode("utf-8", errors="ignore") if up_res is not None else ""
+            tit_man = st.text_input("Título", value="Resumo Importado")
+            txt_man = st.text_area("Conteúdo:", value=txt_manual_init, height=130)
+            if st.button("📥 Abrir no Leitor / IA"):
+                if txt_man.strip():
+                    st.session_state.notion_pagina_lida = {
+                        "meta": {"id": "", "titulo": tit_man.strip(), "icone": "📓", "url": ""},
+                        "blocos": [],
+                        "markdown": txt_man.strip(),
+                        "subpaginas": [],
+                        "secoes": notion_engine.extrair_secoes_markdown(txt_man.strip()),
+                    }
+                    st.session_state.notion_origem_page_id = ""
+                    st.session_state.notion_origem_titulo = tit_man.strip()
+                    st.session_state.notion_pasta_aberta = "Importado manualmente"
+                    st.rerun()
+
+        # --- LEITOR & ESTÚDIO IA EM LARGURA TOTAL (ABAIXO DAS 2 COLUNAS DE SELEÇÃO) ---
+        pag_lida = st.session_state.notion_pagina_lida
+        if pag_lida:
+            st.markdown("---")
+            meta_p = pag_lida["meta"]
+            secoes_p = pag_lida.get("secoes") or []
+            subpags_p = pag_lida.get("subpaginas") or []
+            md_pag = pag_lida.get("markdown") or ""
+
+            top_r1, top_r2, top_r3 = st.columns([2.8, 0.7, 0.85])
+            top_r1.markdown(f"### {meta_p.get('icone', '📄')} {meta_p.get('titulo', 'Página Aberta')}")
+            pasta_lbl = st.session_state.notion_pasta_aberta or "Notion"
+            top_r1.caption(f"📁 {pasta_lbl} • {len(secoes_p)} tópico(s) • {len(md_pag):,} caracteres")
+            if meta_p.get("id") and top_r2.button("🔄 Recarregar", use_container_width=True):
+                try:
+                    _abrir_pagina_notion(meta_p["id"], meta_p.get("titulo", ""), pasta_lbl, forcar_reload=True)
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao recarregar: {e}")
+            if meta_p.get("url"):
+                top_r3.link_button("↗️ Abrir no Notion", meta_p["url"], use_container_width=True)
+
+            if subpags_p:
+                with st.container(border=True):
+                    st.markdown(f"**📂 Subpáginas dentro de {meta_p.get('titulo', '')} ({len(subpags_p)}):**")
+                    for s_i in range(0, min(len(subpags_p), 18), 3):
+                        scols = st.columns(3)
+                        for c_sub, sp in zip(scols, subpags_p[s_i : s_i + 3]):
+                            if c_sub.button(f"📄 {sp['titulo'][:32]}", key=f"subpg_{sp['id']}", use_container_width=True):
+                                try:
+                                    _abrir_pagina_notion(sp["id"], sp["titulo"], meta_p.get("titulo", ""))
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Erro ao abrir subpágina: {e}")
+
+            rt_ler, rt_ia, rt_cards = st.tabs([
+                "📖 Ler Resumo",
+                "✨ Melhorar / Editar com IA",
+                "⚡ Extrair Cards V5 & .md",
+            ])
+
+            with rt_ler:
+                if pag_lida.get("blocos"):
+                    html_atual = notion_engine.blocos_api_para_html(
+                        pag_lida["blocos"],
+                        titulo=meta_p.get("titulo", ""),
+                        icone=meta_p.get("icone", "📄"),
+                        modo_escuro=site_escuro,
+                    )
+                    st.markdown(html_atual, unsafe_allow_html=True)
+                else:
+                    with st.container(border=True):
+                        st.markdown(md_pag)
+
+            with rt_ia:
+                with st.container(border=True):
+                    st.markdown("#### ✨ Alterar / Reformatar no Padrão Ouro (Cópia Segura)")
+
+                    conteudo_alvo = md_pag
+                    titulo_alvo = meta_p.get("titulo", "Resumo")
+                    if len(secoes_p) >= 2:
+                        escopo = st.radio(
+                            "Escopo da edição com IA:",
+                            ["📄 Página inteira", "🎯 Apenas 1 tópico/seção específica (mais rápido e preciso)"],
+                            horizontal=True,
+                            key="not_escopo_ia",
+                        )
+                        if escopo.startswith("🎯"):
+                            sec_sel = st.selectbox(
+                                "Escolha qual tópico desta página deseja melhorar:",
+                                secoes_p,
+                                format_func=lambda s: f"{'  ' * (s['nivel'] - 1)}📌 {s['titulo']} ({len(s.get('markdown', '')):,} chars)",
+                            )
+                            conteudo_alvo = sec_sel.get("markdown", "")
+                            titulo_alvo = f"{meta_p.get('titulo', '')} — {sec_sel['titulo']} (formatada)"
+
+                    modos_melhoria = [
+                        "🎨 Reformatar no Padrão Ouro (Legenda + Sumário + Callouts coloridos + Colunas + Tabelas + ⚠️)",
+                        "➕ Adicionar e Enriquecer Novos Tópicos neste Resumo",
+                        "🩺 Revisão Médica & Fact-Check (corrigir imprecisões e sinalizar com ⚠️)",
+                        "🔄 Enriquecer Cruzando com Meu Baralho Anki",
+                        "✏️ Instrução Personalizada Livre",
+                    ]
+                    m_col1, m_col2 = st.columns([2.2, 1])
+                    modo_mel = m_col1.selectbox("O que fazer?", modos_melhoria)
+                    cruzar_anki_mel = m_col2.checkbox("Cruzar com meu Baralho Anki", value=False, key="not_mel_anki")
+
+                    inst_extra_mel = st.text_area(
+                        "Instruções extras ou novos tópicos para adicionar (opcional):",
+                        height=85,
+                        placeholder="Ex: Adicione tabela comparativa de doses, callout de pegadinhas e destaque contraindicações...",
+                    )
+                    if st.button("✨ Gerar Versão Melhorada (Padrão Ouro)", type="primary", use_container_width=True):
                         if not api_key:
-                            st.error("Configure a Gemini API.")
+                            st.error("Configure ao menos uma Chave Gemini API na barra lateral ou em Aparência & Sistema.")
+                        elif not conteudo_alvo.strip():
+                            st.warning("A página/seção selecionada não possui texto para melhorar.")
                         else:
                             try:
-                                rel_pg = buscar_relacionados(f"{meta_p.get('titulo', '')} {md_pag[:500]}", limite=12)
-                                with st.spinner("Gerando 5 cards V5 com Tabela Comparativa Macro..."):
-                                    st.session_state.notion_page_cards_v5 = ai_engine.gerar_flashcards_ia(
+                                rel_cards = buscar_relacionados(f"{titulo_alvo} {conteudo_alvo[:500]}", limite=25) if cruzar_anki_mel else []
+                                instrucao_final = f"{modo_mel}\n{inst_extra_mel}".strip()
+                                with st.spinner(f"Reestruturando '{titulo_alvo}' com `{modelo_ia}`..."):
+                                    doc_novo = notion_engine.melhorar_resumo_notion_estruturado_ia(
                                         api_key=api_key,
-                                        conteudo=md_pag[:10000],
-                                        area="Clínica Médica",
-                                        subtema=meta_p.get("titulo", ""),
-                                        quantidade=5,
-                                        cards_existentes=rel_pg,
+                                        titulo_atual=titulo_alvo,
+                                        conteudo_atual=conteudo_alvo,
+                                        instrucao=instrucao_final,
+                                        banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                        icone_atual=meta_p.get("icone", "🩺"),
+                                        cards_relacionados=rel_cards,
                                         modelo=modelo_ia,
                                     )
+                                    st.session_state.notion_doc_ativo = doc_novo
+                                    st.session_state.notion_cards_v5 = []
+                                    mod_usado, key_idx = ai_engine.obter_info_ultima_chamada()
+                                    st.success(f"✅ Versão Padrão Ouro pronta logo abaixo! (`{mod_usado}` • Chave #{key_idx})")
                             except Exception as e:
-                                st.error(f"Erro ao gerar cards: {e}")
-                    c_ex_b.download_button(
-                        "⬇️ Baixar esta Página (.md)",
-                        data=md_pag.encode("utf-8"),
-                        file_name=f"{(meta_p.get('titulo') or 'resumo').replace(' ', '_')}.md",
-                        mime="text/markdown",
-                        use_container_width=True,
+                                st.error(f"Erro ao melhorar resumo: {e}")
+
+            with rt_cards:
+                c_ex_a, c_ex_b = st.columns(2)
+                if c_ex_a.button("⚡ Gerar 5 Cards V5 desta Página (Alça Fechada)", type="primary", use_container_width=True):
+                    if not api_key:
+                        st.error("Configure a Gemini API.")
+                    else:
+                        try:
+                            rel_pg = buscar_relacionados(f"{meta_p.get('titulo', '')} {md_pag[:500]}", limite=12)
+                            with st.spinner("Gerando 5 cards V5 com Tabela Comparativa Macro..."):
+                                st.session_state.notion_page_cards_v5 = ai_engine.gerar_flashcards_ia(
+                                    api_key=api_key,
+                                    conteudo=md_pag[:10000],
+                                    area="Clínica Médica",
+                                    subtema=meta_p.get("titulo", ""),
+                                    quantidade=5,
+                                    cards_existentes=rel_pg,
+                                    modelo=modelo_ia,
+                                )
+                        except Exception as e:
+                            st.error(f"Erro ao gerar cards: {e}")
+                c_ex_b.download_button(
+                    "⬇️ Baixar esta Página (.md)",
+                    data=md_pag.encode("utf-8"),
+                    file_name=f"{(meta_p.get('titulo') or 'resumo').replace(' ', '_')}.md",
+                    mime="text/markdown",
+                    use_container_width=True,
+                )
+                if st.session_state.notion_page_cards_v5:
+                    anki_bridge.render_anki_send_widget(
+                        st.session_state.notion_page_cards_v5, widget_id="not_pg_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
                     )
-                    if st.session_state.notion_page_cards_v5:
-                        anki_bridge.render_anki_send_widget(
-                            st.session_state.notion_page_cards_v5, widget_id="not_pg_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
-                        )
-                        anki_bridge.renderizar_preview_anki(st.session_state.notion_page_cards_v5, modo_escuro=modo_escuro_cards, altura=520)
-                    with st.expander("📋 Ver texto Markdown extraído da página"):
-                        st.code(md_pag, language="markdown")
+                    anki_bridge.renderizar_preview_anki(st.session_state.notion_page_cards_v5, modo_escuro=modo_escuro_cards, altura=520)
+                with st.expander("📋 Ver texto Markdown extraído da página"):
+                    st.code(md_pag, language="markdown")
 
     # ------------------------
     # ABA 2: CRIAR NOVO RESUMO POR TÓPICOS → IA → NOTION
@@ -1633,7 +1711,7 @@ elif pagina == "📓 Notion Studio":
             accept_multiple_files=True,
             key="not_new_uploads",
         )
-        usar_anki_new = st.checkbox("Cruzar e incorporar meus flashcards do Anki sobre este tema", value=True)
+        usar_anki_new = st.checkbox("Cruzar e incorporar meus flashcards do Anki sobre este tema", value=False, key="not_new_anki")
 
         if st.button("🚀 Gerar Resumo Padrão Ouro com IA", type="primary", use_container_width=True):
             if not api_key:
@@ -2025,6 +2103,16 @@ elif pagina == "🎨 Aparência & Sistema":
             )
             st.markdown(f"- **Notion API (`NOTION_TOKEN`):** {'✅ Configurada' if notion_token else '⚠️ Não configurada'}")
             st.markdown(f"- **GitHub Sync (`GITHUB_TOKEN`):** {'✅ Configurado' if anki_sync._github_headers()[0] else '⚠️ Apenas local'}")
+
+            if st.button("🧪 Testar Modelo & Latência da IA Agora", use_container_width=True):
+                with st.spinner(f"Testando `{modelo_ia}` e detectando modelos ativos na sua conta..."):
+                    vivos_t = ai_engine.listar_modelos_gemini_disponiveis(api_key, forcar=True)
+                    ok_t, msg_t = ai_engine.testar_conexao_ia(api_key, modelo_ia)
+                    if ok_t:
+                        st.success(f"✅ {msg_t}")
+                    else:
+                        st.error(f"❌ {msg_t}")
+                    st.caption(f"Modelos Gemini ativos detectados na sua conta: `{', '.join(vivos_t[:8])}`")
 
             with st.expander("➕ Adicionar chaves Gemini extras nesta sessão (rotação anti-limite)"):
                 extras_in = st.text_area(
