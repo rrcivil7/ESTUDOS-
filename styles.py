@@ -593,16 +593,45 @@ def inject_custom_css(tema_cfg: dict | None = None):
         /* Otimização Mobile (Android / telas <= 768px) para estudar flashcards com 1 mão */
         @media (max-width: 768px) {{
             .block-container {{
-                padding-top: 0.9rem !important;
-                padding-left: 0.75rem !important;
-                padding-right: 0.75rem !important;
+                padding-top: 0.55rem !important;
+                padding-left: 0.6rem !important;
+                padding-right: 0.6rem !important;
+                padding-bottom: 2.5rem !important;
+            }}
+            h1 {{
+                font-size: 1.32rem !important;
+                line-height: 1.2 !important;
+                margin-bottom: 0.3rem !important;
+            }}
+            h2 {{
+                font-size: 1.12rem !important;
+            }}
+            h3 {{
+                font-size: 1.0rem !important;
+            }}
+            /* Colunas horizontais viram grade confortável (2 por linha quando há 3-4 botões) sem cortar texto */
+            div[data-testid="stHorizontalBlock"] {{
+                flex-wrap: wrap !important;
+                gap: 0.45rem !important;
+            }}
+            div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+                min-width: 46% !important;
+                flex: 1 1 46% !important;
             }}
             .flashcard-box, .flashcard-box-dark {{
-                padding: 1rem 0.95rem !important;
+                padding: 1rem 0.9rem !important;
                 border-radius: 14px !important;
+                min-height: 150px !important;
+                margin: 0.4rem 0 0.75rem 0 !important;
             }}
             .flashcard-front {{
                 font-size: 1rem !important;
+                line-height: 1.45 !important;
+            }}
+            .flashcard-back {{
+                margin-top: 1rem !important;
+                padding-top: 1rem !important;
+                font-size: 0.93rem !important;
             }}
             .flashcard-back table {{
                 display: block !important;
@@ -611,12 +640,15 @@ def inject_custom_css(tema_cfg: dict | None = None):
             }}
             .stButton > button {{
                 min-height: 44px !important;
-                font-size: 0.92rem !important;
+                font-size: 0.88rem !important;
+                padding: 0.4rem 0.6rem !important;
+                white-space: normal !important;
+                line-height: 1.2 !important;
             }}
             button[data-baseweb="tab"] {{
-                font-size: 0.84rem !important;
-                padding-left: 8px !important;
-                padding-right: 8px !important;
+                font-size: 0.8rem !important;
+                padding-left: 7px !important;
+                padding-right: 7px !important;
             }}
         }}
 
