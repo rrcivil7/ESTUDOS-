@@ -46,6 +46,56 @@ _MODELOS_VIVOS_CACHE: dict[str, tuple[float, list[str]]] = {}
 _MODELOS_404_CONHECIDOS: set[str] = set()
 _ULTIMO_MODELO_USADO: str = ""
 _ULTIMA_CHAVE_IDX: int = 1
+_PREFERENCIAS_DINAMICAS_ATIVAS: str = ""
+
+
+def definir_preferencias_dinamicas_ia(perfil: dict | None) -> str:
+    """
+    Compila o perfil de preferências dinâmicas do aluno para injeção EXCLUSIVA em `contents`
+    (preservando 100% do `system_instruction` estático para Implicit Context Caching).
+    """
+    global _PREFERENCIAS_DINAMICAS_ATIVAS
+    if not isinstance(perfil, dict) or not perfil.get("ativo", True):
+        _PREFERENCIAS_DINAMICAS_ATIVAS = ""
+        return ""
+
+    blocos: list[str] = []
+    if str(perfil.get("estilo_geral") or "").strip():
+        blocos.append(f"- Estilo geral: {str(perfil['estilo_geral']).strip()}")
+    if str(perfil.get("estilo_flashcards") or "").strip():
+        blocos.append(f"- Para Flashcards: {str(perfil['estilo_flashcards']).strip()}")
+    if str(perfil.get("estilo_notion") or "").strip():
+        blocos.append(f"- Para Resumos Notion: {str(perfil['estilo_notion']).strip()}")
+    regras = [str(r).strip() for r in (perfil.get("regras_rapidas") or []) if str(r).strip()]
+    if regras:
+        blocos.append("- Regras rápidas acumuladas:\n  " + "\n  ".join(f"• {r}" for r in regras[:20]))
+
+    if not blocos:
+        _PREFERENCIAS_DINAMICAS_ATIVAS = ""
+        return ""
+
+    _PREFERENCIAS_DINAMICAS_ATIVAS = (
+        "[PREFERÊNCIAS PERSONALIZADAS DO ALUNO — PRIORIZE ESTAS DIRETRIZES DE ESTILO SEM QUEBRAR O FORMATO/SCHEMA DE SAÍDA]:\n"
+        + "\n".join(blocos)
+        + "\n---\n"
+    )
+    return _PREFERENCIAS_DINAMICAS_ATIVAS
+
+
+def _injetar_preferencias_em_contents(contents: Any, task_tier: str) -> Any:
+    """Injeta preferências dinâmicas apenas no payload variável (`contents`) das Camadas 2 e 3."""
+    if not _PREFERENCIAS_DINAMICAS_ATIVAS or task_tier == TIER_CAMADA_1_LITE:
+        return contents
+    if isinstance(contents, str):
+        return _PREFERENCIAS_DINAMICAS_ATIVAS + contents
+    if isinstance(contents, list) and contents:
+        novo = list(contents)
+        if isinstance(novo[0], str):
+            novo[0] = _PREFERENCIAS_DINAMICAS_ATIVAS + novo[0]
+        else:
+            novo.insert(0, _PREFERENCIAS_DINAMICAS_ATIVAS)
+        return novo
+    return contents
 
 
 # ========================
@@ -432,6 +482,7 @@ def executar_chamada_ia(
     )
 
     ultimo_erro: Exception | None = None
+    contents_exec = _injetar_preferencias_em_contents(contents, task_tier)
 
     # 3. Executa percorrendo até 3 modelos do tier e, para cada modelo, TODAS as chaves na ordem exata 1 -> 2 -> 3...
     for mod in modelos_tentativa:
@@ -440,7 +491,7 @@ def executar_chamada_ia(
 
         for idx_k, cli in clientes_sequenciais:
             try:
-                resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
+                resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_atual)
                 _ULTIMO_MODELO_USADO = mod
                 _ULTIMA_CHAVE_IDX = idx_k
                 return resp
@@ -450,7 +501,7 @@ def executar_chamada_ia(
                 if zero_thinking and cfg_atual is cfg_principal and any(x in msg.lower() for x in ("thinking", "budget", "invalid_argument", "400")):
                     try:
                         cfg_atual = cfg_sem_thinking
-                        resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
+                        resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_atual)
                         _ULTIMO_MODELO_USADO = mod
                         _ULTIMA_CHAVE_IDX = idx_k
                         return resp

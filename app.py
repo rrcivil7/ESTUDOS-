@@ -3,7 +3,7 @@ import json
 import os
 import random
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -101,6 +101,14 @@ DADOS_PADRAO = {
         "edicoes_pendentes": [],
         "novos_pendentes": [],
     },
+    "ia_perfil": {
+        "ativo": True,
+        "estilo_geral": "",
+        "estilo_flashcards": "",
+        "estilo_notion": "",
+        "regras_rapidas": [],
+        "historico_versoes": [],
+    },
 }
 
 if "dados" not in st.session_state:
@@ -133,6 +141,29 @@ anki_cloud.setdefault("agenda_idx", 0)
 anki_cloud.setdefault("respostas_pendentes", [])
 anki_cloud.setdefault("edicoes_pendentes", [])
 anki_cloud.setdefault("novos_pendentes", [])
+ia_perfil = dados.setdefault("ia_perfil", {})
+ia_perfil.setdefault("ativo", True)
+ia_perfil.setdefault("estilo_geral", "")
+ia_perfil.setdefault("estilo_flashcards", "")
+ia_perfil.setdefault("estilo_notion", "")
+ia_perfil.setdefault("regras_rapidas", [])
+ia_perfil.setdefault("historico_versoes", [])
+ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
+
+
+def _salvar_snapshot_ia_perfil(motivo: str = "Alteração manual"):
+    """Salva uma versão anterior das preferências da IA antes de modificar (permite rollback em 1 clique)."""
+    snap = {
+        "quando": datetime.now().strftime("%d/%m %H:%M"),
+        "motivo": motivo[:70],
+        "estilo_geral": ia_perfil.get("estilo_geral", ""),
+        "estilo_flashcards": ia_perfil.get("estilo_flashcards", ""),
+        "estilo_notion": ia_perfil.get("estilo_notion", ""),
+        "regras_rapidas": list(ia_perfil.get("regras_rapidas") or []),
+    }
+    hist = ia_perfil.setdefault("historico_versoes", [])
+    hist.insert(0, snap)
+    ia_perfil["historico_versoes"] = hist[:15]
 
 # Injeta CSS personalizado (Modo Claro/Escuro + Paleta + Densidade)
 tema_resolvido = styles.resolver_tema(tema_cfg)
@@ -2372,8 +2403,14 @@ elif pagina == "🃏 Central Anki":
                         # Pedir à IA para alterar/refinar algo neste card já refeito!
                         inst_ref_srs = st.text_input(
                             "✏️ Pedir ajuste à IA neste card refeito",
-                            placeholder="Ex: Mantenha a ref. do DSM-5, simplifique a tabela, destaque a dose...",
+                            placeholder="Ex: Mantenha a ref. do DSM-5, sem tabela, use fluxograma curto...",
                             key=f"srs_ref_opt_in_{card_atual.get('card_id', cid)}",
+                        )
+                        salvar_pref_perm = st.checkbox(
+                            "💾 Memorizar este ajuste nas minhas Preferências Permanentes da IA",
+                            value=False,
+                            key=f"srs_mem_pref_{card_atual.get('card_id', cid)}",
+                            help="Salva esta preferência para futuros cards (com backup automático p/ desfazer em Aparência & Sistema).",
                         )
                         rf1, rf2 = st.columns([1.7, 0.9])
                         if rf1.button("✨ Refinar Card Refeito com IA", key=f"srs_ref_opt_btn_{card_atual.get('card_id', cid)}", use_container_width=True):
@@ -2383,6 +2420,13 @@ elif pagina == "🃏 Central Anki":
                                 st.warning("Digite o que deseja alterar no card refeito.")
                             else:
                                 try:
+                                    if salvar_pref_perm:
+                                        _salvar_snapshot_ia_perfil(f"Regra rápida: {inst_ref_srs.strip()[:40]}")
+                                        if inst_ref_srs.strip() not in ia_perfil["regras_rapidas"]:
+                                            ia_perfil["regras_rapidas"].append(inst_ref_srs.strip())
+                                        ia_perfil["ativo"] = True
+                                        ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
+                                        salvar_dados(dados)
                                     with st.spinner("Aplicando seu ajuste no card V5..."):
                                         nf_r, nv_r = ai_engine.refinar_card_individual_ia(
                                             api_key,
@@ -3681,6 +3725,108 @@ elif pagina == "🎨 Aparência & Sistema":
                 cfg["tema"] = styles.TEMA_PADRAO.copy()
                 salvar_dados(dados)
                 st.rerun()
+
+        with st.container(border=True):
+            st.subheader("🧠 Preferências Dinâmicas da IA (Com Histórico & Voltar Versão)")
+            st.caption(
+                "Personalize em tempo real como a IA cria/otimiza seus **flashcards, resumos Notion, questões e explicações** — sem perder o cache rápido! Toda mudança salva uma versão anterior para você voltar em 1 clique se não gostar."
+            )
+            ia_ativo_in = st.toggle(
+                "⚡ Ativar minhas preferências personalizadas na IA",
+                value=bool(ia_perfil.get("ativo", True)),
+                key="ia_pref_ativo_tog",
+            )
+            est_ger_in = st.text_area(
+                "🎯 Estilo Geral da IA (vale para Flashcards, Notion, Questões e Preceptor)",
+                value=ia_perfil.get("estilo_geral", ""),
+                height=72,
+                placeholder="Ex: Linguagem objetiva estilo Medcurso/USP; priorizar diretrizes brasileiras (MS, SBC, FEBRASGO, SBP); citar referências reais quando presentes.",
+                key="ia_pref_geral_in",
+            )
+            est_fc_in = st.text_area(
+                "🃏 Preferências para Flashcards (Criação & Otimização)",
+                value=ia_perfil.get("estilo_flashcards", ""),
+                height=72,
+                placeholder="Ex: Prefiro cards criativos, curtos e dinâmicos; usar tabelas apenas para classificações/diferenciais; usar fluxogramas em fisiopatologia.",
+                key="ia_pref_fc_in",
+            )
+            est_nt_in = st.text_area(
+                "📓 Preferências para Resumos Notion",
+                value=ia_perfil.get("estilo_notion", ""),
+                height=68,
+                placeholder="Ex: Destacar pegadinhas de prova em callout vermelho; incluir doses de 1ª linha e checklist de revisão de véspera.",
+                key="ia_pref_nt_in",
+            )
+
+            cpi1, cpi2 = st.columns([1.6, 1.0])
+            if cpi1.button("💾 Salvar Preferências da IA", type="primary", use_container_width=True, key="btn_save_ia_pref"):
+                _salvar_snapshot_ia_perfil("Antes de salvar preferências")
+                ia_perfil["ativo"] = ia_ativo_in
+                ia_perfil["estilo_geral"] = est_ger_in.strip()
+                ia_perfil["estilo_flashcards"] = est_fc_in.strip()
+                ia_perfil["estilo_notion"] = est_nt_in.strip()
+                ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
+                salvar_dados(dados)
+                st.success("✅ Preferências salvas! A próxima chamada da IA já usará seu estilo (versão anterior guardada no histórico).")
+                st.rerun()
+            if cpi2.button("♻️ Padrão Original", use_container_width=True, key="btn_reset_ia_pref"):
+                _salvar_snapshot_ia_perfil("Antes de restaurar padrão original")
+                ia_perfil["estilo_geral"] = ""
+                ia_perfil["estilo_flashcards"] = ""
+                ia_perfil["estilo_notion"] = ""
+                ia_perfil["regras_rapidas"] = []
+                ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
+                salvar_dados(dados)
+                st.info("♻️ Preferências limpas (padrão de fábrica). Se quiser, você pode restaurar a versão anterior abaixo.")
+                st.rerun()
+
+            st.markdown("##### ⚡ Regras Rápidas Acumuladas")
+            rr_c1, rr_c2 = st.columns([2.4, 0.9])
+            nova_regra_ia = rr_c1.text_input(
+                "Adicionar nova regra rápida",
+                placeholder="Ex: Sempre destacar o exame padrão-ouro em negrito",
+                label_visibility="collapsed",
+                key="ia_nova_regra_in",
+            )
+            if rr_c2.button("➕ Adicionar", use_container_width=True, key="btn_add_regra_ia"):
+                if nova_regra_ia.strip():
+                    _salvar_snapshot_ia_perfil(f"Add regra: {nova_regra_ia.strip()[:35]}")
+                    ia_perfil["regras_rapidas"].append(nova_regra_ia.strip())
+                    ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
+                    salvar_dados(dados)
+                    st.rerun()
+
+            if ia_perfil.get("regras_rapidas"):
+                for _ri_idx, _regra_txt in enumerate(list(ia_perfil["regras_rapidas"])):
+                    rc_t, rc_b = st.columns([3.5, 0.55])
+                    rc_t.markdown(f"• {_regra_txt}")
+                    if rc_b.button("❌", key=f"del_regra_ia_{_ri_idx}", help="Remover regra"):
+                        _salvar_snapshot_ia_perfil(f"Remover regra: {_regra_txt[:35]}")
+                        ia_perfil["regras_rapidas"].pop(_ri_idx)
+                        ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
+                        salvar_dados(dados)
+                        st.rerun()
+            else:
+                st.caption("Nenhuma regra rápida ainda — você pode adicionar aqui ou marcar *Memorizar ajuste* direto na aba Cards de Hoje!")
+
+            hist_v = ia_perfil.get("historico_versoes") or []
+            if hist_v:
+                with st.expander(f"↩️ Histórico de Versões ({len(hist_v)} salvas — voltar em 1 clique)", expanded=False):
+                    for _hv_i, _hv in enumerate(hist_v[:10]):
+                        hc1, hc2 = st.columns([2.6, 1.0])
+                        n_reg_hv = len(_hv.get("regras_rapidas") or [])
+                        hc1.markdown(f"**{_hv.get('quando', '')}** — {_hv.get('motivo', 'Versão')} *({n_reg_hv} regra(s))*")
+                        if hc2.button("↩️ Restaurar", key=f"rest_ia_v_{_hv_i}", use_container_width=True):
+                            _salvar_snapshot_ia_perfil(f"Antes de restaurar versão de {_hv.get('quando', '')}")
+                            ia_perfil["estilo_geral"] = _hv.get("estilo_geral", "")
+                            ia_perfil["estilo_flashcards"] = _hv.get("estilo_flashcards", "")
+                            ia_perfil["estilo_notion"] = _hv.get("estilo_notion", "")
+                            ia_perfil["regras_rapidas"] = list(_hv.get("regras_rapidas") or [])
+                            ia_perfil["ativo"] = True
+                            ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
+                            salvar_dados(dados)
+                            st.success(f"↩️ Versão de {_hv.get('quando', '')} restaurada!")
+                            st.rerun()
 
     with col_meta:
         with st.container(border=True):
