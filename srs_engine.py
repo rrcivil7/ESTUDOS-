@@ -1,27 +1,72 @@
 import hashlib
 import html
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
+
+
+def normalizar_tags(tags) -> list[str]:
+    """Garante que tags sempre sejam retornadas como list[str] limpa."""
+    if not tags:
+        return []
+    if isinstance(tags, list):
+        return [str(t).strip() for t in tags if str(t).strip()]
+    return [t.strip() for t in re.split(r"[\s,]+", str(tags)) if t.strip()]
+
+
+def limpar_html_card(texto: str) -> str:
+    """
+    Limpa artefatos comuns de importação CSV/TXT (aspas duplas externas e \"\" duplicadas)
+    preservando o HTML rico dos cards Anki (divs, tabelas, cores rgba, listas).
+    Remove apenas tags perigosas (<script>, <iframe>).
+    """
+    if not texto:
+        return ""
+    s = texto.strip()
+    # Desfaz escape de CSV tipo: "<div style=""..."">...</div>"
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        inner = s[1:-1]
+        if '""' in inner or "<div" in inner or "<table" in inner:
+            s = inner.replace('""', '"')
+    # Sanitização básica de segurança mantendo todo o HTML visual do Anki
+    s = re.sub(r"<\s*script[^>]*>.*?<\s*/\s*script\s*>", "", s, flags=re.IGNORECASE | re.DOTALL)
+    s = re.sub(r"<\s*iframe[^>]*>.*?<\s*/\s*iframe\s*>", "", s, flags=re.IGNORECASE | re.DOTALL)
+    return s.strip()
+
+
+def texto_plano_card(texto: str) -> str:
+    """Extrai texto legível sem tags HTML para busca, indexação e resumos."""
+    s = limpar_html_card(texto)
+    s = html.unescape(re.sub(r"<[^>]+>", " ", s))
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def card_id(card: dict) -> str:
-    """Gera um ID determinístico para cada flashcard baseado na frente."""
-    raw = card.get("frente", "").strip().lower()
+    """Gera um ID determinístico para cada flashcard baseado no texto plano da frente."""
+    raw = texto_plano_card(card.get("frente", "")).lower()
     return hashlib.md5(raw.encode("utf-8")).hexdigest()[:12]
 
 
-def formatar_cloze_html(texto: str, revelar: bool = False) -> str:
-    """Renderiza marcações {{c1::resposta::dica}} ou {{c1::resposta}} em HTML limpo."""
-    escaped = html.escape(texto)
+def renderizar_conteudo_card_html(texto: str, revelar: bool = True) -> str:
+    """
+    Prepara Frente ou Verso para exibição fiel no navegador:
+    - Se já for HTML estruturado (ex: cards V4/V5 do Anki), preserva o design rico.
+    - Se for texto puro, converte quebras de linha com segurança.
+    - Se houver algum Cloze legado no baralho antigo, renderiza também sem quebrar.
+    """
+    s = limpar_html_card(texto)
+    tem_html = bool(re.search(r"<(div|table|span|b|i|br|ul|ol|li|p|hr)\b", s, flags=re.IGNORECASE))
+    if not tem_html:
+        s = html.escape(s).replace("\n", "<br>")
 
-    def _repl(match):
+    # Suporte compatível caso existam cards Cloze legados no baralho antigo
+    def _repl_cloze(match):
         conteudo = match.group(2)
         dica = match.group(4) if match.group(4) else "..."
         if revelar:
             return f'<span class="cloze-revealed">{conteudo}</span>'
         return f'<span class="cloze-blank">[{dica}]</span>'
 
-    return re.sub(r"\{\{c(\d+)::([^:}]+)(::([^}]+))?\}\}", _repl, escaped)
+    return re.sub(r"\{\{c(\d+)::([^:}]+)(::([^}]+))?\}\}", _repl_cloze, s)
 
 
 def calcular_sm2(estado_atual: dict | None, qualidade: int) -> dict:
@@ -99,11 +144,16 @@ def montar_fila_estudo(
     fila_novos = []
 
     for c in acervo:
-        tags = c.get("tags", [])
+        frente_plana = texto_plano_card(c.get("frente", ""))
+        if not frente_plana or "atualize para a versão mais recente do anki" in frente_plana.lower():
+            continue
+
+        tags = normalizar_tags(c.get("tags", []))
         if filtro_tag != "Todas" and filtro_tag not in tags:
             continue
         if busca_low:
-            texto = f"{c.get('frente', '')} {c.get('verso', '')} {' '.join(tags)}".lower()
+            verso_plano = texto_plano_card(c.get("verso", ""))
+            texto = f"{frente_plana} {verso_plano} {' '.join(tags)}".lower()
             if busca_low not in texto:
                 continue
 
@@ -115,6 +165,5 @@ def montar_fila_estudo(
             if not apenas_pendentes or st_card.get("next_review", "9999-12-31") <= hoje_str:
                 fila_devidos.append(c)
 
-    # Prioriza cards devidos hoje, depois novos
     combinado = fila_devidos + fila_novos
     return combinado[:limite]

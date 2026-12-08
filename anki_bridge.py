@@ -1,5 +1,103 @@
+import html
 import json
+import re
 import streamlit.components.v1 as components
+
+from srs_engine import limpar_html_card, texto_plano_card
+
+
+def ativar_cola_print():
+    """Permite colar prints com Ctrl+V diretamente no uploader de arquivos do Streamlit."""
+    components.html(
+        """
+        <script>
+        (function() {
+            let doc = window.parent.document;
+            if (!doc || window.parent._studyPasteOn) return;
+            window.parent._studyPasteOn = true;
+            doc.addEventListener("paste", function(e) {
+                const cd = e.clipboardData;
+                if (!cd || !cd.items) return;
+                const files = [];
+                for (let i = 0; i < cd.items.length; i++) {
+                    if (cd.items[i].kind === "file") {
+                        const f = cd.items[i].getAsFile();
+                        if (f) files.push(new File([f], "print_estudo.png", { type: f.type || "image/png" }));
+                    }
+                }
+                if (!files.length) return;
+                const dz = doc.querySelector('[data-testid="stFileUploaderDropzone"]');
+                const inp = dz && dz.querySelector('input[type="file"]');
+                if (!inp) return;
+                e.preventDefault();
+                const dt = new DataTransfer();
+                files.forEach(f => dt.items.add(f));
+                inp.files = dt.files;
+                inp.dispatchEvent(new Event("change", { bubbles: true }));
+            }, true);
+        })();
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
+
+
+def renderizar_preview_anki(cards: list[dict], modo_escuro: bool = False, altura: int = 560):
+    """Preview interativo fiel ao AnkiDesktop/AnkiDroid (Claro/Escuro) para cards HTML V5."""
+    bg_card = "#1E293B" if modo_escuro else "#FFFFFF"
+    bg_sum = "#162032" if modo_escuro else "#F8FAFC"
+    txt_card = "#F1F5F9" if modo_escuro else "#0F172A"
+    borda = "#334155" if modo_escuro else "#CBD5E1"
+    accent = "#38BDF8" if modo_escuro else "#0284C7"
+
+    blocos = []
+    for idx, c in enumerate(cards, 1):
+        frente = limpar_html_card(c.get("frente", ""))
+        verso = limpar_html_card(c.get("verso", ""))
+        if not frente:
+            continue
+        pergunta_limpa = texto_plano_card(frente)
+        if len(pergunta_limpa) > 120:
+            pergunta_limpa = pergunta_limpa[:117] + "..."
+
+        blocos.append(
+            f'<details class="anki-item" {"open" if len(cards) <= 2 else ""} style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:12px;margin-bottom:10px;overflow:hidden;font-family:\'Plus Jakarta Sans\',sans-serif;">'
+            f'<summary style="list-style:none;cursor:pointer;padding:13px 16px;background:{bg_sum};display:flex;align-items:center;justify-content:space-between;gap:12px;user-select:none;">'
+            f'<div style="display:flex;align-items:center;gap:10px;min-width:0;">'
+            f'<span style="background:rgba(2,132,199,0.18);color:{accent};font-weight:bold;font-size:11px;padding:3px 8px;border-radius:8px;white-space:nowrap;">#{idx}</span>'
+            f'<span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{html.escape(pergunta_limpa)}</span>'
+            f'</div>'
+            f'<span class="tag-acao" style="font-size:11px;opacity:0.8;white-space:nowrap;border:1px solid {borda};padding:3px 9px;border-radius:8px;">👁️ Abrir card</span>'
+            f'</summary>'
+            f'<div style="padding:18px;border-top:1px solid {borda};">'
+            f'<div style="font-size:10px;font-weight:bold;letter-spacing:1px;opacity:0.55;margin-bottom:8px;">FRENTE</div>'
+            f'<div>{frente}</div>'
+            f'<hr style="border:none;border-top:1px dashed {borda};margin:16px 0;">'
+            f'<div style="font-size:10px;font-weight:bold;letter-spacing:1px;opacity:0.55;margin-bottom:8px;">VERSO ESTRATÉGICO</div>'
+            f'<div>{verso}</div>'
+            f'</div>'
+            f'</details>'
+        )
+
+    controles = (
+        f'<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px;font-family:sans-serif;">'
+        f'<button onclick="document.querySelectorAll(\'.anki-item\').forEach(d=>d.open=true)" '
+        f'style="background:{bg_sum};color:{txt_card};border:1px solid {borda};border-radius:8px;padding:5px 11px;font-size:12px;cursor:pointer;">📂 Expandir Todos</button>'
+        f'<button onclick="document.querySelectorAll(\'.anki-item\').forEach(d=>d.open=false)" '
+        f'style="background:{bg_sum};color:{txt_card};border:1px solid {borda};border-radius:8px;padding:5px 11px;font-size:12px;cursor:pointer;">📁 Minimizar Todos</button>'
+        f'</div>'
+    )
+
+    estilo_extra = (
+        "<style>"
+        "summary::-webkit-details-marker{display:none;}"
+        "details[open] .tag-acao{opacity:0.45;}"
+        "</style>"
+    )
+
+    html_final = f"<html><head>{estilo_extra}</head><body style='margin:0;padding:4px;background:transparent;'>{controles}{''.join(blocos)}</body></html>"
+    components.html(html_final, height=altura, scrolling=True)
 
 
 def render_anki_sidebar_status():
@@ -47,9 +145,18 @@ def render_anki_sidebar_status():
 def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
     """
     Ponte direta Navegador -> Anki Desktop (funciona mesmo no Streamlit Cloud!).
-    Lista os baralhos reais do usuário e envia os cards em 1 clique sem apagar nada.
+    Envia cards no modelo Básico preservando 100% do HTML V5 estratégico com proteção blindada.
     """
-    cards_json = json.dumps(cards, ensure_ascii=False)
+    cards_clean = [
+        {
+            "frente": limpar_html_card(c.get("frente", "")),
+            "verso": limpar_html_card(c.get("verso", "")),
+            "tags": c.get("tags", []) if isinstance(c.get("tags"), list) else [],
+        }
+        for c in cards
+        if c.get("frente")
+    ]
+    cards_json = json.dumps(cards_clean, ensure_ascii=False)
     html_code = f"""
     <div style="
         font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
@@ -58,7 +165,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
     ">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <div>
-          <div style="font-size:15px; font-weight:700; color:#0F172A;">🛡️ Envio Blindado para o seu Anki Desktop</div>
+          <div style="font-size:15px; font-weight:700; color:#0F172A;">🛡️ Envio Blindado para o seu Anki Desktop (HTML V5 Básico)</div>
           <div id="conn-msg-{widget_id}" style="font-size:12px; color:#64748B; margin-top:2px;">Conectando ao Anki em 127.0.0.1:8765...</div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -72,7 +179,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
               background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
               color: #FFFFFF; border: none; border-radius: 9px; padding: 9px 16px;
               font-size: 13px; font-weight: 700; cursor: pointer; opacity: 0.6;
-          ">📤 Enviar {len(cards)} Card(s) ao Anki</button>
+          ">📤 Enviar {len(cards_clean)} Card(s) ao Anki</button>
           <button id="btn-sync-{widget_id}" disabled style="
               background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1;
               border-radius: 9px; padding: 9px 12px; font-size: 13px; font-weight: 600; cursor: pointer; opacity: 0.6;
@@ -88,7 +195,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
 
     <script>
       const CARDS = {cards_json};
-      const ANKI_URL = 'http://127.0.0.1:8765';
+      const ANKI_API_URL = 'http://127.0.0.1:8765';
       const SAFE_ACTIONS = new Set(['version', 'deckNames', 'createDeck', 'modelNames', 'addNotes', 'sync']);
       const msgEl = document.getElementById('conn-msg-{widget_id}');
       const deckEl = document.getElementById('deck-select-{widget_id}');
@@ -102,7 +209,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
         if (!SAFE_ACTIONS.has(action)) {{
           throw new Error('Ação bloqueada por segurança (somente leitura/adição permitida): ' + action);
         }}
-        const r = await fetch(ANKI_URL, {{
+        const r = await fetch(ANKI_API_URL, {{
           method: 'POST',
           body: JSON.stringify({{ action, version: 6, params }})
         }});
@@ -141,32 +248,25 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
         btnSend.textContent = '⏳ Enviando...';
         resBox.style.display = 'block';
         resBox.style.color = '#0369A1';
-        resBox.textContent = 'Garantindo baralho "' + deckName + '" e enviando cards...';
+        resBox.textContent = 'Garantindo baralho "' + deckName + '" e enviando cards HTML V5...';
 
         try {{
           await ankiCall('createDeck', {{ deck: deckName }});
         }} catch (e) {{}}
 
-        const clozeModel = availableModels.find(m => m.toLowerCase().includes('cloze') || m.toLowerCase().includes('omiss')) || 'Cloze';
-        const basicModel = availableModels.find(m => m.toLowerCase().includes('básico') || m.toLowerCase().includes('basic')) || 'Basic';
+        const basicModel = availableModels.find(m => m.toLowerCase() === 'básico' || m.toLowerCase() === 'basic')
+          || availableModels.find(m => m.toLowerCase().includes('básico') || m.toLowerCase().includes('basic'))
+          || 'Basic';
 
         const notes = CARDS.map(c => {{
           const frente = (c.frente || '').trim();
           const verso = (c.verso || '').trim();
           const baseTags = Array.isArray(c.tags) ? c.tags : [];
           const tags = Array.from(new Set([...baseTags, 'ResidenciaOS_IA']));
-          const isCloze = /\\{{\\{{c\\d+::/.test(frente);
-          if (isCloze) {{
-            const fields = clozeModel.toLowerCase().includes('omiss')
-              ? {{ 'Texto': frente, 'Extra': verso }}
-              : {{ 'Text': frente, 'Back Extra': verso }};
-            return {{ deckName, modelName: clozeModel, fields, options: {{ allowDuplicate: false }}, tags }};
-          }} else {{
-            const fields = basicModel.toLowerCase().includes('básico')
-              ? {{ 'Frente': frente, 'Verso': verso }}
-              : {{ 'Front': frente, 'Back': verso }};
-            return {{ deckName, modelName: basicModel, fields, options: {{ allowDuplicate: false }}, tags }};
-          }}
+          const fields = basicModel.toLowerCase().includes('básico')
+            ? {{ 'Frente': frente, 'Verso': verso }}
+            : {{ 'Front': frente, 'Back': verso }};
+          return {{ deckName, modelName: basicModel, fields, options: {{ allowDuplicate: false }}, tags }};
         }});
 
         try {{
@@ -174,7 +274,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
           const okCount = ids.filter(id => id !== null).length;
           const dupCount = ids.length - okCount;
           resBox.style.color = '#059669';
-          resBox.textContent = '✅ ' + okCount + ' card(s) adicionados com segurança em "' + deckName + '"!' + (dupCount > 0 ? ' (' + dupCount + ' já existiam/ignorados)' : '');
+          resBox.textContent = '✅ ' + okCount + ' card(s) V5 adicionados com segurança em "' + deckName + '"!' + (dupCount > 0 ? ' (' + dupCount + ' já existiam/ignorados)' : '');
         }} catch (err) {{
           resBox.style.color = '#DC2626';
           resBox.textContent = '❌ Erro ao enviar: ' + err.message;
@@ -237,7 +337,7 @@ def render_anki_hub_widget():
               background: linear-gradient(135deg, #059669 0%, #047857 100%);
               color: #FFFFFF; border: none; border-radius: 9px; padding: 9px 16px;
               font-size: 13px; font-weight: 700; cursor: pointer;
-          ">⬇️ Puxar Baralho do Anki (JSON)</button>
+          ">⬇️ Puxar Baralho do Anki (HTML Preservado)</button>
           <button id="hub-sync" style="
               background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1;
               border-radius: 9px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
@@ -255,7 +355,8 @@ def render_anki_hub_widget():
     </div>
 
     <script>
-      const URL = 'http://127.0.0.1:8765';
+      const ANKI_API_URL = 'http://127.0.0.1:8765';
+      const SAFE_HUB_ACTIONS = new Set(['version', 'deckNames', 'getNumCardsReviewedToday', 'findNotes', 'notesInfo', 'sync']);
       const statusEl = document.getElementById('hub-status');
       const connPanel = document.getElementById('hub-connected-panel');
       const helpPanel = document.getElementById('hub-help-panel');
@@ -263,7 +364,10 @@ def render_anki_hub_widget():
       const statsEl = document.getElementById('hub-stats');
 
       async function callAnki(action, params = {}) {
-        const r = await fetch(URL, { method: 'POST', body: JSON.stringify({ action, version: 6, params }) });
+        if (!SAFE_HUB_ACTIONS.has(action)) {
+          throw new Error('Ação bloqueada por segurança: ' + action);
+        }
+        const r = await fetch(ANKI_API_URL, { method: 'POST', body: JSON.stringify({ action, version: 6, params }) });
         const d = await r.json();
         if (d.error) throw new Error(d.error);
         return d.result;
@@ -277,6 +381,9 @@ def render_anki_hub_widget():
           const reviewedToday = await callAnki('getNumCardsReviewedToday');
           statusEl.innerHTML = '<span style="color:#059669; font-weight:700;">✅ CONECTADO!</span> AnkiConnect v' + ver + ' • ' + decks.length + ' baralhos encontrados • ' + reviewedToday + ' cards revisados hoje no Anki.';
           deckSel.innerHTML = '';
+          const optAll = document.createElement('option');
+          optAll.value = '__ALL__'; optAll.textContent = '📚 TODOS OS BARALHOS (Coleção Completa)';
+          deckSel.appendChild(optAll);
           decks.sort().forEach(d => {
             const o = document.createElement('option');
             o.value = d; o.textContent = d;
@@ -305,32 +412,42 @@ def render_anki_hub_widget():
 
       document.getElementById('hub-export').addEventListener('click', async () => {
         const deck = deckSel.value;
-        statsEl.textContent = '⏳ Lendo cards do baralho "' + deck + '"...';
+        const query = deck === '__ALL__' ? 'deck:*' : 'deck:"' + deck + '"';
+        const label = deck === '__ALL__' ? 'Coleção Completa' : deck;
+        statsEl.textContent = '⏳ Lendo cards de "' + label + '" (preservando HTML)...';
         try {
-          const noteIds = await callAnki('findNotes', { query: 'deck:"' + deck + '"' });
+          const noteIds = await callAnki('findNotes', { query });
           if (!noteIds.length) {
-            statsEl.textContent = 'Nenhum card encontrado nesse baralho.';
+            statsEl.textContent = 'Nenhum card encontrado.';
             return;
           }
-          const slice = noteIds.slice(0, 2000);
-          const infos = await callAnki('notesInfo', { notes: slice });
-          const clean = s => (s || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
-          const cards = infos.map(n => {
-            const keys = Object.keys(n.fields || {});
-            return {
-              frente: keys[0] ? clean(n.fields[keys[0]].value) : '',
-              verso: keys[1] ? clean(n.fields[keys[1]].value) : '',
-              tags: n.tags || [],
-              origem: 'Anki (' + deck + ')'
-            };
-          }).filter(c => c.frente);
+          // Lê em lotes de 500 para suportar coleções enormes sem travar
+          const cards = [];
+          for (let i = 0; i < noteIds.length; i += 500) {
+            const batch = noteIds.slice(i, i + 500);
+            statsEl.textContent = '⏳ Importando lote ' + Math.min(i + 500, noteIds.length) + ' de ' + noteIds.length + '...';
+            const infos = await callAnki('notesInfo', { notes: batch });
+            infos.forEach(n => {
+              const keys = Object.keys(n.fields || {});
+              const frente = keys[0] ? (n.fields[keys[0]].value || '').trim() : '';
+              const verso = keys[1] ? (n.fields[keys[1]].value || '').trim() : '';
+              if (frente) {
+                cards.push({
+                  frente,
+                  verso,
+                  tags: n.tags || [],
+                  origem: 'Anki (' + label + ')'
+                });
+              }
+            });
+          }
 
           const blob = new Blob([JSON.stringify(cards, null, 2)], { type: 'application/json' });
           const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = 'anki_sync_' + deck.replace(/[^a-zA-Z0-9]/g, '_') + '.json';
+          a.href = window.URL.createObjectURL(blob);
+          a.download = 'anki_sync_' + label.replace(/[^a-zA-Z0-9]/g, '_') + '.json';
           a.click();
-          statsEl.innerHTML = '<span style="color:#059669; font-weight:700;">✅ ' + cards.length + ' cards puxados!</span> Envie o arquivo baixado no importador logo abaixo para atualizar a nuvem.';
+          statsEl.innerHTML = '<span style="color:#059669; font-weight:700;">✅ ' + cards.length + ' cards puxados com HTML intacto!</span> Envie o arquivo baixado no importador logo abaixo.';
         } catch (e) {
           statsEl.innerHTML = '<span style="color:#DC2626;">Erro ao puxar: ' + e.message + '</span>';
         }
@@ -339,4 +456,4 @@ def render_anki_hub_widget():
       testConnection();
     </script>
     """
-    components.html(html_code, height=235)
+    components.html(html_code, height=245)

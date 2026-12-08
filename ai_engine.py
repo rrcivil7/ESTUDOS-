@@ -1,69 +1,96 @@
+import json
 import re
+import time
+from pathlib import Path
+
 from google import genai
 from google.genai import types
 
+from srs_engine import texto_plano_card
+
 MODELO_IA_PADRAO = "gemini-2.5-flash"
 
+PROMPT_SISTEMA_FLASHCARD_V5 = """
+Você é um tutor médico sênior especialista em aprovação nas provas de Residência Médica mais concorridas do Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE).
+Crie ou enriqueça flashcards de ALTO RENDIMENTO em Português Brasileiro no formato BÁSICO (Frente e Verso), unindo rigor clínico, escaneabilidade imediata, zero textão e design visual limpo em HTML inline, compatível com Modo Claro e Modo Escuro do AnkiDesktop e AnkiDroid.
 
-def gerar_flashcards_ia(
-    api_key: str,
-    conteudo: str,
-    area: str,
-    quantidade: int = 8,
-    estilo: str = "Cloze (Omissão)",
-    cards_existentes: list[dict] | None = None,
-    imagem_bytes: bytes | None = None,
-    modelo: str = MODELO_IA_PADRAO,
-) -> list[dict]:
-    """
-    Gera flashcards de alta performance para Residência Médica com consciência do acervo existente (Alça Fechada).
-    Retorna lista de dicts: [{"frente": ..., "verso": ..., "tags": [...]}]
-    """
-    client = genai.Client(api_key=api_key)
+REGRA INEGOCIÁVEL — ZERO CLOZE:
+- NUNCA use formato Cloze ({{c1::...}}). O aluno NÃO gosta de cards Cloze.
+- Toda frente deve ser uma pergunta clínica ativa (Vinheta Clínica curta, Pergunta Direta com gatilho destacado, ou Comparativa A vs B).
 
-    contexto_duplicatas = ""
-    if cards_existentes:
-        amostra = "\n".join(
-            f"- {c.get('frente', '')[:120]}" for c in cards_existentes[:8]
-        )
-        contexto_duplicatas = f"""
-ATENÇÃO (ALÇA FECHADA COM ANKI): O aluno JÁ POSSUI os seguintes cards sobre esse tema no baralho dele. NÃO repita esses conceitos, foque em lacunas, detalhes de prova, condutas ou diagnósticos diferenciais ainda não cobertos:
-{amostra}
+FILOSOFIA V5 — ENRIQUECIMENTO ATIVO & VISÃO DO TEMA MAIOR (OBRIGATÓRIA):
+Cada card não deve apenas dar uma resposta seca; o VERSO deve funcionar como um motor ativo de revisão que:
+1. Entrega a **Resposta Principal** de forma imediata e escaneável (no topo, para leitura em 2 segundos).
+2. Explica o **Porquê / Mecanismo / Conduta em Passos / Diagnóstico Diferencial** que consolida o raciocínio clínico.
+3. Alerta sobre a **Pegadinha Clássica de Banca** (exceções, o que NÃO fazer, quem entra vs. quem fica fora).
+4. Fecha com o módulo **🗺️ VISÃO DO TEMA MAIOR**: um mini-mapa conciso situando aquele conceito pontual dentro do algoritmo ou espectro completo do tema maior (ex.: se o card pergunta sobre PBE na ascite, o mini-mapa revisa rapidamente o espectro Ascite → PMN ≥ 250 = PBE [Cefotaxima + Albumina D1/D3] vs. Ascite Neutrocítica vs. Bacterascite vs. Peritonite Secundária). Assim, ao revisar 1 card, o aluno revisa o mapa mental do tema inteiro!
+
+ESCOLHA INTELIGENTE DE LAYOUT POR TIPO DE CONHECIMENTO:
+- Diagnóstico Diferencial (X vs Y): Frente Comparativa; Verso com Cards Lado a Lado ou Tabela Comparativa + Pegadinha + Visão do Tema Maior.
+- Escores, Critérios ou Valores de Corte: Frente com Badge; Verso com Resposta Principal em tópicos verticais + Tabela/Chips + Pegadinha + Visão do Tema Maior.
+- Fisiopatologia / Mecanismo: Frente Direta de por que/como; Verso com Resposta Principal + Fluxograma Causal (A → B → C) + Pegadinha + Visão do Tema Maior.
+- Conduta / Emergência: Frente Vinheta Clínica curta com gatilhos; Verso com Resposta Principal + Conduta em Passos (1, 2, 3) + Pegadinha + Visão do Tema Maior.
+- Tríades / Sinais Patognomônicos: Frente Direta; Verso com Grade de Chips + Mnemônico + Visão do Tema Maior.
+
+REGRAS TÉCNICAS DE EXPORTAÇÃO:
+1. Output 100% textual HTML inline (nunca use <img>).
+2. Um card por linha contínua, SEM quebras de linha \\n dentro do mesmo card e sem cercas de código markdown.
+3. Separe os 3 campos EXCLUSIVAMENTE com ` ||| ` no formato:
+   FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO
+   (Nunca use `|||` dentro do conteúdo HTML.)
+4. Zero Markdown (*, **, _, #). Use exclusivamente tags HTML (<b>, <i>, <br>, <ul>, <ol>, <li>, <table>, <div>, <span>).
+5. Use ≥ e ≤ em vez de >= e <=. Reserve → apenas para fluxogramas causais e esquemas.
+6. Anti-textão: proibido blocos corridos > 2 linhas. Sempre empilhe listas em <ul>/<li> ou ▸ em linhas separadas.
+7. Todo CSS usa cores rgba translúcidas para funcionar perfeitamente no Modo Claro e Modo Escuro do Anki.
+
+ARSENAL DE COMPONENTES HTML INLINE V5:
+- Frente Direta: <div style="text-align:center; font-size:17px;">Pergunta direta com <b>termo-chave</b> em destaque?</div>
+- Frente com Badge: <div style="text-align:center;"><span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">CONDUTA</span><div style="font-size:17px;">Pergunta objetiva com <span style="background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;">valor-chave</span>?</div></div>
+- Frente Vinheta Clínica: <div style="text-align:center;"><span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">CASO CLÍNICO</span></div><div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> Vinheta curta com gatilhos clínicos.</div><div style="text-align:center; font-size:16px;"><b>Pergunta objetiva?</b></div>
+- Frente Comparativa: <div style="text-align:center; font-size:17px;"><span style="background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição A</span> <span style="font-size:13px; opacity:0.7;">vs</span> <span style="background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição B</span><div style="margin-top:8px; font-size:15px;">Como diferenciar na prova?</div></div>
+- Verso 1 (Resposta Principal Azul): <div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;"><div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">Resposta central curta</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;"><li><b>Ponto 1:</b> Detalhe 1</li><li><b>Ponto 2:</b> Detalhe 2</li></ul></div>
+- Verso 2 (Tabela Limpa): <table style="width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;"><tr style="background:rgba(30,136,229,0.18);"><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Critério</b></th><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Opção A</b></th><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Opção B</b></th></tr><tr style="background:rgba(255,193,7,0.12);"><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Destaque</b></td><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);">Valor 1</td><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);">Valor 2</td></tr></table>
+- Verso 3 (Quadro de Pegadinha Vermelho): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA DE PROVA</div><div style="background:rgba(229,57,53,0.10); border-left:4px solid #e53935; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px; line-height:1.5;">▸ <b>Armadilha:</b> Detalhe.<br>▸ <b>Exceção:</b> Detalhe.</div>
+- Verso 4 (Cards Lado a Lado): <table style="width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px;"><tr><td style="width:50%; vertical-align:top; background:rgba(30,136,229,0.12); border-top:3px solid #1e88e5; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#1e88e5; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO A</div>▸ Ponto 1<br>▸ Ponto 2</td><td style="width:50%; vertical-align:top; background:rgba(142,36,170,0.12); border-top:3px solid #ab47bc; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#ab47bc; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>
+- Verso 5 (Fluxograma Mecanismo Laranja): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;">🔬 MECANISMO / RACIOCÍNIO</div><div style="background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;"><span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Causa</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Processo</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Clínica</b></span></div>
+- Verso 6 (Grade de Chips Ciano): <div style="text-align:center; margin-bottom:10px;"><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>1.</b> Item A</span><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>2.</b> Item B</span></div>
+- Verso 7 (Conduta em Passos Verde): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">✅ CONDUTA PRÁTICA</div><div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px;"><ol style="margin:0; padding-left:18px; line-height:1.5;"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>
+- Verso 8 (Mnemônico / Pérola Roxo): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">💡 MNEMÔNICO / PÉROLA</div><div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px;"><b>SIGLA:</b> Destaque curto.</div>
+- Verso 9 (Mapa do Tema Maior — Revisão Estratégica do Contexto): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#00897b; margin-bottom:3px; text-align:left;">🗺️ VISÃO DO TEMA MAIOR</div><div style="background:rgba(0,137,123,0.10); border-left:4px solid #00897b; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13px; line-height:1.5;">▸ <b>Onde isso se encaixa:</b> Algoritmo/espectro do tema.<br>▸ <b>Conceitos irmãos na prova:</b> Ponto A → Ponto B → Ponto C.</div>
+- Verso 10 (Rodapé Obrigatório): <div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">Especialidade / Subtema</div>
 """
 
-    instrucao_estilo = (
-        "Use formato Cloze (Omissão de Palavras) com {{c1::termo-chave}} na frente, e no verso coloque uma explicação clínica curta, pérola de prova ou mnemônico."
-        if "Cloze" in estilo
-        else "Use formato Pergunta Direta e Resposta Objetiva (Frente: caso clínico curto ou pergunta direta de prova; Verso: resposta exata + justificativa de 1-2 linhas)."
-    )
 
-    prompt = f"""Você é um preceptor especialista em provas de Residência Médica (USP, UNICAMP, UNIFESP, SUS-SP, ENARE).
-Área: {area}
-Quantidade desejada: {quantidade} flashcards de altíssimo rendimento.
-{instrucao_estilo}
-{contexto_duplicatas}
+def _chamar_gemini(client, modelo: str, contents, config=None):
+    """Chama Gemini com retry automático em caso de 429/503."""
+    modelos_tentativa = [modelo]
+    if modelo != "gemini-2.5-flash":
+        modelos_tentativa.append("gemini-2.5-flash")
 
-REGRAS ESTRITAS DE FORMATAÇÃO:
-Retorne EXATAMENTE um card por linha no formato:
-FRENTE ||| VERSO ||| TAGS_SEPARADAS_POR_ESPACO
+    ultimo_erro = None
+    for mod in modelos_tentativa:
+        try:
+            return client.models.generate_content(model=mod, contents=contents, config=config)
+        except Exception as err:
+            ultimo_erro = err
+            msg = str(err)
+            if "503" in msg or "429" in msg or "UNAVAILABLE" in msg or "NOT_FOUND" in msg:
+                time.sleep(0.8)
+                continue
+            raise
+    if ultimo_erro:
+        raise ultimo_erro
+    return None
 
-Exemplo:
-Na pancreatite aguda biliar leve, a colecistectomia deve ser realizada {{{{c1::na mesma internação}}}} ||| Evita recorrência precoce de novos episódios biliares. ||| Cirurgia_Geral Pancreatite
-Sem numeração, sem markdown (** ou ##), sem texto introdutório ou final.
 
-CONTEÚDO BASE DO ALUNO:
-{conteudo}
-"""
-
-    contents = [prompt]
-    if imagem_bytes:
-        contents.append(types.Part.from_bytes(data=imagem_bytes, mime_type="image/png"))
-
-    resp = client.models.generate_content(model=modelo, contents=contents)
-    texto = resp.text or ""
+def _parsear_cards_v5(texto: str, tag_padrao: str, origem: str) -> list[dict]:
+    """Extrai cards no formato FRENTE ||| VERSO ||| TAGS garantindo zero quebras."""
+    bruto = (texto or "").strip()
+    bruto = re.sub(r"^```[a-zA-Z]*\n?", "", bruto)
+    bruto = re.sub(r"\n?```$", "", bruto)
 
     cards = []
-    for linha in texto.splitlines():
+    for linha in bruto.splitlines():
         linha = linha.strip()
         if "|||" not in linha:
             continue
@@ -71,15 +98,87 @@ CONTEÚDO BASE DO ALUNO:
         if len(partes) >= 2 and partes[0]:
             frente = partes[0]
             verso = partes[1]
-            tags_raw = partes[2] if len(partes) >= 3 else area.replace(" ", "_")
+            tags_raw = partes[2] if len(partes) >= 3 else tag_padrao
             tags = [t.strip("#").strip() for t in re.split(r"[\s,]+", tags_raw) if t.strip()]
+            if not tags:
+                tags = [tag_padrao]
             cards.append({
                 "frente": frente,
                 "verso": verso,
                 "tags": tags,
-                "origem": "IA Residência",
+                "origem": origem,
             })
     return cards
+
+
+def gerar_flashcards_ia(
+    api_key: str,
+    conteudo: str,
+    area: str,
+    subtema: str = "",
+    quantidade: int = 6,
+    foco_frente: str = "Automático (Inteligente)",
+    profundidade: str = "Estratégico Completo (Conceito + Pegadinha + Visão do Tema Maior)",
+    cards_existentes: list[dict] | None = None,
+    anexos: list[tuple[str, bytes]] | None = None,
+    modelo: str = MODELO_IA_PADRAO,
+) -> list[dict]:
+    """
+    Gera flashcards HTML V5 (ZERO Cloze) com versos estratégicos de enriquecimento ativo
+    e consciência em Alça Fechada do baralho Anki do aluno.
+    """
+    client = genai.Client(api_key=api_key)
+
+    contexto_duplicatas = ""
+    if cards_existentes:
+        amostra = "\n".join(
+            f"- {texto_plano_card(c.get('frente', ''))[:140]}"
+            for c in cards_existentes[:10]
+        )
+        contexto_duplicatas = f"""
+ATENÇÃO (ALÇA FECHADA COM ANKI): O aluno JÁ POSSUI os seguintes cards sobre este tema no baralho dele.
+NÃO repita perguntas já cobertas; em vez disso, crie cards complementares cobrindo lacunas, condutas, exceções e conexões com o tema maior:
+{amostra}
+"""
+
+    instrucao_prof = (
+        "OBRIGATÓRIO: Todo verso deve conter (1) Resposta Principal Azul, (2) Mecanismo, Conduta ou Comparação, (3) Pegadinha de Prova quando pertinente, e (4) o módulo 🗺️ VISÃO DO TEMA MAIOR situando o card dentro do algoritmo completo do tema + Rodapé."
+        if "Completo" in profundidade
+        else "Verso direto e enxuto: (1) Resposta Principal Azul + (2) 1 módulo complementar (Pegadinha OU Visão do Tema Maior) + Rodapé."
+    )
+
+    prompt = f"""ESPECIALIDADE / SUBTEMA PARA O RODAPÉ: {area} / {subtema or 'Identificar pelo conteúdo'}
+QUANTIDADE DE CARDS: {quantidade}
+FOCO DA FRENTE: {foco_frente}
+PROFUNDIDADE DO VERSO: {instrucao_prof}
+{contexto_duplicatas}
+
+Lembre-se: ZERO Cloze! Retorne APENAS {quantidade} linhas no formato:
+FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO
+
+CONTEÚDO / QUESTÃO / ANOTAÇÃO DO ALUNO:
+{conteudo}
+"""
+
+    contents = [prompt]
+    for nome, dados_bin in anexos or []:
+        ext = Path(nome).suffix.lower()
+        mime = {
+            ".pdf": "application/pdf",
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+        }.get(ext)
+        if mime:
+            contents.append(types.Part.from_bytes(data=dados_bin, mime_type=mime))
+
+    config = types.GenerateContentConfig(
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
+        temperature=0.25,
+    )
+    resp = _chamar_gemini(client, modelo, contents, config=config)
+    return _parsear_cards_v5(resp.text if resp else "", area.replace(" ", "_"), "IA V5 Estratégico")
 
 
 def refinar_card_individual_ia(
@@ -89,20 +188,24 @@ def refinar_card_individual_ia(
     instrucao: str,
     modelo: str = MODELO_IA_PADRAO,
 ) -> tuple[str, str]:
-    """Refina um card específico mantendo o padrão de alta performance."""
+    """Refina um card V5 mantendo HTML rico (zero Cloze)."""
     client = genai.Client(api_key=api_key)
-    prompt = f"""Refine este flashcard de Residência Médica seguindo a instrução do aluno.
-Frente atual: {frente}
-Verso atual: {verso}
-Instrução: {instrucao}
+    prompt = f"""Aplique a melhoria solicitada abaixo mantendo RIGOROSAMENTE o padrão HTML V5 (ZERO Cloze),
+em UMA única linha contínua no formato:
+NOVA_FRENTE_HTML ||| NOVO_VERSO_HTML ||| TAGS
 
-Retorne APENAS uma linha no formato:
-NOVA_FRENTE ||| NOVO_VERSO"""
-    resp = client.models.generate_content(model=modelo, contents=prompt)
-    texto = (resp.text or "").strip()
-    if "|||" in texto:
-        p = [x.strip() for x in texto.split("|||", 1)]
-        return p[0], p[1]
+INSTRUÇÃO DO ALUNO: {instrucao}
+
+FRENTE ATUAL: {frente}
+VERSO ATUAL: {verso}"""
+    config = types.GenerateContentConfig(
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
+        temperature=0.2,
+    )
+    resp = _chamar_gemini(client, modelo, prompt, config=config)
+    cards = _parsear_cards_v5(resp.text if resp else "", "Refinado", "IA Refinado")
+    if cards:
+        return cards[0]["frente"], cards[0]["verso"]
     return frente, verso
 
 
@@ -112,13 +215,62 @@ def explicar_card_ia(
     verso: str,
     modelo: str = MODELO_IA_PADRAO,
 ) -> str:
-    """Explica o raciocínio clínico por trás de um card durante o Estudo Ativo."""
+    """Explica o raciocínio clínico e situa o card no tema maior durante o Estudo Ativo."""
     client = genai.Client(api_key=api_key)
-    prompt = f"""Você é um preceptor de Residência Médica. Explique de forma objetiva, didática e focada em prova (máx. 5 linhas) o raciocínio clínico deste flashcard, incluindo pegadinhas comuns de banca:
-Frente: {frente}
-Verso: {verso}"""
-    resp = client.models.generate_content(model=modelo, contents=prompt)
+    frente_limpa = texto_plano_card(frente)
+    verso_limpo = texto_plano_card(verso)
+    prompt = f"""Você é o preceptor pessoal de Residência Médica do aluno.
+Para o flashcard abaixo, entregue uma revisão estratégica rápida e brilhante em Markdown (curta e escaneável):
+1. **🎯 Raciocínio Clínico**: Por que a resposta é essa.
+2. **🗺️ Conexão com o Tema Maior**: Como esse conceito se encaixa no algoritmo/classificação geral do tema.
+3. **🚨 Pegadinha de Banca**: O erro clássico que derruba candidatos nas provas (USP/ENARE/SUS-SP).
+
+FRENTE: {frente_limpa}
+VERSO: {verso_limpo}"""
+    resp = _chamar_gemini(client, modelo, prompt)
     return (resp.text or "").strip()
+
+
+def enriquecer_cards_existentes_ia(
+    api_key: str,
+    cards_candidatos: list[dict],
+    foco_extra: str = "",
+    modelo: str = MODELO_IA_PADRAO,
+) -> list[dict]:
+    """
+    Transforma cards rasos, antigos ou texto puro do baralho do aluno em super-cards V5
+    com Verso Estratégico (Resposta Azul + Mecanismo/Conduta + Pegadinha + 🗺️ Visão do Tema Maior).
+    NUNCA apaga os originais — gera versões enriquecidas prontas para o Inbox blindado.
+    """
+    client = genai.Client(api_key=api_key)
+    lista = "\n".join(
+        f"{i+1}. FRENTE: {texto_plano_card(c.get('frente', ''))[:260]} | VERSO ATUAL: {texto_plano_card(c.get('verso', ''))[:260]}"
+        for i, c in enumerate(cards_candidatos[:5])
+    )
+    prompt = f"""O aluno quer ENRIQUECER os flashcards abaixo do baralho dele para que deixem de ser respostas secas e passem a ser ferramentas ativas de revisão do tema maior.
+
+Para CADA card original abaixo:
+- Mantenha a pergunta central clara e direta na Frente (usando HTML V5 limpo, ZERO Cloze).
+- Transforme o Verso em uma obra-prima de revisão estratégica V5:
+  1. Resposta Principal Azul imediata.
+  2. Mecanismo, Conduta Prática ou Comparativo (conforme o caso).
+  3. Quadro de Pegadinha de Prova (🚨).
+  4. Módulo 🗺️ VISÃO DO TEMA MAIOR conectando aquele detalhe ao mapa completo do assunto!
+  5. Rodapé com Especialidade / Subtema.
+{f'Foco adicional pedido pelo aluno: {foco_extra}' if foco_extra.strip() else ''}
+
+CARDS ORIGINAIS PARA ENRIQUECER:
+{lista}
+
+Retorne EXATAMENTE {min(5, len(cards_candidatos))} linhas no formato:
+FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO"""
+
+    config = types.GenerateContentConfig(
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
+        temperature=0.25,
+    )
+    resp = _chamar_gemini(client, modelo, prompt, config=config)
+    return _parsear_cards_v5(resp.text if resp else "", "Enriquecido_V5", "Enriquecedor IA V5")
 
 
 def analisar_lacunas_tema_ia(
@@ -129,59 +281,47 @@ def analisar_lacunas_tema_ia(
     modelo: str = MODELO_IA_PADRAO,
 ) -> tuple[str, list[dict]]:
     """
-    Raio-X de Lacunas: analisa todos os cards que o aluno já possui sobre um tema
-    e aponta o que falta para gabaritar na banca-alvo, já sugerindo cards faltantes.
+    Raio-X de Lacunas: lê até 40 cards reais do aluno sobre um tema, mapeia cobertura vs. lacunas
+    e gera 5 cards V5 Enriquecidos (ZERO Cloze) com Visão do Tema Maior para preencher os furos.
     """
     client = genai.Client(api_key=api_key)
     resumo_cards = "\n".join(
-        f"- {c.get('frente', '')[:160]} => {c.get('verso', '')[:120]}"
+        f"- {texto_plano_card(c.get('frente', ''))[:160]} => {texto_plano_card(c.get('verso', ''))[:120]}"
         for c in cards_tema[:40]
     ) or "(Nenhum card encontrado sobre esse tema no acervo atual.)"
 
-    prompt = f"""Você é um preceptor sênior de Residência Médica especialista na banca {banca}.
+    # Passo 1: Análise estratégica profunda
+    prompt_analise = f"""Você é um preceptor sênior de Residência Médica especialista na banca {banca}.
 Tema analisado: {tema}
-Quantidade de cards que o aluno JÁ POSSUI sobre esse tema: {len(cards_tema)}
-
-CARDS ATUAIS DO ALUNO:
+Cards que o aluno JÁ POSSUI sobre este tema ({len(cards_tema)}):
 {resumo_cards}
 
-Faça duas entregas separadas EXATAMENTE pela linha `===NOVOS_CARDS===`:
+Entregue um Raio-X cirúrgico em Markdown:
+- **✅ Cobertura Atual**: O que o baralho já domina bem.
+- **🚨 Lacunas Críticas de Prova ({banca})**: Condutas, classificações, escores, diagnósticos diferenciais ou atualizações de diretriz que FALTAM no baralho.
+- **🗺️ Mapa Mental do Tema**: Esqueleto em 4–6 tópicos de tudo o que precisa estar na ponta da língua sobre {tema}."""
 
-PARTE 1 (Análise em Markdown objetivo):
-- **Cobertura Atual**: O que o baralho já cobre bem.
-- **🚨 Lacunas Críticas de Prova ({banca})**: Condutas, classificações, escores, diagnósticos diferenciais ou pegadinhas de diretriz recente que FALTAM no baralho.
-- **🎯 Plano de Ação**: 2 recomendações práticas.
+    resp_a = _chamar_gemini(client, modelo, prompt_analise)
+    analise = (resp_a.text or "").strip() if resp_a else ""
 
-===NOVOS_CARDS===
+    # Passo 2: Gerar 5 cards V5 em HTML rico (ZERO Cloze) apenas para as lacunas encontradas
+    prompt_cards = f"""Com base no Raio-X de Lacunas abaixo sobre **{tema}** para a banca **{banca}**,
+crie 5 flashcards no padrão HTML V5 (ZERO Cloze!) cobrindo EXCLUSIVAMENTE as lacunas críticas que faltam no baralho do aluno.
+Cada verso deve explicar o conceito, alertar sobre pegadinhas e trazer o bloco 🗺️ VISÃO DO TEMA MAIOR.
 
-PARTE 2 (6 flashcards Cloze de altíssimo rendimento APENAS para preencher as lacunas que faltam):
-Um card por linha no formato:
-FRENTE ||| VERSO ||| TAGS_SEPARADAS_POR_ESPACO
-Sem numeração, sem markdown extra."""
+RAIO-X IDENTIFICADO:
+{analise[:2500]}
 
-    resp = client.models.generate_content(model=modelo, contents=prompt)
-    texto = resp.text or ""
-    if "===NOVOS_CARDS===" in texto:
-        analise, bloco_cards = texto.split("===NOVOS_CARDS===", 1)
-    else:
-        analise, bloco_cards = texto, ""
+Retorne EXATAMENTE 5 linhas no formato:
+FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO"""
 
-    novos_cards = []
-    for linha in bloco_cards.splitlines():
-        linha = linha.strip()
-        if "|||" not in linha:
-            continue
-        partes = [p.strip() for p in linha.split("|||")]
-        if len(partes) >= 2 and partes[0]:
-            tags_raw = partes[2] if len(partes) >= 3 else tema.replace(" ", "_")
-            tags = [t.strip("#").strip() for t in re.split(r"[\s,]+", tags_raw) if t.strip()]
-            novos_cards.append({
-                "frente": partes[0],
-                "verso": partes[1],
-                "tags": tags + ["Gap_Analysis"],
-                "origem": f"Lacuna IA ({tema})",
-            })
-    return analise.strip(), novos_cards
+    config_v5 = types.GenerateContentConfig(
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
+        temperature=0.25,
+    )
+    resp_c = _chamar_gemini(client, modelo, prompt_cards, config=config_v5)
+    novos_cards = _parsear_cards_v5(resp_c.text if resp_c else "", f"{tema.replace(' ', '_')} Lacuna_IA", f"Lacuna IA ({tema})")
+    return analise, novos_cards
 
 
 def gerar_questao_clinica_ia(
@@ -192,16 +332,14 @@ def gerar_questao_clinica_ia(
 ) -> dict:
     """
     Transforma cards reais do baralho do aluno em uma questão inédita estilo Residência Médica
-    com vinheta clínica completa, 5 alternativas (A-E) e gabarito comentado.
+    com vinheta clínica completa, 5 alternativas (A–E) e gabarito comentado.
     """
-    import json
-
     client = genai.Client(api_key=api_key)
     amostra = "\n".join(
-        f"- Frente: {c.get('frente', '')[:180]} | Verso: {c.get('verso', '')[:180]}"
+        f"- Frente: {texto_plano_card(c.get('frente', ''))[:200]} | Verso: {texto_plano_card(c.get('verso', ''))[:200]}"
         for c in cards_base[:5]
     )
-    prompt = f"""Crie UMA questão inédita de Residência Médica no padrão da banca {banca}, inspirada nos conceitos abaixo do baralho do aluno.
+    prompt = f"""Crie UMA questão inédita de Residência Médica no padrão exigente da banca {banca}, inspirada nos conceitos abaixo do baralho do aluno.
 CONCEITOS DO BARALHO:
 {amostra}
 
@@ -216,16 +354,17 @@ Retorne APENAS um JSON válido com as chaves exatas:
     "E": "..."
   }},
   "correta": "A",
-  "comentario": "Explicação clínica completa do porquê a correta está certa e as demais incorretas.",
+  "comentario": "Explicação clínica completa: por que a correta está certa, por que cada outra alternativa está errada e qual o conceito-chave do tema maior.",
   "tema": "Nome curto do tema"
 }}"""
-    resp = client.models.generate_content(
-        model=modelo,
-        contents=prompt,
+    resp = _chamar_gemini(
+        client,
+        modelo,
+        prompt,
         config=types.GenerateContentConfig(response_mime_type="application/json"),
     )
     try:
-        return json.loads(resp.text or "{}")
+        return json.loads((resp.text or "{}") if resp else "{}")
     except Exception:
         return {}
 
@@ -237,21 +376,24 @@ def chat_preceptor_acervo_ia(
     historico: list[dict],
     modelo: str = MODELO_IA_PADRAO,
 ) -> str:
-    """Chat Preceptor RAG que responde citando os flashcards reais do aluno + diretrizes atuais."""
+    """Chat Preceptor RAG que responde citando os flashcards reais do aluno + visão integrada do tema maior."""
     client = genai.Client(api_key=api_key)
     contexto_cards = "\n".join(
-        f"[Card {i+1}] Frente: {c.get('frente', '')[:200]} | Verso: {c.get('verso', '')[:200]}"
-        for i, c in enumerate(cards_relacionados[:12])
+        f"[Card {i+1}] Frente: {texto_plano_card(c.get('frente', ''))[:200]} | Verso: {texto_plano_card(c.get('verso', ''))[:220]}"
+        for i, c in enumerate(cards_relacionados[:15])
     ) or "(Nenhum card diretamente relacionado encontrado no acervo.)"
 
     hist_txt = "\n".join(
-        f"{'Aluno' if m['role'] == 'user' else 'Preceptor'}: {m['content'][:300]}"
+        f"{'Aluno' if m['role'] == 'user' else 'Preceptor'}: {m['content'][:350]}"
         for m in historico[-6:]
     )
 
     prompt = f"""Você é o Preceptor Pessoal de Residência Médica do aluno.
-Você tem acesso direto aos flashcards do baralho Anki dele listados abaixo.
-Sempre que relevante, mencione o que JÁ consta no baralho dele (ex: "No seu Card 2...") e complemente com raciocínio clínico, mnemônicos e pegadinhas de prova.
+Você tem acesso direto aos flashcards reais do baralho Anki dele listados abaixo.
+Sempre que relevante:
+1. Cite explicitamente o que ele JÁ estuda no baralho (ex.: "No seu Card 2 você já revisa...").
+2. Conecte esse ponto ao **Tema Maior** (algoritmo completo, diagnósticos diferenciais e condutas irmãs).
+3. Aponte pegadinhas de banca e o que vale a pena transformar em novo flashcard V5.
 
 CARDS DO ACERVO RELACIONADOS:
 {contexto_cards}
@@ -261,43 +403,5 @@ HISTÓRICO RECENTE:
 
 PERGUNTA DO ALUNO:
 {pergunta}"""
-    resp = client.models.generate_content(model=modelo, contents=prompt)
-    return (resp.text or "").strip()
-
-
-def auditar_cards_ia(
-    api_key: str,
-    cards_candidatos: list[dict],
-    modelo: str = MODELO_IA_PADRAO,
-) -> list[dict]:
-    """Audita cards longos/complexos e propõe versões atômicas em Cloze (sem alterar os originais)."""
-    client = genai.Client(api_key=api_key)
-    lista = "\n".join(
-        f"{i+1}. FRENTE: {c.get('frente', '')[:250]} | VERSO: {c.get('verso', '')[:250]}"
-        for i, c in enumerate(cards_candidatos[:6])
-    )
-    prompt = f"""Você é especialista em otimização de flashcards Anki para Residência Médica (princípio da informação mínima / Cloze).
-Reescreva os cards longos/verbosos abaixo em versões ultra-objetivas e de alta retenção.
-
-CARDS ORIGINAIS:
-{lista}
-
-Retorne APENAS os cards otimizados, um por linha no formato:
-NOVA_FRENTE_CLOZE ||| NOVO_VERSO_CURTO ||| Otimizado_IA
-Sem numeração, sem markdown extra."""
-    resp = client.models.generate_content(model=modelo, contents=prompt)
-    otimizados = []
-    for linha in (resp.text or "").splitlines():
-        linha = linha.strip()
-        if "|||" not in linha:
-            continue
-        p = [x.strip() for x in linha.split("|||")]
-        if len(p) >= 2 and p[0]:
-            otimizados.append({
-                "frente": p[0],
-                "verso": p[1],
-                "tags": ["Otimizado_IA"],
-                "origem": "Auditoria IA",
-            })
-    return otimizados
-
+    resp = _chamar_gemini(client, modelo, prompt)
+    return (resp.text or "").strip() if resp else ""

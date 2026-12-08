@@ -104,26 +104,41 @@ def inject_custom_css():
             font-weight: 600;
         }
 
-        /* Flashcard Interactive Surface */
+        /* Flashcard Interactive Surface (Light & Dark Anki-faithful) */
         .flashcard-box {
             background: #FFFFFF;
             border: 1px solid #CBD5E1;
             border-radius: 20px;
-            padding: 2.25rem 2rem;
+            padding: 2rem 2rem;
             box-shadow: var(--shadow-md);
             min-height: 220px;
             display: flex;
             flex-direction: column;
             justify-content: center;
-            align-items: center;
-            text-align: center;
+            align-items: stretch;
             margin: 0.75rem 0 1.25rem 0;
+            color: #0F172A;
+        }
+        .flashcard-box-dark {
+            background: #1E293B;
+            border: 1px solid #334155;
+            border-radius: 20px;
+            padding: 2rem 2rem;
+            box-shadow: var(--shadow-md);
+            min-height: 220px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: stretch;
+            margin: 0.75rem 0 1.25rem 0;
+            color: #F1F5F9;
         }
         .flashcard-badge {
+            align-self: center;
             display: inline-block;
-            background: #E0F2FE;
-            color: #0369A1;
-            font-size: 0.75rem;
+            background: rgba(2, 132, 199, 0.14);
+            color: #0284C7;
+            font-size: 0.74rem;
             font-weight: 700;
             padding: 0.25rem 0.75rem;
             border-radius: 999px;
@@ -132,18 +147,17 @@ def inject_custom_css():
             letter-spacing: 0.04em;
         }
         .flashcard-front {
-            font-size: 1.28rem;
-            font-weight: 600;
-            color: #0F172A;
+            font-size: 1.15rem;
+            font-weight: 500;
             line-height: 1.55;
+            text-align: center;
         }
         .flashcard-back {
             margin-top: 1.5rem;
             padding-top: 1.5rem;
-            border-top: 2px dashed #E2E8F0;
-            font-size: 1.12rem;
-            color: #1E293B;
-            line-height: 1.6;
+            border-top: 2px dashed rgba(148, 163, 184, 0.45);
+            font-size: 1rem;
+            line-height: 1.55;
             width: 100%;
         }
         .cloze-blank {

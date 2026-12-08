@@ -1,7 +1,7 @@
 import json
 import os
 import random
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -11,36 +11,36 @@ from dotenv import load_dotenv
 from ai_engine import (
     MODELO_IA_PADRAO,
     analisar_lacunas_tema_ia,
-    auditar_cards_ia,
     chat_preceptor_acervo_ia,
+    enriquecer_cards_existentes_ia,
     explicar_card_ia,
     gerar_flashcards_ia,
     gerar_questao_clinica_ia,
     refinar_card_individual_ia,
 )
 from anki_bridge import (
+    ativar_cola_print,
     render_anki_hub_widget,
     render_anki_send_widget,
     render_anki_sidebar_status,
+    renderizar_preview_anki,
 )
 from anki_sync import (
-    add_cards_to_anki,
     buscar_cards_relacionados,
     carregar_acervo_nuvem,
-    check_anki_connection,
     criar_backup_acervo,
     extrair_cards_apkg,
-    get_anki_decks,
-    pull_cards_from_anki,
     restaurar_backup_acervo,
     salvar_acervo_nuvem,
-    sync_anki_web,
 )
 from srs_engine import (
     calcular_sm2,
     card_id,
-    formatar_cloze_html,
+    limpar_html_card,
     montar_fila_estudo,
+    normalizar_tags,
+    renderizar_conteudo_card_html,
+    texto_plano_card,
 )
 from styles import inject_custom_css
 
@@ -53,6 +53,27 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 inject_custom_css()
+
+# Bloqueio opcional de acesso privado (caso APP_SENHA esteja nos Secrets/.env)
+senha_mestra = ""
+try:
+    senha_mestra = st.secrets.get("APP_SENHA", "")
+except Exception:
+    pass
+senha_mestra = senha_mestra or os.getenv("APP_SENHA", "")
+
+if senha_mestra and not st.session_state.get("autenticado_estudos"):
+    st.markdown("## 🔒 Acesso Privado • Residência OS")
+    senha_dig = st.text_input("Digite sua senha de acesso:", type="password")
+    if st.button("Entrar", type="primary"):
+        if senha_dig == senha_mestra:
+            st.session_state["autenticado_estudos"] = True
+            st.rerun()
+        else:
+            st.error("Senha incorreta.")
+    st.stop()
+
+ativar_cola_print()
 
 ARQUIVO_DADOS = Path("dados_estudos.json")
 GRANDES_AREAS = [
@@ -71,11 +92,10 @@ def carregar_dados_locais() -> dict:
             "prova_alvo": "USP / ENARE",
             "data_prova": "2027-11-15",
             "meta_diaria_cards": 40,
-            "anki_url": "http://127.0.0.1:8765",
-            "anki_deck": "Default",
+            "modo_escuro_cards": True,
         },
         "srs": {},
-        "historico_revisoes": {},  # {"YYYY-MM-DD": count}
+        "historico_revisoes": {},
         "simulados": [],
         "erros": [],
     }
@@ -96,43 +116,44 @@ def salvar_dados_locais(dados: dict):
 
 
 # Inicialização de estado
-if "dados" not in st.session_state:
-    st.session_state.dados = carregar_dados_locais()
-if "acervo" not in st.session_state:
-    st.session_state.acervo = carregar_acervo_nuvem()
-if "cards_gerados" not in st.session_state:
-    st.session_state.cards_gerados = []
-if "estudo_idx" not in st.session_state:
-    st.session_state.estudo_idx = 0
-if "estudo_revelado" not in st.session_state:
-    st.session_state.estudo_revelado = False
-if "estudo_explicacao" not in st.session_state:
-    st.session_state.estudo_explicacao = ""
-if "gap_resultado" not in st.session_state:
-    st.session_state.gap_resultado = ""
-if "gap_cards" not in st.session_state:
-    st.session_state.gap_cards = []
-if "questao_atual" not in st.session_state:
-    st.session_state.questao_atual = {}
-if "chat_preceptor" not in st.session_state:
-    st.session_state.chat_preceptor = []
-if "cards_auditados" not in st.session_state:
-    st.session_state.cards_auditados = []
+defaults = {
+    "dados": None,
+    "acervo": None,
+    "cards_gerados": [],
+    "estudo_idx": 0,
+    "estudo_revelado": False,
+    "estudo_explicacao": "",
+    "estudo_enriquecido": [],
+    "gap_resultado": "",
+    "gap_cards": [],
+    "questao_atual": {},
+    "questao_cards_v5": [],
+    "chat_preceptor": [],
+    "chat_cards_v5": [],
+    "cards_enriquecidos": [],
+    "erro_card_v5": [],
+}
+for k, v in defaults.items():
+    if k not in st.session_state:
+        if k == "dados":
+            st.session_state[k] = carregar_dados_locais()
+        elif k == "acervo":
+            st.session_state[k] = carregar_acervo_nuvem()
+        else:
+            st.session_state[k] = v
 
 dados = st.session_state.dados
 cfg = dados["config"]
 acervo = st.session_state.acervo
+
 
 # ========================
 # SIDEBAR
 # ========================
 with st.sidebar:
     st.markdown("## 🧠 Residência OS")
-    st.caption("Plataforma Integrada • IA + Anki em Alça Fechada")
+    st.caption("Cards V5 Estratégicos • Zero Cloze • Anki Blindado")
 
-    # Status AnkiConnect direto pelo navegador do usuário (funciona no Streamlit Cloud!)
-    anki_url = cfg.get("anki_url", "http://127.0.0.1:8765")
-    anki_ok, anki_msg = check_anki_connection(anki_url)
     render_anki_sidebar_status()
 
     st.markdown("---")
@@ -141,7 +162,7 @@ with st.sidebar:
         [
             "📊 Dashboard & Simulados",
             "🧠 Estudo Ativo (SRS)",
-            "⚡ Gerador IA + Alça Fechada",
+            "⚡ Gerador V5 + Alça Fechada",
             "🧬 IA Pro sobre seu Anki",
             "🔄 Conexão Anki & Acervo",
         ],
@@ -149,30 +170,44 @@ with st.sidebar:
     )
 
     st.markdown("---")
-    st.markdown("### ⚙️ Configurações Rápidas")
-    api_key_env = os.getenv("GEMINI_API_KEY", "")
+    st.markdown("### ⚙️ Motor IA & Visual")
+
+    # Carrega chave do servidor sem expor no campo
+    api_key_srv = ""
     try:
-        api_key_env = api_key_env or st.secrets.get("GEMINI_API_KEY", "")
+        api_key_srv = st.secrets.get("GEMINI_API_KEY", "")
     except Exception:
         pass
-    api_key = st.text_input("Chave Gemini API", value=api_key_env, type="password")
+    api_key_srv = api_key_srv or os.getenv("GEMINI_API_KEY", "")
+
+    if api_key_srv:
+        st.caption("✅ Gemini API conectada via servidor")
+        api_key = api_key_srv
+    else:
+        api_key = st.text_input("Chave Gemini API", value="", type="password")
+
     modelo_ia = st.selectbox(
         "Modelo IA",
         ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-4-hydrogen"],
         index=0,
     )
-
-    if anki_ok:
-        decks = get_anki_decks(anki_url)
-        idx_deck = decks.index(cfg["anki_deck"]) if cfg.get("anki_deck") in decks else 0
-        cfg["anki_deck"] = st.selectbox("Baralho Alvo (Anki)", decks, index=idx_deck)
+    modo_escuro_cards = st.toggle(
+        "🌙 Modo Escuro nos Cards (AnkiDroid)",
+        value=bool(cfg.get("modo_escuro_cards", True)),
+    )
+    cfg["modo_escuro_cards"] = modo_escuro_cards
 
     with st.expander("🎯 Meta & Prova Alvo"):
         cfg["prova_alvo"] = st.text_input("Prova Alvo", value=cfg.get("prova_alvo", "USP / ENARE"))
         data_atual = date.fromisoformat(cfg.get("data_prova", "2027-11-15"))
         nova_data = st.date_input("Data da Prova", value=data_atual)
         cfg["data_prova"] = nova_data.isoformat()
-        cfg["meta_diaria_cards"] = st.number_input("Meta Diária (Cards)", min_value=5, max_value=300, value=int(cfg.get("meta_diaria_cards", 40)))
+        cfg["meta_diaria_cards"] = st.number_input(
+            "Meta Diária (Cards)",
+            min_value=5,
+            max_value=300,
+            value=int(cfg.get("meta_diaria_cards", 40)),
+        )
         if st.button("Salvar Metas", use_container_width=True):
             salvar_dados_locais(dados)
             st.success("Metas salvas!")
@@ -205,7 +240,7 @@ if pagina == "📊 Dashboard & Simulados":
         )
     with c2:
         st.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">Acervo Anki</div><div class="kpi-value">{len(acervo):,}</div><div class="kpi-sub">Cards disponíveis</div></div>',
+            f'<div class="kpi-card"><div class="kpi-label">Acervo Anki</div><div class="kpi-value">{len(acervo):,}</div><div class="kpi-sub">Cards sincronizados</div></div>',
             unsafe_allow_html=True,
         )
     with c3:
@@ -223,7 +258,7 @@ if pagina == "📊 Dashboard & Simulados":
     st.progress(min(1.0, revisados_hoje / meta_hoje), text=f"Progresso da Meta Diária: {revisados_hoje} de {meta_hoje} cards")
 
     st.markdown("---")
-    tab_sim, tab_erros = st.tabs(["📝 Simulados & Evolução", "❌ Caderno de Erros → Anki"])
+    tab_sim, tab_erros = st.tabs(["📝 Simulados & Evolução", "❌ Caderno de Erros → Card V5"])
 
     with tab_sim:
         col_form, col_chart = st.columns([1, 1.5], gap="large")
@@ -264,7 +299,7 @@ if pagina == "📊 Dashboard & Simulados":
             col_e1, col_e2 = st.columns([1, 2])
             area_err = col_e1.selectbox("Grande Área", GRANDES_AREAS, key="err_area")
             tema_err = col_e2.text_input("Tema / Conceito Cobrado", placeholder="Ex: Manejo da cetoacidose diabética")
-            motivo_err = st.text_area("Por que errei? / Conduta correta", height=80, placeholder="Ex: Esqueci que o K+ < 3.3 contraindica insulina inicial...")
+            motivo_err = st.text_area("Por que errei? / Conduta correta", height=85, placeholder="Ex: Esqueci que K+ < 3.3 contraindica insulina inicial...")
             if st.button("Adicionar ao Caderno de Erros", type="primary"):
                 if tema_err.strip() and motivo_err.strip():
                     dados["erros"].insert(0, {
@@ -278,31 +313,38 @@ if pagina == "📊 Dashboard & Simulados":
                     st.success("Erro salvo no caderno!")
                     st.rerun()
 
+        if st.session_state.erro_card_v5:
+            st.markdown("### ✨ Card V5 Gerado a partir do Erro")
+            render_anki_send_widget(st.session_state.erro_card_v5, widget_id="err_v5_sender")
+            renderizar_preview_anki(st.session_state.erro_card_v5, modo_escuro=modo_escuro_cards, altura=420)
+
         if dados["erros"]:
             st.markdown("### 📚 Seus Erros Recentes")
             for idx, err in enumerate(dados["erros"][:15]):
                 with st.container(border=True):
-                    c_info, c_act = st.columns([3, 1])
+                    c_info, c_act = st.columns([2.8, 1.2])
                     c_info.markdown(f"**[{err['area']}] {err['tema']}** ({err['data']})")
                     c_info.caption(err["motivo"])
-                    if not err.get("convertido"):
-                        if c_act.button("⚡ Virar Card Anki", key=f"conv_{idx}", use_container_width=True):
-                            novo_card = {
-                                "frente": f"[{err['area']}] {err['tema']}: qual o ponto-chave / conduta?",
-                                "verso": err["motivo"],
-                                "tags": [err["area"].replace(" ", "_"), "Caderno_Erros"],
-                                "origem": "Caderno de Erros",
-                            }
-                            acervo.insert(0, novo_card)
-                            salvar_acervo_nuvem(acervo)
-                            if anki_ok:
-                                add_cards_to_anki([novo_card], deck_name=cfg["anki_deck"], url=anki_url)
-                            dados["erros"][idx]["convertido"] = True
-                            salvar_dados_locais(dados)
-                            st.success("Card criado e sincronizado!")
-                            st.rerun()
-                    else:
-                        c_act.success("No Anki ✓")
+                    if c_act.button("✨ Gerar Card V5 com IA", key=f"conv_v5_{idx}", type="primary", use_container_width=True):
+                        if not api_key:
+                            st.error("Configure a Gemini API na barra lateral.")
+                        else:
+                            with st.spinner("Montando card V5 estratégico com Visão do Tema Maior..."):
+                                novos_err = gerar_flashcards_ia(
+                                    api_key=api_key,
+                                    conteudo=f"Erro em questão de {err['area']} sobre {err['tema']}: {err['motivo']}",
+                                    area=err["area"],
+                                    subtema=err["tema"],
+                                    quantidade=1,
+                                    foco_frente="Vinheta Clínica de Prova",
+                                    cards_existentes=buscar_cards_relacionados(acervo, err["tema"], limite=6),
+                                    modelo=modelo_ia,
+                                )
+                                if novos_err:
+                                    st.session_state.erro_card_v5 = novos_err
+                                    dados["erros"][idx]["convertido"] = True
+                                    salvar_dados_locais(dados)
+                                    st.rerun()
 
 
 # ========================
@@ -310,12 +352,12 @@ if pagina == "📊 Dashboard & Simulados":
 # ========================
 elif pagina == "🧠 Estudo Ativo (SRS)":
     st.title("🧠 Estudo Ativo (Revisão Espaçada)")
-    st.caption("Algoritmo SM-2 rodando diretamente sobre o seu acervo de flashcards")
+    st.caption("Renderização fiel dos seus cards HTML V4/V5 • Enriquecimento com IA em 1 clique")
 
-    todas_tags = sorted({t for c in acervo for t in c.get("tags", []) if t})
+    todas_tags = sorted({t for c in acervo for t in normalizar_tags(c.get("tags", []))})
     col_f1, col_f2, col_f3 = st.columns([1.2, 1.5, 1])
     tag_sel = col_f1.selectbox("Filtrar por Tag", ["Todas"] + todas_tags)
-    busca_srs = col_f2.text_input("Buscar no card", placeholder="Ex: sepse, pré-eclâmpsia, ATLS...")
+    busca_srs = col_f2.text_input("Buscar no card", placeholder="Ex: sepse, pré-eclâmpsia, rim, ATLS...")
     apenas_pend = col_f3.checkbox("Apenas pendentes hoje", value=True)
 
     fila = montar_fila_estudo(acervo, dados["srs"], filtro_tag=tag_sel, busca=busca_srs, apenas_pendentes=apenas_pend, limite=50)
@@ -327,15 +369,17 @@ elif pagina == "🧠 Estudo Ativo (SRS)":
         card_atual = fila[idx]
         cid = card_id(card_atual)
         st_card = dados["srs"].get(cid, {})
+        tags_card = normalizar_tags(card_atual.get("tags", []))
 
-        st.caption(f"Card {idx + 1} de {len(fila)} na fila • Tags: {', '.join(card_atual.get('tags', [])) or 'Geral'}")
+        st.caption(f"Card {idx + 1} de {len(fila)} na fila • Tags: {', '.join(tags_card) or 'Geral'}")
 
-        frente_html = formatar_cloze_html(card_atual.get("frente", ""), revelar=st.session_state.estudo_revelado)
-        verso_html = formatar_cloze_html(card_atual.get("verso", ""), revelar=True)
+        frente_html = renderizar_conteudo_card_html(card_atual.get("frente", ""), revelar=st.session_state.estudo_revelado)
+        verso_html = renderizar_conteudo_card_html(card_atual.get("verso", ""), revelar=True)
+        classe_box = "flashcard-box-dark" if modo_escuro_cards else "flashcard-box"
 
         if st.session_state.estudo_revelado:
             html_card = f"""
-            <div class="flashcard-box">
+            <div class="{classe_box}">
                 <div class="flashcard-badge">{card_atual.get('origem', 'Acervo Anki')}</div>
                 <div class="flashcard-front">{frente_html}</div>
                 <div class="flashcard-back">{verso_html}</div>
@@ -343,7 +387,7 @@ elif pagina == "🧠 Estudo Ativo (SRS)":
             """
         else:
             html_card = f"""
-            <div class="flashcard-box">
+            <div class="{classe_box}">
                 <div class="flashcard-badge">{card_atual.get('origem', 'Acervo Anki')}</div>
                 <div class="flashcard-front">{frente_html}</div>
             </div>
@@ -351,12 +395,18 @@ elif pagina == "🧠 Estudo Ativo (SRS)":
         st.markdown(html_card, unsafe_allow_html=True)
 
         if not st.session_state.estudo_revelado:
-            col_rev, _ = st.columns([1, 2])
-            if col_rev.button("👁️ Mostrar Resposta", type="primary", use_container_width=True):
+            col_rev, col_skip, _ = st.columns([1.2, 0.8, 2])
+            if col_rev.button("👁️ Mostrar Verso", type="primary", use_container_width=True):
                 st.session_state.estudo_revelado = True
                 st.rerun()
+            if col_skip.button("⏭️ Pular", use_container_width=True):
+                st.session_state.estudo_idx += 1
+                st.session_state.estudo_explicacao = ""
+                st.session_state.estudo_enriquecido = []
+                st.rerun()
         else:
-            b1, b2, b3, b4, b5 = st.columns(5)
+            b1, b2, b3, b4 = st.columns(4)
+
             def _avaliar(q: int):
                 dados["srs"][cid] = calcular_sm2(st_card, q)
                 hoje_s = date.today().isoformat()
@@ -365,6 +415,7 @@ elif pagina == "🧠 Estudo Ativo (SRS)":
                 st.session_state.estudo_idx += 1
                 st.session_state.estudo_revelado = False
                 st.session_state.estudo_explicacao = ""
+                st.session_state.estudo_enriquecido = []
                 st.rerun()
 
             if b1.button("🔴 Errei (1d)", use_container_width=True):
@@ -375,97 +426,150 @@ elif pagina == "🧠 Estudo Ativo (SRS)":
                 _avaliar(3)
             if b4.button("🔵 Fácil", use_container_width=True):
                 _avaliar(4)
-            if b5.button("🤖 Explicar IA", use_container_width=True):
+
+            st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+            ia1, ia2 = st.columns(2)
+            if ia1.button("🤖 Explicar Raciocínio + Mapa do Tema", use_container_width=True):
                 if not api_key:
                     st.warning("Configure a Chave Gemini API na barra lateral.")
                 else:
-                    with st.spinner("Preceptor IA analisando..."):
+                    with st.spinner("Preceptor IA conectando ao tema maior..."):
                         st.session_state.estudo_explicacao = explicar_card_ia(
                             api_key, card_atual.get("frente", ""), card_atual.get("verso", ""), modelo=modelo_ia
                         )
+            if ia2.button("✨ Enriquecer Este Card → Padrão V5", use_container_width=True):
+                if not api_key:
+                    st.warning("Configure a Chave Gemini API na barra lateral.")
+                else:
+                    with st.spinner("Transformando verso em V5 estratégico com Visão do Tema Maior..."):
+                        st.session_state.estudo_enriquecido = enriquecer_cards_existentes_ia(
+                            api_key, [card_atual], modelo=modelo_ia
+                        )
 
             if st.session_state.estudo_explicacao:
-                st.info(st.session_state.estudo_explicacao)
+                with st.container(border=True):
+                    st.markdown(st.session_state.estudo_explicacao)
+
+            if st.session_state.estudo_enriquecido:
+                st.markdown("### ✨ Versão Enriquecida V5 (Pronta para o Anki Blindado)")
+                render_anki_send_widget(st.session_state.estudo_enriquecido, widget_id="srs_enriq_sender")
+                renderizar_preview_anki(st.session_state.estudo_enriquecido, modo_escuro=modo_escuro_cards, altura=420)
 
 
 # ========================
-# PÁGINA 3: GERADOR IA + ALÇA FECHADA
+# PÁGINA 3: GERADOR V5 + ALÇA FECHADA
 # ========================
-elif pagina == "⚡ Gerador IA + Alça Fechada":
-    st.title("⚡ Gerador de Flashcards IA")
-    st.caption("Alça Fechada: a IA consulta seu acervo antes de gerar e envia direto para o seu Anki")
+elif pagina == "⚡ Gerador V5 + Alça Fechada":
+    st.title("⚡ Gerador de Flashcards V5 (Zero Cloze)")
+    st.caption("Versos estratégicos com Mecanismo, Pegadinha e 🗺️ Visão do Tema Maior • Alça Fechada com seu Anki")
 
-    col_in, col_cfg = st.columns([2, 1], gap="large")
+    col_in, col_cfg = st.columns([1.8, 1], gap="large")
     with col_in:
         conteudo = st.text_area(
-            "Cole o resumo, enunciado da questão ou diretriz:",
-            height=200,
-            placeholder="Ex: Paciente com dor torácica típica e supra de ST em V1-V4...",
+            "Cole resumo, questão, diretriz ou dúvida clínica (também pode colar print com Ctrl+V!):",
+            height=210,
+            placeholder="Ex: PBE na cirrose — diagnóstico, quando dar albumina, profilaxia primária e secundária...",
         )
-        img_file = st.file_uploader("Ou envie um print/imagem de questão ou tabela (opcional)", type=["png", "jpg", "jpeg"])
+        anexos_files = st.file_uploader(
+            "Anexe prints de questões, tabelas ou PDFs (ou pressione Ctrl+V na tela!)",
+            type=["png", "jpg", "jpeg", "webp", "pdf"],
+            accept_multiple_files=True,
+        )
     with col_cfg:
         with st.container(border=True):
             area_ia = st.selectbox("Grande Área", GRANDES_AREAS)
-            estilo_ia = st.selectbox("Estilo do Card", ["Cloze (Omissão)", "Pergunta e Resposta"])
-            qtd_ia = st.slider("Quantidade de Cards", 3, 20, 8)
-            checar_duplicatas = st.checkbox("Alça Fechada (evitar duplicatas do meu Anki)", value=True)
-            auto_enviar_anki = st.checkbox("Auto-enviar para o Anki após gerar", value=anki_ok)
+            subtema_ia = st.text_input("Subtema (Rodapé do card)", placeholder="Ex: Nefrologia / Fisiologia Renal")
+            foco_frente = st.selectbox(
+                "Foco da Frente (Zero Cloze)",
+                [
+                    "Automático (Inteligente)",
+                    "Vinheta Clínica de Prova",
+                    "Diagnóstico Diferencial (A vs B)",
+                    "Conduta / Emergência",
+                    "Fisiopatologia / Mecanismo",
+                    "Escores & Valores de Corte",
+                ],
+            )
+            profundidade = st.selectbox(
+                "Profundidade do Verso",
+                [
+                    "Estratégico Completo (Resposta + Mecanismo/Pegadinha + Visão do Tema Maior)",
+                    "Enxuto Alta Velocidade (Resposta + 1 Bloco Estratégico)",
+                ],
+            )
+            qtd_ia = st.slider("Quantidade de Cards", 1, 15, 5)
+            checar_duplicatas = st.checkbox("Alça Fechada (consultar meu Anki antes de gerar)", value=True)
 
-            if st.button("🚀 Gerar Flashcards", type="primary", use_container_width=True):
+            if st.button("🚀 Gerar Flashcards V5", type="primary", use_container_width=True):
                 if not api_key:
                     st.error("Insira sua Chave Gemini API na barra lateral.")
-                elif not conteudo.strip() and not img_file:
-                    st.warning("Cole um texto ou envie uma imagem.")
+                elif not conteudo.strip() and not anexos_files:
+                    st.warning("Cole um texto ou anexe um print/PDF.")
                 else:
-                    relacionados = buscar_cards_relacionados(acervo, conteudo) if checar_duplicatas else []
+                    consulta_ref = f"{subtema_ia} {conteudo}".strip()
+                    relacionados = buscar_cards_relacionados(acervo, consulta_ref, limite=10) if checar_duplicatas else []
                     if relacionados:
-                        st.toast(f"Alça Fechada: {len(relacionados)} cards relacionados encontrados no seu acervo!", icon="🔍")
-                    img_bytes = img_file.read() if img_file else None
-                    with st.spinner("Gerando flashcards de alto rendimento..."):
+                        st.toast(f"Alça Fechada: {len(relacionados)} cards do seu baralho lidos para evitar repetição!", icon="🔍")
+                    anexos_lista = [(f.name, f.read()) for f in (anexos_files or [])]
+                    with st.spinner("Construindo flashcards HTML V5 com Visão do Tema Maior..."):
                         novos = gerar_flashcards_ia(
                             api_key=api_key,
                             conteudo=conteudo,
                             area=area_ia,
+                            subtema=subtema_ia,
                             quantidade=qtd_ia,
-                            estilo=estilo_ia,
+                            foco_frente=foco_frente,
+                            profundidade=profundidade,
                             cards_existentes=relacionados,
-                            imagem_bytes=img_bytes,
+                            anexos=anexos_lista,
                             modelo=modelo_ia,
                         )
                         st.session_state.cards_gerados = novos
-                        if auto_enviar_anki and anki_ok and novos:
-                            res = add_cards_to_anki(novos, deck_name=cfg["anki_deck"], url=anki_url)
-                            st.success(f"{len(novos)} cards gerados! {res['enviados']} enviados automaticamente ao Anki.")
-                        else:
-                            st.success(f"{len(novos)} cards gerados!")
+                        st.success(f"✅ {len(novos)} cards V5 prontos!")
 
     if st.session_state.cards_gerados:
         st.markdown("---")
         c_h1, c_h2 = st.columns([2.5, 1])
-        c_h1.subheader(f"📝 Cards Gerados ({len(st.session_state.cards_gerados)})")
-        if c_h2.button("💾 Salvar Todos no Acervo (Nuvem)", use_container_width=True):
+        c_h1.subheader(f"🃏 Cards V5 Gerados ({len(st.session_state.cards_gerados)})")
+        if c_h2.button("💾 Salvar no Acervo da Nuvem", use_container_width=True):
             st.session_state.acervo = st.session_state.cards_gerados + st.session_state.acervo
             salvar_acervo_nuvem(st.session_state.acervo)
-            st.success("Salvo no acervo e sincronizado com GitHub!")
+            st.success("Salvo no acervo e sincronizado com o GitHub!")
 
-        # Ponte direta Navegador -> Anki Desktop (funciona no Streamlit Cloud sem ngrok!)
-        render_anki_send_widget(st.session_state.cards_gerados, widget_id="gen_sender")
+        render_anki_send_widget(st.session_state.cards_gerados, widget_id="gen_v5_sender")
 
-        for i, c in enumerate(st.session_state.cards_gerados):
-            with st.container(border=True):
-                col_txt, col_ref = st.columns([3, 1])
-                nova_frente = col_txt.text_input("Frente", value=c["frente"], key=f"gf_{i}")
-                novo_verso = col_txt.text_area("Verso", value=c["verso"], height=68, key=f"gv_{i}")
-                st.session_state.cards_gerados[i]["frente"] = nova_frente
-                st.session_state.cards_gerados[i]["verso"] = novo_verso
+        tab_prev, tab_edit, tab_copy = st.tabs(["👁️ Preview Visual Anki", "✏️ Refinar / Editar", "📋 Copiar (Frente | Verso)"])
+        with tab_prev:
+            renderizar_preview_anki(st.session_state.cards_gerados, modo_escuro=modo_escuro_cards, altura=600)
 
-                inst_ref = col_ref.text_input("Refinar com IA", placeholder="Ex: Deixe mais curto", key=f"gref_{i}")
-                if col_ref.button("✨ Refinar", key=f"bref_{i}", use_container_width=True):
-                    if api_key and inst_ref.strip():
-                        nf, nv = refinar_card_individual_ia(api_key, nova_frente, novo_verso, inst_ref, modelo=modelo_ia)
-                        st.session_state.cards_gerados[i]["frente"] = nf
-                        st.session_state.cards_gerados[i]["verso"] = nv
-                        st.rerun()
+        with tab_edit:
+            for i, c in enumerate(st.session_state.cards_gerados):
+                with st.expander(f"Card #{i+1}: {texto_plano_card(c['frente'])[:95]}"):
+                    col_txt, col_ref = st.columns([2.6, 1.2])
+                    nova_frente = col_txt.text_area("Frente (HTML)", value=c["frente"], height=85, key=f"gf_{i}")
+                    novo_verso = col_txt.text_area("Verso (HTML)", value=c["verso"], height=130, key=f"gv_{i}")
+                    st.session_state.cards_gerados[i]["frente"] = nova_frente
+                    st.session_state.cards_gerados[i]["verso"] = novo_verso
+
+                    inst_ref = col_ref.text_input(
+                        "Pedir melhoria à IA",
+                        placeholder="Ex: Adicione tabela comparativa ou aprofunde o Tema Maior",
+                        key=f"gref_{i}",
+                    )
+                    if col_ref.button("✨ Refinar Card V5", key=f"bref_{i}", type="primary", use_container_width=True):
+                        if api_key and inst_ref.strip():
+                            with st.spinner("Refinando card..."):
+                                nf, nv = refinar_card_individual_ia(api_key, nova_frente, novo_verso, inst_ref, modelo=modelo_ia)
+                                st.session_state.cards_gerados[i]["frente"] = nf
+                                st.session_state.cards_gerados[i]["verso"] = nv
+                                st.rerun()
+
+        with tab_copy:
+            linhas_txt = [
+                f"{limpar_html_card(c['frente'])} | {limpar_html_card(c['verso'])}"
+                for c in st.session_state.cards_gerados
+            ]
+            st.code("\n".join(linhas_txt), language="html")
 
 
 # ========================
@@ -473,24 +577,24 @@ elif pagina == "⚡ Gerador IA + Alça Fechada":
 # ========================
 elif pagina == "🧬 IA Pro sobre seu Anki":
     st.title("🧬 IA Pro sobre seu Baralho Anki")
-    st.caption(f"Preceptor pessoal operando diretamente sobre os seus **{len(acervo):,} cards** • 100% não-destrutivo")
+    st.caption(f"Preceptor pessoal sobre os seus **{len(acervo):,} cards** • 100% V5 Estratégico (Zero Cloze) & Blindado")
 
     if not api_key:
         st.warning("Configure sua **Chave Gemini API** na barra lateral para ativar os recursos de IA Pro.")
 
-    tab_gap, tab_caso, tab_chat, tab_audit = st.tabs([
+    tab_gap, tab_enriq, tab_caso, tab_chat = st.tabs([
         "🔍 Raio-X de Lacunas",
+        "✨ Enriquecedor de Cards (→ V5)",
         "🩺 Casos Clínicos do Baralho",
         "💬 Chat Preceptor (RAG)",
-        "✨ Auditoria de Cards Longos",
     ])
 
     # 1. Raio-X de Lacunas
     with tab_gap:
-        st.subheader("🔍 Raio-X de Lacunas para a Prova")
-        st.caption("A IA lê todos os cards que você JÁ tem sobre um tema, identifica o que falta para gabaritar na sua banca e gera cards apenas para as lacunas.")
+        st.subheader("🔍 Raio-X de Lacunas do Tema")
+        st.caption("A IA audita todos os cards que você JÁ possui sobre um tema, desenha o mapa mental da prova e gera 5 cards V5 (com Visão do Tema Maior) apenas para o que falta.")
         col_g1, col_g2, col_g3 = st.columns([2, 1.2, 1])
-        tema_gap = col_g1.text_input("Tema / Doença para auditar", placeholder="Ex: Pancreatite Aguda, Pré-eclâmpsia, Sepse, Trauma...")
+        tema_gap = col_g1.text_input("Tema / Doença para auditar", placeholder="Ex: Pancreatite Aguda, Pré-eclâmpsia, Cirrose, Trauma...")
         banca_gap = col_g2.text_input("Banca Alvo", value=cfg.get("prova_alvo", "USP / ENARE"))
         if col_g3.button("🔎 Fazer Raio-X", type="primary", use_container_width=True):
             if not api_key:
@@ -500,7 +604,7 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
             else:
                 cards_tema = buscar_cards_relacionados(acervo, tema_gap, limite=40)
                 st.toast(f"{len(cards_tema)} cards encontrados sobre '{tema_gap}' no seu baralho!", icon="📚")
-                with st.spinner(f"Preceptor IA auditando seus {len(cards_tema)} cards sobre {tema_gap}..."):
+                with st.spinner(f"Auditando seus {len(cards_tema)} cards sobre {tema_gap} e gerando cards V5 para as lacunas..."):
                     analise, novos_gap = analisar_lacunas_tema_ia(api_key, tema_gap, banca_gap, cards_tema, modelo=modelo_ia)
                     st.session_state.gap_resultado = analise
                     st.session_state.gap_cards = novos_gap
@@ -509,17 +613,54 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
             with st.container(border=True):
                 st.markdown(st.session_state.gap_resultado)
             if st.session_state.gap_cards:
-                st.markdown(f"### ⚡ Cards Sugeridos para Preencher Lacunas ({len(st.session_state.gap_cards)})")
-                render_anki_send_widget(st.session_state.gap_cards, widget_id="gap_sender")
-                for gc in st.session_state.gap_cards:
-                    with st.container(border=True):
-                        st.markdown(f"**Frente:** {gc['frente']}")
-                        st.caption(f"**Verso:** {gc['verso']}")
+                st.markdown(f"### ⚡ Cards V5 para Preencher Lacunas ({len(st.session_state.gap_cards)})")
+                render_anki_send_widget(st.session_state.gap_cards, widget_id="gap_v5_sender")
+                renderizar_preview_anki(st.session_state.gap_cards, modo_escuro=modo_escuro_cards, altura=540)
 
-    # 2. Casos Clínicos / Questões baseadas no Baralho
+    # 2. Enriquecedor de Cards Rasos -> V5 Estratégico
+    with tab_enriq:
+        st.subheader("✨ Enriquecedor de Cards (Transforma Versos Rasos em Revisão do Tema Maior)")
+        st.caption("Localiza cards antigos ou com versos curtos/texto puro do seu baralho e cria versões **V5 Estratégicas** (Resposta Azul + Mecanismo/Conduta + Pegadinha + 🗺️ Visão do Tema Maior) — **nunca apaga nem altera os originais**.")
+
+        col_eq1, col_eq2, col_eq3 = st.columns([1.8, 1, 1.2])
+        filtro_enriq = col_eq1.text_input("Filtrar tema (opcional)", placeholder="Ex: Nefrologia, sepse, hipertensão...")
+        max_verso = col_eq2.slider("Verso até X caracteres (rasos)", 80, 500, 220)
+        foco_enriq = col_eq3.text_input("Foco extra (opcional)", placeholder="Ex: enfatizar condutas e doses")
+
+        candidatos = []
+        for c in acervo:
+            fp = texto_plano_card(c.get("frente", ""))
+            vp = texto_plano_card(c.get("verso", ""))
+            if not fp or "atualize para a versão mais recente do anki" in fp.lower():
+                continue
+            if filtro_enriq.strip() and filtro_enriq.lower() not in f"{fp} {vp}".lower():
+                continue
+            # Prioriza cards sem o bloco Visão do Tema Maior ou com verso curto/sem HTML rico
+            sem_mapa = "VISÃO DO TEMA MAIOR" not in c.get("verso", "")
+            if len(vp) <= max_verso or (filtro_enriq.strip() and sem_mapa):
+                candidatos.append(c)
+
+        st.caption(f"Encontrados **{len(candidatos)}** cards candidatos a enriquecimento V5.")
+        if st.button("✨ Enriquecer 4 Cards para Padrão V5 Agora", type="primary"):
+            if not api_key:
+                st.error("Insira sua Chave Gemini API na barra lateral.")
+            elif not candidatos:
+                st.info("Nenhum card encontrado com esse filtro. Aumente o limite de caracteres ou mude o tema.")
+            else:
+                amostra = random.sample(candidatos, min(4, len(candidatos)))
+                with st.spinner("Elevando cards para o Padrão V5 com Mecanismo, Pegadinha e Mapa do Tema Maior..."):
+                    st.session_state.cards_enriquecidos = enriquecer_cards_existentes_ia(
+                        api_key, amostra, foco_extra=foco_enriq, modelo=modelo_ia
+                    )
+
+        if st.session_state.cards_enriquecidos:
+            render_anki_send_widget(st.session_state.cards_enriquecidos, widget_id="enriq_v5_sender")
+            renderizar_preview_anki(st.session_state.cards_enriquecidos, modo_escuro=modo_escuro_cards, altura=560)
+
+    # 3. Casos Clínicos / Questões baseadas no Baralho
     with tab_caso:
-        st.subheader("🩺 Gerador de Questões Clínicas do SEU Baralho")
-        st.caption("Transforma seus flashcards reais em vinhetas clínicas inéditas (A–E) no estilo Residência Médica.")
+        st.subheader("🩺 Simulador de Casos Clínicos do SEU Baralho")
+        st.caption("Transforma seus flashcards reais em vinhetas clínicas inéditas (A–E) estilo Residência Médica.")
         col_q1, col_q2 = st.columns([2, 1])
         filtro_caso = col_q1.text_input("Tema específico (deixe vazio para sortear do baralho inteiro)", placeholder="Ex: Cardiologia, Pediatria, AVC...")
         if col_q2.button("🎲 Gerar Questão Inédita", type="primary", use_container_width=True):
@@ -533,6 +674,7 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
                     base = random.sample(acervo, min(5, len(acervo)))
                 with st.spinner("Elaborando caso clínico inédito baseado no seu Anki..."):
                     st.session_state.questao_atual = gerar_questao_clinica_ia(api_key, base, banca=cfg.get("prova_alvo", "USP / ENARE"), modelo=modelo_ia)
+                    st.session_state.questao_cards_v5 = []
 
         q = st.session_state.questao_atual
         if q and q.get("enunciado"):
@@ -546,33 +688,49 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
                     format_func=lambda k: f"{k}) {alts[k]}",
                     key="resp_questao_ia",
                 )
-                c_ver, c_err = st.columns([1, 1])
+                c_ver, c_err, c_v5 = st.columns(3)
                 if c_ver.button("✅ Conferir Gabarito", type="primary", use_container_width=True):
                     if escolha == q.get("correta"):
                         st.success(f"🎉 Gabarito {q['correta']} — Você acertou!")
                     else:
                         st.error(f"❌ Gabarito correto: {q.get('correta')}. Você marcou {escolha}.")
                     st.info(q.get("comentario", ""))
-                if c_err.button("📝 Mandar Conceito para Caderno de Erros", use_container_width=True):
+                if c_err.button("📝 Salvar no Caderno de Erros", use_container_width=True):
                     dados["erros"].insert(0, {
                         "data": date.today().isoformat(),
                         "area": "Clínica Médica",
                         "tema": q.get("tema", "Questão IA"),
-                        "motivo": q.get("comentario", "")[:400],
+                        "motivo": q.get("comentario", "")[:450],
                         "convertido": False,
                     })
                     salvar_dados_locais(dados)
                     st.success("Adicionado ao Caderno de Erros!")
+                if c_v5.button("⚡ Virar Card V5 Estratégico", use_container_width=True):
+                    if api_key:
+                        with st.spinner("Criando card V5 desta questão..."):
+                            st.session_state.questao_cards_v5 = gerar_flashcards_ia(
+                                api_key=api_key,
+                                conteudo=f"Questão: {q['enunciado']}\nGabarito ({q.get('correta')}): {q.get('comentario', '')}",
+                                area="Clínica Médica",
+                                subtema=q.get("tema", ""),
+                                quantidade=1,
+                                foco_frente="Vinheta Clínica de Prova",
+                                modelo=modelo_ia,
+                            )
 
-    # 3. Chat Preceptor RAG sobre o Baralho
+            if st.session_state.questao_cards_v5:
+                render_anki_send_widget(st.session_state.questao_cards_v5, widget_id="caso_v5_sender")
+                renderizar_preview_anki(st.session_state.questao_cards_v5, modo_escuro=modo_escuro_cards, altura=420)
+
+    # 4. Chat Preceptor RAG sobre o Baralho
     with tab_chat:
         st.subheader("💬 Chat Preceptor com Memória do seu Anki")
-        st.caption("Pergunte qualquer dúvida clínica: a IA consulta seus flashcards automaticamente e responde citando o que você já estuda.")
+        st.caption("Pergunte qualquer dúvida clínica: a IA consulta até 15 cards do seu baralho, conecta ao tema maior e permite transformar a explicação em cards V5.")
         for msg in st.session_state.chat_preceptor:
             with st.chat_message(msg["role"]):
                 st.markdown(msg["content"])
 
-        pergunta_chat = st.chat_input("Ex: Quais critérios de gravidade da pancreatite eu já tenho no meu Anki e o que falta?")
+        pergunta_chat = st.chat_input("Ex: Quais critérios de gravidade da pancreatite eu já tenho no meu Anki e como fechar o algoritmo completo?")
         if pergunta_chat:
             if not api_key:
                 st.error("Insira sua Chave Gemini API na barra lateral.")
@@ -580,7 +738,7 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
                 st.session_state.chat_preceptor.append({"role": "user", "content": pergunta_chat})
                 with st.chat_message("user"):
                     st.markdown(pergunta_chat)
-                relacionados_chat = buscar_cards_relacionados(acervo, pergunta_chat, limite=12)
+                relacionados_chat = buscar_cards_relacionados(acervo, pergunta_chat, limite=15)
                 with st.chat_message("assistant"):
                     with st.spinner(f"Consultando {len(relacionados_chat)} cards do seu baralho..."):
                         resp_ia = chat_preceptor_acervo_ia(
@@ -588,30 +746,23 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
                         )
                         st.markdown(resp_ia)
                 st.session_state.chat_preceptor.append({"role": "assistant", "content": resp_ia})
+                st.session_state.chat_cards_v5 = []
 
-    # 4. Auditoria de Cards Longos (Não-destrutiva)
-    with tab_audit:
-        st.subheader("✨ Auditoria & Otimização de Cards Longos")
-        st.caption("Encontra os cards mais extensos/verbosos do seu acervo e propõe versões curtas em Cloze — **sem nunca alterar nem apagar seus cards originais**.")
-        min_chars = st.slider("Considerar cards com mais de X caracteres:", 150, 600, 260)
-        longos = [c for c in acervo if len(c.get("frente", "")) + len(c.get("verso", "")) >= min_chars]
-        st.caption(f"Encontrados **{len(longos)}** cards extensos no seu acervo.")
-        if st.button("✨ Auditar Amostra de 6 Cards Longos com IA", type="primary"):
-            if not api_key:
-                st.error("Insira sua Chave Gemini API na barra lateral.")
-            elif not longos:
-                st.info("Nenhum card acima desse tamanho!")
-            else:
-                amostra_longos = random.sample(longos, min(6, len(longos)))
-                with st.spinner("IA reescrevendo amostra no padrão ouro Cloze..."):
-                    st.session_state.cards_auditados = auditar_cards_ia(api_key, amostra_longos, modelo=modelo_ia)
-
-        if st.session_state.cards_auditados:
-            render_anki_send_widget(st.session_state.cards_auditados, widget_id="audit_sender")
-            for ac in st.session_state.cards_auditados:
-                with st.container(border=True):
-                    st.markdown(f"**Cloze Otimizado:** {ac['frente']}")
-                    st.caption(f"**Extra:** {ac['verso']}")
+        if st.session_state.chat_preceptor and st.session_state.chat_preceptor[-1]["role"] == "assistant":
+            if st.button("🃏 Transformar Última Explicação em 3 Cards V5 Estratégicos"):
+                if api_key:
+                    ultima = st.session_state.chat_preceptor[-1]["content"]
+                    with st.spinner("Gerando 3 cards V5 da explicação do Preceptor..."):
+                        st.session_state.chat_cards_v5 = gerar_flashcards_ia(
+                            api_key=api_key,
+                            conteudo=ultima,
+                            area="Clínica Médica",
+                            quantidade=3,
+                            modelo=modelo_ia,
+                        )
+        if st.session_state.chat_cards_v5:
+            render_anki_send_widget(st.session_state.chat_cards_v5, widget_id="chat_v5_sender")
+            renderizar_preview_anki(st.session_state.chat_cards_v5, modo_escuro=modo_escuro_cards, altura=500)
 
 
 # ========================
@@ -619,7 +770,7 @@ elif pagina == "🧬 IA Pro sobre seu Anki":
 # ========================
 elif pagina == "🔄 Conexão Anki & Acervo":
     st.title("🔄 Conexão Anki em Tempo Real & Acervo")
-    st.caption("Ponte direta pelo seu navegador para o Anki Desktop • Proteção blindada contra apagamento")
+    st.caption("Ponte direta pelo navegador preservando HTML • Proteção blindada contra apagamento")
 
     render_anki_hub_widget()
 
@@ -646,16 +797,20 @@ elif pagina == "🔄 Conexão Anki & Acervo":
                     vistos = set()
                     limpos = []
                     for e in extraidos:
-                        chave = e.get("frente", "").strip().lower()
-                        if chave and chave not in vistos:
+                        chave = texto_plano_card(e.get("frente", "")).lower()
+                        if chave and chave not in vistos and "atualize para a versão mais recente do anki" not in chave:
                             vistos.add(chave)
                             limpos.append(e)
                     st.session_state.acervo = limpos
                     salvar_acervo_nuvem(st.session_state.acervo)
                     st.success(f"Acervo substituído com sucesso! Backup anterior salvo automaticamente. Total limpo: {len(limpos)} cards.")
                 else:
-                    frentes_existentes = {c["frente"].strip().lower() for c in acervo}
-                    novos = [e for e in extraidos if e.get("frente", "").strip().lower() not in frentes_existentes]
+                    frentes_existentes = {texto_plano_card(c.get("frente", "")).lower() for c in acervo}
+                    novos = [
+                        e for e in extraidos
+                        if texto_plano_card(e.get("frente", "")).lower() not in frentes_existentes
+                        and texto_plano_card(e.get("frente", ""))
+                    ]
                     st.session_state.acervo = novos + acervo
                     salvar_acervo_nuvem(st.session_state.acervo)
                     st.success(f"{len(novos)} novos cards adicionados ao acervo (total: {len(st.session_state.acervo)})!")
@@ -663,7 +818,7 @@ elif pagina == "🔄 Conexão Anki & Acervo":
 
     with st.expander("🛡️ Segurança, Zerar Acervo do Site & Restaurar Backup"):
         st.info(
-            "**Blindagem ativa no Anki:** O site possui trava de código (whitelist) que permite **apenas leitura e adição de novos cards** (`addNotes` sem duplicatas). É tecnicamente impossível apagar ou sobrescrever seus cards próprios no Anki Desktop."
+            "**Blindagem ativa no Anki:** O site possui trava de código (whitelist) que permite **apenas leitura e adição de novos cards** (`addNotes` sem duplicatas, modelo Básico HTML). É tecnicamente impossível apagar ou sobrescrever seus cards próprios no Anki Desktop."
         )
         st.caption("⚠️ Zerar abaixo limpa **apenas os cards salvos no site/GitHub** (e cria um backup automático antes). Seu Anki Desktop **não é alterado**.")
         confirma_zerar = st.checkbox("Confirmo que quero zerar os cards atuais do site para reimportar limpo da API")
@@ -688,12 +843,18 @@ elif pagina == "🔄 Conexão Anki & Acervo":
     st.markdown("---")
     st.subheader(f"📚 Explorar Acervo ({len(acervo):,} cards)")
     busca_acervo = st.text_input("Pesquisar no acervo completo", placeholder="Digite palavra-chave, doença, droga ou tag...")
-    filtrados = [
-        c for c in acervo
-        if not busca_acervo.strip()
-        or busca_acervo.lower() in f"{c.get('frente', '')} {c.get('verso', '')} {' '.join(c.get('tags', []))}".lower()
-    ]
+    filtrados = []
+    for c in acervo:
+        fp = texto_plano_card(c.get("frente", ""))
+        vp = texto_plano_card(c.get("verso", ""))
+        tg = ", ".join(normalizar_tags(c.get("tags", [])))
+        if not busca_acervo.strip() or busca_acervo.lower() in f"{fp} {vp} {tg}".lower():
+            filtrados.append({
+                "Frente": fp[:160],
+                "Verso": vp[:200],
+                "Tags": tg,
+                "Origem": c.get("origem", ""),
+            })
     st.caption(f"Exibindo {min(100, len(filtrados))} de {len(filtrados)} cards encontrados")
     if filtrados:
-        df_ac = pd.DataFrame(filtrados[:100])
-        st.dataframe(df_ac[["frente", "verso", "tags", "origem"]], use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(filtrados[:100]), use_container_width=True, hide_index=True)

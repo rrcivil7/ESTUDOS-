@@ -12,6 +12,8 @@ from typing import Any
 
 import streamlit as st
 
+from srs_engine import limpar_html_card, normalizar_tags, texto_plano_card
+
 ACERVO_LOCAL = Path("acervo_anki.json")
 BACKUP_LOCAL = Path("backup_acervo_anterior.json")
 
@@ -59,58 +61,57 @@ def check_anki_connection(url: str = "http://127.0.0.1:8765") -> tuple[bool, str
 def get_anki_decks(url: str = "http://127.0.0.1:8765") -> list[str]:
     try:
         decks = anki_connect_invoke("deckNames", url=url, timeout=3)
-        return sorted(decks) if decks else ["Default"]
+        return sorted(decks) if decks else ["Residencia_OS_Inbox"]
     except Exception:
-        return ["Default"]
+        return ["Residencia_OS_Inbox"]
 
 
 def get_anki_models(url: str = "http://127.0.0.1:8765") -> list[str]:
     try:
         models = anki_connect_invoke("modelNames", url=url, timeout=3)
-        return models or ["Básico", "Basic", "Omissão de Palavras", "Cloze"]
+        return models or ["Básico", "Basic"]
     except Exception:
-        return ["Básico", "Basic", "Omissão de Palavras", "Cloze"]
+        return ["Básico", "Basic"]
 
 
 def add_cards_to_anki(
     cards: list[dict],
-    deck_name: str = "Default",
+    deck_name: str = "Residencia_OS_Inbox",
     url: str = "http://127.0.0.1:8765",
     allow_duplicate: bool = False,
 ) -> dict:
     """
-    Envia uma lista de cards ({frente, verso, tags}) diretamente para o Anki via AnkiConnect.
-    Detecta automaticamente se o card é Cloze ({{c1::...}}) ou Básico.
+    Envia cards ({frente, verso, tags}) diretamente para o Anki via AnkiConnect
+    no modelo Básico (preservando todo o HTML V5 estratégico) sem apagar nada.
     """
+    try:
+        anki_connect_invoke("createDeck", {"deck": deck_name}, url=url, timeout=3)
+    except Exception:
+        pass
+
     models = get_anki_models(url)
-    cloze_model = next((m for m in models if "cloze" in m.lower() or "omiss" in m.lower()), "Cloze")
-    basic_model = next((m for m in models if "basic" in m.lower() or "básico" in m.lower()), "Basic")
+    basic_model = next((m for m in models if "básico" in m.lower() or "basic" in m.lower()), "Basic")
 
     notes = []
     for c in cards:
-        frente = c.get("frente", "").strip()
-        verso = c.get("verso", "").strip()
-        tags = c.get("tags", [])
-        if isinstance(tags, str):
-            tags = [t.strip() for t in tags.split() if t.strip()]
+        frente = limpar_html_card(c.get("frente", ""))
+        verso = limpar_html_card(c.get("verso", ""))
+        tags = list(dict.fromkeys(normalizar_tags(c.get("tags", [])) + ["ResidenciaOS_IA"]))
+        if not frente:
+            continue
 
-        is_cloze = bool(re.search(r"\{\{c\d+::", frente))
-        if is_cloze:
-            notes.append({
-                "deckName": deck_name,
-                "modelName": cloze_model,
-                "fields": {"Texto": frente, "Extra": verso} if "omiss" in cloze_model.lower() else {"Text": frente, "Back Extra": verso},
-                "options": {"allowDuplicate": allow_duplicate},
-                "tags": tags,
-            })
-        else:
-            notes.append({
-                "deckName": deck_name,
-                "modelName": basic_model,
-                "fields": {"Frente": frente, "Verso": verso} if "básico" in basic_model.lower() else {"Front": frente, "Back": verso},
-                "options": {"allowDuplicate": allow_duplicate},
-                "tags": tags,
-            })
+        fields = (
+            {"Frente": frente, "Verso": verso}
+            if "básico" in basic_model.lower()
+            else {"Front": frente, "Back": verso}
+        )
+        notes.append({
+            "deckName": deck_name,
+            "modelName": basic_model,
+            "fields": fields,
+            "options": {"allowDuplicate": allow_duplicate},
+            "tags": tags,
+        })
 
     if not notes:
         return {"enviados": 0, "duplicados_ou_erro": 0, "ids": []}
@@ -124,26 +125,26 @@ def add_cards_to_anki(
     }
 
 
-def pull_cards_from_anki(deck_name: str | None = None, url: str = "http://127.0.0.1:8765", limit: int = 500) -> list[dict]:
-    """Puxa notas reais do AnkiDesktop via AnkiConnect."""
+def pull_cards_from_anki(deck_name: str | None = None, url: str = "http://127.0.0.1:8765", limit: int = 2000) -> list[dict]:
+    """Puxa notas reais do AnkiDesktop preservando o HTML rico."""
     query = f'deck:"{deck_name}"' if deck_name and deck_name != "Todos" else "deck:*"
     note_ids = anki_connect_invoke("findNotes", {"query": query}, url=url, timeout=8) or []
     if not note_ids:
         return []
     note_ids = note_ids[:limit]
-    info_list = anki_connect_invoke("notesInfo", {"notes": note_ids}, url=url, timeout=15) or []
+    info_list = anki_connect_invoke("notesInfo", {"notes": note_ids}, url=url, timeout=20) or []
     extracted = []
     for info in info_list:
         fields = info.get("fields", {})
         keys = list(fields.keys())
-        frente = html.unescape(re.sub(r"<[^>]+>", " ", fields[keys[0]]["value"])).strip() if len(keys) >= 1 else ""
-        verso = html.unescape(re.sub(r"<[^>]+>", " ", fields[keys[1]]["value"])).strip() if len(keys) >= 2 else ""
-        if frente:
+        frente = fields[keys[0]]["value"].strip() if len(keys) >= 1 else ""
+        verso = fields[keys[1]]["value"].strip() if len(keys) >= 2 else ""
+        if texto_plano_card(frente):
             extracted.append({
-                "frente": re.sub(r"\s+", " ", frente),
-                "verso": re.sub(r"\s+", " ", verso),
+                "frente": frente,
+                "verso": verso,
                 "tags": info.get("tags", []),
-                "origem": f"AnkiConnect ({deck_name or 'Todos'})",
+                "origem": f"Anki ({deck_name or 'Todos'})",
             })
     return extracted
 
@@ -246,7 +247,7 @@ def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
 
 
 def extrair_cards_apkg(bytes_arquivo: bytes) -> list[dict]:
-    """Extrai frente, verso e tags diretamente de um backup .apkg do Anki/AnkiDroid."""
+    """Extrai frente, verso (preservando HTML) e tags de um backup .apkg do Anki/AnkiDroid."""
     cards_extraidos = []
     with tempfile.TemporaryDirectory() as tmpdir:
         apkg_path = Path(tmpdir) / "deck.apkg"
@@ -263,32 +264,33 @@ def extrair_cards_apkg(bytes_arquivo: bytes) -> list[dict]:
         cur.execute("SELECT flds, tags FROM notes")
         for flds, tags in cur.fetchall():
             partes = flds.split("\x1f")
-            frente_raw = partes[0] if len(partes) > 0 else ""
-            verso_raw = partes[1] if len(partes) > 1 else ""
-            frente = html.unescape(re.sub(r"<[^>]+>", " ", frente_raw)).strip()
-            verso = html.unescape(re.sub(r"<[^>]+>", " ", verso_raw)).strip()
-            frente = re.sub(r"\s+", " ", frente)
-            verso = re.sub(r"\s+", " ", verso)
-            if frente:
+            frente_raw = partes[0].strip() if len(partes) > 0 else ""
+            verso_raw = partes[1].strip() if len(partes) > 1 else ""
+            if texto_plano_card(frente_raw):
                 cards_extraidos.append({
-                    "frente": frente,
-                    "verso": verso,
-                    "tags": [t for t in (tags or "").strip().split() if t],
+                    "frente": frente_raw,
+                    "verso": verso_raw,
+                    "tags": normalizar_tags(tags),
                     "origem": "Importado (.apkg)",
                 })
         conn.close()
     return cards_extraidos
 
 
-def buscar_cards_relacionados(acervo: list[dict], consulta: str, limite: int = 8) -> list[dict]:
-    """Busca cards existentes no acervo para evitar duplicatas na geração com IA."""
-    palavras = [p.lower() for p in re.findall(r"\w{4,}", consulta)]
+def buscar_cards_relacionados(acervo: list[dict], consulta: str, limite: int = 12) -> list[dict]:
+    """Busca cards existentes no acervo pelo texto limpo (ignorando tags HTML) para Alça Fechada e RAG."""
+    palavras = [p.lower() for p in re.findall(r"\w{3,}", consulta)]
+    stop = {"para", "com", "que", "uma", "sobre", "qual", "quais", "como", "como", "mais", "dos", "das", "por", "nao", "não"}
+    palavras = [p for p in palavras if p not in stop]
     if not palavras:
         return []
     resultados = []
     for c in acervo:
-        texto = f"{c.get('frente', '')} {c.get('verso', '')} {' '.join(c.get('tags', []))}".lower()
-        score = sum(1 for p in palavras if p in texto)
+        frente = texto_plano_card(c.get("frente", ""))
+        verso = texto_plano_card(c.get("verso", ""))
+        tags = " ".join(normalizar_tags(c.get("tags", [])))
+        texto = f"{frente} {verso} {tags}".lower()
+        score = sum(2 if p in frente.lower() else 1 for p in palavras if p in texto)
         if score > 0:
             resultados.append((score, c))
     resultados.sort(key=lambda x: x[0], reverse=True)
@@ -314,4 +316,3 @@ def restaurar_backup_acervo() -> list[dict] | None:
         return json.loads(BACKUP_LOCAL.read_text(encoding="utf-8"))
     except Exception:
         return None
-
