@@ -9,7 +9,7 @@
       "modo_site": "Claro",
       "paleta": "Azul Clínico",
       "cor_personalizada": "#0284C7",
-      "sidebar_escura": true,
+      "sidebar_escura": false,
       "densidade": "Padrão"
     }
   },
