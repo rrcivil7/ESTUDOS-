@@ -129,6 +129,35 @@ def calcular_sm2(estado_atual: dict | None, qualidade: int) -> dict:
     }
 
 
+def indexar_acervo(acervo: list[dict]) -> list[dict]:
+    """
+    Pré-calcula texto plano, busca minúscula, tags normalizadas, tamanho e ID de cada card
+    UMA ÚNICA VEZ em memória (elimina dezenas de milhares de regex por clique).
+    """
+    indice = []
+    for c in acervo:
+        fp = texto_plano_card(c.get("frente", ""))
+        if not fp or "atualize para a versão mais recente do anki" in fp.lower():
+            continue
+        vp = texto_plano_card(c.get("verso", ""))
+        tags = normalizar_tags(c.get("tags", []))
+        fp_low = fp.lower()
+        cid = hashlib.md5(fp_low.encode("utf-8")).hexdigest()[:12]
+        indice.append({
+            "card": c,
+            "fp": fp,
+            "vp": vp,
+            "fp_low": fp_low,
+            "search": f"{fp_low} {vp.lower()} {' '.join(tags).lower()}",
+            "tags": tags,
+            "cid": cid,
+            "len_total": len(fp) + len(vp),
+            "len_v": len(vp),
+            "sem_mapa": "VISÃO DO TEMA MAIOR" not in c.get("verso", ""),
+        })
+    return indice
+
+
 def montar_fila_estudo(
     acervo: list[dict],
     srs_state: dict,
@@ -136,34 +165,27 @@ def montar_fila_estudo(
     busca: str = "",
     apenas_pendentes: bool = True,
     limite: int = 50,
+    indice: list[dict] | None = None,
 ) -> list[dict]:
-    """Filtra e ordena os cards para a sessão de estudo ativo."""
+    """Filtra e ordena os cards para a sessão de estudo ativo em poucos milissegundos."""
     hoje_str = date.today().isoformat()
     busca_low = busca.strip().lower()
     fila_devidos = []
     fila_novos = []
 
-    for c in acervo:
-        frente_plana = texto_plano_card(c.get("frente", ""))
-        if not frente_plana or "atualize para a versão mais recente do anki" in frente_plana.lower():
+    itens = indice if indice is not None else indexar_acervo(acervo)
+    for item in itens:
+        if filtro_tag != "Todas" and filtro_tag not in item["tags"]:
+            continue
+        if busca_low and busca_low not in item["search"]:
             continue
 
-        tags = normalizar_tags(c.get("tags", []))
-        if filtro_tag != "Todas" and filtro_tag not in tags:
-            continue
-        if busca_low:
-            verso_plano = texto_plano_card(c.get("verso", ""))
-            texto = f"{frente_plana} {verso_plano} {' '.join(tags)}".lower()
-            if busca_low not in texto:
-                continue
-
-        cid = card_id(c)
-        st_card = srs_state.get(cid)
+        st_card = srs_state.get(item["cid"])
         if not st_card:
-            fila_novos.append(c)
+            fila_novos.append(item["card"])
         else:
             if not apenas_pendentes or st_card.get("next_review", "9999-12-31") <= hoje_str:
-                fila_devidos.append(c)
+                fila_devidos.append(item["card"])
 
     combinado = fila_devidos + fila_novos
     return combinado[:limite]

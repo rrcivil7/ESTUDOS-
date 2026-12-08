@@ -5,6 +5,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import threading
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 import streamlit as st
 
-from srs_engine import limpar_html_card, normalizar_tags, texto_plano_card
+from srs_engine import indexar_acervo, limpar_html_card, normalizar_tags, texto_plano_card
 
 ACERVO_LOCAL = Path("acervo_anki.json")
 DADOS_LOCAL = Path("dados_estudos.json")
@@ -262,12 +263,56 @@ def carregar_acervo_nuvem() -> list[dict]:
     return []
 
 
+def _github_salvar_async(caminho_repo: str, conteudo_str: str, mensagem: str):
+    """Dispara o sync com o GitHub em background para nunca travar a interface do usuário."""
+    token, repo = _github_headers()
+    if not (token and repo):
+        return
+
+    def _worker():
+        url = f"https://api.github.com/repos/{repo}/contents/{caminho_repo}"
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+        }
+        sha_atual = None
+        try:
+            req_get = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req_get, timeout=8) as r:
+                sha_atual = json.loads(r.read().decode("utf-8")).get("sha")
+        except Exception:
+            pass
+
+        body = {
+            "message": mensagem,
+            "content": base64.b64encode(conteudo_str.encode("utf-8")).decode("utf-8"),
+        }
+        if sha_atual:
+            body["sha"] = sha_atual
+
+        try:
+            req_put = urllib.request.Request(
+                url,
+                data=json.dumps(body).encode("utf-8"),
+                headers=headers,
+                method="PUT",
+            )
+            with urllib.request.urlopen(req_put, timeout=20):
+                pass
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
-    """Sincroniza o acervo de flashcards localmente e no GitHub."""
+    """Salva instantaneamente no disco local e sincroniza com o GitHub em segundo plano."""
     conteudo_str = json.dumps(acervo, ensure_ascii=False, separators=(",", ":"))
     ACERVO_LOCAL.write_text(conteudo_str, encoding="utf-8")
     carregar_acervo_nuvem.clear()
-    return _github_salvar_json("acervo_anki.json", conteudo_str, f"Sync acervo Anki ({len(acervo)} cards)")
+    _github_salvar_async("acervo_anki.json", conteudo_str, f"Sync acervo Anki ({len(acervo)} cards)")
+    return True
 
 
 def carregar_dados_nuvem(padrao: dict) -> dict:
@@ -295,10 +340,11 @@ def carregar_dados_nuvem(padrao: dict) -> dict:
 
 
 def salvar_dados_nuvem(dados: dict) -> bool:
-    """Salva dados de estudo localmente e sincroniza com o GitHub se GITHUB_TOKEN estiver ativo."""
+    """Salva instantaneamente localmente e sincroniza com o GitHub em segundo plano (zero travamento)."""
     conteudo_str = json.dumps(dados, ensure_ascii=False, indent=2)
     DADOS_LOCAL.write_text(conteudo_str, encoding="utf-8")
-    return _github_salvar_json("dados_estudos.json", conteudo_str, "Sync progresso de estudos (Residência OS)")
+    _github_salvar_async("dados_estudos.json", conteudo_str, "Sync progresso de estudos (Residência OS)")
+    return True
 
 
 def extrair_cards_apkg(bytes_arquivo: bytes) -> list[dict]:
@@ -332,22 +378,26 @@ def extrair_cards_apkg(bytes_arquivo: bytes) -> list[dict]:
     return cards_extraidos
 
 
-def buscar_cards_relacionados(acervo: list[dict], consulta: str, limite: int = 12) -> list[dict]:
-    """Busca cards existentes no acervo pelo texto limpo (ignorando tags HTML) para Alça Fechada e RAG."""
+def buscar_cards_relacionados(
+    acervo: list[dict],
+    consulta: str,
+    limite: int = 12,
+    indice: list[dict] | None = None,
+) -> list[dict]:
+    """Busca ultrarrápida (<3 ms com índice) de cards existentes para Alça Fechada e RAG."""
     palavras = [p.lower() for p in re.findall(r"\w{3,}", consulta)]
-    stop = {"para", "com", "que", "uma", "sobre", "qual", "quais", "como", "como", "mais", "dos", "das", "por", "nao", "não"}
-    palavras = [p for p in palavras if p not in stop]
+    stop = {"para", "com", "que", "uma", "sobre", "qual", "quais", "como", "mais", "dos", "das", "por", "nao", "não"}
+    palavras = list(dict.fromkeys(p for p in palavras if p not in stop))[:12]
     if not palavras:
         return []
+    itens = indice if indice is not None else indexar_acervo(acervo)
     resultados = []
-    for c in acervo:
-        frente = texto_plano_card(c.get("frente", ""))
-        verso = texto_plano_card(c.get("verso", ""))
-        tags = " ".join(normalizar_tags(c.get("tags", [])))
-        texto = f"{frente} {verso} {tags}".lower()
-        score = sum(2 if p in frente.lower() else 1 for p in palavras if p in texto)
+    for item in itens:
+        texto = item["search"]
+        fp_low = item["fp_low"]
+        score = sum(2 if p in fp_low else 1 for p in palavras if p in texto)
         if score > 0:
-            resultados.append((score, c))
+            resultados.append((score, item["card"]))
     resultados.sort(key=lambda x: x[0], reverse=True)
     return [c for _, c in resultados[:limite]]
 

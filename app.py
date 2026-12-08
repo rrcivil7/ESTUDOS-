@@ -137,8 +137,18 @@ def substituir_cards_no_acervo_site(novos_cards: list[dict]) -> int:
                 break
     if trocados:
         st.session_state.acervo = acervo_atual
+        st.session_state._acervo_ver = st.session_state.get("_acervo_ver", 0) + 1
         anki_sync.salvar_acervo_nuvem(acervo_atual)
     return trocados
+
+
+def obter_indice_acervo() -> list[dict]:
+    """Retorna o índice pré-calculado do acervo (instantâneo em reruns; só recalcula se o acervo mudar)."""
+    ver = st.session_state.get("_acervo_ver", 0)
+    if st.session_state.get("_indice_ver") != ver or "_indice_cache" not in st.session_state:
+        st.session_state._indice_cache = srs_engine.indexar_acervo(st.session_state.acervo)
+        st.session_state._indice_ver = ver
+    return st.session_state._indice_cache
 
 
 # Inicialização segura de estado
@@ -146,6 +156,7 @@ if "dados" not in st.session_state:
     st.session_state.dados = anki_sync.carregar_dados_nuvem(json.loads(json.dumps(DADOS_PADRAO)))
 if "acervo" not in st.session_state:
     st.session_state.acervo = anki_sync.carregar_acervo_nuvem()
+    st.session_state._acervo_ver = 0
 
 for _k, _v in {
     "cards_gerados": [],
@@ -173,6 +184,17 @@ dados = st.session_state.dados
 cfg = dados.setdefault("config", DADOS_PADRAO["config"].copy())
 dados.setdefault("resumos_notion", [])
 acervo = st.session_state.acervo
+indice_acervo = obter_indice_acervo()
+
+
+def atualizar_acervo(novo_acervo: list[dict]):
+    st.session_state.acervo = novo_acervo
+    st.session_state._acervo_ver = st.session_state.get("_acervo_ver", 0) + 1
+    anki_sync.salvar_acervo_nuvem(novo_acervo)
+
+
+def buscar_relacionados(consulta: str, limite: int = 12) -> list[dict]:
+    return anki_sync.buscar_cards_relacionados(acervo, consulta, limite=limite, indice=indice_acervo)
 
 
 # ========================
@@ -210,8 +232,9 @@ with st.sidebar:
 
     modelo_ia = st.selectbox(
         "Modelo IA",
-        ["gemini-4-hydrogen", "gemini-3.5-flash-lite"],
+        ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
         index=0,
+        help="gemini-3.5-flash-lite = resposta ultrarrápida (recomendado). gemini-4-hydrogen = raciocínio mais profundo (mais lento).",
     )
 
     prev_dark = bool(cfg.get("modo_escuro_cards", True))
@@ -373,7 +396,7 @@ if pagina == "📊 Dashboard & Simulados":
                                         subtema=err["tema"],
                                         quantidade=1,
                                         foco_frente="Vinheta Clínica de Prova",
-                                        cards_existentes=anki_sync.buscar_cards_relacionados(acervo, err["tema"], limite=6),
+                                        cards_existentes=buscar_relacionados(err["tema"], limite=6),
                                         modelo=modelo_ia,
                                     )
                                     if novos_err:
@@ -392,13 +415,15 @@ elif pagina == "🧠 Estudo Ativo (SRS)":
     st.title("🧠 Estudo Ativo (Revisão Espaçada)")
     st.caption("Renderização fiel dos seus cards HTML V4/V5 • Reciclagem in-place (zero duplicatas) em 1 clique")
 
-    todas_tags = sorted({t for c in acervo for t in srs_engine.normalizar_tags(c.get("tags", []))})
+    todas_tags = sorted({t for item in indice_acervo for t in item["tags"]})
     col_f1, col_f2, col_f3 = st.columns([1.2, 1.5, 1])
     tag_sel = col_f1.selectbox("Filtrar por Tag", ["Todas"] + todas_tags)
     busca_srs = col_f2.text_input("Buscar no card", placeholder="Ex: sepse, pré-eclâmpsia, rim, ATLS...")
     apenas_pend = col_f3.checkbox("Apenas pendentes hoje", value=True)
 
-    fila = srs_engine.montar_fila_estudo(acervo, dados["srs"], filtro_tag=tag_sel, busca=busca_srs, apenas_pendentes=apenas_pend, limite=50)
+    fila = srs_engine.montar_fila_estudo(
+        acervo, dados["srs"], filtro_tag=tag_sel, busca=busca_srs, apenas_pendentes=apenas_pend, limite=50, indice=indice_acervo
+    )
 
     if not fila:
         st.success("🎉 Parabéns! Nenhum card pendente para esse filtro hoje.")
@@ -558,7 +583,7 @@ elif pagina == "⚡ Gerador V5 + Alça Fechada":
                 else:
                     try:
                         consulta_ref = f"{subtema_ia} {conteudo}".strip()
-                        relacionados = anki_sync.buscar_cards_relacionados(acervo, consulta_ref, limite=10) if checar_duplicatas else []
+                        relacionados = buscar_relacionados(consulta_ref, limite=10) if checar_duplicatas else []
                         if relacionados:
                             st.toast(f"Alça Fechada: {len(relacionados)} cards do seu baralho lidos para evitar repetição!", icon="🔍")
                         anexos_lista = [(f.name, f.read()) for f in (anexos_files or [])]
@@ -585,8 +610,7 @@ elif pagina == "⚡ Gerador V5 + Alça Fechada":
         c_h1, c_h2 = st.columns([2.5, 1])
         c_h1.subheader(f"🃏 Cards V5 Gerados ({len(st.session_state.cards_gerados)})")
         if c_h2.button("💾 Salvar no Acervo da Nuvem", use_container_width=True):
-            st.session_state.acervo = st.session_state.cards_gerados + st.session_state.acervo
-            anki_sync.salvar_acervo_nuvem(st.session_state.acervo)
+            atualizar_acervo(st.session_state.cards_gerados + st.session_state.acervo)
             st.success("Salvo no acervo e sincronizado com o GitHub!")
 
         anki_bridge.render_anki_send_widget(st.session_state.cards_gerados, widget_id="gen_v5_sender")
@@ -670,23 +694,19 @@ elif pagina == "🧬 IA Pro & Reciclar Cards":
         foco_enriq = col_eq3.text_input("Instrução extra (opcional)", placeholder="Ex: manter doses e criar tabela")
 
         candidatos = []
-        for c in acervo:
-            fp = srs_engine.texto_plano_card(c.get("frente", ""))
-            vp = srs_engine.texto_plano_card(c.get("verso", ""))
-            if not fp or "atualize para a versão mais recente do anki" in fp.lower():
-                continue
-            if filtro_enriq.strip() and filtro_enriq.lower() not in f"{fp} {vp}".lower():
+        filtro_low = filtro_enriq.strip().lower()
+        for item in indice_acervo:
+            if filtro_low and filtro_low not in item["search"]:
                 continue
             if "Compactar" in modo_otim:
-                if (len(fp) + len(vp)) >= lim_chars:
-                    candidatos.append(c)
+                if item["len_total"] >= lim_chars:
+                    candidatos.append(item["card"])
             elif "Enriquecer" in modo_otim and "Compactar" not in modo_otim:
-                sem_mapa = "VISÃO DO TEMA MAIOR" not in c.get("verso", "")
-                if len(vp) <= lim_chars or (filtro_enriq.strip() and sem_mapa):
-                    candidatos.append(c)
+                if item["len_v"] <= lim_chars or (filtro_low and item["sem_mapa"]):
+                    candidatos.append(item["card"])
             else:
-                if (len(fp) + len(vp)) >= 350 or len(vp) <= lim_chars:
-                    candidatos.append(c)
+                if item["len_total"] >= 350 or item["len_v"] <= lim_chars:
+                    candidatos.append(item["card"])
 
         st.caption(f"Encontrados **{len(candidatos)}** cards elegíveis para reciclagem.")
         col_btn1, col_btn2 = st.columns([1.3, 1])
@@ -728,7 +748,7 @@ elif pagina == "🧬 IA Pro & Reciclar Cards":
                 st.warning("Digite um tema para analisar.")
             else:
                 try:
-                    cards_tema = anki_sync.buscar_cards_relacionados(acervo, tema_gap, limite=40)
+                    cards_tema = buscar_relacionados(tema_gap, limite=40)
                     st.toast(f"{len(cards_tema)} cards encontrados sobre '{tema_gap}' no seu baralho!", icon="📚")
                     with st.spinner(f"Auditando seus {len(cards_tema)} cards sobre {tema_gap}..."):
                         analise, novos_gap = ai_engine.analisar_lacunas_tema_ia(api_key, tema_gap, banca_gap, cards_tema, modelo=modelo_ia)
@@ -758,7 +778,7 @@ elif pagina == "🧬 IA Pro & Reciclar Cards":
                 st.warning("Seu acervo está vazio. Importe seus cards primeiro.")
             else:
                 try:
-                    base = anki_sync.buscar_cards_relacionados(acervo, filtro_caso, limite=10) if filtro_caso.strip() else random.sample(acervo, min(5, len(acervo)))
+                    base = buscar_relacionados(filtro_caso, limite=10) if filtro_caso.strip() else random.sample(acervo, min(5, len(acervo)))
                     if not base:
                         base = random.sample(acervo, min(5, len(acervo)))
                     with st.spinner("Elaborando caso clínico inédito baseado no seu Anki..."):
@@ -846,7 +866,7 @@ elif pagina == "🧬 IA Pro & Reciclar Cards":
             else:
                 try:
                     st.session_state.chat_preceptor.append({"role": "user", "content": pergunta_chat.strip()})
-                    relacionados_chat = anki_sync.buscar_cards_relacionados(acervo, pergunta_chat, limite=15)
+                    relacionados_chat = buscar_relacionados(pergunta_chat, limite=15)
                     with st.spinner(f"Consultando {len(relacionados_chat)} cards do seu baralho..."):
                         resp_ia = ai_engine.chat_preceptor_acervo_ia(
                             api_key, pergunta_chat.strip(), relacionados_chat, st.session_state.chat_preceptor, modelo=modelo_ia
@@ -924,7 +944,7 @@ elif pagina == "📓 Resumos Notion Studio":
                 st.warning("Informe o tema do resumo.")
             else:
                 try:
-                    cards_tema = anki_sync.buscar_cards_relacionados(acervo, tema_not, limite=50)
+                    cards_tema = buscar_relacionados(tema_not, limite=50)
                     st.toast(f"{len(cards_tema)} cards do seu Anki usados na compilação!", icon="📚")
                     with st.spinner(f"Compilando Resumo Master de {tema_not} a partir de {len(cards_tema)} cards..."):
                         resumo_md = notion_engine.compilar_resumo_notion_ia(
@@ -994,7 +1014,7 @@ elif pagina == "📓 Resumos Notion Studio":
                 st.warning("Cole ou importe um resumo primeiro.")
             else:
                 try:
-                    rel_not = anki_sync.buscar_cards_relacionados(acervo, texto_resumo_in[:600], limite=30) if cruzar_anki else []
+                    rel_not = buscar_relacionados(texto_resumo_in[:600], limite=30) if cruzar_anki else []
                     with st.spinner(f"Otimizando resumo (cruzando com {len(rel_not)} cards do seu Anki)..."):
                         otim_md = notion_engine.otimizar_resumo_notion_ia(
                             api_key=api_key,
@@ -1047,7 +1067,7 @@ elif pagina == "📓 Resumos Notion Studio":
             if api_key:
                 try:
                     with st.spinner("Gerando 5 cards V5 apenas das lacunas deste resumo (Alça Fechada)..."):
-                        rel_res = anki_sync.buscar_cards_relacionados(acervo, st.session_state.notion_resumo_atual[:800], limite=12)
+                        rel_res = buscar_relacionados(st.session_state.notion_resumo_atual[:800], limite=12)
                         st.session_state.notion_cards_v5 = ai_engine.gerar_flashcards_ia(
                             api_key=api_key,
                             conteudo=st.session_state.notion_resumo_atual,
@@ -1133,18 +1153,16 @@ elif pagina == "🔄 Anki, Segurança & Senha":
                             if chave and chave not in vistos and "atualize para a versão mais recente do anki" not in chave:
                                 vistos.add(chave)
                                 limpos.append(e)
-                        st.session_state.acervo = limpos
-                        anki_sync.salvar_acervo_nuvem(st.session_state.acervo)
+                        atualizar_acervo(limpos)
                         st.success(f"Acervo substituído com sucesso! Backup anterior salvo automaticamente. Total limpo: {len(limpos)} cards.")
                     else:
-                        frentes_existentes = {srs_engine.texto_plano_card(c.get("frente", "")).lower() for c in acervo}
+                        frentes_existentes = {item["fp_low"] for item in indice_acervo}
                         novos = [
                             e for e in extraidos
                             if srs_engine.texto_plano_card(e.get("frente", "")).lower() not in frentes_existentes
                             and srs_engine.texto_plano_card(e.get("frente", ""))
                         ]
-                        st.session_state.acervo = novos + acervo
-                        anki_sync.salvar_acervo_nuvem(st.session_state.acervo)
+                        atualizar_acervo(novos + acervo)
                         st.success(f"{len(novos)} novos cards adicionados ao acervo (total: {len(st.session_state.acervo)})!")
                     st.rerun()
             except Exception as e:
@@ -1181,16 +1199,14 @@ elif pagina == "🔄 Anki, Segurança & Senha":
         col_z1, col_z2 = st.columns(2)
         if col_z1.button("🗑️ Zerar Acervo do Site Agora", disabled=not confirma_zerar, use_container_width=True):
             anki_sync.criar_backup_acervo(acervo)
-            st.session_state.acervo = []
             st.session_state.estudo_idx = 0
-            anki_sync.salvar_acervo_nuvem([])
+            atualizar_acervo([])
             st.success("Acervo do site zerado! (Backup automático criado caso queira desfazer.)")
             st.rerun()
         if col_z2.button("♻️ Restaurar Último Backup do Site", use_container_width=True):
             bk = anki_sync.restaurar_backup_acervo()
             if bk is not None:
-                st.session_state.acervo = bk
-                anki_sync.salvar_acervo_nuvem(bk)
+                atualizar_acervo(bk)
                 st.success(f"Backup restaurado com sucesso ({len(bk)} cards)!")
                 st.rerun()
             else:
@@ -1199,19 +1215,19 @@ elif pagina == "🔄 Anki, Segurança & Senha":
     st.markdown("---")
     st.subheader(f"📚 Explorar Acervo ({len(acervo):,} cards)")
     busca_acervo = st.text_input("Pesquisar no acervo completo", placeholder="Digite palavra-chave, doença, droga ou tag...")
+    busca_low = busca_acervo.strip().lower()
     filtrados = []
-    for c in acervo:
-        fp = srs_engine.texto_plano_card(c.get("frente", ""))
-        vp = srs_engine.texto_plano_card(c.get("verso", ""))
-        tg = ", ".join(srs_engine.normalizar_tags(c.get("tags", [])))
-        if not busca_acervo.strip() or busca_acervo.lower() in f"{fp} {vp} {tg}".lower():
+    for item in indice_acervo:
+        if not busca_low or busca_low in item["search"]:
             filtrados.append({
-                "Frente": fp[:160],
-                "Verso": vp[:200],
-                "Tags": tg,
-                "ID Anki": c.get("note_id", "—"),
-                "Origem": c.get("origem", ""),
+                "Frente": item["fp"][:160],
+                "Verso": item["vp"][:200],
+                "Tags": ", ".join(item["tags"]),
+                "ID Anki": item["card"].get("note_id", "—"),
+                "Origem": item["card"].get("origem", ""),
             })
-    st.caption(f"Exibindo {min(100, len(filtrados))} de {len(filtrados)} cards encontrados")
+            if len(filtrados) >= 100 and not busca_low:
+                break
+    st.caption(f"Exibindo {min(100, len(filtrados))} cards")
     if filtrados:
         st.dataframe(pd.DataFrame(filtrados[:100]), use_container_width=True, hide_index=True)

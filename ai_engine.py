@@ -8,8 +8,21 @@ from google.genai import types
 
 from srs_engine import texto_plano_card
 
-MODELO_IA_PADRAO = "gemini-4-hydrogen"
-MODELOS_DISPONIVEIS = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+MODELO_IA_PADRAO = "gemini-3.5-flash-lite"
+MODELOS_DISPONIVEIS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"]
+_CLIENT_CACHE: dict[str, genai.Client] = {}
+
+
+def _get_client(api_key: str) -> genai.Client:
+    """Reutiliza o cliente Gemini/TLS em memória e define timeout de 45s para evitar travamentos."""
+    cli = _CLIENT_CACHE.get(api_key)
+    if cli is None:
+        cli = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=45_000),
+        )
+        _CLIENT_CACHE[api_key] = cli
+    return cli
 
 PROMPT_SISTEMA_FLASHCARD_V5 = """
 Você é um tutor médico sênior especialista em aprovação nas provas de Residência Médica mais concorridas do Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE).
@@ -63,8 +76,8 @@ ARSENAL DE COMPONENTES HTML INLINE V5:
 
 
 def _chamar_gemini(client, modelo: str, contents, config=None):
-    """Chama Gemini com fallback automático entre os modelos ativos (404/429/503)."""
-    modelos_tentativa = list(dict.fromkeys([modelo, "gemini-4-hydrogen", "gemini-3.5-flash-lite"]))
+    """Chama Gemini com fallback imediato entre os modelos ativos (404/429/503)."""
+    modelos_tentativa = list(dict.fromkeys([modelo, "gemini-3.5-flash-lite", "gemini-4-hydrogen"]))
 
     ultimo_erro = None
     for mod in modelos_tentativa:
@@ -73,8 +86,7 @@ def _chamar_gemini(client, modelo: str, contents, config=None):
         except Exception as err:
             ultimo_erro = err
             msg = str(err)
-            if any(x in msg for x in ("503", "429", "404", "UNAVAILABLE", "NOT_FOUND")):
-                time.sleep(0.8)
+            if any(x in msg for x in ("503", "429", "404", "UNAVAILABLE", "NOT_FOUND", "RESOURCE_EXHAUSTED")):
                 continue
             raise
     if ultimo_erro:
@@ -126,7 +138,7 @@ def gerar_flashcards_ia(
     Gera flashcards HTML V5 (ZERO Cloze) com versos estratégicos de enriquecimento ativo
     e consciência em Alça Fechada do baralho Anki do aluno.
     """
-    client = genai.Client(api_key=api_key)
+    client = _get_client(api_key)
 
     contexto_duplicatas = ""
     if cards_existentes:
@@ -188,7 +200,7 @@ def refinar_card_individual_ia(
     modelo: str = MODELO_IA_PADRAO,
 ) -> tuple[str, str]:
     """Refina um card V5 mantendo HTML rico (zero Cloze)."""
-    client = genai.Client(api_key=api_key)
+    client = _get_client(api_key)
     prompt = f"""Aplique a melhoria solicitada abaixo mantendo RIGOROSAMENTE o padrão HTML V5 (ZERO Cloze),
 em UMA única linha contínua no formato:
 NOVA_FRENTE_HTML ||| NOVO_VERSO_HTML ||| TAGS
@@ -215,7 +227,7 @@ def explicar_card_ia(
     modelo: str = MODELO_IA_PADRAO,
 ) -> str:
     """Explica o raciocínio clínico e situa o card no tema maior durante o Estudo Ativo."""
-    client = genai.Client(api_key=api_key)
+    client = _get_client(api_key)
     frente_limpa = texto_plano_card(frente)
     verso_limpo = texto_plano_card(verso)
     prompt = f"""Você é o preceptor pessoal de Residência Médica do aluno.
@@ -242,7 +254,7 @@ def otimizar_ou_enriquecer_cards_ia(
     (transformar cards rasos em revisão estratégica V5 com Visão do Tema Maior).
     Preserva referência ao card original (_orig_frente, _note_id) para permitir substituição segura.
     """
-    client = genai.Client(api_key=api_key)
+    client = _get_client(api_key)
     lote = cards_candidatos[:5]
     lista = "\n".join(
         f"{i+1}. FRENTE: {texto_plano_card(c.get('frente', ''))[:320]} | VERSO ATUAL: {texto_plano_card(c.get('verso', ''))[:600]}"
@@ -326,47 +338,45 @@ def analisar_lacunas_tema_ia(
     modelo: str = MODELO_IA_PADRAO,
 ) -> tuple[str, list[dict]]:
     """
-    Raio-X de Lacunas: lê até 40 cards reais do aluno sobre um tema, mapeia cobertura vs. lacunas
-    e gera 5 cards V5 Enriquecidos (ZERO Cloze) com Visão do Tema Maior para preencher os furos.
+    Raio-X de Lacunas em CHAMADA ÚNICA (ultra-rápido): audita até 35 cards do tema
+    e gera o Raio-X + 5 cards V5 (ZERO Cloze) numa única requisição à API.
     """
-    client = genai.Client(api_key=api_key)
+    client = _get_client(api_key)
     resumo_cards = "\n".join(
-        f"- {texto_plano_card(c.get('frente', ''))[:160]} => {texto_plano_card(c.get('verso', ''))[:120]}"
-        for c in cards_tema[:40]
+        f"- {texto_plano_card(c.get('frente', ''))[:140]} => {texto_plano_card(c.get('verso', ''))[:100]}"
+        for c in cards_tema[:35]
     ) or "(Nenhum card encontrado sobre esse tema no acervo atual.)"
 
-    # Passo 1: Análise estratégica profunda
-    prompt_analise = f"""Você é um preceptor sênior de Residência Médica especialista na banca {banca}.
-Tema analisado: {tema}
+    prompt = f"""Tema analisado: {tema} | Banca alvo: {banca}
 Cards que o aluno JÁ POSSUI sobre este tema ({len(cards_tema)}):
 {resumo_cards}
 
-Entregue um Raio-X cirúrgico em Markdown:
+Entregue DUAS partes separadas EXATAMENTE pela linha `===CARDS_V5===`:
+
+PARTE 1 (Markdown objetivo e cirúrgico):
 - **✅ Cobertura Atual**: O que o baralho já domina bem.
-- **🚨 Lacunas Críticas de Prova ({banca})**: Condutas, classificações, escores, diagnósticos diferenciais ou atualizações de diretriz que FALTAM no baralho.
-- **🗺️ Mapa Mental do Tema**: Esqueleto em 4–6 tópicos de tudo o que precisa estar na ponta da língua sobre {tema}."""
+- **🚨 Lacunas Críticas de Prova ({banca})**: Condutas, classificações, escores, diagnósticos diferenciais ou atualizações que FALTAM no baralho.
+- **🗺️ Mapa Mental do Tema**: Esqueleto em 4–6 tópicos de tudo que cai sobre {tema}.
 
-    resp_a = _chamar_gemini(client, modelo, prompt_analise)
-    analise = (resp_a.text or "").strip() if resp_a else ""
+===CARDS_V5===
 
-    # Passo 2: Gerar 5 cards V5 em HTML rico (ZERO Cloze) apenas para as lacunas encontradas
-    prompt_cards = f"""Com base no Raio-X de Lacunas abaixo sobre **{tema}** para a banca **{banca}**,
-crie 5 flashcards no padrão HTML V5 (ZERO Cloze!) cobrindo EXCLUSIVAMENTE as lacunas críticas que faltam no baralho do aluno.
-Cada verso deve explicar o conceito, alertar sobre pegadinhas e trazer o bloco 🗺️ VISÃO DO TEMA MAIOR.
-
-RAIO-X IDENTIFICADO:
-{analise[:2500]}
-
-Retorne EXATAMENTE 5 linhas no formato:
+PARTE 2 (EXATAMENTE 5 flashcards no padrão HTML V5 — ZERO Cloze — cobrindo APENAS as lacunas críticas acima, cada um com Resposta Azul + Mecanismo/Conduta/Pegadinha + 🗺️ VISÃO DO TEMA MAIOR + Rodapé):
+Um card por linha contínua no formato:
 FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO"""
 
     config_v5 = types.GenerateContentConfig(
         system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
         temperature=0.25,
     )
-    resp_c = _chamar_gemini(client, modelo, prompt_cards, config=config_v5)
-    novos_cards = _parsear_cards_v5(resp_c.text if resp_c else "", f"{tema.replace(' ', '_')} Lacuna_IA", f"Lacuna IA ({tema})")
-    return analise, novos_cards
+    resp = _chamar_gemini(client, modelo, prompt, config=config_v5)
+    texto = (resp.text or "").strip() if resp else ""
+    if "===CARDS_V5===" in texto:
+        analise, bloco_cards = texto.split("===CARDS_V5===", 1)
+    else:
+        analise, bloco_cards = texto, texto
+
+    novos_cards = _parsear_cards_v5(bloco_cards, f"{tema.replace(' ', '_')} Lacuna_IA", f"Lacuna IA ({tema})")
+    return analise.strip(), novos_cards
 
 
 def gerar_questao_clinica_ia(
@@ -379,7 +389,7 @@ def gerar_questao_clinica_ia(
     Transforma cards reais do baralho do aluno em uma questão inédita estilo Residência Médica
     com vinheta clínica completa, 5 alternativas (A–E) e gabarito comentado.
     """
-    client = genai.Client(api_key=api_key)
+    client = _get_client(api_key)
     amostra = "\n".join(
         f"- Frente: {texto_plano_card(c.get('frente', ''))[:200]} | Verso: {texto_plano_card(c.get('verso', ''))[:200]}"
         for c in cards_base[:5]
@@ -422,7 +432,7 @@ def chat_preceptor_acervo_ia(
     modelo: str = MODELO_IA_PADRAO,
 ) -> str:
     """Chat Preceptor RAG que responde citando os flashcards reais do aluno + visão integrada do tema maior."""
-    client = genai.Client(api_key=api_key)
+    client = _get_client(api_key)
     contexto_cards = "\n".join(
         f"[Card {i+1}] Frente: {texto_plano_card(c.get('frente', ''))[:200]} | Verso: {texto_plano_card(c.get('verso', ''))[:220]}"
         for i, c in enumerate(cards_relacionados[:15])

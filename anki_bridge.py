@@ -101,11 +101,11 @@ def renderizar_preview_anki(cards: list[dict], modo_escuro: bool = False, altura
 
 
 def render_anki_sidebar_status():
-    """Widget leve na sidebar que testa a conexão direta Navegador -> Anki Desktop (127.0.0.1:8765)."""
+    """Widget leve na sidebar que testa a conexão direta Navegador -> Anki Desktop com timeout curto (1.2s) e clique para retestar."""
     html_code = """
-    <div id="anki-status" style="
+    <div id="anki-status" title="Clique para retestar conexão com Anki Desktop" style="
         font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
-        display: inline-flex; align-items: center; gap: 8px;
+        display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
         padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
         background: rgba(148, 163, 184, 0.15); color: #CBD5E1; border: 1px solid rgba(148, 163, 184, 0.3);
         width: 100%; box-sizing: border-box; justify-content: center;
@@ -116,11 +116,15 @@ def render_anki_sidebar_status():
       async function checkAnki() {
         const box = document.getElementById('anki-status');
         const txt = document.getElementById('txt');
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 1200);
         try {
           const res = await fetch('http://127.0.0.1:8765', {
             method: 'POST',
+            signal: ctrl.signal,
             body: JSON.stringify({ action: 'version', version: 6 })
           });
+          clearTimeout(timer);
           const data = await res.json();
           if (data && data.result) {
             box.style.background = 'rgba(16, 185, 129, 0.18)';
@@ -129,14 +133,14 @@ def render_anki_sidebar_status():
             txt.textContent = 'Anki Conectado (v' + data.result + ')';
             return;
           }
-        } catch (e) {}
+        } catch (e) { clearTimeout(timer); }
         box.style.background = 'rgba(245, 158, 11, 0.18)';
         box.style.color = '#FBBF24';
         box.style.borderColor = 'rgba(245, 158, 11, 0.45)';
-        txt.textContent = 'Anki Desconectado';
+        txt.textContent = 'Anki Offline (clique p/ testar)';
       }
+      document.getElementById('anki-status').addEventListener('click', checkAnki);
       checkAnki();
-      setInterval(checkAnki, 8000);
     </script>
     """
     components.html(html_code, height=40)

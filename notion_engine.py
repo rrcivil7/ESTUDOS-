@@ -11,7 +11,7 @@ from google import genai
 import ai_engine
 import srs_engine
 
-MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-4-hydrogen")
+MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-3.5-flash-lite")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
 
@@ -19,12 +19,11 @@ NOTION_VERSION = "2022-06-28"
 def _chamar_ia(client, modelo: str, prompt: str):
     if hasattr(ai_engine, "_chamar_gemini"):
         return ai_engine._chamar_gemini(client, modelo, prompt)
-    for mod in list(dict.fromkeys([modelo, "gemini-4-hydrogen", "gemini-3.5-flash-lite"])):
+    for mod in list(dict.fromkeys([modelo, "gemini-3.5-flash-lite", "gemini-4-hydrogen"])):
         try:
             return client.models.generate_content(model=mod, contents=prompt)
         except Exception as err:
-            if any(x in str(err) for x in ("503", "429", "404", "UNAVAILABLE", "NOT_FOUND")):
-                time.sleep(0.8)
+            if any(x in str(err) for x in ("503", "429", "404", "UNAVAILABLE", "NOT_FOUND", "RESOURCE_EXHAUSTED")):
                 continue
             raise
     return None
