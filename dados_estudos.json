@@ -9,7 +9,7 @@
       "modo_site": "Claro",
       "paleta": "Cardio Crimson",
       "cor_personalizada": "#0284C7",
-      "sidebar_escura": true,
+      "sidebar_escura": false,
       "densidade": "Confortável"
     },
     "modo_escuro_cards": true,
