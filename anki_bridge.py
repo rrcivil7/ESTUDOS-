@@ -62,7 +62,7 @@ def renderizar_preview_anki(cards: list[dict], modo_escuro: bool = False, altura
             pergunta_limpa = pergunta_limpa[:117] + "..."
 
         blocos.append(
-            f'<details class="anki-item" {"open" if len(cards) <= 2 else ""} style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:12px;margin-bottom:10px;overflow:hidden;font-family:\'Plus Jakarta Sans\',sans-serif;">'
+            f'<details class="anki-item" {"open" if (len(cards) <= 4 or idx == 1) else ""} style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:12px;margin-bottom:10px;overflow:hidden;font-family:\'Plus Jakarta Sans\',sans-serif;">'
             f'<summary style="list-style:none;cursor:pointer;padding:13px 16px;background:{bg_sum};display:flex;align-items:center;justify-content:space-between;gap:12px;user-select:none;">'
             f'<div style="display:flex;align-items:center;gap:10px;min-width:0;">'
             f'<span style="background:rgba(2,132,199,0.18);color:{accent};font-weight:bold;font-size:11px;padding:3px 8px;border-radius:8px;white-space:nowrap;">#{idx}</span>'
@@ -586,7 +586,7 @@ def renderizar_comparativo_reciclagem(cards: list[dict], modo_escuro: bool = Fal
         titulo = texto_plano_card(new_f)[:95]
 
         blocos.append(
-            f'<details class="rec-item" {"open" if len(cards) <= 2 else ""} style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:12px;margin-bottom:12px;overflow:hidden;font-family:\'Plus Jakarta Sans\',sans-serif;">'
+            f'<details class="rec-item" {"open" if (len(cards) <= 4 or idx == 1) else ""} style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:12px;margin-bottom:12px;overflow:hidden;font-family:\'Plus Jakarta Sans\',sans-serif;">'
             f'<summary style="list-style:none;cursor:pointer;padding:12px 16px;background:{bg_sum};display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">'
             f'<span style="font-size:13.5px;font-weight:700;">♻️ Card #{idx}: {html.escape(titulo)}</span>'
             f'<span style="font-size:11px;opacity:0.85;border:1px solid {borda};padding:2px 9px;border-radius:8px;font-family:monospace;">'

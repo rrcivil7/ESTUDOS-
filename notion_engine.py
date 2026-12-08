@@ -1,3 +1,4 @@
+import concurrent.futures
 import html
 import json
 import os
@@ -14,7 +15,7 @@ from google.genai import types
 import ai_engine
 import srs_engine
 
-MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-3.5-flash-lite")
+MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-2.5-flash")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
 
@@ -115,10 +116,10 @@ def formatar_id_notion(raw_id: str) -> str:
     return s
 
 
-def _chamar_ia(client, modelo: str, contents, config=None):
+def _chamar_ia(client, modelo: str, contents, config=None, api_key: str = ""):
     if hasattr(ai_engine, "_chamar_gemini"):
-        return ai_engine._chamar_gemini(client, modelo, contents, config=config)
-    for mod in list(dict.fromkeys([modelo, "gemini-3.5-flash-lite", "gemini-4-hydrogen"])):
+        return ai_engine._chamar_gemini(client, modelo, contents, config=config, api_key=api_key)
+    for mod in list(dict.fromkeys([modelo, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"])):
         try:
             return client.models.generate_content(model=mod, contents=contents, config=config)
         except Exception as err:
@@ -195,33 +196,77 @@ def _extrair_icone_pagina(page_obj: dict) -> str:
     return "📄"
 
 
-def listar_paginas_notion(token: str, busca: str = "", limite: int = 40) -> list[dict]:
-    """Lista páginas compartilhadas com a integração no Notion ordenadas por edição mais recente."""
-    body: dict[str, Any] = {
-        "filter": {"value": "page", "property": "object"},
-        "sort": {"direction": "descending", "timestamp": "last_edited_time"},
-        "page_size": min(max(1, limite), 100),
-    }
-    if busca.strip():
-        body["query"] = busca.strip()
-    res = _notion_request("POST", "/search", token, body=body)
-    paginas = []
-    for item in res.get("results", []):
-        if item.get("archived"):
-            continue
-        titulo, title_prop = _extrair_titulo_e_prop_pagina(item)
-        parent = item.get("parent", {}) or {}
-        parent_type = parent.get("type", "")
-        paginas.append({
-            "id": item.get("id", ""),
-            "titulo": titulo,
-            "title_prop": title_prop,
-            "icone": _extrair_icone_pagina(item),
-            "url": item.get("url", ""),
-            "last_edited_time": (item.get("last_edited_time") or "")[:10],
-            "parent_type": parent_type,
-            "parent_id": parent.get(parent_type, "") if parent_type else "",
-        })
+def listar_paginas_notion(token: str, busca: str = "", limite: int = 250) -> list[dict]:
+    """
+    Lista TODAS as páginas compartilhadas com a integração no Notion (com paginação completa),
+    resolvendo o nome da pasta/página-mãe ou database de cada uma para navegação hierárquica.
+    """
+    paginas: list[dict] = []
+    cursor = None
+    while len(paginas) < limite:
+        restante = min(100, limite - len(paginas))
+        body: dict[str, Any] = {
+            "filter": {"value": "page", "property": "object"},
+            "sort": {"direction": "descending", "timestamp": "last_edited_time"},
+            "page_size": restante,
+        }
+        if busca.strip():
+            body["query"] = busca.strip()
+        if cursor:
+            body["start_cursor"] = cursor
+
+        res = _notion_request("POST", "/search", token, body=body, timeout=20)
+        for item in res.get("results", []):
+            if item.get("archived") or item.get("in_trash"):
+                continue
+            titulo, title_prop = _extrair_titulo_e_prop_pagina(item)
+            parent = item.get("parent", {}) or {}
+            parent_type = parent.get("type", "")
+            parent_id = parent.get(parent_type, "") if parent_type in ("page_id", "database_id") else ""
+            paginas.append({
+                "id": item.get("id", ""),
+                "titulo": titulo,
+                "title_prop": title_prop,
+                "icone": _extrair_icone_pagina(item),
+                "url": item.get("url", ""),
+                "last_edited_time": (item.get("last_edited_time") or "")[:10],
+                "parent_type": parent_type,
+                "parent_id": parent_id,
+                "pasta": "",
+            })
+        if not res.get("has_more") or not res.get("next_cursor"):
+            break
+        cursor = res["next_cursor"]
+
+    # Resolve o nome da pasta-mãe (páginas-pai já estão no mapa; databases são consultados em paralelo)
+    id_para_titulo = {p["id"]: p["titulo"] for p in paginas}
+    db_ids = list({p["parent_id"] for p in paginas if p["parent_type"] == "database_id" and p["parent_id"]})
+    db_nomes: dict[str, str] = {}
+    if db_ids:
+        def _fetch_db(did: str) -> tuple[str, str]:
+            try:
+                db = _notion_request("GET", f"/databases/{did}", token, timeout=8)
+                tit = "".join(t.get("plain_text", "") for t in (db.get("title") or [])).strip()
+                return did, tit or "Database"
+            except Exception:
+                return did, "Database"
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(db_ids))) as ex:
+            for did, nome in ex.map(_fetch_db, db_ids[:15]):
+                db_nomes[did] = nome
+
+    for p in paginas:
+        pt = p["parent_type"]
+        pid = p["parent_id"]
+        if pt == "page_id" and pid in id_para_titulo:
+            p["pasta"] = id_para_titulo[pid]
+        elif pt == "database_id" and pid in db_nomes:
+            p["pasta"] = db_nomes[pid]
+        elif pt == "workspace":
+            p["pasta"] = "Raiz do Workspace"
+        else:
+            p["pasta"] = "Outras Páginas"
+
     return paginas
 
 
@@ -264,26 +309,121 @@ _TIPOS_COM_FILHOS_LEITURA = {
 
 
 def ler_blocos_recursivo(token: str, block_id: str, profundidade: int = 0, max_prof: int = 3) -> list[dict]:
-    """Lê todos os blocos filhos com paginação completa e recursão em callouts, colunas, tabelas e toggles."""
+    """Lê todos os blocos filhos com paginação completa e recursão PARALELA (4–6x mais rápida)."""
     bid = formatar_id_notion(block_id)
     blocos: list[dict] = []
     cursor = None
     while True:
         qs = f"?page_size=100{f'&start_cursor={cursor}' if cursor else ''}"
         res = _notion_request("GET", f"/blocks/{bid}/children{qs}", token, timeout=20)
-        lote = res.get("results", [])
-        for blk in lote:
-            btype = blk.get("type", "")
-            if blk.get("has_children") and btype in _TIPOS_COM_FILHOS_LEITURA and profundidade < max_prof:
-                try:
-                    blk["_children"] = ler_blocos_recursivo(token, blk["id"], profundidade + 1, max_prof)
-                except Exception:
-                    blk["_children"] = []
-            blocos.append(blk)
+        blocos.extend(res.get("results", []))
         if not res.get("has_more") or not res.get("next_cursor"):
             break
         cursor = res["next_cursor"]
+
+    if profundidade < max_prof:
+        para_expandir = [
+            blk for blk in blocos
+            if blk.get("has_children") and blk.get("type", "") in _TIPOS_COM_FILHOS_LEITURA
+        ]
+        if len(para_expandir) > 1:
+            def _load_child(b: dict):
+                try:
+                    b["_children"] = ler_blocos_recursivo(token, b["id"], profundidade + 1, max_prof)
+                except Exception:
+                    b["_children"] = []
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(para_expandir))) as ex:
+                list(ex.map(_load_child, para_expandir))
+        elif len(para_expandir) == 1:
+            b = para_expandir[0]
+            try:
+                b["_children"] = ler_blocos_recursivo(token, b["id"], profundidade + 1, max_prof)
+            except Exception:
+                b["_children"] = []
     return blocos
+
+
+def extrair_subpaginas_dos_blocos(blocos: list[dict]) -> list[dict]:
+    """Extrai links diretos de subpáginas (child_page) contidas dentro de uma página aberta."""
+    subpags: list[dict] = []
+    def _walk(lista: list[dict]):
+        for b in lista or []:
+            if b.get("type") == "child_page":
+                subpags.append({
+                    "id": b.get("id", ""),
+                    "titulo": (b.get("child_page") or {}).get("title", "Subpágina"),
+                })
+            if b.get("_children"):
+                _walk(b["_children"])
+    _walk(blocos)
+    return subpags
+
+
+def extrair_secoes_pagina(blocos: list[dict]) -> list[dict]:
+    """
+    Divide uma página longa do Notion em seções/tópicos pelos headings (H1/H2/H3),
+    permitindo pular direto para um tópico ou melhorar APENAS 1 tópico específico com a IA.
+    """
+    secoes: list[dict] = []
+    atual: dict | None = None
+    bloco_buf: list[dict] = []
+
+    def _flush():
+        if atual is not None:
+            atual["markdown"] = blocos_api_para_markdown(bloco_buf)
+            atual["qtd_blocos"] = len(bloco_buf)
+            secoes.append(atual)
+
+    for blk in blocos or []:
+        bt = blk.get("type", "")
+        if bt in ("heading_1", "heading_2", "heading_3"):
+            _flush()
+            rich = (blk.get(bt) or {}).get("rich_text", [])
+            tit = "".join(r.get("plain_text", "") for r in rich).strip() or "Seção"
+            idx_sec = len(secoes) + 1
+            atual = {
+                "idx": idx_sec,
+                "nivel": int(bt[-1]),
+                "titulo": tit,
+                "anchor": f"sec-{idx_sec}",
+            }
+            bloco_buf = [blk]
+        else:
+            if atual is not None:
+                bloco_buf.append(blk)
+    _flush()
+    return secoes
+
+
+def extrair_secoes_markdown(md: str) -> list[dict]:
+    """Extrai seções/tópicos por headings Markdown (#, ##, ###) para resumos colados/subidos manualmente."""
+    secoes: list[dict] = []
+    atual: dict | None = None
+    buf: list[str] = []
+
+    def _flush():
+        if atual is not None:
+            atual["markdown"] = "\n".join(buf).strip()
+            atual["qtd_blocos"] = len(buf)
+            secoes.append(atual)
+
+    for raw in (md or "").splitlines():
+        m = re.match(r"^(#{1,3})\s+(.+)$", raw.strip())
+        if m:
+            _flush()
+            idx_sec = len(secoes) + 1
+            atual = {
+                "idx": idx_sec,
+                "nivel": len(m.group(1)),
+                "titulo": m.group(2).strip(),
+                "anchor": f"sec-{idx_sec}",
+            }
+            buf = [raw]
+        elif atual is not None:
+            buf.append(raw)
+    _flush()
+    return secoes
 
 
 def _rich_text_api_para_md(rich: list[dict]) -> str:
@@ -384,14 +524,18 @@ def ler_pagina_notion_markdown(token: str, page_id: str) -> str:
 
 
 def ler_pagina_notion_completa(token: str, page_id: str) -> dict:
-    """Lê metadados, árvore de blocos e Markdown completo de uma página do Notion."""
+    """Lê metadados, árvore de blocos, subpáginas, seções/tópicos e Markdown completo de uma página do Notion."""
     meta = obter_metadados_pagina(token, page_id)
     blocos = ler_blocos_recursivo(token, page_id)
     md = blocos_api_para_markdown(blocos)
+    subpaginas = extrair_subpaginas_dos_blocos(blocos)
+    secoes = extrair_secoes_pagina(blocos)
     return {
         "meta": meta,
         "blocos": blocos,
         "markdown": md,
+        "subpaginas": subpaginas,
+        "secoes": secoes,
     }
 
 
@@ -653,7 +797,9 @@ def _rich_text_api_para_html(rich: list[dict], modo_escuro: bool) -> str:
     return "".join(partes)
 
 
-def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
+def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool, sec_counter: list[int] | None = None) -> str:
+    if sec_counter is None:
+        sec_counter = [0]
     out: list[str] = []
     i = 0
     while i < len(blocos):
@@ -669,7 +815,7 @@ def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
             while i < len(blocos) and blocos[i].get("type") == "bulleted_list_item":
                 b_i = blocos[i]
                 d_i = b_i.get("bulleted_list_item", {})
-                sub = _render_blocos_api_html_inner(b_i.get("_children", []), modo_escuro)
+                sub = _render_blocos_api_html_inner(b_i.get("_children", []), modo_escuro, sec_counter)
                 items.append(f"<li>{_rich_text_api_para_html(d_i.get('rich_text', []), modo_escuro)}{sub}</li>")
                 i += 1
             out.append(f'<ul class="notion-ul">{"".join(items)}</ul>')
@@ -680,7 +826,7 @@ def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
             while i < len(blocos) and blocos[i].get("type") == "numbered_list_item":
                 b_i = blocos[i]
                 d_i = b_i.get("numbered_list_item", {})
-                sub = _render_blocos_api_html_inner(b_i.get("_children", []), modo_escuro)
+                sub = _render_blocos_api_html_inner(b_i.get("_children", []), modo_escuro, sec_counter)
                 items.append(f"<li>{_rich_text_api_para_html(d_i.get('rich_text', []), modo_escuro)}{sub}</li>")
                 i += 1
             out.append(f'<ol class="notion-ol">{"".join(items)}</ol>')
@@ -688,10 +834,12 @@ def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
 
         if btype in ("heading_1", "heading_2", "heading_3"):
             lvl = btype[-1]
+            sec_counter[0] += 1
+            anchor_id = f"sec-{sec_counter[0]}"
             st_h = f"color:{fg};" + (f"background:{bg};" if bg != "transparent" else "")
-            out.append(f'<div class="notion-h{lvl}" style="{st_h}">{_rich_text_api_para_html(bdata.get("rich_text", []), modo_escuro)}</div>')
+            out.append(f'<div id="{anchor_id}" class="notion-h{lvl}" style="{st_h}">{_rich_text_api_para_html(bdata.get("rich_text", []), modo_escuro)}</div>')
             if filhos:
-                out.append(_render_blocos_api_html_inner(filhos, modo_escuro))
+                out.append(_render_blocos_api_html_inner(filhos, modo_escuro, sec_counter))
         elif btype == "callout":
             icon_obj = bdata.get("icon") or {}
             icone = html.escape(icon_obj.get("emoji", "💡")) if icon_obj.get("type") == "emoji" else "💡"
@@ -699,7 +847,7 @@ def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
                 fg, bg = _cor_css("gray_background", modo_escuro)
             body_html = f"<div>{_rich_text_api_para_html(bdata.get('rich_text', []), modo_escuro)}</div>"
             if filhos:
-                body_html += _render_blocos_api_html_inner(filhos, modo_escuro)
+                body_html += _render_blocos_api_html_inner(filhos, modo_escuro, sec_counter)
             out.append(
                 f'<div class="notion-callout" style="background:{bg};color:{fg};">'
                 f'<div class="notion-callout-icon">{icone}</div>'
@@ -708,7 +856,7 @@ def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
             )
         elif btype == "column_list":
             cols_html = "".join(
-                f'<div class="notion-col">{_render_blocos_api_html_inner(col.get("_children", []), modo_escuro)}</div>'
+                f'<div class="notion-col">{_render_blocos_api_html_inner(col.get("_children", []), modo_escuro, sec_counter)}</div>'
                 for col in filhos
             )
             out.append(f'<div class="notion-cols">{cols_html}</div>')
@@ -734,7 +882,7 @@ def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
             out.append(f'<div class="notion-table-wrap"><table class="notion-table">{"".join(rows_html)}</table></div>')
         elif btype == "toggle":
             tit = _rich_text_api_para_html(bdata.get("rich_text", []), modo_escuro)
-            corpo = _render_blocos_api_html_inner(filhos, modo_escuro)
+            corpo = _render_blocos_api_html_inner(filhos, modo_escuro, sec_counter)
             out.append(f'<details class="notion-toggle"><summary>{tit}</summary><div style="margin-top:0.4rem;">{corpo}</div></details>')
         elif btype == "to_do":
             ck = "☑️" if bdata.get("checked") else "⬜"
@@ -748,7 +896,7 @@ def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
             if img_url:
                 out.append(f'<div style="margin:0.8rem 0;text-align:center;"><img src="{html.escape(img_url)}" style="max-width:100%;border-radius:10px;"/></div>')
         elif btype == "table_of_contents":
-            out.append('<div class="notion-toc"><div class="notion-toc-title">📑 Sumário automático no Notion</div></div>')
+            pass  # Sumário clicável interativo já é renderizado no topo
         elif btype == "child_page":
             out.append(f'<div style="margin:0.4rem 0;font-weight:600;">📄 {html.escape(bdata.get("title", "Subpágina"))}</div>')
         else:
@@ -756,21 +904,29 @@ def _render_blocos_api_html_inner(blocos: list[dict], modo_escuro: bool) -> str:
             if txt_html:
                 out.append(f'<p style="margin:0.4rem 0;">{txt_html}</p>')
             if filhos:
-                out.append(_render_blocos_api_html_inner(filhos, modo_escuro))
+                out.append(_render_blocos_api_html_inner(filhos, modo_escuro, sec_counter))
         i += 1
     return "".join(out)
 
 
 def blocos_api_para_html(blocos: list[dict], titulo: str = "", icone: str = "📄", modo_escuro: bool = False) -> str:
-    """Renderiza uma página real lida da API do Notion com fidelidade visual no site."""
+    """Renderiza uma página real lida da API do Notion com sumário clicável por âncora e fidelidade visual."""
     header = (
         f'<div class="notion-header"><span class="notion-page-icon">{html.escape(icone or "📄")}</span>'
         f'<h1 class="notion-page-title">{html.escape(titulo or "Página do Notion")}</h1></div>'
         if titulo
         else ""
     )
-    corpo = _render_blocos_api_html_inner(blocos, modo_escuro)
-    return f'{_notion_css_base(modo_escuro)}<div class="notion-page">{header}{corpo}</div>'
+    secoes = extrair_secoes_pagina(blocos)
+    toc_html = ""
+    if len(secoes) >= 2:
+        links = "".join(
+            f'<a href="#{s["anchor"]}" class="notion-toc-item notion-toc-{s["nivel"]}">{html.escape(s["titulo"])}</a>'
+            for s in secoes[:30]
+        )
+        toc_html = f'<div class="notion-toc"><div class="notion-toc-title">📑 Tópicos desta Página ({len(secoes)})</div>{links}</div>'
+    corpo = _render_blocos_api_html_inner(blocos, modo_escuro, [0])
+    return f'{_notion_css_base(modo_escuro)}<div class="notion-page">{header}{toc_html}{corpo}</div>'
 
 
 # ========================
@@ -1439,7 +1595,7 @@ Garanta:
         response_mime_type="application/json",
         temperature=0.25,
     )
-    resp = _chamar_ia(client, modelo, contents, config=config)
+    resp = _chamar_ia(client, modelo, contents, config=config, api_key=api_key)
     return _parsear_json_notion(resp.text if resp else "", titulo_fallback=titulo, icone_fallback=icone)
 
 
@@ -1482,7 +1638,7 @@ RESUMO ORIGINAL DO ALUNO:
         response_mime_type="application/json",
         temperature=0.25,
     )
-    resp = _chamar_ia(client, modelo, prompt, config=config)
+    resp = _chamar_ia(client, modelo, prompt, config=config, api_key=api_key)
     titulo_sug = titulo_atual if "(formatada)" in titulo_atual.lower() else f"{titulo_atual} (formatada)"
     return _parsear_json_notion(resp.text if resp else "", titulo_fallback=titulo_sug, icone_fallback=icone_atual)
 
@@ -1509,7 +1665,7 @@ DOCUMENTO NOTION JSON ATUAL:
         response_mime_type="application/json",
         temperature=0.2,
     )
-    resp = _chamar_ia(client, modelo, prompt, config=config)
+    resp = _chamar_ia(client, modelo, prompt, config=config, api_key=api_key)
     return _parsear_json_notion(
         resp.text if resp else "",
         titulo_fallback=doc_atual.get("titulo", "Resumo"),
