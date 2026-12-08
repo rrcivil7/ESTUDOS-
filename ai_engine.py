@@ -9,14 +9,14 @@ from google.genai import types
 
 from srs_engine import texto_plano_card
 
-MODELO_IA_PADRAO = "gemini-3.8-flash"
+MODELO_IA_PADRAO = "gemini-2.5-flash-lite"
 MODELOS_DISPONIVEIS = [
-    "gemini-3.8-flash",
+    "gemini-2.5-flash-lite",
     "gemini-3.5-flash-lite",
     "gemini-4-hydrogen",
 ]
 MODELOS_FALLBACK_CADEIA = [
-    "gemini-3.8-flash",
+    "gemini-2.5-flash-lite",
     "gemini-3.5-flash-lite",
     "gemini-4-hydrogen",
 ]
@@ -106,7 +106,7 @@ def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -
             nome_raw = getattr(m, "name", "") or ""
             nome = nome_raw.replace("models/", "").strip()
             low = nome.lower()
-            if not low.startswith("gemini-"):
+            if not low.startswith("gemini-") or any(b in low for b in ("image","tts","audio","live","embedding","computer")):
                 continue
             if any(x in low for x in ignorar):
                 continue
@@ -123,7 +123,7 @@ def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -
     # Prioriza modelos Flash mais novos (3.8-flash, 3.5-flash-lite, etc.) e depois modelos Pro/Hydrogen
     def _prioridade(m_name: str) -> tuple[int, str]:
         l = m_name.lower()
-        if l == "gemini-3.8-flash":
+        if l == "gemini-2.5-flash-lite":
             return (0, l)
         if l == "gemini-3.5-flash-lite":
             return (1, l)
@@ -217,7 +217,7 @@ def _chamar_gemini(client, modelo: str, contents, config=None, api_key: str = ""
     """
     Motor rápido e resiliente anti-503/429/404:
     - Pula imediatamente modelos marcados como 404 (descontinuados) sem desperdiçar tempo.
-    - Descobre modelos vivos reais na conta (ex.: gemini-3.8-flash, gemini-3.5-flash-lite, etc.).
+    - Descobre modelos vivos reais na conta (ex.: gemini-2.5-flash-lite, gemini-3.5-flash-lite, etc.).
     - Em 503 (sobrecarga), alterna imediatamente para o próximo modelo rápido sem travar.
     - Em 429 (cota), gira automaticamente para a próxima chave do pool.
     """
