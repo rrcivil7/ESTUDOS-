@@ -35,6 +35,10 @@ ALLOWED_ANKI_ACTIONS = {
     "addNotes",
     "updateNoteFields",
     "addTags",
+    "removeTags",
+    "changeDeck",
+    "suspend",
+    "unsuspend",
     "sync",
 }
 
@@ -199,6 +203,7 @@ def puxar_agenda_hoje_anki(
     card_ids = card_ids[:limite]
 
     cards_extraidos: list[dict] = []
+    note_ids: list[int] = []
     for i in range(0, len(card_ids), 80):
         lote_ids = card_ids[i : i + 80]
         infos = anki_connect_invoke("cardsInfo", {"cards": lote_ids}, url=url, timeout=20) or []
@@ -209,19 +214,42 @@ def puxar_agenda_hoje_anki(
             verso = fields[keys[1]].get("value", "").strip() if len(keys) >= 2 else (ci.get("answer") or "").strip()
             if not texto_plano_card(frente):
                 continue
+            nid = ci.get("note")
+            if nid is not None:
+                note_ids.append(int(nid))
             cards_extraidos.append({
                 "card_id": ci.get("cardId"),
-                "note_id": ci.get("note"),
+                "note_id": nid,
                 "deck": ci.get("deckName", "Anki"),
+                "model": ci.get("modelName", ""),
                 "frente": frente,
                 "verso": verso,
                 "tags": [],
                 "interval": ci.get("interval", 0),
                 "reps": ci.get("reps", 0),
                 "lapses": ci.get("lapses", 0),
+                "factor": ci.get("factor", 0),
+                "type": ci.get("type", 0),
+                "queue": ci.get("queue", 0),
                 "next_reviews": ci.get("nextReviews") or [],
                 "origem": f"Agenda Anki ({ci.get('deckName', 'Hoje')})",
             })
+
+    # Enriquecimento com tags reais das notas via notesInfo
+    tags_por_nota: dict[int, list[str]] = {}
+    uniq_nids = list(dict.fromkeys(note_ids))
+    for i in range(0, len(uniq_nids), 80):
+        try:
+            ninfos = anki_connect_invoke("notesInfo", {"notes": uniq_nids[i : i + 80]}, url=url, timeout=15) or []
+            for ni in ninfos:
+                if ni.get("noteId") is not None:
+                    tags_por_nota[int(ni["noteId"])] = ni.get("tags") or []
+        except Exception:
+            pass
+    for c in cards_extraidos:
+        if c.get("note_id") is not None:
+            c["tags"] = tags_por_nota.get(int(c["note_id"]), [])
+
     return cards_extraidos
 
 
@@ -254,44 +282,67 @@ def aplicar_edicoes_anki(
     url: str = ANKI_URL_PADRAO,
 ) -> dict:
     """
-    Aplica edições/otimizações V5 pendentes (feitas no celular ou no site) diretamente nas notas
-    existentes do Anki via `updateNoteFields` + `addTags` (100% não-destrutivo).
+    Aplica edições/otimizações V5, alterações de tags, mudança de baralho (`changeDeck`)
+    e suspensão (`suspend`) diretamente no Anki via AnkiConnect (100% não-destrutivo).
     """
     if not edicoes:
         return {"atualizados": 0, "falhas": 0}
     ok = 0
     fail = 0
     for ed in edicoes:
+        acao = ed.get("tipo", "fields")
         nid = ed.get("note_id")
-        if not nid:
-            fail += 1
-            continue
+        cid = ed.get("card_id")
         try:
-            infos = anki_connect_invoke("notesInfo", {"notes": [int(nid)]}, url=url, timeout=8) or []
-            fields = (infos[0].get("fields") or {}) if infos else {}
-            keys = list(fields.keys())
-            if len(keys) >= 2:
-                anki_connect_invoke(
-                    "updateNoteFields",
-                    {
-                        "note": {
-                            "id": int(nid),
-                            "fields": {
-                                keys[0]: limpar_html_card(ed.get("frente", "")),
-                                keys[1]: limpar_html_card(ed.get("verso", "")),
-                            },
-                        }
-                    },
-                    url=url,
-                    timeout=8,
-                )
+            if acao == "deck" and cid is not None and ed.get("deck"):
                 try:
-                    anki_connect_invoke("addTags", {"notes": [int(nid)], "tags": "Reciclado_V5"}, url=url, timeout=5)
+                    anki_connect_invoke("createDeck", {"deck": ed["deck"]}, url=url, timeout=5)
                 except Exception:
                     pass
+                anki_connect_invoke("changeDeck", {"cards": [int(cid)], "deck": ed["deck"]}, url=url, timeout=8)
+                ok += 1
+            elif acao == "tags" and nid is not None:
+                add_t = " ".join(normalizar_tags(ed.get("add_tags", [])))
+                rem_t = " ".join(normalizar_tags(ed.get("remove_tags", [])))
+                if add_t:
+                    anki_connect_invoke("addTags", {"notes": [int(nid)], "tags": add_t}, url=url, timeout=6)
+                if rem_t:
+                    anki_connect_invoke("removeTags", {"notes": [int(nid)], "tags": rem_t}, url=url, timeout=6)
+                ok += 1
+            elif acao == "suspend" and cid is not None:
+                act = "suspend" if ed.get("suspender", True) else "unsuspend"
+                anki_connect_invoke(act, {"cards": [int(cid)]}, url=url, timeout=6)
                 ok += 1
             else:
-                fail += 1
+                if not nid:
+                    fail += 1
+                    continue
+                infos = anki_connect_invoke("notesInfo", {"notes": [int(nid)]}, url=url, timeout=8) or []
+                fields = (infos[0].get("fields") or {}) if infos else {}
+                keys = list(fields.keys())
+                if len(keys) >= 2:
+                    anki_connect_invoke(
+                        "updateNoteFields",
+                        {
+                            "note": {
+                                "id": int(nid),
+                                "fields": {
+                                    keys[0]: limpar_html_card(ed.get("frente", "")),
+                                    keys[1]: limpar_html_card(ed.get("verso", "")),
+                                },
+                            }
+                        },
+                        url=url,
+                        timeout=8,
+                    )
+                    if ed.get("marcar_v5", True):
+                        try:
+                            anki_connect_invoke("addTags", {"notes": [int(nid)], "tags": "Reciclado_V5"}, url=url, timeout=5)
+                        except Exception:
+                            pass
+                    ok += 1
+                else:
+                    fail += 1
         except Exception:
             fail += 1
     return {"atualizados": ok, "falhas": fail}

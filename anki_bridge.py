@@ -940,7 +940,7 @@ def render_anki_pull_today_widget(
     </div>
     <script>
       const ANKI_URL = {anki_url_js};
-      const SAFE_TD = new Set(['version', 'deckNames', 'findCards', 'cardsInfo']);
+      const SAFE_TD = new Set(['version', 'deckNames', 'findCards', 'cardsInfo', 'notesInfo']);
       const stEl = document.getElementById('td-status');
       const dkEl = document.getElementById('td-deck');
       const incNew = document.getElementById('td-inc-new');
@@ -988,6 +988,16 @@ def render_anki_pull_today_widget(
             return;
           }}
           const infos = await callAnki('cardsInfo', {{ cards: ids }});
+          const noteIds = Array.from(new Set(infos.map(ci => ci.note).filter(n => n !== undefined && n !== null)));
+          const tagsByNote = {{}};
+          for (let i = 0; i < noteIds.length; i += 80) {{
+            try {{
+              const ninfos = await callAnki('notesInfo', {{ notes: noteIds.slice(i, i + 80) }});
+              (ninfos || []).forEach(ni => {{
+                if (ni && ni.noteId !== undefined) tagsByNote[ni.noteId] = ni.tags || [];
+              }});
+            }} catch (_) {{}}
+          }}
           const out = [];
           infos.forEach(ci => {{
             const flds = ci.fields || {{}};
@@ -999,12 +1009,16 @@ def render_anki_pull_today_widget(
                 card_id: ci.cardId,
                 note_id: ci.note,
                 deck: ci.deckName || 'Anki',
+                model: ci.modelName || '',
                 frente,
                 verso,
-                tags: [],
+                tags: tagsByNote[ci.note] || [],
                 interval: ci.interval || 0,
                 reps: ci.reps || 0,
                 lapses: ci.lapses || 0,
+                factor: ci.factor || 0,
+                type: ci.type || 0,
+                queue: ci.queue || 0,
                 next_reviews: ci.nextReviews || [],
                 origem: 'Agenda Anki (' + (ci.deckName || 'Hoje') + ')'
               }});
@@ -1052,15 +1066,28 @@ def render_anki_sync_answers_widget(
         for r in (respostas or [])
         if r.get("card_id") is not None
     ]
-    payload_ed = [
-        {
-            "note_id": int(e["note_id"]),
-            "frente": limpar_html_card(e.get("frente", "")),
-            "verso": limpar_html_card(e.get("verso", "")),
-        }
-        for e in (edicoes or [])
-        if e.get("note_id") is not None and e.get("frente")
-    ]
+    payload_ed = []
+    for e in (edicoes or []):
+        tipo = e.get("tipo", "fields")
+        if tipo == "deck" and e.get("card_id") is not None and e.get("deck"):
+            payload_ed.append({"tipo": "deck", "card_id": int(e["card_id"]), "deck": str(e["deck"])})
+        elif tipo == "tags" and e.get("note_id") is not None:
+            payload_ed.append({
+                "tipo": "tags",
+                "note_id": int(e["note_id"]),
+                "add_tags": " ".join(e.get("add_tags") or []),
+                "remove_tags": " ".join(e.get("remove_tags") or []),
+            })
+        elif tipo == "suspend" and e.get("card_id") is not None:
+            payload_ed.append({"tipo": "suspend", "card_id": int(e["card_id"]), "suspender": bool(e.get("suspender", True))})
+        elif e.get("note_id") is not None and e.get("frente"):
+            payload_ed.append({
+                "tipo": "fields",
+                "note_id": int(e["note_id"]),
+                "frente": limpar_html_card(e.get("frente", "")),
+                "verso": limpar_html_card(e.get("verso", "")),
+                "marcar_v5": bool(e.get("marcar_v5", True)),
+            })
     payload_new = [
         {
             "frente": limpar_html_card(c.get("frente", "")),
@@ -1110,7 +1137,7 @@ def render_anki_sync_answers_widget(
       const EDITS = {ed_json};
       const NEW_CARDS = {new_json};
       const ANKI_API = {anki_url_js};
-      const SAFE_ANS = new Set(['version', 'answerCards', 'notesInfo', 'updateNoteFields', 'addTags', 'createDeck', 'modelNames', 'addNotes', 'sync']);
+      const SAFE_ANS = new Set(['version', 'answerCards', 'notesInfo', 'updateNoteFields', 'addTags', 'removeTags', 'changeDeck', 'suspend', 'unsuspend', 'createDeck', 'modelNames', 'addNotes', 'sync']);
       const btn = document.getElementById('ans-send-{widget_id}');
       const resEl = document.getElementById('ans-res-{widget_id}');
 
@@ -1139,19 +1166,34 @@ def render_anki_sync_answers_widget(
           }}
 
           if (EDITS.length) {{
-            resEl.textContent = 'Aplicando ' + EDITS.length + ' otimização(ões) V5 in-place...';
+            resEl.textContent = 'Aplicando ' + EDITS.length + ' alteração(ões) de cards/tags/baralho...';
             for (const ed of EDITS) {{
               try {{
-                const infos = await callA('notesInfo', {{ notes: [ed.note_id] }});
-                const flds = (infos && infos[0] && infos[0].fields) ? infos[0].fields : {{}};
-                const ks = Object.keys(flds);
-                if (ks.length >= 2) {{
-                  const fields = {{}};
-                  fields[ks[0]] = ed.frente;
-                  fields[ks[1]] = ed.verso;
-                  await callA('updateNoteFields', {{ note: {{ id: ed.note_id, fields }} }});
-                  try {{ await callA('addTags', {{ notes: [ed.note_id], tags: 'Reciclado_V5' }}); }} catch (_) {{}}
+                if (ed.tipo === 'deck' && ed.card_id && ed.deck) {{
+                  try {{ await callA('createDeck', {{ deck: ed.deck }}); }} catch (_) {{}}
+                  await callA('changeDeck', {{ cards: [ed.card_id], deck: ed.deck }});
                   okEd++;
+                }} else if (ed.tipo === 'tags' && ed.note_id) {{
+                  if (ed.add_tags) await callA('addTags', {{ notes: [ed.note_id], tags: ed.add_tags }});
+                  if (ed.remove_tags) await callA('removeTags', {{ notes: [ed.note_id], tags: ed.remove_tags }});
+                  okEd++;
+                }} else if (ed.tipo === 'suspend' && ed.card_id) {{
+                  await callA(ed.suspender ? 'suspend' : 'unsuspend', {{ cards: [ed.card_id] }});
+                  okEd++;
+                }} else if (ed.note_id && ed.frente) {{
+                  const infos = await callA('notesInfo', {{ notes: [ed.note_id] }});
+                  const flds = (infos && infos[0] && infos[0].fields) ? infos[0].fields : {{}};
+                  const ks = Object.keys(flds);
+                  if (ks.length >= 2) {{
+                    const fields = {{}};
+                    fields[ks[0]] = ed.frente;
+                    fields[ks[1]] = ed.verso;
+                    await callA('updateNoteFields', {{ note: {{ id: ed.note_id, fields }} }});
+                    if (ed.marcar_v5 !== false) {{
+                      try {{ await callA('addTags', {{ notes: [ed.note_id], tags: 'Reciclado_V5' }}); }} catch (_) {{}}
+                    }}
+                    okEd++;
+                  }}
                 }}
               }} catch (_) {{}}
             }}
