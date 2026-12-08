@@ -66,7 +66,7 @@ def renderizar_preview_anki(cards: list[dict], modo_escuro: bool = False, altura
             f'<summary style="list-style:none;cursor:pointer;padding:13px 16px;background:{bg_sum};display:flex;align-items:center;justify-content:space-between;gap:12px;user-select:none;">'
             f'<div style="display:flex;align-items:center;gap:10px;min-width:0;">'
             f'<span style="background:rgba(2,132,199,0.18);color:{accent};font-weight:bold;font-size:11px;padding:3px 8px;border-radius:8px;white-space:nowrap;">#{idx}</span>'
-            f'<span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{html.escape(pergunta_limpa)}</span>'
+            f'<span style="font-size:14px;font-weight:600;line-height:1.35;white-space:normal;overflow-wrap:break-word;">{html.escape(pergunta_limpa)}</span>'
             f'</div>'
             f'<span class="tag-acao" style="font-size:11px;opacity:0.8;white-space:nowrap;border:1px solid {borda};padding:3px 9px;border-radius:8px;">👁️ Abrir card</span>'
             f'</summary>'

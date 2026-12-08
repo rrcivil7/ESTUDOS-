@@ -537,7 +537,30 @@ def inject_custom_css(tema_cfg: dict | None = None):
             border-radius: 6px;
         }}
 
-        /* Buttons */
+        /* Buttons — nunca cortar texto com "..." */
+        .stButton > button,
+        .stDownloadButton > button,
+        .stLinkButton > a {{
+            height: auto !important;
+            min-height: 2.5rem !important;
+            padding: 0.48rem 0.85rem !important;
+            white-space: normal !important;
+            word-break: normal !important;
+            overflow-wrap: break-word !important;
+            line-height: 1.28 !important;
+        }}
+        .stButton > button p,
+        .stButton > button span,
+        .stButton > button div[data-testid="stMarkdownContainer"],
+        .stDownloadButton > button p,
+        .stLinkButton > a p {{
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            word-break: normal !important;
+            overflow-wrap: break-word !important;
+            line-height: 1.28 !important;
+        }}
         button[kind="primary"] {{
             background: linear-gradient(135deg, var(--accent-btn-1) 0%, var(--accent-btn-2) 100%) !important;
             color: #FFFFFF !important;
@@ -693,7 +716,7 @@ def inject_custom_css(tema_cfg: dict | None = None):
             display: inline-block;
         }}
 
-        /* Otimização Mobile (Android / telas <= 768px) para estudar flashcards com 1 mão */
+        /* Otimização Mobile (Android / telas <= 768px): empilha layouts principais em 100% e evita cortes */
         @media (max-width: 768px) {{
             .studio-hero {{
                 padding: 0.85rem 1rem !important;
@@ -702,29 +725,40 @@ def inject_custom_css(tema_cfg: dict | None = None):
             .studio-hero-title {{
                 font-size: 1.18rem !important;
             }}
+            .engine-pill {{
+                white-space: normal !important;
+                line-height: 1.3 !important;
+            }}
             .block-container {{
                 padding-top: 0.55rem !important;
-                padding-left: 0.6rem !important;
-                padding-right: 0.6rem !important;
+                padding-left: 0.65rem !important;
+                padding-right: 0.65rem !important;
                 padding-bottom: 2.5rem !important;
             }}
             h1 {{
                 font-size: 1.32rem !important;
-                line-height: 1.2 !important;
+                line-height: 1.22 !important;
                 margin-bottom: 0.3rem !important;
             }}
             h2 {{
                 font-size: 1.12rem !important;
             }}
-            h3 {{
-                font-size: 1.0rem !important;
+            h3, h4 {{
+                font-size: 1.02rem !important;
+                word-break: normal !important;
+                overflow-wrap: break-word !important;
             }}
-            /* Colunas horizontais viram grade confortável (2 por linha quando há 3-4 botões) sem cortar texto */
+            /* Por padrão no celular, blocos horizontais empilham em 100% (nunca esmagam painéis ou títulos) */
             div[data-testid="stHorizontalBlock"] {{
                 flex-wrap: wrap !important;
                 gap: 0.45rem !important;
             }}
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+                min-width: 100% !important;
+                flex: 1 1 100% !important;
+            }}
+            /* Grade 2×2 confortável APENAS para linhas puras de botões (sem containers aninhados, títulos ou inputs) */
+            div[data-testid="stHorizontalBlock"]:not(:has(div[data-testid="stVerticalBlockBorderWrapper"])):not(:has(div[data-testid="stHorizontalBlock"])):not(:has(h1, h2, h3, h4, input, textarea, [data-baseweb="select"], [data-testid="stRadio"])) > div[data-testid="stColumn"] {{
                 min-width: 46% !important;
                 flex: 1 1 46% !important;
             }}
@@ -748,17 +782,20 @@ def inject_custom_css(tema_cfg: dict | None = None):
                 overflow-x: auto !important;
                 -webkit-overflow-scrolling: touch;
             }}
-            .stButton > button {{
+            .stButton > button,
+            .stDownloadButton > button,
+            .stLinkButton > a {{
                 min-height: 44px !important;
+                height: auto !important;
                 font-size: 0.88rem !important;
-                padding: 0.4rem 0.6rem !important;
+                padding: 0.48rem 0.65rem !important;
                 white-space: normal !important;
-                line-height: 1.2 !important;
+                line-height: 1.25 !important;
             }}
             button[data-baseweb="tab"] {{
-                font-size: 0.8rem !important;
-                padding-left: 7px !important;
-                padding-right: 7px !important;
+                font-size: 0.82rem !important;
+                padding-left: 8px !important;
+                padding-right: 8px !important;
             }}
         }}
 

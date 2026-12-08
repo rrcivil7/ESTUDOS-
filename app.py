@@ -3257,7 +3257,7 @@ elif pagina == "📓 Notion Studio":
                                 badge_n = f" ({n_aulas})" if n_aulas else ""
                                 ativa_ar = area_obj["id"] == st.session_state.notion_area_sel_id
                                 if c_ar.button(
-                                    f"{area_obj['icone']} {area_obj['titulo'][:24]}{badge_n}",
+                                    f"{area_obj['icone']} {area_obj['titulo']}{badge_n}",
                                     key=f"sel_area_{area_obj['id']}",
                                     type="primary" if ativa_ar else "secondary",
                                     use_container_width=True,
@@ -3296,7 +3296,7 @@ elif pagina == "📓 Notion Studio":
                         for p in res_glob[:20]:
                             ativa_p = p["id"] == st.session_state.notion_origem_page_id
                             if st.button(
-                                f"{p['icone']} {p['titulo'][:52]}  •  📁 {p.get('pasta', '')[:20]}",
+                                f"{p['icone']} {p['titulo']}  •  📁 {p.get('pasta', '')}",
                                 key=f"glob_aula_{p['id']}",
                                 type="primary" if ativa_p else "secondary",
                                 use_container_width=True,
@@ -3330,7 +3330,7 @@ elif pagina == "📓 Notion Studio":
                                 for aula in aulas_area:
                                     ativa_au = aula["id"] == id_aberta
                                     if st.button(
-                                        f"{aula.get('icone', '📄')} {aula['titulo'][:62]}",
+                                        f"{aula.get('icone', '📄')} {aula['titulo']}",
                                         key=f"open_aula_{aula['id']}",
                                         type="primary" if ativa_au else "secondary",
                                         use_container_width=True,
@@ -3399,7 +3399,7 @@ elif pagina == "📓 Notion Studio":
                     for s_i in range(0, min(len(subpags_p), 18), 3):
                         scols = st.columns(3)
                         for c_sub, sp in zip(scols, subpags_p[s_i : s_i + 3]):
-                            if c_sub.button(f"📄 {sp['titulo'][:32]}", key=f"subpg_{sp['id']}", use_container_width=True):
+                            if c_sub.button(f"📄 {sp['titulo']}", key=f"subpg_{sp['id']}", use_container_width=True):
                                 try:
                                     _abrir_pagina_notion(sp["id"], sp["titulo"], meta_p.get("titulo", ""))
                                     st.rerun()
