@@ -6,7 +6,7 @@
     "anki_url": "http://127.0.0.1:8765/api/v1",
     "anki_deck": "Default",
     "tema": {
-      "modo_site": "Escuro",
+      "modo_site": "Claro",
       "paleta": "Cardio Crimson",
       "cor_personalizada": "#0284C7",
       "sidebar_escura": false,
