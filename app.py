@@ -272,6 +272,7 @@ for _k, _v in {
     "notion_cards_v5": [],
     "notion_page_cards_v5": [],
     "notion_ultima_telemetria": "",
+    "notion_modular_rascunhos": {},
     "cards_ultima_telemetria": "",
     "notion_token_sessao": "",
     "notion_parent_sessao": "",
@@ -3426,71 +3427,450 @@ elif pagina == "📓 Notion Studio":
                         st.markdown(md_pag)
 
             with rt_ia:
-                with st.container(border=True):
-                    st.markdown("#### ✨ Alterar / Reformatar no Padrão Ouro (Streaming Ao Vivo • Cópia Segura)")
+                chave_pag_mod = meta_p.get("id") or f"manual::{meta_p.get('titulo', 'resumo')}"
+                rascunho_pag = st.session_state.notion_modular_rascunhos.setdefault(
+                    chave_pag_mod,
+                    {"prontos": {}, "topicos_extras": [], "ultimo_editado": ""},
+                )
+                prontos_map: dict = rascunho_pag["prontos"]
+                extras_list: list[dict] = rascunho_pag["topicos_extras"]
 
-                    conteudo_alvo = md_pag
-                    titulo_alvo = meta_p.get("titulo", "Resumo")
-                    if len(secoes_p) >= 2:
-                        escopo = st.radio(
-                            "Escopo da edição com IA:",
-                            ["📄 Página inteira (até 42k chars)", "🎯 Apenas 1 tópico/seção específica (instantâneo e cirúrgico)"],
-                            horizontal=True,
-                            key="not_escopo_ia",
+                # Lista unificada de tópicos desta página (originais + eventuais tópicos novos adicionados pelo aluno)
+                todos_topicos_mod: list[dict] = []
+                if len(secoes_p) >= 2:
+                    for s_item in secoes_p:
+                        todos_topicos_mod.append({
+                            "id": f"sec_{s_item['idx']}",
+                            "idx": s_item["idx"],
+                            "nivel": s_item["nivel"],
+                            "titulo": s_item["titulo"],
+                            "markdown": s_item.get("markdown", ""),
+                            "custom": False,
+                        })
+                else:
+                    todos_topicos_mod.append({
+                        "id": "sec_1",
+                        "idx": 1,
+                        "nivel": 1,
+                        "titulo": meta_p.get("titulo", "Resumo"),
+                        "markdown": md_pag,
+                        "custom": False,
+                    })
+                for ex_t in extras_list:
+                    todos_topicos_mod.append({
+                        "id": ex_t["id"],
+                        "idx": len(todos_topicos_mod) + 1,
+                        "nivel": 1,
+                        "titulo": ex_t["titulo"],
+                        "markdown": ex_t.get("markdown", ""),
+                        "custom": True,
+                    })
+
+                mapa_nomes_topicos = [t["titulo"] for t in todos_topicos_mod]
+                qtd_total_mod = len(todos_topicos_mod)
+                qtd_prontos_mod = sum(1 for t in todos_topicos_mod if t["id"] in prontos_map)
+
+                with st.container(border=True):
+                    st.markdown("#### 🧩 Estúdio Modular por Tópicos → Unificação Coesa (Cópia Segura)")
+                    st.caption(
+                        "Construa cada tópico separadamente com **100% de profundidade e criatividade** (ou rode todos por partes automaticamente) e depois **junte tudo em uma página contínua, natural e integrada** com Tabela Macro Comparativa + Checklist."
+                    )
+
+                    if qtd_prontos_mod > 0:
+                        st.progress(
+                            min(1.0, qtd_prontos_mod / max(1, qtd_total_mod)),
+                            text=f"📦 Montagem desta aula: {qtd_prontos_mod} de {qtd_total_mod} tópico(s) prontos para unificar",
                         )
-                        if escopo.startswith("🎯"):
-                            sec_sel = st.selectbox(
-                                "Escolha qual tópico desta página deseja melhorar:",
-                                secoes_p,
-                                format_func=lambda s: f"{'  ' * (s['nivel'] - 1)}📌 {s['titulo']} ({len(s.get('markdown', '')):,} chars)",
-                            )
-                            conteudo_alvo = sec_sel.get("markdown", "")
-                            titulo_alvo = f"{meta_p.get('titulo', '')} — {sec_sel['titulo']} (formatada)"
+
+                    modo_trabalho_ia = st.radio(
+                        "Como deseja construir o resumo?",
+                        [
+                            "🧩 Por Partes (1 tópico por vez → juntar depois — Máxima Qualidade)",
+                            "🚀 Aula Inteira Automática por Partes (gera 1 a 1 com alta qualidade + unifica)",
+                            "📄 Página Inteira Direta (1 chamada rápida — ideal só para páginas curtas)",
+                        ],
+                        key=f"not_modo_trab_{chave_pag_mod[:16]}",
+                    )
 
                     modos_melhoria = [
                         "🎨 Reformatar no Padrão Ouro (Callouts coloridos + Colunas + Tabelas + ⚠️ Fact-Check)",
-                        "⚡ Condensar em Ficha Express de Véspera (mantendo doses e valores de corte)",
                         "➕ Adicionar e Enriquecer Novos Tópicos neste Resumo",
                         "🩺 Revisão Médica & Fact-Check (corrigir imprecisões e sinalizar com ⚠️)",
+                        "⚡ Condensar em Ficha Express de Véspera (mantendo doses e valores de corte)",
                         "🔄 Enriquecer Cruzando com Meu Baralho Anki",
                         "✏️ Instrução Personalizada Livre",
                     ]
                     m_col1, m_col2 = st.columns([2.2, 1])
-                    modo_mel = m_col1.selectbox("O que fazer?", modos_melhoria)
-                    cruzar_anki_mel = m_col2.checkbox("Cruzar com meu Baralho Anki", value=False, key="not_mel_anki")
+                    modo_mel = m_col1.selectbox("O que fazer?", modos_melhoria, key=f"not_modo_mel_{chave_pag_mod[:16]}")
+                    cruzar_anki_mel = m_col2.checkbox("Cruzar com meu Baralho Anki", value=False, key=f"not_mel_anki_{chave_pag_mod[:16]}")
 
                     inst_extra_mel = st.text_area(
-                        "Instruções extras ou novos tópicos para adicionar (opcional):",
-                        height=85,
-                        placeholder="Ex: Adicione tabela comparativa de doses, callout de pegadinhas e destaque contraindicações...",
+                        "Instruções extras de didática ou estilo (valem para os tópicos gerados):",
+                        height=80,
+                        placeholder="Ex: Deixar bem didático, visualmente agradável, com tabelas de diagnóstico diferencial, doses de 1ª linha e pegadinhas 🎯...",
+                        key=f"not_inst_ext_{chave_pag_mod[:16]}",
                     )
-                    if st.button("⚡ Gerar Versão Melhorada Ao Vivo", type="primary", use_container_width=True):
-                        if not api_key:
-                            st.error("Configure ao menos uma Chave Gemini API na barra lateral ou em Aparência & Sistema.")
-                        elif not conteudo_alvo.strip():
-                            st.warning("A página/seção selecionada não possui texto para melhorar.")
-                        else:
-                            try:
-                                rel_cards = buscar_relacionados(f"{titulo_alvo} {conteudo_alvo[:500]}", limite=25) if cruzar_anki_mel else []
-                                instrucao_final = f"{modo_mel}\n{inst_extra_mel}".strip()
-                                doc_novo = _executar_stream_notion(
-                                    notion_engine.melhorar_resumo_notion_stream_ia(
-                                        api_key=api_key,
-                                        titulo_atual=titulo_alvo,
-                                        conteudo_atual=conteudo_alvo,
-                                        instrucao=instrucao_final,
-                                        banca=cfg.get("prova_alvo", "USP / ENARE"),
-                                        icone_atual=meta_p.get("icone", "🩺"),
-                                        cards_relacionados=rel_cards,
-                                        modelo=modelo_ia,
+                    instrucao_final_mod = f"{modo_mel}\n{inst_extra_mel}".strip()
+
+                    # --- FLUXO 1: POR PARTES (1 TÓPICO POR VEZ, SALVANDO NA MONTAGEM) ---
+                    if modo_trabalho_ia.startswith("🧩"):
+                        opcoes_sel = list(todos_topicos_mod) + [
+                            {"id": "__novo__", "idx": qtd_total_mod + 1, "nivel": 1, "titulo": "➕ Adicionar novo tópico a esta aula...", "markdown": "", "custom": True}
+                        ]
+
+                        # Sugere automaticamente o próximo tópico ainda pendente!
+                        idx_padrao_sel = 0
+                        for _i_opt, _opt in enumerate(todos_topicos_mod):
+                            if _opt["id"] not in prontos_map:
+                                idx_padrao_sel = _i_opt
+                                break
+
+                        def _fmt_opt_topico(t_obj: dict) -> str:
+                            if t_obj["id"] == "__novo__":
+                                return t_obj["titulo"]
+                            if t_obj["id"] in prontos_map:
+                                n_b = len((prontos_map[t_obj["id"]].get("doc") or {}).get("blocos") or [])
+                                return f"✅ {t_obj['idx']}. {t_obj['titulo']} (pronto • {n_b} blocos)"
+                            return f"⬜ {t_obj['idx']}. {t_obj['titulo']} ({len(t_obj.get('markdown', '')):,} chars)"
+
+                        top_sel = st.selectbox(
+                            "Escolha o tópico para gerar/melhorar agora:",
+                            opcoes_sel,
+                            index=idx_padrao_sel,
+                            format_func=_fmt_opt_topico,
+                            key=f"not_sel_top_{chave_pag_mod[:16]}",
+                        )
+
+                        novo_top_tit = ""
+                        novo_top_notas = ""
+                        if top_sel["id"] == "__novo__":
+                            novo_top_tit = st.text_input(
+                                "Nome do novo tópico para incluir nesta aula:",
+                                placeholder="Ex: Doença de Kawasaki, Síndrome Mão-Pé-Boca, Complicações...",
+                                key=f"not_new_top_t_{chave_pag_mod[:16]}",
+                            )
+                            novo_top_notas = st.text_area(
+                                "Anotações ou pontos obrigatórios para este tópico novo (opcional):",
+                                height=75,
+                                placeholder="Deixe vazio para a IA criar completo segundo as diretrizes brasileiras.",
+                                key=f"not_new_top_n_{chave_pag_mod[:16]}",
+                            )
+
+                        ja_pronto = top_sel["id"] in prontos_map
+                        lbl_btn_top = (
+                            "🔄 Refazer Este Tópico com Máxima Qualidade (Ao Vivo)"
+                            if ja_pronto
+                            else ("⚡ Criar & Adicionar Novo Tópico (Ao Vivo)" if top_sel["id"] == "__novo__" else "⚡ Gerar Este Tópico com Máxima Qualidade (Ao Vivo)")
+                        )
+                        if st.button(lbl_btn_top, type="primary", use_container_width=True, key=f"btn_gen_top_{chave_pag_mod[:16]}"):
+                            if not api_key:
+                                st.error("Configure ao menos uma Chave Gemini API na barra lateral.")
+                            elif top_sel["id"] == "__novo__" and not novo_top_tit.strip():
+                                st.warning("Digite o nome do novo tópico que deseja criar.")
+                            else:
+                                try:
+                                    if top_sel["id"] == "__novo__":
+                                        tid_alvo = f"custom_{len(extras_list) + 1}_{abs(hash(novo_top_tit.strip())) % 9999}"
+                                        tit_sec_alvo = novo_top_tit.strip()
+                                        md_sec_alvo = novo_top_notas.strip()
+                                        idx_sec_alvo = len(todos_topicos_mod) + 1
+                                        mapa_exec = mapa_nomes_topicos + [tit_sec_alvo]
+                                        extras_list.append({"id": tid_alvo, "titulo": tit_sec_alvo, "markdown": md_sec_alvo})
+                                    else:
+                                        tid_alvo = top_sel["id"]
+                                        tit_sec_alvo = top_sel["titulo"]
+                                        md_sec_alvo = top_sel.get("markdown", "")
+                                        idx_sec_alvo = top_sel["idx"]
+                                        mapa_exec = mapa_nomes_topicos
+
+                                    rel_cards = (
+                                        buscar_relacionados(f"{meta_p.get('titulo', '')} {tit_sec_alvo} {md_sec_alvo[:400]}", limite=18)
+                                        if cruzar_anki_mel
+                                        else []
+                                    )
+                                    doc_sec = _executar_stream_notion(
+                                        notion_engine.melhorar_secao_modular_stream_ia(
+                                            api_key=api_key,
+                                            titulo_pagina=meta_p.get("titulo", "Resumo"),
+                                            titulo_secao=tit_sec_alvo,
+                                            conteudo_secao=md_sec_alvo,
+                                            indice_secao=idx_sec_alvo,
+                                            total_secoes=len(mapa_exec),
+                                            mapa_topicos=mapa_exec,
+                                            instrucao=instrucao_final_mod,
+                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                            icone_pagina=meta_p.get("icone", "🩺"),
+                                            cards_relacionados=rel_cards,
+                                            modelo=modelo_ia,
+                                        ),
+                                        titulo_acao=f"Construindo tópico {idx_sec_alvo}/{len(mapa_exec)}: '{tit_sec_alvo}'...",
+                                    )
+                                    prontos_map[tid_alvo] = {
+                                        "id": tid_alvo,
+                                        "titulo": tit_sec_alvo,
+                                        "doc": doc_sec,
+                                        "ordem": idx_sec_alvo,
+                                    }
+                                    rascunho_pag["ultimo_editado"] = tid_alvo
+                                    st.toast(f"✅ Tópico '{tit_sec_alvo}' salvo na montagem!", icon="🧩")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Erro ao gerar tópico: {e}")
+
+                        # Preview imediato do tópico selecionado (ou último gerado) com ajuste rápido individual
+                        tid_ver = top_sel["id"] if top_sel["id"] in prontos_map else rascunho_pag.get("ultimo_editado", "")
+                        if tid_ver and tid_ver in prontos_map:
+                            sec_ver = prontos_map[tid_ver]
+                            with st.expander(f"👁️ Preview do tópico pronto: {sec_ver['titulo']}", expanded=True):
+                                st.markdown(
+                                    notion_engine.notion_doc_para_html(
+                                        {**sec_ver["doc"], "incluir_sumario": False, "legenda": ""},
+                                        modo_escuro=site_escuro,
                                     ),
-                                    titulo_acao=f"Reestruturando '{titulo_alvo}' ao vivo...",
+                                    unsafe_allow_html=True,
                                 )
-                                st.session_state.notion_doc_ativo = doc_novo
-                                st.session_state.notion_cards_v5 = []
-                                st.rerun()
-                            except Exception as e:
-                                st.error(f"Erro ao melhorar resumo: {e}")
+                                aj_t_c1, aj_t_c2 = st.columns([2.4, 1.0])
+                                aj_top_txt = aj_t_c1.text_input(
+                                    "Ajustar só este tópico",
+                                    placeholder="Ex: Adicione tabela de doses, aprofunde complicações ou deixe mais visual...",
+                                    label_visibility="collapsed",
+                                    key=f"aj_mod_in_{tid_ver}",
+                                )
+                                if aj_t_c2.button("✨ Ajustar Tópico", key=f"aj_mod_btn_{tid_ver}", use_container_width=True):
+                                    if api_key and aj_top_txt.strip():
+                                        try:
+                                            doc_aj = _executar_stream_notion(
+                                                notion_engine.refinar_notion_doc_stream_ia(
+                                                    api_key=api_key,
+                                                    doc_atual=sec_ver["doc"],
+                                                    instrucao=aj_top_txt.strip(),
+                                                    banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                                    modelo=modelo_ia,
+                                                ),
+                                                titulo_acao=f"Refinando tópico '{sec_ver['titulo']}'...",
+                                            )
+                                            prontos_map[tid_ver]["doc"] = doc_aj
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Erro ao ajustar tópico: {e}")
+
+                    # --- FLUXO 2: AULA INTEIRA AUTOMÁTICA POR PARTES (SEM COMPRIMIR NEM PERDER QUALIDADE!) ---
+                    elif modo_trabalho_ia.startswith("🚀"):
+                        c_auto1, c_auto2 = st.columns(2)
+                        pular_prontos = c_auto1.checkbox(
+                            "Pular tópicos já prontos (só gerar os pendentes)",
+                            value=True,
+                            key=f"not_skip_done_{chave_pag_mod[:16]}",
+                        )
+                        unif_coesa_auto = c_auto2.checkbox(
+                            "Unificar no final com Tabela Macro + Checklist Coeso",
+                            value=True,
+                            key=f"not_coesa_auto_{chave_pag_mod[:16]}",
+                        )
+                        pendentes_lista = [t for t in todos_topicos_mod if (not pular_prontos or t["id"] not in prontos_map)]
+                        st.info(
+                            f"⚡ Vai processar **{len(pendentes_lista)} tópico(s)** um a um com dedicação total de atenção "
+                            f"(evita resumos rasos!) e depois juntar tudo em um documento contínuo."
+                        )
+                        if st.button(
+                            f"🚀 Construir {len(pendentes_lista)} Tópico(s) por Partes & Unificar",
+                            type="primary",
+                            use_container_width=True,
+                            disabled=len(todos_topicos_mod) == 0,
+                            key=f"btn_auto_mod_{chave_pag_mod[:16]}",
+                        ):
+                            if not api_key:
+                                st.error("Configure ao menos uma Chave Gemini API na barra lateral.")
+                            else:
+                                try:
+                                    t_all_ini = time.perf_counter()
+                                    prog_all = st.progress(0.0, text="🚀 Iniciando construção modular por partes...")
+                                    total_passos = max(1, len(pendentes_lista) + (1 if unif_coesa_auto else 0))
+
+                                    for step_i, t_item in enumerate(pendentes_lista, 1):
+                                        prog_all.progress(
+                                            (step_i - 1) / total_passos,
+                                            text=f"✍️ Construindo tópico {step_i} de {len(pendentes_lista)}: {t_item['titulo']}...",
+                                        )
+                                        rel_t = (
+                                            buscar_relacionados(f"{meta_p.get('titulo', '')} {t_item['titulo']}", limite=12)
+                                            if cruzar_anki_mel
+                                            else []
+                                        )
+                                        doc_t = _executar_stream_notion(
+                                            notion_engine.melhorar_secao_modular_stream_ia(
+                                                api_key=api_key,
+                                                titulo_pagina=meta_p.get("titulo", "Resumo"),
+                                                titulo_secao=t_item["titulo"],
+                                                conteudo_secao=t_item.get("markdown", ""),
+                                                indice_secao=t_item["idx"],
+                                                total_secoes=len(todos_topicos_mod),
+                                                mapa_topicos=mapa_nomes_topicos,
+                                                instrucao=instrucao_final_mod,
+                                                banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                                icone_pagina=meta_p.get("icone", "🩺"),
+                                                cards_relacionados=rel_t,
+                                                modelo=modelo_ia,
+                                            ),
+                                            titulo_acao=f"Tópico {step_i}/{len(pendentes_lista)}: {t_item['titulo']}...",
+                                        )
+                                        prontos_map[t_item["id"]] = {
+                                            "id": t_item["id"],
+                                            "titulo": t_item["titulo"],
+                                            "doc": doc_t,
+                                            "ordem": t_item["idx"],
+                                        }
+                                        rascunho_pag["ultimo_editado"] = t_item["id"]
+
+                                    secoes_ord_unif = [
+                                        prontos_map[t["id"]]
+                                        for t in todos_topicos_mod
+                                        if t["id"] in prontos_map
+                                    ]
+                                    if unif_coesa_auto and len(secoes_ord_unif) >= 2:
+                                        prog_all.progress(
+                                            (total_passos - 1) / total_passos,
+                                            text="🔗 Costurando todos os tópicos com Tabela Macro Comparativa & Checklist Integrado...",
+                                        )
+                                        doc_unif_final = notion_engine.unificar_secoes_com_coesao_ia(
+                                            api_key=api_key,
+                                            titulo_pagina=meta_p.get("titulo", "Resumo"),
+                                            icone_pagina=meta_p.get("icone", "🩺"),
+                                            secoes_prontas=secoes_ord_unif,
+                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                            instrucao_geral=inst_extra_mel,
+                                            modelo=modelo_ia,
+                                        )
+                                    else:
+                                        doc_unif_final = notion_engine.montar_doc_unificado_secoes(
+                                            titulo_pagina=meta_p.get("titulo", "Resumo"),
+                                            icone_pagina=meta_p.get("icone", "🩺"),
+                                            secoes_prontas=secoes_ord_unif,
+                                        )
+
+                                    prog_all.progress(1.0, text="✅ Resumo completo construído por partes e unificado!")
+                                    dt_all = time.perf_counter() - t_all_ini
+                                    st.session_state.notion_doc_ativo = doc_unif_final
+                                    st.session_state.notion_cards_v5 = []
+                                    st.session_state.notion_ultima_telemetria = (
+                                        f"🧩 <b>{len(secoes_ord_unif)} tópicos unificados</b> ({len(doc_unif_final.get('blocos') or [])} blocos) "
+                                        f"em <b>{dt_all:.1f}s</b> • <b>{_label_motor_ativo}</b>"
+                                    )
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Erro na construção por partes: {e}")
+
+                    # --- FLUXO 3: PÁGINA INTEIRA DIRETA (1 CHAMADA RÁPIDA) ---
+                    else:
+                        if st.button("⚡ Gerar Página Inteira Direta Ao Vivo", type="primary", use_container_width=True, key=f"btn_dir_pag_{chave_pag_mod[:16]}"):
+                            if not api_key:
+                                st.error("Configure ao menos uma Chave Gemini API na barra lateral.")
+                            elif not md_pag.strip():
+                                st.warning("Esta página não possui texto para melhorar.")
+                            else:
+                                try:
+                                    rel_cards = buscar_relacionados(f"{meta_p.get('titulo', '')} {md_pag[:500]}", limite=25) if cruzar_anki_mel else []
+                                    doc_novo = _executar_stream_notion(
+                                        notion_engine.melhorar_resumo_notion_stream_ia(
+                                            api_key=api_key,
+                                            titulo_atual=meta_p.get("titulo", "Resumo"),
+                                            conteudo_atual=md_pag,
+                                            instrucao=instrucao_final_mod,
+                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                            icone_atual=meta_p.get("icone", "🩺"),
+                                            cards_relacionados=rel_cards,
+                                            modelo=modelo_ia,
+                                        ),
+                                        titulo_acao=f"Reestruturando '{meta_p.get('titulo', 'Resumo')}' ao vivo...",
+                                    )
+                                    st.session_state.notion_doc_ativo = doc_novo
+                                    st.session_state.notion_cards_v5 = []
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Erro ao melhorar resumo: {e}")
+
+                # --- PAINEL DE MONTAGEM & UNIFICAÇÃO COESA (SEMPRE VISÍVEL QUANDO HÁ >= 1 TÓPICO PRONTO) ---
+                if prontos_map:
+                    secoes_prontas_ord = sorted(
+                        prontos_map.values(),
+                        key=lambda x: (int(x.get("ordem", 999)), str(x.get("titulo", ""))),
+                    )
+                    with st.container(border=True):
+                        st.markdown(f"#### 🔗 Montagem Atual ({len(secoes_prontas_ord)} tópico(s) prontos para juntar)")
+                        st.caption(
+                            "Seus tópicos ficam salvos aqui enquanto você monta parte por parte. "
+                            "Quando quiser, clique em **Juntar com Coesão Natural** para criar a página contínua final (com Tabela Macro Comparativa + Checklist Integrado, preservando 100% de cada tópico!)."
+                        )
+
+                        with st.expander(f"📋 Gerenciar & Reordenar os {len(secoes_prontas_ord)} tópico(s) prontos", expanded=False):
+                            for i_ord, sp_it in enumerate(secoes_prontas_ord):
+                                n_blk_sp = len((sp_it.get("doc") or {}).get("blocos") or [])
+                                rc1, rc2, rc3, rc4 = st.columns([3.0, 0.55, 0.55, 0.55])
+                                rc1.markdown(f"**{i_ord + 1}. {sp_it['titulo']}** *({n_blk_sp} blocos)*")
+                                if rc2.button("⬆️", key=f"up_mod_{sp_it['id']}", disabled=(i_ord == 0), use_container_width=True):
+                                    prev_it = secoes_prontas_ord[i_ord - 1]
+                                    sp_it["ordem"], prev_it["ordem"] = prev_it["ordem"], sp_it["ordem"]
+                                    st.rerun()
+                                if rc3.button("⬇️", key=f"dn_mod_{sp_it['id']}", disabled=(i_ord == len(secoes_prontas_ord) - 1), use_container_width=True):
+                                    nxt_it = secoes_prontas_ord[i_ord + 1]
+                                    sp_it["ordem"], nxt_it["ordem"] = nxt_it["ordem"], sp_it["ordem"]
+                                    st.rerun()
+                                if rc4.button("🗑️", key=f"rm_mod_{sp_it['id']}", use_container_width=True):
+                                    prontos_map.pop(sp_it["id"], None)
+                                    st.rerun()
+
+                        u_b1, u_b2, u_b3 = st.columns([2.0, 1.15, 0.65])
+                        if u_b1.button(
+                            "✨ Juntar Tudo com Coesão Natural + Tabela Macro & Checklist",
+                            type="primary",
+                            use_container_width=True,
+                            key=f"btn_unif_coesa_{chave_pag_mod[:16]}",
+                        ):
+                            if not api_key:
+                                st.error("Configure a Gemini API.")
+                            else:
+                                try:
+                                    t_u = time.perf_counter()
+                                    with st.spinner("Costurando todos os tópicos com Visão Geral, Tabela Macro Comparativa e Checklist Integrado..."):
+                                        doc_unif = notion_engine.unificar_secoes_com_coesao_ia(
+                                            api_key=api_key,
+                                            titulo_pagina=meta_p.get("titulo", "Resumo"),
+                                            icone_pagina=meta_p.get("icone", "🩺"),
+                                            secoes_prontas=secoes_prontas_ord,
+                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                            instrucao_geral=inst_extra_mel,
+                                            modelo=modelo_ia,
+                                        )
+                                    st.session_state.notion_doc_ativo = doc_unif
+                                    st.session_state.notion_cards_v5 = []
+                                    dt_u = time.perf_counter() - t_u
+                                    st.session_state.notion_ultima_telemetria = (
+                                        f"🔗 <b>{len(secoes_prontas_ord)} tópicos unificados com coesão</b> "
+                                        f"({len(doc_unif.get('blocos') or [])} blocos) em <b>{dt_u:.1f}s</b>"
+                                    )
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Erro ao unificar: {e}")
+
+                        if u_b2.button("⚡ Juntar Direto (Instantâneo)", use_container_width=True, key=f"btn_unif_dir_{chave_pag_mod[:16]}"):
+                            doc_dir = notion_engine.montar_doc_unificado_secoes(
+                                titulo_pagina=meta_p.get("titulo", "Resumo"),
+                                icone_pagina=meta_p.get("icone", "🩺"),
+                                secoes_prontas=secoes_prontas_ord,
+                            )
+                            st.session_state.notion_doc_ativo = doc_dir
+                            st.session_state.notion_cards_v5 = []
+                            st.session_state.notion_ultima_telemetria = (
+                                f"⚡ <b>{len(secoes_prontas_ord)} tópicos juntados instantaneamente</b> "
+                                f"({len(doc_dir.get('blocos') or [])} blocos)"
+                            )
+                            st.rerun()
+
+                        if u_b3.button("🧹 Limpar", use_container_width=True, key=f"btn_clr_mod_{chave_pag_mod[:16]}"):
+                            rascunho_pag["prontos"] = {}
+                            rascunho_pag["topicos_extras"] = []
+                            rascunho_pag["ultimo_editado"] = ""
+                            st.rerun()
 
             with rt_cards:
                 c_ex_a, c_ex_b, c_ex_c = st.columns([1.4, 0.7, 0.9])

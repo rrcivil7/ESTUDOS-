@@ -2437,3 +2437,288 @@ def otimizar_resumo_notion_ia(
     )
     return notion_doc_para_markdown(doc)
 
+
+# ========================
+# ESTÚDIO MODULAR POR TÓPICOS (CONSTRUÇÃO POR PARTES → UNIFICAÇÃO COESA E CONTÍNUA)
+# ========================
+CORES_H1_MODULAR = [
+    "blue_background",
+    "purple_background",
+    "green_background",
+    "orange_background",
+    "red_background",
+    "pink_background",
+]
+
+
+def melhorar_secao_modular_stream_ia(
+    api_key: str,
+    titulo_pagina: str,
+    titulo_secao: str,
+    conteudo_secao: str,
+    indice_secao: int,
+    total_secoes: int,
+    mapa_topicos: list[str],
+    instrucao: str,
+    banca: str,
+    icone_pagina: str = "🩺",
+    cor_h1_sugerida: str = "",
+    cards_relacionados: list[dict] | None = None,
+    modelo: str = "",
+) -> Iterator[tuple[dict, bool]]:
+    """
+    Gera/melhora EXATAMENTE 1 tópico com 100% de profundidade, criatividade e riqueza visual,
+    já preparado com consciência do capítulo inteiro para encaixar de forma contínua e natural na unificação!
+    """
+    cor_h1 = cor_h1_sugerida or CORES_H1_MODULAR[(max(1, indice_secao) - 1) % len(CORES_H1_MODULAR)]
+
+    mapa_linhas = []
+    for i_m, t_m in enumerate(mapa_topicos or [], 1):
+        marc = "  👈 [TÓPICO ATUAL QUE VOCÊ ESTÁ ESCREVENDO]" if i_m == indice_secao else ""
+        mapa_linhas.append(f"{i_m}. {t_m}{marc}")
+    bloco_mapa = "\n".join(mapa_linhas) if mapa_linhas else f"1. {titulo_secao} 👈 [TÓPICO ATUAL]"
+
+    bloco_anki = ""
+    if cards_relacionados:
+        amostra = "\n".join(
+            f"- {srs_engine.texto_plano_card(c.get('frente', ''))[:150]} => {srs_engine.texto_plano_card(c.get('verso', ''))[:170]}"
+            for c in cards_relacionados[:20]
+        )
+        bloco_anki = f"\nCARDS RELACIONADOS DO ANKI DO ALUNO ({len(cards_relacionados)}):\n{amostra}\n"
+
+    eh_novo_topico = not (conteudo_secao or "").strip()
+    bloco_base = (
+        f"CONTEÚDO ORIGINAL DESTE TÓPICO (preserve 100% dos acertos, doses e mnemônicos; sinalize correções com ⚠️):\n{conteudo_secao[:22000]}"
+        if not eh_novo_topico
+        else f"ESTE É UM TÓPICO NOVO ADICIONADO PELO ALUNO AO CAPÍTULO '{titulo_pagina}': crie o conteúdo completo do zero com altíssimo rendimento para {banca}."
+    )
+
+    prompt = (
+        f"TAREFA MODULAR DE ALTA QUALIDADE: Construir a **Seção {indice_secao} de {total_secoes}** da aula **{titulo_pagina}** em **Notion-Markdown Pro**.\n"
+        f"- Banca Foco: {banca}\n"
+        f"- Objetivo / Instrução do aluno: {instrucao}\n\n"
+        f"MAPA COMPLETO DOS TÓPICOS DESTA AULA (para continuidade narrativa e diferenciais cruzados):\n"
+        f"{bloco_mapa}\n\n"
+        f"REGRAS DE QUALIDADE MÁXIMA E ENCAIXE CONTÍNUO:\n"
+        f"1. Dedique 100% da sua criatividade e didática APENAS ao tópico **{titulo_secao}** — seja completo, visualmente agradável, escaneável e memorável (use callouts semânticos variados, `:::colunas` lado a lado quando houver pares/diferenciais, tabelas coloridas para critérios/doses/classificações e pegadinhas 🎯).\n"
+        f"2. Comece DIRETAMENTE com `# [{cor_h1}] <Emoji temático> {titulo_secao}` (NÃO inclua `@LEGENDA`, NÃO crie introdução genérica da aula inteira e NÃO crie checklist final da página — esses elementos serão unificados automaticamente ao juntar os tópicos!).\n"
+        f"3. Quando relevante para prova, faça pontes breves e naturais com os tópicos irmãos listados no mapa acima (ex.: diferenciando de outro tópico da mesma aula).\n"
+        f"4. PROIBIDO texto superficial ou resumido demais: entregue um material de estudo realmente rico, didático e gostoso de revisar.\n"
+        f"{bloco_anki}\n"
+        f"{bloco_base}"
+    )
+
+    buffer = ""
+    ultimo_emit_len = 0
+    for chunk in ai_engine.executar_chamada_ia_stream(
+        contents=prompt,
+        task_tier=ai_engine.TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
+        zero_thinking=True,
+        timeout_ms=75_000,
+        api_key=api_key,
+        modelo_override=modelo or None,
+    ):
+        buffer += chunk
+        if (len(buffer) - ultimo_emit_len) >= 180 or ":::\n" in chunk or "\n#" in chunk:
+            ultimo_emit_len = len(buffer)
+            doc_parc = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo_secao, icone_fallback=icone_pagina)
+            if doc_parc.get("blocos"):
+                yield doc_parc, False
+
+    doc_final = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo_secao, icone_fallback=icone_pagina)
+    yield doc_final, True
+
+
+def _extrair_resumo_compacto_secao(titulo: str, doc_secao: dict) -> str:
+    """Extrai um esqueleto compacto (títulos, callouts, primeiras linhas de tabelas) de uma seção pronta."""
+    linhas = [f"### TÓPICO: {titulo}"]
+    for blk in (doc_secao.get("blocos") or [])[:25]:
+        if not isinstance(blk, dict):
+            continue
+        t = (blk.get("tipo") or "").lower()
+        if t in ("h1", "h2", "h3"):
+            linhas.append(f"- [{t.upper()}] {blk.get('texto', '')[:120]}")
+        elif t == "callout":
+            tit_c = blk.get("titulo") or blk.get("texto") or ""
+            itens_c = blk.get("itens") or []
+            amostra_it = []
+            for it in itens_c[:3]:
+                txt_it = it.get("texto", "") if isinstance(it, dict) else str(it)
+                amostra_it.append(txt_it[:90])
+            linhas.append(f"- Callout ({tit_c[:60]}): {' | '.join(amostra_it)}")
+        elif t == "colunas":
+            esq = blk.get("esquerda") or {}
+            dir_ = blk.get("direita") or {}
+            linhas.append(f"- Comparativo lado a lado: {esq.get('titulo', '')[:50]} vs {dir_.get('titulo', '')[:50]}")
+        elif t == "tabela":
+            cols = ", ".join(str(c) for c in (blk.get("colunas") or [])[:5])
+            linhas.append(f"- Tabela ({cols}) com {len(blk.get('linhas') or [])} linha(s)")
+    return "\n".join(linhas)[:950]
+
+
+def _normalizar_blocos_secao_para_uniao(titulo_secao: str, doc_secao: dict, idx_secao: int) -> list[dict]:
+    """Limpa bordas duplicadas (dividers extras / legenda repetida) e garante cabeçalho H1 colorido harmônico."""
+    blocos_raw = list(doc_secao.get("blocos") or [])
+    # Remove dividers soltos nas pontas
+    while blocos_raw and isinstance(blocos_raw[0], dict) and blocos_raw[0].get("tipo") == "divider":
+        blocos_raw.pop(0)
+    while blocos_raw and isinstance(blocos_raw[-1], dict) and blocos_raw[-1].get("tipo") == "divider":
+        blocos_raw.pop()
+
+    # Remove eventual callout de legenda duplicado dentro da seção individual
+    filtrados: list[dict] = []
+    for b in blocos_raw:
+        if (
+            isinstance(b, dict)
+            and b.get("tipo") == "callout"
+            and "legenda" in str(b.get("titulo", "")).lower()
+            and not b.get("itens")
+        ):
+            continue
+        filtrados.append(b)
+
+    if not filtrados:
+        return []
+
+    cor_h1 = CORES_H1_MODULAR[(max(1, idx_secao) - 1) % len(CORES_H1_MODULAR)]
+    primeiro = filtrados[0]
+    if isinstance(primeiro, dict) and primeiro.get("tipo") == "h1":
+        # Garante que o H1 tenha cor harmônica caso tenha vindo default
+        if not primeiro.get("cor") or primeiro.get("cor") == "default":
+            primeiro = {**primeiro, "cor": cor_h1}
+            filtrados[0] = primeiro
+    else:
+        filtrados.insert(0, {"tipo": "h1", "texto": f"📌 {titulo_secao}", "cor": cor_h1})
+
+    return filtrados
+
+
+def montar_doc_unificado_secoes(
+    titulo_pagina: str,
+    icone_pagina: str,
+    secoes_prontas: list[dict],
+    blocos_abertura: list[dict] | None = None,
+    blocos_fechamento: list[dict] | None = None,
+    legenda_custom: str = "",
+) -> dict:
+    """
+    Junta todas as seções construídas por partes em UM ÚNICO `notion_doc` contínuo,
+    preservando 100% da riqueza de cada tópico (zero compressão!) + abertura/fechamento integrados.
+    Cada item em `secoes_prontas` deve ser `{"titulo": str, "doc": dict}`.
+    """
+    blocos_finais: list[dict] = []
+
+    if blocos_abertura:
+        for b in blocos_abertura:
+            if isinstance(b, dict):
+                blocos_finais.append(b)
+        if blocos_finais and blocos_finais[-1].get("tipo") != "divider":
+            blocos_finais.append({"tipo": "divider"})
+
+    for idx_s, sec in enumerate(secoes_prontas, 1):
+        tit_s = str(sec.get("titulo") or f"Tópico {idx_s}").strip()
+        doc_s = sec.get("doc") or {}
+        blks_sec = _normalizar_blocos_secao_para_uniao(tit_s, doc_s, idx_s)
+        if not blks_sec:
+            continue
+        if blocos_finais and blocos_finais[-1].get("tipo") != "divider":
+            blocos_finais.append({"tipo": "divider"})
+        blocos_finais.extend(blks_sec)
+
+    if blocos_fechamento:
+        if blocos_finais and blocos_finais[-1].get("tipo") != "divider":
+            blocos_finais.append({"tipo": "divider"})
+        for b in blocos_fechamento:
+            if isinstance(b, dict):
+                blocos_finais.append(b)
+
+    titulo_limpo = titulo_pagina.strip() or "Resumo Unificado"
+    if "(formatada)" not in titulo_limpo.lower():
+        titulo_limpo = f"{titulo_limpo} (formatada)"
+
+    legenda = legenda_custom.strip() or (
+        "⚠️ = ponto revisado • 🎯 = pegadinha de prova • Verde = 1ª linha / reduz mortalidade • !!Vermelho!! = contraindicação absoluta"
+    )
+
+    return {
+        "titulo": titulo_limpo,
+        "icone": icone_pagina or "🩺",
+        "legenda": legenda,
+        "incluir_sumario": True,
+        "blocos": blocos_finais,
+    }
+
+
+def unificar_secoes_com_coesao_ia(
+    api_key: str,
+    titulo_pagina: str,
+    icone_pagina: str,
+    secoes_prontas: list[dict],
+    banca: str,
+    instrucao_geral: str = "",
+    modelo: str = "",
+) -> dict:
+    """
+    UNIFICAÇÃO COESA DE ALTA QUALIDADE (~4–6s):
+    Mantém 100% do conteúdo rico de cada tópico já gerado (sem resumir/empobrecer!)
+    e usa a IA para criar a costura natural da aula inteira:
+      1) Abertura: Visão Geral + Tabela Macro Comparativa integrando TODOS os tópicos lado a lado.
+      2) Fechamento: Conexões & Diagnósticos Diferenciais Cruzados + Checklist Final Integrado de Véspera.
+    """
+    if not secoes_prontas:
+        return montar_doc_unificado_secoes(titulo_pagina, icone_pagina, [])
+
+    esqueletos = "\n\n".join(
+        _extrair_resumo_compacto_secao(str(s.get("titulo", "")), s.get("doc") or {})
+        for s in secoes_prontas
+    )
+
+    prompt = (
+        f"TAREFA DE COESÃO & SÍNTESE INTEGRADORA: O aluno construiu a aula **{titulo_pagina}** em {len(secoes_prontas)} tópicos detalhados (banca foco: {banca}).\n"
+        f"NÃO reescreva os tópicos individuais — eles já estão completos e serão encaixados intactos entre a abertura e o fechamento!\n"
+        f"Sua missão é criar APENAS as duas camadas integradoras em **Notion-Markdown Pro** separadas EXATAMENTE pelas linhas `===ABERTURA===` e `===FECHAMENTO===`:\n\n"
+        f"===ABERTURA===\n"
+        f"1. Um callout curto `:::callout icon=🧭 color=blue_background title=\"Visão Geral & Fio Condutor da Aula\"` (2–3 bullets apresentando a lógica clínica que conecta todos os tópicos).\n"
+        f"2. Se houver ≥ 2 tópicos comparáveis (doenças, síndromes, classes ou cenários), uma **TABELA MACRO COMPARATIVA** rica e colorida contrastando TODOS os tópicos da aula lado a lado (ex.: Agente/Causa | Achado Patognomônico | Exame/Critério | Conduta 1ª Linha / Pegadinha) — excelente para memorização global!\n\n"
+        f"===FECHAMENTO===\n"
+        f"1. Um bloco `# [purple_background] 🔀 SÍNTESE FINAL & DIAGNÓSTICOS DIFERENCIAIS CRUZADOS` seguido de `:::colunas` ou `:::callout` destacando as confusões clássicas entre os tópicos desta aula que mais derrubam candidatos na {banca}.\n"
+        f"2. Um **Checklist Final Integrado de Véspera** (`- [ ] ...`) com 5 a 7 pontos de ouro cobrindo a aula inteira.\n\n"
+        f"{f'DIRETRIZ EXTRA DO ALUNO: {instrucao_geral}' if instrucao_geral.strip() else ''}\n\n"
+        f"TÓPICOS JÁ CONSTRUÍDOS QUE SERÃO ENCAIXADOS NO MEIO:\n{esqueletos[:18000]}"
+    )
+
+    resp = ai_engine.executar_chamada_ia(
+        contents=prompt,
+        task_tier=ai_engine.TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
+        zero_thinking=True,
+        timeout_ms=55_000,
+        api_key=api_key,
+        modelo_override=modelo or None,
+    )
+    texto = (resp.text or "").strip() if resp else ""
+
+    bloco_ab_txt = ""
+    bloco_fe_txt = ""
+    if "===ABERTURA===" in texto and "===FECHAMENTO===" in texto:
+        _, resto = texto.split("===ABERTURA===", 1)
+        bloco_ab_txt, bloco_fe_txt = resto.split("===FECHAMENTO===", 1)
+    elif "===FECHAMENTO===" in texto:
+        bloco_ab_txt, bloco_fe_txt = texto.split("===FECHAMENTO===", 1)
+    else:
+        bloco_ab_txt = texto
+
+    doc_ab = parsear_notion_dsl_para_doc(bloco_ab_txt.strip(), titulo_fallback=titulo_pagina, icone_fallback=icone_pagina) if bloco_ab_txt.strip() else {}
+    doc_fe = parsear_notion_dsl_para_doc(bloco_fe_txt.strip(), titulo_fallback=titulo_pagina, icone_fallback=icone_pagina) if bloco_fe_txt.strip() else {}
+
+    return montar_doc_unificado_secoes(
+        titulo_pagina=titulo_pagina,
+        icone_pagina=icone_pagina,
+        secoes_prontas=secoes_prontas,
+        blocos_abertura=doc_ab.get("blocos") or [],
+        blocos_fechamento=doc_fe.get("blocos") or [],
+        legenda_custom=doc_ab.get("legenda") or "",
+    )
+
+
