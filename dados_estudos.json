@@ -42,7 +42,7 @@
   },
   "srs": {},
   "historico_revisoes": {
-    "2026-12-08": 2
+    "2026-12-08": 3
   },
   "simulados": [],
   "erros": [],
@@ -23910,7 +23910,16 @@
     ],
     "agenda_data": "2026-12-08",
     "agenda_idx": 0,
-    "respostas_pendentes": [],
+    "respostas_pendentes": [
+      {
+        "card_id": 1770759789989,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "Paciente vítima de acidente motociclístico. Ao exame: Não abre os olho",
+        "data": "2026-12-08"
+      }
+    ],
     "edicoes_pendentes": [],
     "novos_pendentes": []
   }
