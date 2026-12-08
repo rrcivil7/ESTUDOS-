@@ -13,6 +13,11 @@ from ai_engine import (
     gerar_flashcards_ia,
     refinar_card_individual_ia,
 )
+from anki_bridge import (
+    render_anki_hub_widget,
+    render_anki_send_widget,
+    render_anki_sidebar_status,
+)
 from anki_sync import (
     add_cards_to_anki,
     buscar_cards_relacionados,
@@ -108,13 +113,10 @@ with st.sidebar:
     st.markdown("## 🧠 Residência OS")
     st.caption("Plataforma Integrada • IA + Anki em Alça Fechada")
 
-    # Status AnkiConnect
+    # Status AnkiConnect direto pelo navegador do usuário (funciona no Streamlit Cloud!)
     anki_url = cfg.get("anki_url", "http://127.0.0.1:8765")
     anki_ok, anki_msg = check_anki_connection(anki_url)
-    if anki_ok:
-        st.markdown('<span class="status-pill-online">● AnkiConnect Online</span>', unsafe_allow_html=True)
-    else:
-        st.markdown('<span class="status-pill-offline">○ AnkiConnect Offline</span>', unsafe_allow_html=True)
+    render_anki_sidebar_status()
 
     st.markdown("---")
     pagina = st.radio(
@@ -421,15 +423,15 @@ elif pagina == "⚡ Gerador IA + Alça Fechada":
 
     if st.session_state.cards_gerados:
         st.markdown("---")
-        c_h1, c_h2, c_h3 = st.columns([2, 1, 1])
+        c_h1, c_h2 = st.columns([2.5, 1])
         c_h1.subheader(f"📝 Cards Gerados ({len(st.session_state.cards_gerados)})")
-        if c_h2.button("💾 Salvar Todos no Acervo", use_container_width=True):
+        if c_h2.button("💾 Salvar Todos no Acervo (Nuvem)", use_container_width=True):
             st.session_state.acervo = st.session_state.cards_gerados + st.session_state.acervo
             salvar_acervo_nuvem(st.session_state.acervo)
             st.success("Salvo no acervo e sincronizado com GitHub!")
-        if c_h3.button("📤 Enviar Todos ao Anki", type="primary", use_container_width=True, disabled=not anki_ok):
-            res = add_cards_to_anki(st.session_state.cards_gerados, deck_name=cfg["anki_deck"], url=anki_url)
-            st.success(f"Enviados: {res['enviados']} | Duplicados/Erro: {res['duplicados_ou_erro']}")
+
+        # Ponte direta Navegador -> Anki Desktop (funciona no Streamlit Cloud sem ngrok!)
+        render_anki_send_widget(st.session_state.cards_gerados, widget_id="gen_sender")
 
         for i, c in enumerate(st.session_state.cards_gerados):
             with st.container(border=True):
@@ -453,50 +455,21 @@ elif pagina == "⚡ Gerador IA + Alça Fechada":
 # ========================
 elif pagina == "🔄 Conexão Anki & Acervo":
     st.title("🔄 Conexão Anki em Tempo Real & Acervo")
-    st.caption("Sincronização bidirecional com seu AnkiDesktop (AnkiConnect), AnkiWeb e backup .apkg")
+    st.caption("Ponte direta pelo seu navegador para o Anki Desktop (funciona no Streamlit Cloud sem ngrok!)")
+
+    render_anki_hub_widget()
 
     with st.container(border=True):
-        st.subheader("🔌 Ponte AnkiConnect")
-        col_u1, col_u2 = st.columns([3, 1])
-        nova_url = col_u1.text_input("URL do AnkiConnect", value=cfg.get("anki_url", "http://127.0.0.1:8765"))
-        if col_u2.button("Testar / Salvar URL", use_container_width=True):
-            cfg["anki_url"] = nova_url.strip()
-            salvar_dados_locais(dados)
-            st.rerun()
-
-        if anki_ok:
-            st.success(f"✅ {anki_msg}")
-            b_pull, b_sync = st.columns(2)
-            if b_pull.button("⬇️ Puxar Cards do Anki para o Site", type="primary", use_container_width=True):
-                with st.spinner("Importando notas do AnkiDesktop..."):
-                    puxados = pull_cards_from_anki(deck_name=cfg["anki_deck"], url=anki_url, limit=1000)
-                    frentes_existentes = {c["frente"].strip().lower() for c in acervo}
-                    novos = [p for p in puxados if p["frente"].strip().lower() not in frentes_existentes]
-                    if novos:
-                        st.session_state.acervo = novos + acervo
-                        salvar_acervo_nuvem(st.session_state.acervo)
-                    st.success(f"{len(novos)} novos cards importados do baralho '{cfg['anki_deck']}'!")
-            if b_sync.button("☁️ Sincronizar AnkiDesktop ↔ AnkiWeb", use_container_width=True):
-                if sync_anki_web(anki_url):
-                    st.success("Sincronização com AnkiWeb disparada!")
+        st.subheader("📦 Importar Cards para a Nuvem (.apkg ou .json do botão acima)")
+        arquivo = st.file_uploader("Envie seu backup .apkg ou o arquivo .json puxado do Anki acima", type=["apkg", "json"])
+        if arquivo and st.button("Sincronizar com Acervo da Nuvem", type="primary"):
+            with st.spinner("Processando e sincronizando cards..."):
+                if arquivo.name.endswith(".json"):
+                    extraidos = json.loads(arquivo.read().decode("utf-8"))
                 else:
-                    st.error("Falha ao disparar sync.")
-        else:
-            st.warning(
-                "AnkiConnect não detectado. Para conectar em tempo real:\n"
-                "1. Abra o **Anki** no seu computador.\n"
-                "2. Instale o add-on **AnkiConnect** (código `2055492159`).\n"
-                "3. Se estiver usando o site na nuvem (Streamlit Cloud), use um túnel (ex: ngrok) na URL acima."
-            )
-
-    with st.container(border=True):
-        st.subheader("📦 Importar Backup .apkg")
-        apkg = st.file_uploader("Arraste seu arquivo .apkg do Anki/AnkiDroid", type=["apkg"])
-        if apkg and st.button("Processar .apkg", type="primary"):
-            with st.spinner("Extraindo cards..."):
-                extraidos = extrair_cards_apkg(apkg.read())
+                    extraidos = extrair_cards_apkg(arquivo.read())
                 frentes_existentes = {c["frente"].strip().lower() for c in acervo}
-                novos = [e for e in extraidos if e["frente"].strip().lower() not in frentes_existentes]
+                novos = [e for e in extraidos if e.get("frente", "").strip().lower() not in frentes_existentes]
                 st.session_state.acervo = novos + acervo
                 salvar_acervo_nuvem(st.session_state.acervo)
                 st.success(f"{len(novos)} novos cards adicionados ao acervo (total: {len(st.session_state.acervo)})!")
