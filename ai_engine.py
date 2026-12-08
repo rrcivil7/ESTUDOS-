@@ -292,6 +292,7 @@ FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO"""
         if idx < len(lote):
             orig = lote[idx]
             gc["_orig_frente"] = orig.get("frente", "")
+            gc["_orig_verso"] = orig.get("verso", "")
             gc["_orig_frente_plana"] = texto_plano_card(orig.get("frente", ""))
             if orig.get("note_id"):
                 gc["note_id"] = orig["note_id"]

@@ -537,3 +537,323 @@ def render_anki_hub_widget():
     </script>
     """
     components.html(html_code, height=245)
+
+
+def renderizar_comparativo_reciclagem(cards: list[dict], modo_escuro: bool = False, altura: int = 580):
+    """Mostra comparativo Antes vs. Depois para cards reciclados (otimizados/enriquecidos)."""
+    bg_card = "#1E293B" if modo_escuro else "#FFFFFF"
+    bg_sum = "#162032" if modo_escuro else "#F8FAFC"
+    bg_old = "rgba(239, 68, 68, 0.06)" if modo_escuro else "#FEF2F2"
+    bg_new = "rgba(16, 185, 129, 0.06)" if modo_escuro else "#ECFDF5"
+    txt_card = "#F1F5F9" if modo_escuro else "#0F172A"
+    borda = "#334155" if modo_escuro else "#CBD5E1"
+
+    blocos = []
+    for idx, c in enumerate(cards, 1):
+        old_f = limpar_html_card(c.get("_orig_frente", ""))
+        old_v = limpar_html_card(c.get("_orig_verso", ""))
+        new_f = limpar_html_card(c.get("frente", ""))
+        new_v = limpar_html_card(c.get("verso", ""))
+        titulo = texto_plano_card(new_f)[:110]
+
+        blocos.append(
+            f'<details class="rec-item" {"open" if len(cards) <= 2 else ""} style="background:{bg_card};color:{txt_card};border:1px solid {borda};border-radius:12px;margin-bottom:12px;overflow:hidden;font-family:\'Plus Jakarta Sans\',sans-serif;">'
+            f'<summary style="list-style:none;cursor:pointer;padding:12px 16px;background:{bg_sum};display:flex;align-items:center;justify-content:space-between;gap:10px;">'
+            f'<span style="font-size:13.5px;font-weight:700;">♻️ Card #{idx}: {html.escape(titulo)}</span>'
+            f'<span style="font-size:11px;opacity:0.75;border:1px solid {borda};padding:2px 8px;border-radius:8px;">Antes vs. Depois</span>'
+            f'</summary>'
+            f'<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px;border-top:1px solid {borda};">'
+            f'<div style="background:{bg_old};border:1px solid rgba(239,68,68,0.28);border-radius:10px;padding:12px;">'
+            f'<div style="font-size:11px;font-weight:800;color:#EF4444;margin-bottom:6px;">❌ CARD ANTIGO (SERÁ SUBSTITUÍDO)</div>'
+            f'<div style="font-size:13px;margin-bottom:8px;">{old_f or "<i>(Original)</i>"}</div>'
+            f'<hr style="border:none;border-top:1px dashed rgba(239,68,68,0.3);margin:8px 0;">'
+            f'<div style="font-size:12.5px;opacity:0.9;">{old_v or "<i>(Verso vazio)</i>"}</div>'
+            f'</div>'
+            f'<div style="background:{bg_new};border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:12px;">'
+            f'<div style="font-size:11px;font-weight:800;color:#10B981;margin-bottom:6px;">✅ NOVO CARD V5 (NO MESMO LUGAR)</div>'
+            f'<div style="margin-bottom:8px;">{new_f}</div>'
+            f'<hr style="border:none;border-top:1px dashed rgba(16,185,129,0.35);margin:8px 0;">'
+            f'<div>{new_v}</div>'
+            f'</div>'
+            f'</div>'
+            f'</details>'
+        )
+
+    html_final = (
+        "<html><head><style>summary::-webkit-details-marker{display:none;} "
+        "@media (max-width:760px){div[style*='grid-template-columns']{grid-template-columns:1fr !important;}}</style></head>"
+        f"<body style='margin:0;padding:4px;background:transparent;'>{''.join(blocos)}</body></html>"
+    )
+    components.html(html_final, height=altura, scrolling=True)
+
+
+def render_anki_recycle_widget(cards: list[dict], widget_id: str = "anki_recycler"):
+    """
+    Widget dedicado à RECICLAGEM NO LUGAR (ZERO DUPLICATAS NO ANKI).
+    Localiza automaticamente a nota original no Anki (por note_id ou busca inteligente sem HTML),
+    atualiza Frente/Verso mantendo 100% do histórico de revisões (SM-2/FSRS) e nunca cria card repetido.
+    """
+    payload_cards = [
+        {
+            "frente": limpar_html_card(c.get("frente", "")),
+            "verso": limpar_html_card(c.get("verso", "")),
+            "tags": c.get("tags", []) if isinstance(c.get("tags"), list) else [],
+            "note_id": c.get("note_id"),
+            "orig_frente_plana": c.get("_orig_frente_plana", ""),
+        }
+        for c in cards
+        if c.get("frente")
+    ]
+    cards_json = json.dumps(payload_cards, ensure_ascii=False)
+    html_code = f"""
+    <div style="
+        font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
+        background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 14px;
+        padding: 16px 18px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    ">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <div>
+          <div style="font-size:15px; font-weight:800; color:#0F172A;">♻️ Reciclagem no Lugar no Anki (Zero Duplicatas • Mantém Agendamento)</div>
+          <div id="rec-status-{widget_id}" style="font-size:12.5px; color:#64748B; margin-top:3px;">Localizando os cards originais no seu Anki Desktop...</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button id="rec-apply-{widget_id}" disabled style="
+              background: linear-gradient(135deg, #059669 0%, #047857 100%);
+              color: #FFFFFF; border: none; border-radius: 9px; padding: 9px 16px;
+              font-size: 13px; font-weight: 700; cursor: pointer; opacity: 0.55;
+          ">♻️ Substituir no Lugar no Anki</button>
+          <button id="rec-add-unmatched-{widget_id}" style="
+              display:none; background: #0284C7; color: #FFFFFF; border: none;
+              border-radius: 9px; padding: 9px 14px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+          ">📤 Enviar Não-Localizados</button>
+          <button id="rec-sync-{widget_id}" disabled style="
+              background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1;
+              border-radius: 9px; padding: 9px 12px; font-size: 13px; font-weight: 600; cursor: pointer; opacity: 0.55;
+          ">☁️ Sync AnkiWeb</button>
+        </div>
+      </div>
+      <div id="rec-list-{widget_id}" style="margin-top:10px; font-size:12px; color:#334155; display:flex; flex-direction:column; gap:4px;"></div>
+      <div id="rec-result-{widget_id}" style="margin-top:10px; font-size:13px; font-weight:700; display:none;"></div>
+    </div>
+
+    <script>
+      const REC_CARDS = {cards_json};
+      const ANKI_API_URL = 'http://127.0.0.1:8765';
+      const SAFE_REC_ACTIONS = new Set(['version', 'deckNames', 'createDeck', 'modelNames', 'findNotes', 'notesInfo', 'updateNoteFields', 'addTags', 'addNotes', 'sync']);
+      const statusEl = document.getElementById('rec-status-{widget_id}');
+      const listEl = document.getElementById('rec-list-{widget_id}');
+      const resEl = document.getElementById('rec-result-{widget_id}');
+      const btnApply = document.getElementById('rec-apply-{widget_id}');
+      const btnUnmatched = document.getElementById('rec-add-unmatched-{widget_id}');
+      const btnSync = document.getElementById('rec-sync-{widget_id}');
+
+      let matchedPairs = [];
+      let unmatchedCards = [];
+      let availableModels = [];
+
+      function stripHtml(s) {{
+        const div = document.createElement('div');
+        div.innerHTML = s || '';
+        return (div.textContent || div.innerText || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+      }}
+
+      function similarity(a, b) {{
+        if (!a || !b) return 0;
+        if (a === b) return 1.0;
+        const wa = new Set(a.split(/[^a-z0-9à-ú]+/i).filter(w => w.length >= 3));
+        const wb = new Set(b.split(/[^a-z0-9à-ú]+/i).filter(w => w.length >= 3));
+        if (!wa.size || !wb.size) return 0;
+        let inter = 0;
+        wa.forEach(w => {{ if (wb.has(w)) inter++; }});
+        return inter / Math.max(wa.size, wb.size);
+      }}
+
+      async function ankiCall(action, params = {{}}) {{
+        if (!SAFE_REC_ACTIONS.has(action)) {{
+          throw new Error('Ação bloqueada por segurança (exclusões proibidas): ' + action);
+        }}
+        const r = await fetch(ANKI_API_URL, {{
+          method: 'POST',
+          body: JSON.stringify({{ action, version: 6, params }})
+        }});
+        const d = await r.json();
+        if (d.error) throw new Error(d.error);
+        return d.result;
+      }}
+
+      async function locateNoteInAnki(card) {{
+        // 1. Se já tem note_id direto da API, valida se existe
+        if (card.note_id) {{
+          try {{
+            const infos = await ankiCall('notesInfo', {{ notes: [card.note_id] }});
+            if (infos && infos[0] && infos[0].noteId) {{
+              return infos[0];
+            }}
+          }} catch (e) {{}}
+        }}
+        // 2. Fallback inteligente: busca pelas 4 palavras mais distintivas (imune a tags HTML no Anki!)
+        const targetPlain = (card.orig_frente_plana || '').toLowerCase();
+        const words = targetPlain
+          .split(/[^a-z0-9à-ú]+/i)
+          .filter(w => w.length >= 4)
+          .sort((a, b) => b.length - a.length);
+        const topWords = Array.from(new Set(words)).slice(0, 4);
+        if (!topWords.length) return null;
+
+        let ids = [];
+        for (let k = Math.min(4, topWords.length); k >= 2; k--) {{
+          const query = topWords.slice(0, k).join(' ');
+          try {{
+            ids = await ankiCall('findNotes', {{ query }});
+            if (ids && ids.length > 0 && ids.length <= 40) break;
+          }} catch (e) {{}}
+        }}
+        if (!ids || !ids.length) return null;
+
+        const infos = await ankiCall('notesInfo', {{ notes: ids.slice(0, 30) }});
+        let bestNote = null;
+        let bestScore = 0;
+        for (const info of infos) {{
+          const keys = Object.keys(info.fields || {{}});
+          if (!keys.length) continue;
+          const candPlain = stripHtml(info.fields[keys[0]].value);
+          const sc = similarity(targetPlain, candPlain);
+          if (sc > bestScore) {{
+            bestScore = sc;
+            bestNote = info;
+          }}
+        }}
+        return bestScore >= 0.65 ? bestNote : null;
+      }}
+
+      async function scanMatches() {{
+        try {{
+          const ver = await ankiCall('version');
+          availableModels = await ankiCall('modelNames');
+          matchedPairs = [];
+          unmatchedCards = [];
+          listEl.innerHTML = '';
+
+          for (let i = 0; i < REC_CARDS.length; i++) {{
+            const c = REC_CARDS[i];
+            const found = await locateNoteInAnki(c);
+            const row = document.createElement('div');
+            const label = (c.orig_frente_plana || '').slice(0, 75);
+            if (found) {{
+              matchedPairs.push({{ card: c, note: found }});
+              row.innerHTML = '<span style="color:#059669; font-weight:700;">✅ Card #' + (i+1) + ' localizado (Nota #' + found.noteId + ')</span> — substituirá no lugar: <i>' + label + '...</i>';
+            }} else {{
+              unmatchedCards.push(c);
+              row.innerHTML = '<span style="color:#D97706; font-weight:700;">⚠️ Card #' + (i+1) + ' não encontrado no Anki</span> (puxe sua coleção pela API para vincular o note_id): <i>' + label + '...</i>';
+            }}
+            listEl.appendChild(row);
+          }}
+
+          statusEl.innerHTML = '<span style="color:#059669; font-weight:700;">● Anki v' + ver + ' conectado</span> • ' + matchedPairs.length + ' de ' + REC_CARDS.length + ' prontos para reciclagem in-place (zero duplicatas!).';
+          btnSync.disabled = false;
+          btnSync.style.opacity = '1';
+
+          if (matchedPairs.length > 0) {{
+            btnApply.disabled = false;
+            btnApply.style.opacity = '1';
+            btnApply.textContent = '♻️ Reciclar ' + matchedPairs.length + ' Card(s) no Lugar (Zero Duplicatas)';
+          }}
+          if (unmatchedCards.length > 0) {{
+            btnUnmatched.style.display = 'inline-block';
+            btnUnmatched.textContent = '📤 Enviar apenas os ' + unmatchedCards.length + ' Não-Localizados';
+          }}
+        }} catch (e) {{
+          statusEl.innerHTML = '<span style="color:#D97706; font-weight:700;">○ Anki não detectado.</span> Abra o Anki Desktop com AnkiConnect (CORS <code>"*"</code>) para reciclar no lugar.';
+        }}
+      }}
+
+      btnApply.addEventListener('click', async () => {{
+        btnApply.disabled = true;
+        btnApply.textContent = '⏳ Reciclando no lugar...';
+        resEl.style.display = 'block';
+        resEl.style.color = '#0369A1';
+        resEl.textContent = 'Atualizando Frente e Verso das notas originais (mantendo seu histórico SM-2/FSRS)...';
+
+        let ok = 0;
+        let fail = 0;
+        const okIds = [];
+        for (const pair of matchedPairs) {{
+          try {{
+            const keys = Object.keys(pair.note.fields || {{}});
+            if (keys.length >= 2) {{
+              const fields = {{}};
+              fields[keys[0]] = pair.card.frente;
+              fields[keys[1]] = pair.card.verso;
+              await ankiCall('updateNoteFields', {{ note: {{ id: pair.note.noteId, fields }} }});
+              okIds.push(pair.note.noteId);
+              ok++;
+            }} else {{
+              fail++;
+            }}
+          }} catch (e) {{
+            fail++;
+          }}
+        }}
+        if (okIds.length) {{
+          try {{
+            await ankiCall('addTags', {{ notes: okIds, tags: 'Reciclado_V5' }});
+          }} catch (e) {{}}
+        }}
+        resEl.style.color = ok > 0 ? '#059669' : '#DC2626';
+        resEl.textContent = '♻️ ' + ok + ' card(s) reciclados NO LUGAR no seu Anki! Zero duplicatas criadas e agendamento 100% mantido.' + (fail ? ' (' + fail + ' falharam)' : '');
+        btnApply.disabled = false;
+        btnApply.textContent = '♻️ Reciclar ' + matchedPairs.length + ' Card(s) no Lugar (Zero Duplicatas)';
+      }});
+
+      btnUnmatched.addEventListener('click', async () => {{
+        btnUnmatched.disabled = true;
+        try {{
+          await ankiCall('createDeck', {{ deck: 'Residencia_OS_Inbox' }});
+        }} catch (e) {{}}
+        const basicModel = availableModels.find(m => m.toLowerCase() === 'básico' || m.toLowerCase() === 'basic')
+          || availableModels.find(m => m.toLowerCase().includes('básico') || m.toLowerCase().includes('basic'))
+          || 'Basic';
+        const notes = unmatchedCards.map(c => {{
+          const fields = basicModel.toLowerCase().includes('básico')
+            ? {{ 'Frente': c.frente, 'Verso': c.verso }}
+            : {{ 'Front': c.frente, 'Back': c.verso }};
+          return {{ deckName: 'Residencia_OS_Inbox', modelName: basicModel, fields, options: {{ allowDuplicate: false }}, tags: ['ResidenciaOS_IA', 'Reciclado_V5'] }};
+        }});
+        try {{
+          const ids = await ankiCall('addNotes', {{ notes }});
+          const added = ids.filter(x => x !== null).length;
+          resEl.style.display = 'block';
+          resEl.style.color = '#059669';
+          resEl.textContent = '📤 ' + added + ' card(s) não localizados foram enviados ao Residencia_OS_Inbox.';
+        }} catch (err) {{
+          resEl.style.display = 'block';
+          resEl.style.color = '#DC2626';
+          resEl.textContent = '❌ Erro: ' + err.message;
+        }} finally {{
+          btnUnmatched.disabled = false;
+        }}
+      }});
+
+      btnSync.addEventListener('click', async () => {{
+        btnSync.disabled = true;
+        btnSync.textContent = '⏳ Sync...';
+        try {{
+          await ankiCall('sync');
+          resEl.style.display = 'block';
+          resEl.style.color = '#059669';
+          resEl.textContent = '☁️ AnkiDesktop sincronizado com AnkiWeb!';
+        }} catch (err) {{
+          resEl.style.display = 'block';
+          resEl.style.color = '#DC2626';
+          resEl.textContent = '❌ Erro no sync: ' + err.message;
+        }} finally {{
+          btnSync.disabled = false;
+          btnSync.textContent = '☁️ Sync AnkiWeb';
+        }}
+      }});
+
+      scanMatches();
+    </script>
+    """
+    components.html(html_code, height=165 + min(140, len(payload_cards) * 26))
+

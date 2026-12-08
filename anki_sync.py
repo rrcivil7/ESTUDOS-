@@ -15,9 +15,10 @@ import streamlit as st
 from srs_engine import limpar_html_card, normalizar_tags, texto_plano_card
 
 ACERVO_LOCAL = Path("acervo_anki.json")
+DADOS_LOCAL = Path("dados_estudos.json")
 BACKUP_LOCAL = Path("backup_acervo_anterior.json")
 
-# Whitelist estrita: BLOQUEIA qualquer ação destrutiva (ex: deleteNotes, deleteDecks, updateNoteFields)
+# Whitelist estrita: BLOQUEIA qualquer ação destrutiva (ex: deleteNotes, deleteDecks)
 ALLOWED_ANKI_ACTIONS = {
     "version",
     "deckNames",
@@ -27,6 +28,8 @@ ALLOWED_ANKI_ACTIONS = {
     "notesInfo",
     "getNumCardsReviewedToday",
     "addNotes",
+    "updateNoteFields",
+    "addTags",
     "sync",
 }
 
@@ -175,44 +178,39 @@ def _github_headers():
     return token, repo
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def carregar_acervo_nuvem() -> list[dict]:
-    """Lê o acervo permanente salvo no GitHub (ou local como fallback)."""
+def _github_ler_json(caminho_repo: str) -> Any | None:
+    """Lê um JSON do GitHub suportando arquivos > 1 MB via Git Blobs API."""
     token, repo = _github_headers()
-    if token and repo:
-        url = f"https://api.github.com/repos/{repo}/contents/acervo_anki.json"
-        req = urllib.request.Request(
-            url,
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=8) as r:
-                payload = json.loads(r.read().decode("utf-8"))
-                conteudo = base64.b64decode(payload["content"]).decode("utf-8")
-                dados = json.loads(conteudo)
-                ACERVO_LOCAL.write_text(conteudo, encoding="utf-8")
-                return dados
-        except Exception:
-            pass
-    if ACERVO_LOCAL.exists():
-        try:
-            return json.loads(ACERVO_LOCAL.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return []
+    if not (token and repo):
+        return None
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+    url = f"https://api.github.com/repos/{repo}/contents/{caminho_repo}"
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as r:
+            payload = json.loads(r.read().decode("utf-8"))
+        b64_data = (payload.get("content") or "").strip()
+        if not b64_data and payload.get("sha"):
+            # Arquivos > 1 MB no GitHub retornam content vazio -> busca pelo Git Blobs API
+            blob_url = f"https://api.github.com/repos/{repo}/git/blobs/{payload['sha']}"
+            req_blob = urllib.request.Request(blob_url, headers=headers)
+            with urllib.request.urlopen(req_blob, timeout=20) as rb:
+                b64_data = (json.loads(rb.read().decode("utf-8")).get("content") or "").strip()
+        if b64_data:
+            conteudo = base64.b64decode(b64_data).decode("utf-8")
+            return json.loads(conteudo)
+    except Exception:
+        return None
+    return None
 
 
-def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
-    """Sincroniza o acervo de flashcards localmente e no GitHub."""
-    conteudo_str = json.dumps(acervo, ensure_ascii=False, indent=2)
-    ACERVO_LOCAL.write_text(conteudo_str, encoding="utf-8")
-    carregar_acervo_nuvem.clear()
-
+def _github_salvar_json(caminho_repo: str, conteudo_str: str, mensagem: str) -> bool:
+    """Salva/atualiza um JSON no GitHub via Contents API."""
     token, repo = _github_headers()
     if not (token and repo):
         return False
 
-    url = f"https://api.github.com/repos/{repo}/contents/acervo_anki.json"
+    url = f"https://api.github.com/repos/{repo}/contents/{caminho_repo}"
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -227,7 +225,7 @@ def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
         pass
 
     body = {
-        "message": f"Sync acervo Anki ({len(acervo)} cards)",
+        "message": mensagem,
         "content": base64.b64encode(conteudo_str.encode("utf-8")).decode("utf-8"),
     }
     if sha_atual:
@@ -240,10 +238,67 @@ def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
             headers=headers,
             method="PUT",
         )
-        with urllib.request.urlopen(req_put, timeout=12):
+        with urllib.request.urlopen(req_put, timeout=20):
             return True
     except Exception:
         return False
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def carregar_acervo_nuvem() -> list[dict]:
+    """Lê o acervo permanente salvo no GitHub (suporta >1 MB) com fallback local."""
+    dados = _github_ler_json("acervo_anki.json")
+    if isinstance(dados, list):
+        try:
+            ACERVO_LOCAL.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+        return dados
+    if ACERVO_LOCAL.exists():
+        try:
+            return json.loads(ACERVO_LOCAL.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return []
+
+
+def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
+    """Sincroniza o acervo de flashcards localmente e no GitHub."""
+    conteudo_str = json.dumps(acervo, ensure_ascii=False, separators=(",", ":"))
+    ACERVO_LOCAL.write_text(conteudo_str, encoding="utf-8")
+    carregar_acervo_nuvem.clear()
+    return _github_salvar_json("acervo_anki.json", conteudo_str, f"Sync acervo Anki ({len(acervo)} cards)")
+
+
+def carregar_dados_nuvem(padrao: dict) -> dict:
+    """Carrega dados de estudo (simulados, erros, SRS, resumos Notion) da nuvem ou disco local."""
+    remoto = _github_ler_json("dados_estudos.json")
+    if isinstance(remoto, dict):
+        for k, v in padrao.items():
+            if k not in remoto:
+                remoto[k] = v
+        try:
+            DADOS_LOCAL.write_text(json.dumps(remoto, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+        return remoto
+    if DADOS_LOCAL.exists():
+        try:
+            d = json.loads(DADOS_LOCAL.read_text(encoding="utf-8"))
+            for k, v in padrao.items():
+                if k not in d:
+                    d[k] = v
+            return d
+        except Exception:
+            pass
+    return padrao
+
+
+def salvar_dados_nuvem(dados: dict) -> bool:
+    """Salva dados de estudo localmente e sincroniza com o GitHub se GITHUB_TOKEN estiver ativo."""
+    conteudo_str = json.dumps(dados, ensure_ascii=False, indent=2)
+    DADOS_LOCAL.write_text(conteudo_str, encoding="utf-8")
+    return _github_salvar_json("dados_estudos.json", conteudo_str, "Sync progresso de estudos (Residência OS)")
 
 
 def extrair_cards_apkg(bytes_arquivo: bytes) -> list[dict]:
