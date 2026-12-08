@@ -2315,12 +2315,12 @@ elif pagina == "🃏 Central Anki":
 
                 st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
                 ia1, ia2, ia3 = st.columns([1.15, 1.25, 0.75])
-                if ia1.button("🤖 Explicar + Mapa Macro", use_container_width=True):
+                if ia1.button("🤖 Explicar Raciocínio", use_container_width=True):
                     if not api_key:
                         st.warning("Configure a Chave Gemini API na barra lateral.")
                     else:
                         try:
-                            with st.spinner("Preceptor IA conectando ao tema maior..."):
+                            with st.spinner("Preceptor IA elaborando explicação didática..."):
                                 st.session_state.estudo_explicacao = ai_engine.explicar_card_ia(
                                     api_key, card_atual.get("frente", ""), card_atual.get("verso", ""), modelo=modelo_ia
                                 )
@@ -2331,7 +2331,7 @@ elif pagina == "🃏 Central Anki":
                         st.warning("Configure a Chave Gemini API na barra lateral.")
                     else:
                         try:
-                            with st.spinner("Otimizando card em tempo real para Padrão V5 com Tabela Macro..."):
+                            with st.spinner("Otimizando card em tempo real (Padrão V5 dinâmico)..."):
                                 gc_srs = ai_engine.otimizar_card_unico_ia(
                                     api_key, card_atual, modelo=modelo_ia
                                 )

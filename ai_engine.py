@@ -44,6 +44,7 @@ CADEIA_MODELOS_POR_TIER: dict[str, list[str]] = {
 _CLIENT_CACHE: dict[str, genai.Client] = {}
 _MODELOS_VIVOS_CACHE: dict[str, tuple[float, list[str]]] = {}
 _MODELOS_404_CONHECIDOS: set[str] = set()
+_MODELO_COOLDOWN_503: dict[str, float] = {}
 _ULTIMO_MODELO_USADO: str = ""
 _ULTIMA_CHAVE_IDX: int = 1
 _PREFERENCIAS_DINAMICAS_ATIVAS: str = ""
@@ -320,12 +321,19 @@ def obter_info_ultima_chamada() -> tuple[str, int]:
 
 
 def _get_client(api_key: str) -> genai.Client:
-    """Reutiliza o cliente Gemini/TLS em memória com timeout ágil de 22s para evitar travamentos."""
+    """
+    Reutiliza o cliente Gemini/TLS em memória com timeout ágil de 15s e `attempts=1` no SDK
+    (desliga os retries silenciosos lentos do SDK para que nosso despachante rotacione
+    chaves e modelos imediatamente em <1s quando ocorrer 429/503).
+    """
     cli = _CLIENT_CACHE.get(api_key)
     if cli is None:
+        http_kwargs: dict[str, Any] = {"timeout": 15_000}
+        if hasattr(types, "HttpRetryOptions"):
+            http_kwargs["retry_options"] = types.HttpRetryOptions(attempts=1)
         cli = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=22_000),
+            http_options=types.HttpOptions(**http_kwargs),
         )
         _CLIENT_CACHE[api_key] = cli
     return cli
@@ -458,9 +466,16 @@ def executar_chamada_ia(
     else:
         modelos_brutos = list(cadeia_tier)
 
-    modelos_tentativa = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS][:3]
-    if not modelos_tentativa:
-        modelos_tentativa = list(cadeia_tier)[:3]
+    agora = time.time()
+    modelos_ativos = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS][:3]
+    if not modelos_ativos:
+        modelos_ativos = list(cadeia_tier)[:3]
+
+    # Se um modelo acabou de falhar em todas as chaves com 503/timeout, move-o para o fim por 180s
+    # (NUNCA altera a ordem sequencial das chaves: sempre Chave 1 -> Chave 2 -> Chave 3...)
+    modelos_saudaveis = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) <= agora]
+    modelos_em_cooldown = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) > agora]
+    modelos_tentativa = modelos_saudaveis + modelos_em_cooldown
 
     cfg_principal = _montar_config_geracao(
         system_instruction=system_instruction,
@@ -487,6 +502,7 @@ def executar_chamada_ia(
     # 3. Executa percorrendo até 3 modelos do tier e, para cada modelo, TODAS as chaves na ordem exata 1 -> 2 -> 3...
     for mod in modelos_tentativa:
         modelo_404 = False
+        houve_503_ou_timeout = False
         cfg_atual = cfg_principal
 
         for idx_k, cli in clientes_sequenciais:
@@ -494,6 +510,7 @@ def executar_chamada_ia(
                 resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_atual)
                 _ULTIMO_MODELO_USADO = mod
                 _ULTIMA_CHAVE_IDX = idx_k
+                _MODELO_COOLDOWN_503.pop(mod, None)
                 return resp
             except Exception as err:
                 msg = str(err)
@@ -504,6 +521,7 @@ def executar_chamada_ia(
                         resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_atual)
                         _ULTIMO_MODELO_USADO = mod
                         _ULTIMA_CHAVE_IDX = idx_k
+                        _MODELO_COOLDOWN_503.pop(mod, None)
                         return resp
                     except Exception as err2:
                         err = err2
@@ -511,23 +529,14 @@ def executar_chamada_ia(
 
                 ultimo_erro = err
                 eh_404 = any(x in msg for x in ("404", "NOT_FOUND", "NotFound", "is not found", "no longer available", "does not exist"))
-                eh_rotacionavel = any(
+                eh_503 = any(x in msg for x in ("500", "502", "503", "504", "ServiceUnavailable", "UNAVAILABLE", "OVERLOADED", "DEADLINE_EXCEEDED", "timed out", "Timeout"))
+                eh_rotacionavel = eh_503 or any(
                     x in msg
                     for x in (
                         "429",
                         "ResourceExhausted",
                         "RESOURCE_EXHAUSTED",
                         "QUOTA",
-                        "500",
-                        "502",
-                        "503",
-                        "504",
-                        "ServiceUnavailable",
-                        "UNAVAILABLE",
-                        "OVERLOADED",
-                        "DEADLINE_EXCEEDED",
-                        "timed out",
-                        "Timeout",
                         "401",
                         "403",
                         "API_KEY_INVALID",
@@ -539,6 +548,8 @@ def executar_chamada_ia(
                     _MODELOS_404_CONHECIDOS.add(mod)
                     modelo_404 = True
                     break
+                if eh_503:
+                    houve_503_ou_timeout = True
                 if eh_rotacionavel:
                     # Avança ESTRITAMENTE para a próxima chave da sequência (Chave 1 -> Chave 2 -> Chave 3...)
                     continue
@@ -546,6 +557,8 @@ def executar_chamada_ia(
 
         if modelo_404:
             continue
+        if houve_503_ou_timeout:
+            _MODELO_COOLDOWN_503[mod] = time.time() + 180.0
 
     if ultimo_erro:
         raise ultimo_erro
@@ -811,7 +824,7 @@ def refinar_card_individual_ia(
     modelo: str = MODELO_IA_PADRAO,
 ) -> tuple[str, str]:
     """Camada 2 (Flash, thinking_budget=0, temp=0.15): refinamento cirúrgico mantendo padrão HTML V5."""
-    prompt = f"""Aplique a melhoria solicitada abaixo mantendo o padrão HTML V5 (ZERO Cloze e Tabela Comparativa Macro), no formato:
+    prompt = f"""Aplique a melhoria solicitada abaixo mantendo o padrão HTML V5 dinâmico e criativo (ZERO Cloze, ZERO LaTeX, sem forçar tabela desnecessária), no formato:
 NOVA_FRENTE_HTML ||| NOVO_VERSO_HTML ||| TAGS
 
 INSTRUÇÃO DO ALUNO: {instrucao}
@@ -1037,7 +1050,7 @@ def explicar_card_ia(
     frente_limpa = texto_plano_card(frente)
     verso_limpo = texto_plano_card(verso)
     prompt = f"""MODO: Explicação de Flashcard.
-Analise o flashcard abaixo entregando: (1) 🎯 Raciocínio Clínico, (2) 🗺️ Visão Macro Comparativa do Tema em tabela curta e (3) 🚨 Pegadinha de Banca.
+Analise o flashcard abaixo de forma clara, didática e objetiva entregando: (1) 🎯 Raciocínio Clínico & Fisiopatologia, (2) 🚨 Pegadinha Clássica de Banca e (3) 💡 Conduta Prática / Dica de Memorização (use tabela comparativa APENAS se o tema envolver classificação ou diagnóstico diferencial).
 
 FRENTE: {frente_limpa}
 VERSO: {verso_limpo}"""
