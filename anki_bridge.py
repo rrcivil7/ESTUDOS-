@@ -981,18 +981,23 @@ def render_anki_pull_today_widget(
           const dk = dkEl.value;
           const stFilter = incNew.checked ? '(is:due OR is:new)' : 'is:due';
           const query = dk === '__ALL__' ? stFilter : ('deck:"' + dk + '" ' + stFilter);
-          const ids = (await callAnki('findCards', {{ query }})).slice(0, 150);
+          const ids = (await callAnki('findCards', {{ query }})).slice(0, 1500);
           if (!ids.length) {{
             msgEl.textContent = '🎉 Nenhum card pendente para esse filtro hoje!';
             btnPull.disabled = false;
             return;
           }}
-          const infos = await callAnki('cardsInfo', {{ cards: ids }});
+          const infos = [];
+          for (let i = 0; i < ids.length; i += 100) {{
+            msgEl.textContent = '⏳ Baixando cards (' + Math.min(i + 100, ids.length) + ' de ' + ids.length + ')...';
+            const lote = await callAnki('cardsInfo', {{ cards: ids.slice(i, i + 100) }});
+            if (Array.isArray(lote)) infos.push(...lote);
+          }}
           const noteIds = Array.from(new Set(infos.map(ci => ci.note).filter(n => n !== undefined && n !== null)));
           const tagsByNote = {{}};
-          for (let i = 0; i < noteIds.length; i += 80) {{
+          for (let i = 0; i < noteIds.length; i += 100) {{
             try {{
-              const ninfos = await callAnki('notesInfo', {{ notes: noteIds.slice(i, i + 80) }});
+              const ninfos = await callAnki('notesInfo', {{ notes: noteIds.slice(i, i + 100) }});
               (ninfos || []).forEach(ni => {{
                 if (ni && ni.noteId !== undefined) tagsByNote[ni.noteId] = ni.tags || [];
               }});

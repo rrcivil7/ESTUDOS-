@@ -1981,7 +1981,7 @@ elif pagina == "🃏 Central Anki":
                             cards_hoje = anki_sync.puxar_agenda_hoje_anki(
                                 deck_name=deck_ag,
                                 incluir_novos=inc_novos_ag,
-                                limite=120,
+                                limite=1500,
                                 url=anki_url_ativa,
                             )
                         anki_cloud["agenda_hoje"] = cards_hoje

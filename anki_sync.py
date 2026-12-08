@@ -184,8 +184,8 @@ def sync_anki_web(url: str = "http://127.0.0.1:8765") -> bool:
 def puxar_agenda_hoje_anki(
     deck_name: str | None = None,
     incluir_novos: bool = False,
-    limite: int = 120,
-    url: str = "http://127.0.0.1:8765",
+    limite: int = 1500,
+    url: str = ANKI_URL_PADRAO,
 ) -> list[dict]:
     """
     Puxa os cards reais agendados para HOJE no Anki Desktop (`is:due`, ou `is:due OR is:new`),
