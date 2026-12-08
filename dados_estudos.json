@@ -23959,7 +23959,18 @@
     "estilo_geral": "",
     "estilo_flashcards": "",
     "estilo_notion": "",
-    "regras_rapidas": [],
-    "historico_versoes": []
+    "regras_rapidas": [
+      "Quando na frente tiverem 2 perguntas, coloque 1 acima da outra em tópicos"
+    ],
+    "historico_versoes": [
+      {
+        "quando": "08/12 21:26",
+        "motivo": "Regra rápida: Quando na frente tiverem 2 perguntas, co",
+        "estilo_geral": "",
+        "estilo_flashcards": "",
+        "estilo_notion": "",
+        "regras_rapidas": []
+      }
+    ]
   }
 }
