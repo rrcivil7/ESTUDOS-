@@ -29,6 +29,10 @@
       "GO (MEDCURSO)": {
         "rev": 30,
         "new": 2
+      },
+      "Medicina Preventiva (MEDCURSO)": {
+        "rev": 25,
+        "new": 5
       }
     }
   },
