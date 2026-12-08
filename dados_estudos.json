@@ -11,7 +11,8 @@
       "cor_personalizada": "#0284C7",
       "sidebar_escura": false,
       "densidade": "Confortável"
-    }
+    },
+    "modo_escuro_cards": false
   },
   "srs": {},
   "historico_revisoes": {},
