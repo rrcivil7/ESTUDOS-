@@ -2732,20 +2732,7 @@
     ],
     "agenda_data": "2026-12-08",
     "agenda_idx": 2,
-    "respostas_pendentes": [
-      {
-        "card_id": 1770067023297,
-        "ease": 3,
-        "frente": "Paciente que não havia sangrado com progesterona isolada, apresentou s",
-        "data": "2026-12-08"
-      },
-      {
-        "card_id": 1768586228109,
-        "ease": 4,
-        "frente": "Paciente nuligesta (nunca engravidou) pode usar DIU (Cobre ou Hormonal",
-        "data": "2026-12-08"
-      }
-    ],
+    "respostas_pendentes": [],
     "edicoes_pendentes": [],
     "novos_pendentes": []
   }
