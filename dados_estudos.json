@@ -16,7 +16,9 @@
     "anki_connect_url": "http://127.0.0.1:8765"
   },
   "srs": {},
-  "historico_revisoes": {},
+  "historico_revisoes": {
+    "2026-12-08": 1
+  },
   "simulados": [],
   "erros": [],
   "resumos_notion": [],
@@ -2729,8 +2731,15 @@
       }
     ],
     "agenda_data": "2026-12-08",
-    "agenda_idx": 0,
-    "respostas_pendentes": [],
+    "agenda_idx": 1,
+    "respostas_pendentes": [
+      {
+        "card_id": 1770067023297,
+        "ease": 3,
+        "frente": "Paciente que não havia sangrado com progesterona isolada, apresentou s",
+        "data": "2026-12-08"
+      }
+    ],
     "edicoes_pendentes": [],
     "novos_pendentes": []
   }
