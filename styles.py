@@ -454,9 +454,13 @@ def inject_custom_css(tema_cfg: dict | None = None):
             background: #FFFFFF;
             border: 1px solid #CBD5E1;
             border-radius: 20px;
-            padding: 2rem 2rem;
+            padding: 1.75rem 1.75rem;
             box-shadow: var(--shadow-md);
             min-height: 220px;
+            max-width: 100%;
+            box-sizing: border-box;
+            overflow-wrap: break-word;
+            word-wrap: break-word;
             display: flex;
             flex-direction: column;
             justify-content: center;
@@ -468,15 +472,23 @@ def inject_custom_css(tema_cfg: dict | None = None):
             background: #1E293B;
             border: 1px solid #334155;
             border-radius: 20px;
-            padding: 2rem 2rem;
+            padding: 1.75rem 1.75rem;
             box-shadow: var(--shadow-md);
             min-height: 220px;
+            max-width: 100%;
+            box-sizing: border-box;
+            overflow-wrap: break-word;
+            word-wrap: break-word;
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: stretch;
             margin: 0.75rem 0 1.25rem 0;
             color: #F1F5F9;
+        }}
+        .flashcard-box *, .flashcard-box-dark * {{
+            max-width: 100%;
+            box-sizing: border-box;
         }}
         .flashcard-badge {{
             align-self: center;
@@ -492,10 +504,12 @@ def inject_custom_css(tema_cfg: dict | None = None):
             letter-spacing: 0.04em;
         }}
         .flashcard-front {{
-            font-size: 1.15rem;
+            font-size: 1.12rem;
             font-weight: 500;
             line-height: 1.55;
             text-align: center;
+            white-space: normal;
+            overflow-wrap: break-word;
         }}
         .flashcard-back {{
             margin-top: 1.5rem;
@@ -504,6 +518,8 @@ def inject_custom_css(tema_cfg: dict | None = None):
             font-size: 1rem;
             line-height: 1.55;
             width: 100%;
+            white-space: normal;
+            overflow-wrap: break-word;
         }}
         .cloze-blank {{
             background: #DBEAFE;

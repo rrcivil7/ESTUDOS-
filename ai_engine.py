@@ -390,7 +390,7 @@ def executar_chamada_ia(
     else:
         raise ValueError("Nenhuma chave Gemini API configurada.")
 
-    # 2. Monta cadeia de modelos conforme o task_tier (com fallback seguro para flash padrão)
+    # 2. Monta cadeia de modelos conforme o task_tier + modelos vivos da conta como fallback final anti-503
     cadeia_tier = CADEIA_MODELOS_POR_TIER.get(task_tier, CADEIA_MODELOS_POR_TIER[TIER_CAMADA_2_FLASH])
     modelos_brutos: list[str] = []
     if modelo_override and modelo_override.strip():
@@ -401,6 +401,14 @@ def executar_chamada_ia(
             modelos_brutos = list(dict.fromkeys(cadeia_tier + [modelo_override.strip()]))
     else:
         modelos_brutos = list(cadeia_tier)
+
+    # Anexa outros modelos vivos da conta (em cache) como rede de segurança caso o modelo principal esteja em pico 503
+    if chaves:
+        try:
+            vivos_conta = listar_modelos_gemini_disponiveis(chaves[0])
+            modelos_brutos = list(dict.fromkeys(modelos_brutos + vivos_conta[:6]))
+        except Exception:
+            pass
 
     modelos_tentativa = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS]
     if not modelos_tentativa:
@@ -428,67 +436,73 @@ def executar_chamada_ia(
     ultimo_erro: Exception | None = None
 
     # 3. Executa percorrendo modelos do tier e, para cada modelo, TODAS as chaves na ordem exata 1 -> 2 -> 3...
-    for mod in modelos_tentativa:
-        modelo_404 = False
-        cfg_atual = cfg_principal
+    # Em caso de pico transitório (503 UNAVAILABLE / OVERLOADED), faz até 2 rodadas com pequeno backoff.
+    for rodada in range(2):
+        houve_transitorio = False
+        modelos_rodada = [m for m in modelos_tentativa if m not in _MODELOS_404_CONHECIDOS]
+        if not modelos_rodada:
+            break
 
-        for idx_k, cli in clientes_sequenciais:
-            try:
-                resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
-                _ULTIMO_MODELO_USADO = mod
-                _ULTIMA_CHAVE_IDX = idx_k
-                return resp
-            except Exception as err:
-                msg = str(err)
-                # Retry imediato sem thinking_config se o modelo rejeitar thinking_budget=0 (400)
-                if zero_thinking and cfg_atual is cfg_principal and any(x in msg.lower() for x in ("thinking", "budget", "invalid_argument", "400")):
-                    try:
-                        cfg_atual = cfg_sem_thinking
-                        resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
-                        _ULTIMO_MODELO_USADO = mod
-                        _ULTIMA_CHAVE_IDX = idx_k
-                        return resp
-                    except Exception as err2:
-                        err = err2
-                        msg = str(err2)
+        for mod in modelos_rodada:
+            modelo_404 = False
+            cfg_atual = cfg_principal
 
-                ultimo_erro = err
-                eh_404 = any(x in msg for x in ("404", "NOT_FOUND", "NotFound", "is not found", "no longer available", "does not exist"))
-                eh_rotacionavel = any(
-                    x in msg
-                    for x in (
-                        "429",
-                        "ResourceExhausted",
-                        "RESOURCE_EXHAUSTED",
-                        "QUOTA",
-                        "500",
-                        "502",
-                        "503",
-                        "504",
-                        "ServiceUnavailable",
-                        "UNAVAILABLE",
-                        "OVERLOADED",
-                        "DEADLINE_EXCEEDED",
-                        "timed out",
-                        "Timeout",
-                        "401",
-                        "403",
-                        "API_KEY_INVALID",
-                        "PERMISSION_DENIED",
+            for idx_k, cli in clientes_sequenciais:
+                try:
+                    resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
+                    _ULTIMO_MODELO_USADO = mod
+                    _ULTIMA_CHAVE_IDX = idx_k
+                    return resp
+                except Exception as err:
+                    msg = str(err)
+                    # Retry imediato sem thinking_config se o modelo rejeitar thinking_budget=0 (400)
+                    if zero_thinking and cfg_atual is cfg_principal and any(x in msg.lower() for x in ("thinking", "budget", "invalid_argument", "400")):
+                        try:
+                            cfg_atual = cfg_sem_thinking
+                            resp = cli.models.generate_content(model=mod, contents=contents, config=cfg_atual)
+                            _ULTIMO_MODELO_USADO = mod
+                            _ULTIMA_CHAVE_IDX = idx_k
+                            return resp
+                        except Exception as err2:
+                            err = err2
+                            msg = str(err2)
+
+                    ultimo_erro = err
+                    eh_404 = any(x in msg for x in ("404", "NOT_FOUND", "NotFound", "is not found", "no longer available", "does not exist"))
+                    eh_503 = any(x in msg for x in ("500", "502", "503", "504", "ServiceUnavailable", "UNAVAILABLE", "OVERLOADED", "DEADLINE_EXCEEDED"))
+                    eh_rotacionavel = eh_503 or any(
+                        x in msg
+                        for x in (
+                            "429",
+                            "ResourceExhausted",
+                            "RESOURCE_EXHAUSTED",
+                            "QUOTA",
+                            "timed out",
+                            "Timeout",
+                            "401",
+                            "403",
+                            "API_KEY_INVALID",
+                            "PERMISSION_DENIED",
+                        )
                     )
-                )
 
-                if eh_404:
-                    _MODELOS_404_CONHECIDOS.add(mod)
-                    modelo_404 = True
-                    break
-                if eh_rotacionavel:
-                    # Avança ESTRITAMENTE para a próxima chave da sequência (Chave 1 -> Chave 2 -> Chave 3...)
-                    continue
-                raise
+                    if eh_404:
+                        _MODELOS_404_CONHECIDOS.add(mod)
+                        modelo_404 = True
+                        break
+                    if eh_503:
+                        houve_transitorio = True
+                    if eh_rotacionavel:
+                        # Avança ESTRITAMENTE para a próxima chave da sequência (Chave 1 -> Chave 2 -> Chave 3...)
+                        continue
+                    raise
 
-        if modelo_404:
-            continue
+            if modelo_404:
+                continue
+
+        if not houve_transitorio or rodada == 1:
+            break
+        time.sleep(1.5)
 
     if ultimo_erro:
         raise ultimo_erro
