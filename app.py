@@ -461,6 +461,14 @@ elif pagina == "🔄 Conexão Anki & Acervo":
 
     with st.container(border=True):
         st.subheader("📦 Importar Cards para a Nuvem (.apkg ou .json do botão acima)")
+        modo_import = st.radio(
+            "Modo de importação",
+            [
+                "Substituir acervo do site (recomendado — limpa o antigo e evita duplicatas)",
+                "Mesclar com o acervo atual (adiciona apenas novos)",
+            ],
+            index=0,
+        )
         arquivo = st.file_uploader("Envie seu backup .apkg ou o arquivo .json puxado do Anki acima", type=["apkg", "json"])
         if arquivo and st.button("Sincronizar com Acervo da Nuvem", type="primary"):
             with st.spinner("Processando e sincronizando cards..."):
@@ -468,11 +476,35 @@ elif pagina == "🔄 Conexão Anki & Acervo":
                     extraidos = json.loads(arquivo.read().decode("utf-8"))
                 else:
                     extraidos = extrair_cards_apkg(arquivo.read())
-                frentes_existentes = {c["frente"].strip().lower() for c in acervo}
-                novos = [e for e in extraidos if e.get("frente", "").strip().lower() not in frentes_existentes]
-                st.session_state.acervo = novos + acervo
-                salvar_acervo_nuvem(st.session_state.acervo)
-                st.success(f"{len(novos)} novos cards adicionados ao acervo (total: {len(st.session_state.acervo)})!")
+
+                if modo_import.startswith("Substituir"):
+                    vistos = set()
+                    limpos = []
+                    for e in extraidos:
+                        chave = e.get("frente", "").strip().lower()
+                        if chave and chave not in vistos:
+                            vistos.add(chave)
+                            limpos.append(e)
+                    st.session_state.acervo = limpos
+                    salvar_acervo_nuvem(st.session_state.acervo)
+                    st.success(f"Acervo substituído com sucesso! Total limpo: {len(limpos)} cards.")
+                else:
+                    frentes_existentes = {c["frente"].strip().lower() for c in acervo}
+                    novos = [e for e in extraidos if e.get("frente", "").strip().lower() not in frentes_existentes]
+                    st.session_state.acervo = novos + acervo
+                    salvar_acervo_nuvem(st.session_state.acervo)
+                    st.success(f"{len(novos)} novos cards adicionados ao acervo (total: {len(st.session_state.acervo)})!")
+                st.rerun()
+
+    with st.expander("🧹 Zerar Acervo do Site (começar do zero antes de puxar da API)"):
+        st.caption("⚠️ Esta ação limpa **apenas os cards salvos no site/GitHub**. Seu Anki Desktop **não é alterado**.")
+        confirma_zerar = st.checkbox("Confirmo que quero zerar os cards atuais do site para reimportar limpo da API")
+        if st.button("🗑️ Zerar Acervo do Site Agora", disabled=not confirma_zerar):
+            st.session_state.acervo = []
+            st.session_state.estudo_idx = 0
+            salvar_acervo_nuvem([])
+            st.success("Acervo do site zerado com sucesso! Agora você pode puxar seus cards limpos pela API.")
+            st.rerun()
 
     st.markdown("---")
     st.subheader(f"📚 Explorar Acervo ({len(acervo):,} cards)")
