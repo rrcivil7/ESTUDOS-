@@ -42,7 +42,7 @@
   },
   "srs": {},
   "historico_revisoes": {
-    "2026-12-08": 6
+    "2026-12-08": 7
   },
   "simulados": [],
   "erros": [],
@@ -23941,6 +23941,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "DIETA & NUTRIÇÃO Qual é a restrição lipídica recomendada (% do VCT) ao",
+        "data": "2026-12-08"
+      },
+      {
+        "card_id": 1768586228140,
+        "ease": 4,
+        "deck": "GO (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CASO CLÍNICO Caso: Mulher de 28 anos, usuária de ACO há 5 anos, diagno",
         "data": "2026-12-08"
       }
     ],
