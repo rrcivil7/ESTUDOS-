@@ -1,5 +1,6 @@
 import json
 import os
+import random
 from datetime import date, datetime
 from pathlib import Path
 
@@ -9,8 +10,12 @@ from dotenv import load_dotenv
 
 from ai_engine import (
     MODELO_IA_PADRAO,
+    analisar_lacunas_tema_ia,
+    auditar_cards_ia,
+    chat_preceptor_acervo_ia,
     explicar_card_ia,
     gerar_flashcards_ia,
+    gerar_questao_clinica_ia,
     refinar_card_individual_ia,
 )
 from anki_bridge import (
@@ -23,9 +28,11 @@ from anki_sync import (
     buscar_cards_relacionados,
     carregar_acervo_nuvem,
     check_anki_connection,
+    criar_backup_acervo,
     extrair_cards_apkg,
     get_anki_decks,
     pull_cards_from_anki,
+    restaurar_backup_acervo,
     salvar_acervo_nuvem,
     sync_anki_web,
 )
@@ -101,6 +108,16 @@ if "estudo_revelado" not in st.session_state:
     st.session_state.estudo_revelado = False
 if "estudo_explicacao" not in st.session_state:
     st.session_state.estudo_explicacao = ""
+if "gap_resultado" not in st.session_state:
+    st.session_state.gap_resultado = ""
+if "gap_cards" not in st.session_state:
+    st.session_state.gap_cards = []
+if "questao_atual" not in st.session_state:
+    st.session_state.questao_atual = {}
+if "chat_preceptor" not in st.session_state:
+    st.session_state.chat_preceptor = []
+if "cards_auditados" not in st.session_state:
+    st.session_state.cards_auditados = []
 
 dados = st.session_state.dados
 cfg = dados["config"]
@@ -125,6 +142,7 @@ with st.sidebar:
             "📊 Dashboard & Simulados",
             "🧠 Estudo Ativo (SRS)",
             "⚡ Gerador IA + Alça Fechada",
+            "🧬 IA Pro sobre seu Anki",
             "🔄 Conexão Anki & Acervo",
         ],
         label_visibility="collapsed",
@@ -451,11 +469,157 @@ elif pagina == "⚡ Gerador IA + Alça Fechada":
 
 
 # ========================
-# PÁGINA 4: CONEXÃO ANKI & ACERVO
+# PÁGINA 4: IA PRO SOBRE SEU ANKI
+# ========================
+elif pagina == "🧬 IA Pro sobre seu Anki":
+    st.title("🧬 IA Pro sobre seu Baralho Anki")
+    st.caption(f"Preceptor pessoal operando diretamente sobre os seus **{len(acervo):,} cards** • 100% não-destrutivo")
+
+    if not api_key:
+        st.warning("Configure sua **Chave Gemini API** na barra lateral para ativar os recursos de IA Pro.")
+
+    tab_gap, tab_caso, tab_chat, tab_audit = st.tabs([
+        "🔍 Raio-X de Lacunas",
+        "🩺 Casos Clínicos do Baralho",
+        "💬 Chat Preceptor (RAG)",
+        "✨ Auditoria de Cards Longos",
+    ])
+
+    # 1. Raio-X de Lacunas
+    with tab_gap:
+        st.subheader("🔍 Raio-X de Lacunas para a Prova")
+        st.caption("A IA lê todos os cards que você JÁ tem sobre um tema, identifica o que falta para gabaritar na sua banca e gera cards apenas para as lacunas.")
+        col_g1, col_g2, col_g3 = st.columns([2, 1.2, 1])
+        tema_gap = col_g1.text_input("Tema / Doença para auditar", placeholder="Ex: Pancreatite Aguda, Pré-eclâmpsia, Sepse, Trauma...")
+        banca_gap = col_g2.text_input("Banca Alvo", value=cfg.get("prova_alvo", "USP / ENARE"))
+        if col_g3.button("🔎 Fazer Raio-X", type="primary", use_container_width=True):
+            if not api_key:
+                st.error("Insira sua Chave Gemini API na barra lateral.")
+            elif not tema_gap.strip():
+                st.warning("Digite um tema para analisar.")
+            else:
+                cards_tema = buscar_cards_relacionados(acervo, tema_gap, limite=40)
+                st.toast(f"{len(cards_tema)} cards encontrados sobre '{tema_gap}' no seu baralho!", icon="📚")
+                with st.spinner(f"Preceptor IA auditando seus {len(cards_tema)} cards sobre {tema_gap}..."):
+                    analise, novos_gap = analisar_lacunas_tema_ia(api_key, tema_gap, banca_gap, cards_tema, modelo=modelo_ia)
+                    st.session_state.gap_resultado = analise
+                    st.session_state.gap_cards = novos_gap
+
+        if st.session_state.gap_resultado:
+            with st.container(border=True):
+                st.markdown(st.session_state.gap_resultado)
+            if st.session_state.gap_cards:
+                st.markdown(f"### ⚡ Cards Sugeridos para Preencher Lacunas ({len(st.session_state.gap_cards)})")
+                render_anki_send_widget(st.session_state.gap_cards, widget_id="gap_sender")
+                for gc in st.session_state.gap_cards:
+                    with st.container(border=True):
+                        st.markdown(f"**Frente:** {gc['frente']}")
+                        st.caption(f"**Verso:** {gc['verso']}")
+
+    # 2. Casos Clínicos / Questões baseadas no Baralho
+    with tab_caso:
+        st.subheader("🩺 Gerador de Questões Clínicas do SEU Baralho")
+        st.caption("Transforma seus flashcards reais em vinhetas clínicas inéditas (A–E) no estilo Residência Médica.")
+        col_q1, col_q2 = st.columns([2, 1])
+        filtro_caso = col_q1.text_input("Tema específico (deixe vazio para sortear do baralho inteiro)", placeholder="Ex: Cardiologia, Pediatria, AVC...")
+        if col_q2.button("🎲 Gerar Questão Inédita", type="primary", use_container_width=True):
+            if not api_key:
+                st.error("Insira sua Chave Gemini API na barra lateral.")
+            elif not acervo:
+                st.warning("Seu acervo está vazio. Importe seus cards primeiro.")
+            else:
+                base = buscar_cards_relacionados(acervo, filtro_caso, limite=10) if filtro_caso.strip() else random.sample(acervo, min(5, len(acervo)))
+                if not base:
+                    base = random.sample(acervo, min(5, len(acervo)))
+                with st.spinner("Elaborando caso clínico inédito baseado no seu Anki..."):
+                    st.session_state.questao_atual = gerar_questao_clinica_ia(api_key, base, banca=cfg.get("prova_alvo", "USP / ENARE"), modelo=modelo_ia)
+
+        q = st.session_state.questao_atual
+        if q and q.get("enunciado"):
+            with st.container(border=True):
+                st.markdown(f"**Tema:** `{q.get('tema', 'Residência')}`")
+                st.markdown(q["enunciado"])
+                alts = q.get("alternativas", {})
+                escolha = st.radio(
+                    "Selecione sua resposta:",
+                    list(alts.keys()),
+                    format_func=lambda k: f"{k}) {alts[k]}",
+                    key="resp_questao_ia",
+                )
+                c_ver, c_err = st.columns([1, 1])
+                if c_ver.button("✅ Conferir Gabarito", type="primary", use_container_width=True):
+                    if escolha == q.get("correta"):
+                        st.success(f"🎉 Gabarito {q['correta']} — Você acertou!")
+                    else:
+                        st.error(f"❌ Gabarito correto: {q.get('correta')}. Você marcou {escolha}.")
+                    st.info(q.get("comentario", ""))
+                if c_err.button("📝 Mandar Conceito para Caderno de Erros", use_container_width=True):
+                    dados["erros"].insert(0, {
+                        "data": date.today().isoformat(),
+                        "area": "Clínica Médica",
+                        "tema": q.get("tema", "Questão IA"),
+                        "motivo": q.get("comentario", "")[:400],
+                        "convertido": False,
+                    })
+                    salvar_dados_locais(dados)
+                    st.success("Adicionado ao Caderno de Erros!")
+
+    # 3. Chat Preceptor RAG sobre o Baralho
+    with tab_chat:
+        st.subheader("💬 Chat Preceptor com Memória do seu Anki")
+        st.caption("Pergunte qualquer dúvida clínica: a IA consulta seus flashcards automaticamente e responde citando o que você já estuda.")
+        for msg in st.session_state.chat_preceptor:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
+
+        pergunta_chat = st.chat_input("Ex: Quais critérios de gravidade da pancreatite eu já tenho no meu Anki e o que falta?")
+        if pergunta_chat:
+            if not api_key:
+                st.error("Insira sua Chave Gemini API na barra lateral.")
+            else:
+                st.session_state.chat_preceptor.append({"role": "user", "content": pergunta_chat})
+                with st.chat_message("user"):
+                    st.markdown(pergunta_chat)
+                relacionados_chat = buscar_cards_relacionados(acervo, pergunta_chat, limite=12)
+                with st.chat_message("assistant"):
+                    with st.spinner(f"Consultando {len(relacionados_chat)} cards do seu baralho..."):
+                        resp_ia = chat_preceptor_acervo_ia(
+                            api_key, pergunta_chat, relacionados_chat, st.session_state.chat_preceptor, modelo=modelo_ia
+                        )
+                        st.markdown(resp_ia)
+                st.session_state.chat_preceptor.append({"role": "assistant", "content": resp_ia})
+
+    # 4. Auditoria de Cards Longos (Não-destrutiva)
+    with tab_audit:
+        st.subheader("✨ Auditoria & Otimização de Cards Longos")
+        st.caption("Encontra os cards mais extensos/verbosos do seu acervo e propõe versões curtas em Cloze — **sem nunca alterar nem apagar seus cards originais**.")
+        min_chars = st.slider("Considerar cards com mais de X caracteres:", 150, 600, 260)
+        longos = [c for c in acervo if len(c.get("frente", "")) + len(c.get("verso", "")) >= min_chars]
+        st.caption(f"Encontrados **{len(longos)}** cards extensos no seu acervo.")
+        if st.button("✨ Auditar Amostra de 6 Cards Longos com IA", type="primary"):
+            if not api_key:
+                st.error("Insira sua Chave Gemini API na barra lateral.")
+            elif not longos:
+                st.info("Nenhum card acima desse tamanho!")
+            else:
+                amostra_longos = random.sample(longos, min(6, len(longos)))
+                with st.spinner("IA reescrevendo amostra no padrão ouro Cloze..."):
+                    st.session_state.cards_auditados = auditar_cards_ia(api_key, amostra_longos, modelo=modelo_ia)
+
+        if st.session_state.cards_auditados:
+            render_anki_send_widget(st.session_state.cards_auditados, widget_id="audit_sender")
+            for ac in st.session_state.cards_auditados:
+                with st.container(border=True):
+                    st.markdown(f"**Cloze Otimizado:** {ac['frente']}")
+                    st.caption(f"**Extra:** {ac['verso']}")
+
+
+# ========================
+# PÁGINA 5: CONEXÃO ANKI & ACERVO
 # ========================
 elif pagina == "🔄 Conexão Anki & Acervo":
     st.title("🔄 Conexão Anki em Tempo Real & Acervo")
-    st.caption("Ponte direta pelo seu navegador para o Anki Desktop (funciona no Streamlit Cloud sem ngrok!)")
+    st.caption("Ponte direta pelo seu navegador para o Anki Desktop • Proteção blindada contra apagamento")
 
     render_anki_hub_widget()
 
@@ -478,6 +642,7 @@ elif pagina == "🔄 Conexão Anki & Acervo":
                     extraidos = extrair_cards_apkg(arquivo.read())
 
                 if modo_import.startswith("Substituir"):
+                    criar_backup_acervo(acervo)
                     vistos = set()
                     limpos = []
                     for e in extraidos:
@@ -487,7 +652,7 @@ elif pagina == "🔄 Conexão Anki & Acervo":
                             limpos.append(e)
                     st.session_state.acervo = limpos
                     salvar_acervo_nuvem(st.session_state.acervo)
-                    st.success(f"Acervo substituído com sucesso! Total limpo: {len(limpos)} cards.")
+                    st.success(f"Acervo substituído com sucesso! Backup anterior salvo automaticamente. Total limpo: {len(limpos)} cards.")
                 else:
                     frentes_existentes = {c["frente"].strip().lower() for c in acervo}
                     novos = [e for e in extraidos if e.get("frente", "").strip().lower() not in frentes_existentes]
@@ -496,15 +661,29 @@ elif pagina == "🔄 Conexão Anki & Acervo":
                     st.success(f"{len(novos)} novos cards adicionados ao acervo (total: {len(st.session_state.acervo)})!")
                 st.rerun()
 
-    with st.expander("🧹 Zerar Acervo do Site (começar do zero antes de puxar da API)"):
-        st.caption("⚠️ Esta ação limpa **apenas os cards salvos no site/GitHub**. Seu Anki Desktop **não é alterado**.")
+    with st.expander("🛡️ Segurança, Zerar Acervo do Site & Restaurar Backup"):
+        st.info(
+            "**Blindagem ativa no Anki:** O site possui trava de código (whitelist) que permite **apenas leitura e adição de novos cards** (`addNotes` sem duplicatas). É tecnicamente impossível apagar ou sobrescrever seus cards próprios no Anki Desktop."
+        )
+        st.caption("⚠️ Zerar abaixo limpa **apenas os cards salvos no site/GitHub** (e cria um backup automático antes). Seu Anki Desktop **não é alterado**.")
         confirma_zerar = st.checkbox("Confirmo que quero zerar os cards atuais do site para reimportar limpo da API")
-        if st.button("🗑️ Zerar Acervo do Site Agora", disabled=not confirma_zerar):
+        col_z1, col_z2 = st.columns(2)
+        if col_z1.button("🗑️ Zerar Acervo do Site Agora", disabled=not confirma_zerar, use_container_width=True):
+            criar_backup_acervo(acervo)
             st.session_state.acervo = []
             st.session_state.estudo_idx = 0
             salvar_acervo_nuvem([])
-            st.success("Acervo do site zerado com sucesso! Agora você pode puxar seus cards limpos pela API.")
+            st.success("Acervo do site zerado! (Backup automático criado caso queira desfazer.)")
             st.rerun()
+        if col_z2.button("♻️ Restaurar Último Backup do Site", use_container_width=True):
+            bk = restaurar_backup_acervo()
+            if bk is not None:
+                st.session_state.acervo = bk
+                salvar_acervo_nuvem(bk)
+                st.success(f"Backup restaurado com sucesso ({len(bk)} cards)!")
+                st.rerun()
+            else:
+                st.warning("Nenhum backup anterior encontrado ainda.")
 
     st.markdown("---")
     st.subheader(f"📚 Explorar Acervo ({len(acervo):,} cards)")

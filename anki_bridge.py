@@ -58,7 +58,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
     ">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <div>
-          <div style="font-size:15px; font-weight:700; color:#0F172A;">🔌 Envio Direto para o seu Anki Desktop</div>
+          <div style="font-size:15px; font-weight:700; color:#0F172A;">🛡️ Envio Blindado para o seu Anki Desktop</div>
           <div id="conn-msg-{widget_id}" style="font-size:12px; color:#64748B; margin-top:2px;">Conectando ao Anki em 127.0.0.1:8765...</div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -66,7 +66,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
               padding: 8px 12px; border-radius: 8px; border: 1px solid #CBD5E1;
               font-size: 13px; font-weight: 600; color: #0F172A; background: #F8FAFC; min-width: 190px;
           ">
-            <option value="Default">Carregando baralhos...</option>
+            <option value="Residencia_OS_Inbox">Residencia_OS_Inbox</option>
           </select>
           <button id="btn-send-{widget_id}" disabled style="
               background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
@@ -79,20 +79,29 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
           ">☁️ Sync AnkiWeb</button>
         </div>
       </div>
+      <div style="margin-top:8px; display:flex; align-items:center; gap:8px; font-size:12px; color:#334155;">
+        <input type="checkbox" id="safe-inbox-{widget_id}" checked />
+        <label for="safe-inbox-{widget_id}"><b>Modo Blindado (Quarentena):</b> enviar sempre para o baralho isolado <code>Residencia_OS_Inbox</code> + tag <code>ResidenciaOS_IA</code> (nunca toca nos seus baralhos originais).</label>
+      </div>
       <div id="result-box-{widget_id}" style="margin-top:10px; font-size:13px; font-weight:600; display:none;"></div>
     </div>
 
     <script>
       const CARDS = {cards_json};
       const ANKI_URL = 'http://127.0.0.1:8765';
+      const SAFE_ACTIONS = new Set(['version', 'deckNames', 'createDeck', 'modelNames', 'addNotes', 'sync']);
       const msgEl = document.getElementById('conn-msg-{widget_id}');
       const deckEl = document.getElementById('deck-select-{widget_id}');
+      const safeInboxEl = document.getElementById('safe-inbox-{widget_id}');
       const btnSend = document.getElementById('btn-send-{widget_id}');
       const btnSync = document.getElementById('btn-sync-{widget_id}');
       const resBox = document.getElementById('result-box-{widget_id}');
       let availableModels = [];
 
       async function ankiCall(action, params = {{}}) {{
+        if (!SAFE_ACTIONS.has(action)) {{
+          throw new Error('Ação bloqueada por segurança (somente leitura/adição permitida): ' + action);
+        }}
         const r = await fetch(ANKI_URL, {{
           method: 'POST',
           body: JSON.stringify({{ action, version: 6, params }})
@@ -108,13 +117,15 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
           const decks = await ankiCall('deckNames');
           availableModels = await ankiCall('modelNames');
           deckEl.innerHTML = '';
-          decks.sort().forEach(d => {{
+          const allDecks = Array.from(new Set(['Residencia_OS_Inbox', ...decks])).sort();
+          allDecks.forEach(d => {{
             const opt = document.createElement('option');
             opt.value = d;
             opt.textContent = d;
+            if (d === 'Residencia_OS_Inbox') opt.selected = true;
             deckEl.appendChild(opt);
           }});
-          msgEl.innerHTML = '<span style="color:#059669; font-weight:700;">● Conectado ao Anki (v' + ver + ')</span> • Seguro: apenas adiciona novos cards.';
+          msgEl.innerHTML = '<span style="color:#059669; font-weight:700;">● Conectado ao Anki (v' + ver + ')</span> • Proteção ativa: zero risco de apagar ou alterar cards próprios.';
           btnSend.disabled = false;
           btnSend.style.opacity = '1';
           btnSync.disabled = false;
@@ -125,12 +136,16 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
       }}
 
       btnSend.addEventListener('click', async () => {{
-        const deckName = deckEl.value;
+        const deckName = safeInboxEl.checked ? 'Residencia_OS_Inbox' : deckEl.value;
         btnSend.disabled = true;
         btnSend.textContent = '⏳ Enviando...';
         resBox.style.display = 'block';
         resBox.style.color = '#0369A1';
-        resBox.textContent = 'Enviando cards para "' + deckName + '"...';
+        resBox.textContent = 'Garantindo baralho "' + deckName + '" e enviando cards...';
+
+        try {{
+          await ankiCall('createDeck', {{ deck: deckName }});
+        }} catch (e) {{}}
 
         const clozeModel = availableModels.find(m => m.toLowerCase().includes('cloze') || m.toLowerCase().includes('omiss')) || 'Cloze';
         const basicModel = availableModels.find(m => m.toLowerCase().includes('básico') || m.toLowerCase().includes('basic')) || 'Basic';
@@ -138,7 +153,8 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
         const notes = CARDS.map(c => {{
           const frente = (c.frente || '').trim();
           const verso = (c.verso || '').trim();
-          const tags = Array.isArray(c.tags) ? c.tags : [];
+          const baseTags = Array.isArray(c.tags) ? c.tags : [];
+          const tags = Array.from(new Set([...baseTags, 'ResidenciaOS_IA']));
           const isCloze = /\\{{\\{{c\\d+::/.test(frente);
           if (isCloze) {{
             const fields = clozeModel.toLowerCase().includes('omiss')
@@ -158,7 +174,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
           const okCount = ids.filter(id => id !== null).length;
           const dupCount = ids.length - okCount;
           resBox.style.color = '#059669';
-          resBox.textContent = '✅ ' + okCount + ' card(s) adicionados ao baralho "' + deckName + '"!' + (dupCount > 0 ? ' (' + dupCount + ' já existiam/ignorados)' : '');
+          resBox.textContent = '✅ ' + okCount + ' card(s) adicionados com segurança em "' + deckName + '"!' + (dupCount > 0 ? ' (' + dupCount + ' já existiam/ignorados)' : '');
         }} catch (err) {{
           resBox.style.color = '#DC2626';
           resBox.textContent = '❌ Erro ao enviar: ' + err.message;
@@ -189,7 +205,7 @@ def render_anki_send_widget(cards: list[dict], widget_id: str = "anki_sender"):
       initBridge();
     </script>
     """
-    components.html(html_code, height=125)
+    components.html(html_code, height=160)
 
 
 def render_anki_hub_widget():

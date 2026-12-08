@@ -3,3 +3,4 @@ __pycache__/
 .env
 .streamlit/secrets.toml
 dados_estudos.json
+backup_acervo_anterior.json

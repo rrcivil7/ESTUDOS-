@@ -13,10 +13,26 @@ from typing import Any
 import streamlit as st
 
 ACERVO_LOCAL = Path("acervo_anki.json")
+BACKUP_LOCAL = Path("backup_acervo_anterior.json")
+
+# Whitelist estrita: BLOQUEIA qualquer ação destrutiva (ex: deleteNotes, deleteDecks, updateNoteFields)
+ALLOWED_ANKI_ACTIONS = {
+    "version",
+    "deckNames",
+    "createDeck",
+    "modelNames",
+    "findNotes",
+    "notesInfo",
+    "getNumCardsReviewedToday",
+    "addNotes",
+    "sync",
+}
 
 
 def anki_connect_invoke(action: str, params: dict | None = None, url: str = "http://127.0.0.1:8765", timeout: int = 5) -> Any:
-    """Executa uma chamada JSON-RPC para o AnkiConnect (local ou túnel)."""
+    """Executa uma chamada JSON-RPC segura para o AnkiConnect (apenas ações não-destrutivas)."""
+    if action not in ALLOWED_ANKI_ACTIONS:
+        raise PermissionError(f"Ação bloqueada por segurança (somente leitura/adição permitida): {action}")
     payload = json.dumps({"action": action, "version": 6, "params": params or {}}).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -277,3 +293,25 @@ def buscar_cards_relacionados(acervo: list[dict], consulta: str, limite: int = 8
             resultados.append((score, c))
     resultados.sort(key=lambda x: x[0], reverse=True)
     return [c for _, c in resultados[:limite]]
+
+
+def criar_backup_acervo(acervo: list[dict]) -> bool:
+    """Salva uma cópia de segurança antes de qualquer operação de zerar/substituir."""
+    if not acervo:
+        return False
+    try:
+        BACKUP_LOCAL.write_text(json.dumps(acervo, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
+def restaurar_backup_acervo() -> list[dict] | None:
+    """Restaura o último backup salvo antes de uma limpeza/substituição."""
+    if not BACKUP_LOCAL.exists():
+        return None
+    try:
+        return json.loads(BACKUP_LOCAL.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
