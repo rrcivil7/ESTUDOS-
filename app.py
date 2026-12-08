@@ -1,8 +1,8 @@
 import hmac
-import importlib
 import json
 import os
 import random
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -10,7 +10,22 @@ import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
 
-# Importação blindada contra cache de módulos no hot-reload do Streamlit Cloud
+# Garante que o Streamlit Cloud NUNCA use módulos antigos em cache (sys.modules) após um git push
+_LOCAL_MODS = ("styles", "srs_engine", "anki_sync", "anki_bridge", "ai_engine", "notion_engine")
+_APP_DIR = Path(__file__).resolve().parent
+_stale = False
+for _mname in _LOCAL_MODS:
+    _mobj = sys.modules.get(_mname)
+    _mfile = _APP_DIR / f"{_mname}.py"
+    if _mobj is not None and _mfile.exists():
+        _cur_mtime = _mfile.stat().st_mtime
+        if getattr(_mobj, "__res_os_mtime__", None) != _cur_mtime:
+            _stale = True
+            break
+if _stale:
+    for _mname in _LOCAL_MODS:
+        sys.modules.pop(_mname, None)
+
 import styles
 import srs_engine
 import anki_sync
@@ -18,16 +33,11 @@ import anki_bridge
 import ai_engine
 import notion_engine
 
-for _mod in (styles, srs_engine, anki_sync, anki_bridge, ai_engine, notion_engine):
-    try:
-        _mod_path = getattr(_mod, "__file__", None)
-        _mtime = os.path.getmtime(_mod_path) if _mod_path and os.path.exists(_mod_path) else 0
-        _key = f"_mtime_{_mod.__name__}"
-        if st.session_state.get(_key) not in (None, _mtime):
-            importlib.reload(_mod)
-        st.session_state[_key] = _mtime
-    except Exception:
-        pass
+for _mname in _LOCAL_MODS:
+    _mobj = sys.modules.get(_mname)
+    _mfile = _APP_DIR / f"{_mname}.py"
+    if _mobj is not None and _mfile.exists():
+        setattr(_mobj, "__res_os_mtime__", _mfile.stat().st_mtime)
 
 load_dotenv()
 

@@ -1,17 +1,33 @@
 import json
 import os
 import re
+import time
 import urllib.request
 from typing import Any
 
 import streamlit as st
 from google import genai
 
-from ai_engine import MODELO_IA_PADRAO, _chamar_gemini
-from srs_engine import texto_plano_card
+import ai_engine
+import srs_engine
 
+MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-2.5-flash")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
+
+
+def _chamar_ia(client, modelo: str, prompt: str):
+    if hasattr(ai_engine, "_chamar_gemini"):
+        return ai_engine._chamar_gemini(client, modelo, prompt)
+    for mod in (modelo, "gemini-2.5-flash"):
+        try:
+            return client.models.generate_content(model=mod, contents=prompt)
+        except Exception as err:
+            if any(x in str(err) for x in ("503", "429", "UNAVAILABLE", "NOT_FOUND")):
+                time.sleep(0.8)
+                continue
+            raise
+    return None
 
 
 def obter_credenciais_notion() -> tuple[str, str]:
@@ -216,7 +232,7 @@ def compilar_resumo_notion_ia(
     """Compila um Resumo Master pronto para o Notion a partir dos cards reais do Anki + diretrizes."""
     client = genai.Client(api_key=api_key)
     cards_txt = "\n".join(
-        f"- P: {texto_plano_card(c.get('frente', ''))[:180]} | R: {texto_plano_card(c.get('verso', ''))[:240]}"
+        f"- P: {srs_engine.texto_plano_card(c.get('frente', ''))[:180]} | R: {srs_engine.texto_plano_card(c.get('verso', ''))[:240]}"
         for c in cards_tema[:50]
     ) or "(Sem cards sobre este tema no acervo atual — construir resumo do zero com foco em prova.)"
 
@@ -252,7 +268,7 @@ ESTRUTURA OBRIGATÓRIA EM MARKDOWN PARA NOTION:
 ## 📌 Lacunas Detectadas (O que complementar no Anki)
 (Aponte 2–3 subtópicos importantes que não estavam nos cards-base acima.)"""
 
-    resp = _chamar_gemini(client, modelo, prompt)
+    resp = _chamar_ia(client, modelo, prompt)
     return (resp.text or "").strip() if resp else ""
 
 
@@ -269,7 +285,7 @@ def otimizar_resumo_notion_ia(
     bloco_anki = ""
     if cards_relacionados:
         amostra = "\n".join(
-            f"- {texto_plano_card(c.get('frente', ''))[:150]} => {texto_plano_card(c.get('verso', ''))[:160]}"
+            f"- {srs_engine.texto_plano_card(c.get('frente', ''))[:150]} => {srs_engine.texto_plano_card(c.get('verso', ''))[:160]}"
             for c in cards_relacionados[:30]
         )
         bloco_anki = f"""
@@ -292,5 +308,5 @@ REGRAS:
 RESUMO ATUAL DO ALUNO:
 {resumo_atual[:12000]}"""
 
-    resp = _chamar_gemini(client, modelo, prompt)
+    resp = _chamar_ia(client, modelo, prompt)
     return (resp.text or "").strip() if resp else ""
