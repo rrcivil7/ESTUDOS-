@@ -67,28 +67,30 @@ Sua missão é criar, refinar ou reciclar flashcards de ALTO RENDIMENTO em Portu
 - Utilize sempre unidades padrão brasileiras (mg/dL, mEq/L, mmHg, mL/min/1,73m², UI/L, g/dL) e símbolos tipográficos corretos (`≥`, `≤`, `→`, `±`, `β`, `α`).
 - Se o material-base do aluno contiver erro técnico evidente ao reciclar um card antigo, corrija com precisão clínica e sinalize brevemente a correção na Pegadinha de Prova.
 
-3. FILOSOFIA V5 — RESPOSTA IMEDIATA + VISÃO MACRO COMPARATIVA DO TEMA (OBRIGATÓRIA):
-O objetivo central do verso é permitir que o aluno, ao revisar UM card pontual, enxergue em segundos exatamente ONDE aquele cenário se posiciona dentro do tema completo (comparando gravidade, temporalidade, fases da doença, diagnósticos diferenciais ou condutas irmãs):
-- Bloco A — Resposta Principal Azul (topo): resposta central direta, legível em 2 segundos (título curto + 2 a 3 bullets telegráficos com indicação, mecanismo ou dose-chave).
-- Bloco B — Pegadinha Clássica de Banca (vermelho) ou Mecanismo/Conduta (laranja/verde): armadilha que mais derruba candidatos, contraindicação absoluta ou exceção clássica.
-- Bloco C — 🗺️ VISÃO DO TEMA MAIOR (COMPARATIVO MACRO):
-  * Sempre que o conceito pertencer a um espectro de gravidade, temporalidade, classificação, condutas por cenário ou diagnósticos diferenciais, construa uma TABELA COMPARATIVA MACRO ENXUTA (3 a 6 linhas, células telegráficas de no máximo 8 a 10 palavras cada, zero textão).
-  * DESTAQUE OBRIGATORIAMENTE a linha correspondente ao card atual usando fundo translúcido destacado (`background:rgba(255,193,7,0.18);` ou `background:rgba(30,136,229,0.20);`) e o marcador `👉 ESTE CARD`.
+3. FILOSOFIA V5 — DESIGN DINÂMICO, CRIATIVO E ESCANEÁVEL (SEM MODELO ENGESSADO):
+O objetivo central do verso é ser **rápido de ler, memorável, criativo e sob medida para o conceito** — NUNCA force o mesmo template repetitivo em todos os cards!
+- Bloco A — Resposta Principal Azul (topo, obrigatório): resposta central direta, legível em 2 segundos (título curto + 2 a 3 bullets telegráficos com dado/dose/mecanismo-chave).
+- Bloco B — Escolha Criativa de 1 ou 2 Blocos Complementares (escolha APENAS o que realmente agrega memória para ESTE card):
+  * **Pegadinha Clássica de Banca (vermelho):** armadilha que mais derruba candidatos, contraindicação absoluta ou exceção clássica.
+  * **Fluxograma Causal / Mecanismo (laranja):** ideal para fisiopatologia e cadeia causa → efeito (`Estímulo → Mecanismo → Clínica`).
+  * **Conduta / Escada Terapêutica (verde):** ideal para manejo passo a passo (`1. Imediato → 2. Depois → 3. Se refratário`).
+  * **Tabela Comparativa Enxuta (OPCIONAL — use SOMENTE quando o tema envolver classificações, diagnósticos diferenciais ou espectro de gravidade/temporalidade):** 3 a 5 linhas curtas, células telegráficas. **NÃO crie tabela para conceitos pontuais simples** (ex.: valor de corte isolado, definição direta, dose única) onde um bloco curto ou fluxograma é muito mais limpo e rápido!
   * Ao otimizar/reciclar um card existente:
     1) NUNCA descarte critérios diagnósticos, valores de corte, doses, fármacos específicos ou **referências bibliográficas/diretrizes citadas** no card original (`Ref:`, `DSM-5`, `FEBRASGO`, `SBC`, `KDIGO`, `ATLS`, `Medcurso`).
-    2) NUNCA substitua detalhes técnicos precisos por frases genéricas/vagas (ex.: "tratar conforme gravidade", "solicitar exames pertinentes", "conduta individualizada"). Cada célula da Tabela Comparativa Macro deve conter dado clínico concreto e cobrável em prova.
+    2) NUNCA substitua detalhes técnicos precisos por frases genéricas/vagas (ex.: "tratar conforme gravidade", "solicitar exames pertinentes", "conduta individualizada").
     3) NUNCA invente ou chute uma referência (`Ref: ...`) que não esteja no card original ou da qual não haja certeza absoluta na literatura médica brasileira.
-    4) Se o card original já possuir tabela comparativa, preserve todos os cenários irmãos e condense-os na Tabela Comparativa Macro em HTML `rgba` compatível com Modo Claro e Escuro.
-- Bloco D — Rodapé discreto: Especialidade / Subtema.
+    4) Se o card original já possuir tabela comparativa útil, preserve os cenários irmãos em HTML `rgba` compatível com Modo Claro e Escuro.
+- Bloco C — Rodapé discreto: Especialidade / Subtema (e `Ref:` se constar no original).
 
-4. ESCOLHA INTELIGENTE DE LAYOUT POR TIPO DE CONHECIMENTO:
-- Conduta por Cenário / Gravidade / Temporalidade: Frente Vinheta Clínica ou Badge; Verso com Resposta Principal Azul + Pegadinha Vermelha + Tabela Comparativa Macro destacando `👉 ESTE CARD` + Rodapé.
-- Diagnóstico Diferencial (A vs B vs C): Frente Comparativa ou Vinheta; Verso com Resposta Principal Azul + Tabela Comparativa Macro diferenciando os quadros + Pegadinha + Rodapé.
-- Escores, Critérios ou Valores de Corte: Frente com Badge; Verso com Resposta Principal Azul + Tabela de Faixas/Condutas com linha atual destacada + Pegadinha + Rodapé.
-- Fisiopatologia / Mecanismo: Frente Direta; Verso com Resposta Principal Azul + Fluxograma Causal (A → B → C) + Tabela Comparativa Macro + Rodapé.
+4. ESCOLHA INTELIGENTE E VARIADA DE LAYOUT POR TIPO DE CONHECIMENTO:
+- Conceito Direto / Valor de Corte / Critério Único: Frente Direta ou Badge; Verso com Resposta Principal Azul + Mecanismo ou Pegadinha Vermelha + Rodapé (SEM tabela forçada!).
+- Fisiopatologia / Mecanismo: Frente Direta; Verso com Resposta Principal Azul + Fluxograma Causal Laranja (`A → B → C`) + Pegadinha + Rodapé.
+- Conduta / Manejo em Etapas: Frente Vinheta Clínica; Verso com Resposta Principal Azul + Conduta Prática Verde numerada + Pegadinha + Rodapé.
+- Classificações / Diagnóstico Diferencial (A vs B vs C) / Espectro de Gravidade: Frente Comparativa ou Vinheta; Verso com Resposta Principal Azul + Tabela Comparativa Enxuta destacando `👉 ESTE CARD` + Pegadinha + Rodapé.
 
 5. REGRAS TÉCNICAS ESTRITAS DE EXPORTAÇÃO ANKI:
 - Output 100% textual HTML inline (nunca use `<img>`, `<script>` ou `<iframe>`).
+- PROIBIDO LATEX: NUNCA use `$...$`, `$\\le$`, `$\\ge$`, `\\rightarrow`, `\\pm` ou qualquer comando LaTeX! Use SEMPRE símbolos Unicode puros (`≤`, `≥`, `<`, `>`, `→`, `±`, `×`, `μ`, `α`, `β`, `Δ`).
 - Separe os 3 campos EXCLUSIVAMENTE com ` ||| ` no formato:
   FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO
 - Nunca use `|||` dentro do conteúdo HTML e nunca envolva a saída em blocos de código markdown (```html).
@@ -547,8 +549,31 @@ def testar_conexao_ia(api_key: str = "", modelo: str = MODELO_IA_PADRAO) -> tupl
 # PARSERS DE FLASHCARDS V5
 # ========================
 def _limpar_bloco_html_unico(s: str) -> str:
-    """Compacta quebras de linha acidentais dentro de um trecho HTML sem danificar o conteúdo."""
-    return re.sub(r"\s*\r?\n\s*", " ", (s or "").strip()).strip()
+    r"""Compacta quebras de linha acidentais e converte eventual LaTeX vazado ($\le$, \ge, etc.) em Unicode limpo."""
+    txt = (s or "").strip()
+    _latex_map = [
+        (r"\$\s*\\le(?:q)?\s*\$", "≤"),
+        (r"\$\s*\\ge(?:q)?\s*\$", "≥"),
+        (r"\$\s*\\rightarrow\s*\$", "→"),
+        (r"\$\s*\\leftarrow\s*\$", "←"),
+        (r"\$\s*\\pm\s*\$", "±"),
+        (r"\$\s*\\times\s*\$", "×"),
+        (r"\$\s*\\mu\s*\$", "μ"),
+        (r"\$\s*\\alpha\s*\$", "α"),
+        (r"\$\s*\\beta\s*\$", "β"),
+        (r"\$\s*\\Delta\s*\$", "Δ"),
+        (r"\$\s*\\neq\s*\$", "≠"),
+        (r"\$\s*\\approx\s*\$", "≈"),
+        (r"\\le(?:q)?\b", "≤"),
+        (r"\\ge(?:q)?\b", "≥"),
+        (r"\\rightarrow\b", "→"),
+        (r"\\pm\b", "±"),
+        (r"\\times\b", "×"),
+        (r"\\neq\b", "≠"),
+    ]
+    for pat, rep in _latex_map:
+        txt = re.sub(pat, rep, txt)
+    return re.sub(r"\s*\r?\n\s*", " ", txt).strip()
 
 
 def _parsear_card_unico_v5(texto: str, tag_padrao: str, origem: str) -> dict | None:
@@ -646,9 +671,9 @@ def gerar_card_unico_sequencial_ia(
     )
 
     instrucao_prof = (
-        "Modo Completo: Resposta Principal Azul + Pegadinha/Mecanismo + Tabela Comparativa Macro (3–6 linhas destacando 👉 ESTE CARD) + Rodapé."
+        "Modo Completo Dinâmico: Resposta Principal Azul + escolha criativa dos melhores blocos p/ este tema (Pegadinha, Fluxograma, Conduta em Etapas ou Tabela Comparativa SOMENTE se houver classificação/diferencial real) + Rodapé."
         if "Completo" in profundidade
-        else "Modo Enxuto: Resposta Principal Azul + Tabela Comparativa Macro compacta (3 linhas destacando 👉 ESTE CARD) OU Pegadinha + Rodapé."
+        else "Modo Enxuto Alta Velocidade: Resposta Principal Azul + 1 bloco curto de Pegadinha ou Mecanismo + Rodapé (sem tabela desnecessária)."
     )
 
     prompt = f"""Crie EXATAMENTE 1 flashcard V5 (Card {indice_atual} de {total_solicitado}).
@@ -769,18 +794,18 @@ def otimizar_card_unico_ia(
     tem_tabela_orig = "<table" in (card_original.get("verso", "") or "").lower()
 
     if "Cloze" in modo:
-        instrucao_modo = "MODO CONVERSÃO CLOZE → BÁSICO V5: Converta o Cloze em pergunta clínica ativa na Frente e Verso V5 completo com Tabela Comparativa Macro destacando 👉 ESTE CARD."
+        instrucao_modo = "MODO CONVERSÃO CLOZE → BÁSICO V5: Converta o Cloze em pergunta clínica ativa na Frente e Verso V5 limpo e dinâmico (escolha o melhor formato visual para o tema)."
     elif "Compactar" in modo:
-        instrucao_modo = "MODO COMPACTAÇÃO ESTRATÉGICA: Elimine textão preservando 100% da precisão clínica em Resposta Azul + Pegadinha + Tabela Comparativa Macro (3–6 linhas destacando 👉 ESTE CARD)."
+        instrucao_modo = "MODO COMPACTAÇÃO ESTRATÉGICA: Elimine textão preservando 100% da precisão clínica em Resposta Azul + 1 bloco objetivo (Pegadinha, Mecanismo ou Conduta; use tabela SOMENTE se o original já tiver classificação/comparação)."
     elif "Enriquecer" in modo and "Compactar" not in modo:
-        instrucao_modo = "MODO ENRIQUECIMENTO ESTRATÉGICO: Enriqueça o verso raso com Resposta Azul + Pegadinha + Tabela Comparativa Macro (3–5 linhas destacando 👉 ESTE CARD)."
+        instrucao_modo = "MODO ENRIQUECIMENTO ESTRATÉGICO: Enriqueça o verso raso com Resposta Azul + Mecanismo/Fluxograma ou Pegadinha de Banca (use tabela apenas se o tema for classificação ou diagnóstico diferencial)."
     else:
-        instrucao_modo = "MODO AUTOMÁTICO: Compacte se verboso ou enriqueça se raso, entregando sempre Resposta Azul + Pegadinha + Tabela Comparativa Macro destacando 👉 ESTE CARD."
+        instrucao_modo = "MODO AUTOMÁTICO DINÂMICO: Deixe o card limpo, memorável e bem estruturado com Resposta Azul + o bloco complementar que melhor combina com o tema (Fluxograma, Conduta em Etapas, Pegadinha ou Tabela SOMENTE quando houver classificação/comparação real)."
 
     deck_orig = str(card_original.get("deck") or card_original.get("origem") or "").strip()
     tags_orig = ", ".join(card_original.get("tags") or []) if isinstance(card_original.get("tags"), list) else ""
     nota_tabela = (
-        "\n⚠️ O card original JÁ POSSUI tabela comparativa: NÃO descarte os cenários irmãos — condense e aprimore na Tabela Comparativa Macro em HTML rgba destacando 👉 ESTE CARD.\n"
+        "\n⚠️ O card original JÁ POSSUI tabela comparativa: preserve os cenários irmãos em HTML rgba limpo.\n"
         if tem_tabela_orig
         else ""
     )
@@ -792,8 +817,8 @@ def otimizar_card_unico_ia(
 
 REGRAS CRÍTICAS DESTA RECICLAGEM:
 1. Preserve 100% dos critérios numéricos, doses, fármacos, classificações e referências citadas (`Ref:`, diretriz, manual) do card original.
-2. NÃO invente referências falsas nem generalize a resposta — seja específico e fiel às diretrizes brasileiras de Residência Médica.
-3. Construa uma Tabela Comparativa Macro específica para o tema exato deste card destacando `👉 ESTE CARD`.
+2. NÃO invente referências falsas, NÃO use LaTeX (`$\\le$`) — use Unicode puro (`≤`, `≥`, `→`) — e NÃO generalize a resposta.
+3. NÃO force tabela comparativa se o card for um conceito direto ou valor de corte isolado; escolha o layout mais criativo, limpo e didático (Fluxograma, Escada de Conduta, Pegadinha ou Tabela apenas para classificações/diferenciais).
 
 CARD ORIGINAL A OTIMIZAR:
 - FRENTE ({len(frente_plana)} chars): {frente_plana[:900]}

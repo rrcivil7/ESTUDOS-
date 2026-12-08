@@ -1426,17 +1426,13 @@ elif pagina == "📚 Apostilas & Notas":
 # PÁGINA 4: CENTRAL ANKI (TUDO DE ANKI & FLASHCARDS UNIFICADO!)
 # ========================
 elif pagina == "🃏 Central Anki":
-    st.title("🃏 Central Anki & Flashcards V5")
-    st.caption(
-        f"**{stats_acervo['total']:,} cards** indexados • Média: **{stats_acervo['media_f']}** chars frente / **{stats_acervo['media_v']}** chars verso "
-        f"• **{stats_acervo['com_v5']}** no Padrão V5 • **{stats_acervo['com_note_id']}** vinculados por `note_id`"
-    )
+    st.title("🃏 Central Anki")
 
-    tab_criar, tab_otim, tab_srs, tab_sync = st.tabs([
-        "⚡ Criar & Raio-X (IA)",
-        "♻️ Otimizar & Reciclar Cards",
-        "🧠 Estudo Ativo (SRS)",
-        "🔌 Conexão & Acervo Anki",
+    tab_srs, tab_criar, tab_otim, tab_sync = st.tabs([
+        "🔥 Cards de Hoje",
+        "⚡ Criar & Raio-X",
+        "♻️ Reciclar Lote",
+        "🔌 Conexão Anki",
     ])
 
     # ------------------------
@@ -1889,105 +1885,38 @@ elif pagina == "🃏 Central Anki":
             )
 
     # ------------------------
-    # ABA 3: ESTUDO ATIVO (AGENDA DE HOJE DO ANKI + SYNC + OTIMIZAÇÃO EM TEMPO REAL!)
+    # ABA 1 (PRINCIPAL): CARDS DE HOJE (GAMIFICADO • CARD-FIRST • MOBILE-FRIENDLY!)
     # ------------------------
     with tab_srs:
-        modo_estudo = st.radio(
-            "Fonte dos cards para estudar",
-            ["📅 Agenda de Hoje do Anki (Sincronizável)", "📚 Acervo do Site (SRS Local)"],
-            horizontal=True,
-            label_visibility="collapsed",
-            key="srs_modo_fonte",
-        )
-
-        # Painel de Sincronização Unificado (recolhido durante o estudo p/ tela limpa no mobile!)
+        modo_estudo = st.session_state.get("srs_modo_fonte", "📅 Agenda de Hoje do Anki (Sincronizável)")
         pend_resp = anki_cloud.get("respostas_pendentes", [])
         pend_ed = anki_cloud.get("edicoes_pendentes", [])
         pend_nov = anki_cloud.get("novos_pendentes", [])
         st.session_state.anki_respostas_pendentes = pend_resp
         st.session_state.anki_edicoes_pendentes = pend_ed
         st.session_state.anki_novos_pendentes = pend_nov
-
         total_fila_cloud = len(pend_resp) + len(pend_ed) + len(pend_nov)
-        if total_fila_cloud > 0:
-            with st.expander(f"☁️ Fila Pronta para Sincronizar com Anki ({total_fila_cloud} item(ns))", expanded=False):
-                n_p = len(pend_resp)
-                c_er = sum(1 for r in pend_resp if r.get("ease") == 1)
-                c_di = sum(1 for r in pend_resp if r.get("ease") == 2)
-                c_bo = sum(1 for r in pend_resp if r.get("ease") == 3)
-                c_fa = sum(1 for r in pend_resp if r.get("ease") == 4)
-                detalhes_fila = []
-                if n_p:
-                    detalhes_fila.append(f"**{n_p} resposta(s)** (🔴{c_er} 🟠{c_di} 🟢{c_bo} 🔵{c_fa})")
-                if pend_ed:
-                    detalhes_fila.append(f"**{len(pend_ed)} edição(ões) V5**")
-                if pend_nov:
-                    detalhes_fila.append(f"**{len(pend_nov)} card(s) novo(s)**")
-                st.caption("📱 Salvo na nuvem automaticamente: " + " • ".join(detalhes_fila))
-
-                sy1, sy2, sy3 = st.columns([1.8, 1.1, 0.8])
-                fazer_web_sync = sy2.checkbox("☁️ Sync AnkiWeb junto", value=True, key="chk_web_sync_ans")
-                if sy1.button(f"🚀 Sincronizar Tudo ({total_fila_cloud}) com Anki Agora", type="primary", use_container_width=True, key="btn_sync_ans_py"):
-                    try:
-                        with st.spinner("Sincronizando respostas, otimizações V5 e cards novos com o Anki..."):
-                            res_s = anki_sync.sincronizar_fila_nuvem_anki(
-                                respostas=pend_resp,
-                                edicoes=pend_ed,
-                                novos=pend_nov,
-                                fazer_sync_web=fazer_web_sync,
-                                url=anki_url_ativa,
-                            )
-                        tot_ok = res_s["respostas_ok"] + res_s["edicoes_ok"] + res_s["novos_ok"]
-                        if tot_ok > 0:
-                            anki_cloud["respostas_pendentes"] = []
-                            anki_cloud["edicoes_pendentes"] = []
-                            anki_cloud["novos_pendentes"] = []
-                            st.session_state.anki_respostas_pendentes = []
-                            st.session_state.anki_edicoes_pendentes = []
-                            st.session_state.anki_novos_pendentes = []
-                            salvar_dados(dados)
-                            web_txt = " + AnkiWeb sincronizado!" if res_s["ankiweb_ok"] else ""
-                            st.success(
-                                f"✅ Sincronizado: {res_s['respostas_ok']} resposta(s), {res_s['edicoes_ok']} edição(ões) V5 e {res_s['novos_ok']} card(s) novo(s){web_txt}"
-                            )
-                            st.rerun()
-                        else:
-                            st.warning("Nenhum item foi gravado. Verifique se o Anki Desktop está aberto.")
-                    except Exception as e:
-                        st.warning(f"Anki não acessível direto pelo servidor ({e}). No PC/Streamlit Cloud, use o botão verde abaixo; no celular sem túnel, tudo já está salvo na nuvem!")
-                if sy3.button("🧹 Limpar Fila", use_container_width=True, key="btn_clr_ans"):
-                    anki_cloud["respostas_pendentes"] = []
-                    anki_cloud["edicoes_pendentes"] = []
-                    anki_cloud["novos_pendentes"] = []
-                    st.session_state.anki_respostas_pendentes = []
-                    st.session_state.anki_edicoes_pendentes = []
-                    st.session_state.anki_novos_pendentes = []
-                    salvar_dados(dados)
-                    st.rerun()
-
-                # Fallback navegador (funciona no Streamlit Cloud e Android c/ túnel HTTPS!)
-                anki_bridge.render_anki_sync_answers_widget(
-                    pend_resp,
-                    widget_id="srs_ans_sync",
-                    modo_escuro=site_escuro,
-                    cor_destaque=cor_accent,
-                    edicoes=pend_ed,
-                    novos=pend_nov,
-                    anki_url=anki_url_ativa,
-                )
 
         ok_loc = False
+        decks_agenda_existentes = sorted({c.get("deck", "Anki") for c in st.session_state.anki_agenda_hoje if c.get("deck")})
+        decks_loc = ["Todos"] + decks_agenda_existentes
+        feitos_rev_hoje = 0
+        feitos_new_hoje = 0
+        lim_rev_cfg = int(cfg.get("anki_limite_revisoes", 60))
+        lim_new_cfg = int(cfg.get("anki_limite_novos", 15))
+        deck_alvo_seq = st.session_state.anki_agenda_deck_filtro
+
         if modo_estudo.startswith("📅"):
             ok_loc, _ = anki_sync.check_anki_connection(url=anki_url_ativa)
-            decks_agenda_existentes = sorted({c.get("deck", "Anki") for c in st.session_state.anki_agenda_hoje if c.get("deck")})
-            decks_loc = ["Todos"] + sorted(set((anki_sync.get_anki_decks(url=anki_url_ativa) if ok_loc else []) + decks_agenda_existentes))
+            if ok_loc:
+                decks_loc = ["Todos"] + sorted(set(anki_sync.get_anki_decks(url=anki_url_ativa) + decks_agenda_existentes))
 
             def _eh_card_novo(c_obj: dict) -> bool:
                 if c_obj.get("type") is not None:
                     return int(c_obj.get("type") or 0) == 0
                 return int(c_obj.get("reps") or 0) == 0 and int(c_obj.get("interval") or 0) == 0
 
-            # Barra ÚNICA compacta no topo (Card-First para tela mobile!)
+            # 1) Barra ÚNICA compacta no topo: Seletor do Baralho + Atualizar Nuvem
             if st.session_state.anki_agenda_hoje:
                 respondidos_ids = {r.get("card_id") for r in pend_resp if r.get("card_id") is not None}
                 contagem_decks_rev: dict[str, int] = {}
@@ -2049,117 +1978,6 @@ elif pagina == "🃏 Central Anki":
                         st.session_state.anki_novos_pendentes = dados["anki_cloud"]["novos_pendentes"]
                     st.rerun()
 
-            # Configurações, Puxar Agenda & Limites Diários recolhidos por padrão quando já há cards carregados!
-            with st.expander(
-                "⚙️ Agenda, Puxar do Anki & Limites Diários",
-                expanded=not bool(st.session_state.anki_agenda_hoje),
-            ):
-                ag1, ag2, ag3, ag4 = st.columns([1.3, 0.75, 1.15, 0.95])
-                deck_ag = ag1.selectbox("Baralho do Anki (para puxar)", decks_loc, key="ag_deck_sel")
-                inc_novos_ag = ag2.checkbox("Incluir novos", value=False, key="ag_inc_new")
-                if ag3.button("📥 Puxar Agenda do Anki", type="primary", use_container_width=True, key="btn_pull_today_py"):
-                    try:
-                        with st.spinner("Buscando cards agendados para hoje (`is:due`) e salvando na nuvem..."):
-                            cards_hoje = anki_sync.puxar_agenda_hoje_anki(
-                                deck_name=deck_ag,
-                                incluir_novos=inc_novos_ag,
-                                limite=1500,
-                                url=anki_url_ativa,
-                            )
-                        anki_cloud["agenda_hoje"] = cards_hoje
-                        anki_cloud["agenda_data"] = date.today().isoformat()
-                        anki_cloud["agenda_idx"] = 0
-                        salvar_dados(dados)
-                        st.session_state.anki_agenda_hoje = cards_hoje
-                        st.session_state.anki_agenda_idx = 0
-                        st.session_state.anki_agenda_deck_filtro = "Todos os Baralhos"
-                        st.session_state.estudo_revelado = False
-                        st.session_state.estudo_explicacao = ""
-                        st.session_state.estudo_enriquecido = []
-                        if cards_hoje:
-                            st.success(f"✅ {len(cards_hoje)} card(s) carregados e salvos na nuvem — já disponíveis no seu Android!")
-                        else:
-                            st.info("🎉 Parabéns! Nenhum card devido hoje nesse baralho no Anki.")
-                        st.rerun()
-                    except Exception as e:
-                        st.warning(f"Anki não conectado direto ({e}). Use a opção pelo navegador abaixo ou **🔄 Nuvem** no topo.")
-
-                if ag4.button("🔄 Atualizar da Nuvem", use_container_width=True, key="btn_pull_cloud_mob"):
-                    with st.spinner("Sincronizando agenda e fila com a nuvem..."):
-                        dados_rem = anki_sync.carregar_dados_nuvem(json.loads(json.dumps(DADOS_PADRAO)))
-                        ac_rem = dados_rem.get("anki_cloud") or {}
-                        dados["anki_cloud"] = {
-                            "agenda_hoje": ac_rem.get("agenda_hoje", []),
-                            "agenda_data": ac_rem.get("agenda_data", ""),
-                            "agenda_idx": int(ac_rem.get("agenda_idx", 0) or 0),
-                            "respostas_pendentes": ac_rem.get("respostas_pendentes", []),
-                            "edicoes_pendentes": ac_rem.get("edicoes_pendentes", []),
-                            "novos_pendentes": ac_rem.get("novos_pendentes", []),
-                        }
-                        st.session_state.anki_agenda_hoje = dados["anki_cloud"]["agenda_hoje"]
-                        st.session_state.anki_agenda_idx = dados["anki_cloud"]["agenda_idx"]
-                        st.session_state.anki_respostas_pendentes = dados["anki_cloud"]["respostas_pendentes"]
-                        st.session_state.anki_edicoes_pendentes = dados["anki_cloud"]["edicoes_pendentes"]
-                        st.session_state.anki_novos_pendentes = dados["anki_cloud"]["novos_pendentes"]
-                    st.rerun()
-
-                if st.session_state.anki_agenda_hoje:
-                    lim_por_deck = cfg.setdefault("anki_limites_por_deck", {})
-                    dk_cfg_key = st.session_state.anki_agenda_deck_filtro
-                    lim_dk_atual = lim_por_deck.get(dk_cfg_key, {})
-                    lim_rev_default = int(lim_dk_atual.get("rev", cfg.get("anki_limite_revisoes", 60)))
-                    lim_new_default = int(lim_dk_atual.get("new", cfg.get("anki_limite_novos", 15)))
-                    ord_opts = [
-                        "Menor intervalo primeiro (Priorizar frágeis)",
-                        "Revisões primeiro (Revisões → Novos)",
-                        "Novos primeiro (Novos → Revisões)",
-                        "Mais erros (Lapses) primeiro",
-                        "Misturar Revisões e Novos",
-                        "Ordem original do Anki",
-                    ]
-                    ord_atual = cfg.get("anki_ordem_estudo", ord_opts[0])
-                    if ord_atual not in ord_opts:
-                        ord_atual = ord_opts[0]
-
-                    st.markdown("---")
-                    st.caption(f"🎯 **Limites Diários & Ordem ({dk_cfg_key}):** (0 em Revisões = sem limite)")
-                    lc1, lc2, lc3, lc4 = st.columns([0.9, 0.9, 1.6, 0.9])
-                    in_lim_rev = lc1.number_input("Máx. Revisões/dia", min_value=0, max_value=500, step=5, value=lim_rev_default, key=f"lim_rev_{dk_cfg_key}")
-                    in_lim_new = lc2.number_input("Máx. Novos/dia", min_value=0, max_value=200, step=5, value=lim_new_default, key=f"lim_new_{dk_cfg_key}")
-                    in_ord_est = lc3.selectbox("Ordem de exibição", ord_opts, index=ord_opts.index(ord_atual), key="sel_ord_anki_est")
-                    if lc4.button("💾 Salvar Meta", type="primary", use_container_width=True, key="btn_save_anki_lim"):
-                        lim_por_deck[dk_cfg_key] = {"rev": int(in_lim_rev), "new": int(in_lim_new)}
-                        if dk_cfg_key == "Todos os Baralhos":
-                            cfg["anki_limite_revisoes"] = int(in_lim_rev)
-                            cfg["anki_limite_novos"] = int(in_lim_new)
-                        cfg["anki_ordem_estudo"] = in_ord_est
-                        salvar_dados(dados)
-                        st.session_state.anki_agenda_idx = 0
-                        st.success("Metas diárias e ordem salvas!")
-                        st.rerun()
-
-                if not ok_loc:
-                    st.markdown("---")
-                    anki_bridge.render_anki_pull_today_widget(
-                        modo_escuro=site_escuro, cor_destaque=cor_accent, anki_url=anki_url_ativa
-                    )
-                    up_ag = st.file_uploader("Suba o arquivo `agenda_hoje_anki.json` baixado acima (salva automaticamente na nuvem p/ Android)", type=["json"], key="up_ag_json")
-                    if up_ag and st.button("📥 Carregar & Salvar na Nuvem p/ Celular", use_container_width=True):
-                        try:
-                            loaded_ag = json.loads(up_ag.read().decode("utf-8"))
-                            anki_cloud["agenda_hoje"] = loaded_ag
-                            anki_cloud["agenda_data"] = date.today().isoformat()
-                            anki_cloud["agenda_idx"] = 0
-                            salvar_dados(dados)
-                            st.session_state.anki_agenda_hoje = loaded_ag
-                            st.session_state.anki_agenda_idx = 0
-                            st.session_state.anki_agenda_deck_filtro = "Todos os Baralhos"
-                            st.session_state.estudo_revelado = False
-                            st.success(f"✅ {len(loaded_ag)} card(s) carregados e salvos na nuvem p/ Android!")
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Erro ao ler arquivo: {e}")
-
             respondidos_ids_set = {r.get("card_id") for r in pend_resp if r.get("card_id") is not None}
             deck_alvo_seq = st.session_state.anki_agenda_deck_filtro
 
@@ -2189,15 +2007,9 @@ elif pagina == "🃏 Central Anki":
                 and (deck_alvo_seq == "Todos os Baralhos" or c.get("deck") == deck_alvo_seq)
             ]
 
-            def _eh_novo_fila(c_obj: dict) -> bool:
-                if c_obj.get("type") is not None:
-                    return int(c_obj.get("type") or 0) == 0
-                return int(c_obj.get("reps") or 0) == 0 and int(c_obj.get("interval") or 0) == 0
+            revs_cand = [c for c in candidatos_deck if not _eh_card_novo(c)]
+            news_cand = [c for c in candidatos_deck if _eh_card_novo(c)]
 
-            revs_cand = [c for c in candidatos_deck if not _eh_novo_fila(c)]
-            news_cand = [c for c in candidatos_deck if _eh_novo_fila(c)]
-
-            # Ordena conforme preferência estilo Anki antes de aplicar o corte diário
             if ord_sel_cfg.startswith("Menor intervalo"):
                 revs_cand.sort(key=lambda x: (int(x.get("interval") or 0), -int(x.get("lapses") or 0)))
             elif ord_sel_cfg.startswith("Mais erros"):
@@ -2225,12 +2037,40 @@ elif pagina == "🃏 Central Anki":
             else:
                 fila = revs_meta + news_meta
 
+            # 2) HUD Gamificado Compacto (Streak + XP + Barra de Meta do Baralho + Sync badge)
             if st.session_state.anki_agenda_hoje:
-                meta_rev_lbl = f"{feitos_rev_hoje}/{lim_rev_cfg}" if lim_rev_cfg > 0 else f"{feitos_rev_hoje}/∞"
-                meta_new_lbl = f"{feitos_new_hoje}/{lim_new_cfg}"
-                st.caption(
-                    f"🎯 **Meta de Hoje ({deck_alvo_seq}):** Revisões **{meta_rev_lbl}** ({len(revs_meta)} na fila de {len(revs_cand)} acumuladas) "
-                    f"• Novos **{meta_new_lbl}** ({len(news_meta)} na fila de {len(news_cand)} disponíveis)"
+                hoje_s_hud = date.today().isoformat()
+                feitas_total_hoje = int(dados.get("historico_revisoes", {}).get(hoje_s_hud, 0) or 0)
+                xp_hoje = feitas_total_hoje * 10
+                streak_d = srs_engine.calcular_streak(dados.get("historico_revisoes", {}))
+                feitos_baralho = feitos_rev_hoje + feitos_new_hoje
+                meta_baralho_tot = max(1, feitos_baralho + len(fila))
+                pct_meta_bar = min(100, int(round(feitos_baralho / meta_baralho_tot * 100)))
+                hud_bg = "#131C2E" if site_escuro else "#FFFFFF"
+                hud_bd = "#26344B" if site_escuro else "#E2E8F0"
+                hud_fg = "#F1F5F9" if site_escuro else "#0F172A"
+                hud_mt = "#94A3B8" if site_escuro else "#64748B"
+                hud_tk = "#1E293B" if site_escuro else "#E2E8F0"
+                sync_pill = (
+                    f'<span style="background:rgba(16,185,129,0.16);color:#10B981;padding:2px 8px;border-radius:999px;font-weight:700;font-size:11px;">☁️ {total_fila_cloud} p/ sync</span>'
+                    if total_fila_cloud > 0
+                    else ""
+                )
+                st.markdown(
+                    f'<div style="background:{hud_bg};border:1px solid {hud_bd};border-radius:14px;padding:10px 13px;margin:2px 0 8px 0;">'
+                    f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;color:{hud_fg};">'
+                    f'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+                    f'<span style="font-weight:800;">🔥 {streak_d}d</span>'
+                    f'<span style="background:rgba(245,158,11,0.16);color:#F59E0B;padding:2px 8px;border-radius:999px;font-weight:800;font-size:11px;">⚡ {xp_hoje} XP</span>'
+                    f'{sync_pill}'
+                    f'</div>'
+                    f'<span style="font-weight:700;color:{hud_mt};">🎯 {feitos_baralho}/{meta_baralho_tot} ({pct_meta_bar}%) • {len(fila)} restante(s)</span>'
+                    f'</div>'
+                    f'<div style="height:6px;background:{hud_tk};border-radius:999px;overflow:hidden;margin-top:7px;">'
+                    f'<div style="height:100%;width:{pct_meta_bar}%;background:linear-gradient(90deg,{cor_accent},#10B981);border-radius:999px;transition:width 0.3s;"></div>'
+                    f'</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
                 )
 
             usando_agenda_anki = True
@@ -2703,6 +2543,188 @@ elif pagina == "🃏 Central Anki":
                             st.session_state.estudo_revelado = False
                             st.info("⏸️ Card suspenso na fila e removido da sessão de hoje.")
                             st.rerun()
+
+        # Painéis de Sincronização & Configurações ficam ABAIXO do card para manter a leitura 100% limpa!
+        if total_fila_cloud > 0:
+            with st.expander(f"☁️ Sincronizar Fila com Anki ({total_fila_cloud} item(ns))", expanded=False):
+                n_p = len(pend_resp)
+                c_er = sum(1 for r in pend_resp if r.get("ease") == 1)
+                c_di = sum(1 for r in pend_resp if r.get("ease") == 2)
+                c_bo = sum(1 for r in pend_resp if r.get("ease") == 3)
+                c_fa = sum(1 for r in pend_resp if r.get("ease") == 4)
+                detalhes_fila = []
+                if n_p:
+                    detalhes_fila.append(f"**{n_p} resposta(s)** (🔴{c_er} 🟠{c_di} 🟢{c_bo} 🔵{c_fa})")
+                if pend_ed:
+                    detalhes_fila.append(f"**{len(pend_ed)} edição(ões) V5**")
+                if pend_nov:
+                    detalhes_fila.append(f"**{len(pend_nov)} card(s) novo(s)**")
+                st.caption("📱 Salvo na nuvem automaticamente: " + " • ".join(detalhes_fila))
+
+                sy1, sy2, sy3 = st.columns([1.8, 1.1, 0.8])
+                fazer_web_sync = sy2.checkbox("☁️ Sync AnkiWeb junto", value=True, key="chk_web_sync_ans")
+                if sy1.button(f"🚀 Sincronizar Tudo ({total_fila_cloud}) com Anki Agora", type="primary", use_container_width=True, key="btn_sync_ans_py"):
+                    try:
+                        with st.spinner("Sincronizando com o Anki..."):
+                            res_s = anki_sync.sincronizar_fila_nuvem_anki(
+                                respostas=pend_resp,
+                                edicoes=pend_ed,
+                                novos=pend_nov,
+                                fazer_sync_web=fazer_web_sync,
+                                url=anki_url_ativa,
+                            )
+                        tot_ok = res_s["respostas_ok"] + res_s["edicoes_ok"] + res_s["novos_ok"]
+                        if tot_ok > 0:
+                            anki_cloud["respostas_pendentes"] = []
+                            anki_cloud["edicoes_pendentes"] = []
+                            anki_cloud["novos_pendentes"] = []
+                            st.session_state.anki_respostas_pendentes = []
+                            st.session_state.anki_edicoes_pendentes = []
+                            st.session_state.anki_novos_pendentes = []
+                            salvar_dados(dados)
+                            web_txt = " + AnkiWeb sincronizado!" if res_s["ankiweb_ok"] else ""
+                            st.success(f"✅ Sincronizado: {res_s['respostas_ok']} resp., {res_s['edicoes_ok']} edições e {res_s['novos_ok']} novos{web_txt}")
+                            st.rerun()
+                        else:
+                            st.warning("Nenhum item gravado. Verifique se o Anki Desktop está aberto.")
+                    except Exception as e:
+                        st.warning(f"Anki offline direto ({e}). Use o botão verde abaixo no PC ou sincronize depois!")
+                if sy3.button("🧹 Limpar Fila", use_container_width=True, key="btn_clr_ans"):
+                    anki_cloud["respostas_pendentes"] = []
+                    anki_cloud["edicoes_pendentes"] = []
+                    anki_cloud["novos_pendentes"] = []
+                    st.session_state.anki_respostas_pendentes = []
+                    st.session_state.anki_edicoes_pendentes = []
+                    st.session_state.anki_novos_pendentes = []
+                    salvar_dados(dados)
+                    st.rerun()
+
+                anki_bridge.render_anki_sync_answers_widget(
+                    pend_resp,
+                    widget_id="srs_ans_sync",
+                    modo_escuro=site_escuro,
+                    cor_destaque=cor_accent,
+                    edicoes=pend_ed,
+                    novos=pend_nov,
+                    anki_url=anki_url_ativa,
+                )
+
+        with st.expander(
+            "⚙️ Configurar Agenda, Limites Diários, Ordem & Fonte",
+            expanded=(modo_estudo.startswith("📅") and not bool(st.session_state.anki_agenda_hoje)),
+        ):
+            novo_modo_est = st.radio(
+                "Fonte dos cards",
+                ["📅 Agenda de Hoje do Anki (Sincronizável)", "📚 Acervo do Site (SRS Local)"],
+                index=0 if modo_estudo.startswith("📅") else 1,
+                horizontal=True,
+                key="srs_modo_fonte_cfg",
+            )
+            if novo_modo_est != modo_estudo:
+                st.session_state["srs_modo_fonte"] = novo_modo_est
+                st.rerun()
+
+            if modo_estudo.startswith("📅"):
+                ag1, ag2, ag3, ag4 = st.columns([1.3, 0.75, 1.15, 0.95])
+                deck_ag = ag1.selectbox("Baralho do Anki (para puxar)", decks_loc, key="ag_deck_sel")
+                inc_novos_ag = ag2.checkbox("Incluir novos", value=False, key="ag_inc_new")
+                if ag3.button("📥 Puxar Agenda do Anki", type="primary", use_container_width=True, key="btn_pull_today_py"):
+                    try:
+                        with st.spinner("Buscando cards de hoje e salvando na nuvem..."):
+                            cards_hoje = anki_sync.puxar_agenda_hoje_anki(
+                                deck_name=deck_ag,
+                                incluir_novos=inc_novos_ag,
+                                limite=1500,
+                                url=anki_url_ativa,
+                            )
+                        anki_cloud["agenda_hoje"] = cards_hoje
+                        anki_cloud["agenda_data"] = date.today().isoformat()
+                        anki_cloud["agenda_idx"] = 0
+                        salvar_dados(dados)
+                        st.session_state.anki_agenda_hoje = cards_hoje
+                        st.session_state.anki_agenda_idx = 0
+                        st.session_state.anki_agenda_deck_filtro = "Todos os Baralhos"
+                        st.session_state.estudo_revelado = False
+                        st.session_state.estudo_explicacao = ""
+                        st.session_state.estudo_enriquecido = []
+                        st.rerun()
+                    except Exception as e:
+                        st.warning(f"Anki não conectado direto ({e}). Use a opção pelo navegador abaixo.")
+
+                if ag4.button("🔄 Atualizar da Nuvem", use_container_width=True, key="btn_pull_cloud_mob"):
+                    with st.spinner("Sincronizando com a nuvem..."):
+                        dados_rem = anki_sync.carregar_dados_nuvem(json.loads(json.dumps(DADOS_PADRAO)))
+                        ac_rem = dados_rem.get("anki_cloud") or {}
+                        dados["anki_cloud"] = {
+                            "agenda_hoje": ac_rem.get("agenda_hoje", []),
+                            "agenda_data": ac_rem.get("agenda_data", ""),
+                            "agenda_idx": int(ac_rem.get("agenda_idx", 0) or 0),
+                            "respostas_pendentes": ac_rem.get("respostas_pendentes", []),
+                            "edicoes_pendentes": ac_rem.get("edicoes_pendentes", []),
+                            "novos_pendentes": ac_rem.get("novos_pendentes", []),
+                        }
+                        st.session_state.anki_agenda_hoje = dados["anki_cloud"]["agenda_hoje"]
+                        st.session_state.anki_agenda_idx = dados["anki_cloud"]["agenda_idx"]
+                        st.session_state.anki_respostas_pendentes = dados["anki_cloud"]["respostas_pendentes"]
+                        st.session_state.anki_edicoes_pendentes = dados["anki_cloud"]["edicoes_pendentes"]
+                        st.session_state.anki_novos_pendentes = dados["anki_cloud"]["novos_pendentes"]
+                    st.rerun()
+
+                if st.session_state.anki_agenda_hoje:
+                    lim_por_deck = cfg.setdefault("anki_limites_por_deck", {})
+                    dk_cfg_key = st.session_state.anki_agenda_deck_filtro
+                    lim_dk_atual = lim_por_deck.get(dk_cfg_key, {})
+                    lim_rev_default = int(lim_dk_atual.get("rev", cfg.get("anki_limite_revisoes", 60)))
+                    lim_new_default = int(lim_dk_atual.get("new", cfg.get("anki_limite_novos", 15)))
+                    ord_opts = [
+                        "Menor intervalo primeiro (Priorizar frágeis)",
+                        "Revisões primeiro (Revisões → Novos)",
+                        "Novos primeiro (Novos → Revisões)",
+                        "Mais erros (Lapses) primeiro",
+                        "Misturar Revisões e Novos",
+                        "Ordem original do Anki",
+                    ]
+                    ord_atual = cfg.get("anki_ordem_estudo", ord_opts[0])
+                    if ord_atual not in ord_opts:
+                        ord_atual = ord_opts[0]
+
+                    st.markdown("---")
+                    st.caption(f"🎯 **Limites Diários & Ordem ({dk_cfg_key}):** (0 em Revisões = sem limite)")
+                    lc1, lc2, lc3, lc4 = st.columns([0.9, 0.9, 1.6, 0.9])
+                    in_lim_rev = lc1.number_input("Máx. Revisões/dia", min_value=0, max_value=500, step=5, value=lim_rev_default, key=f"lim_rev_{dk_cfg_key}")
+                    in_lim_new = lc2.number_input("Máx. Novos/dia", min_value=0, max_value=200, step=5, value=lim_new_default, key=f"lim_new_{dk_cfg_key}")
+                    in_ord_est = lc3.selectbox("Ordem de exibição", ord_opts, index=ord_opts.index(ord_atual), key="sel_ord_anki_est")
+                    if lc4.button("💾 Salvar Meta", type="primary", use_container_width=True, key="btn_save_anki_lim"):
+                        lim_por_deck[dk_cfg_key] = {"rev": int(in_lim_rev), "new": int(in_lim_new)}
+                        if dk_cfg_key == "Todos os Baralhos":
+                            cfg["anki_limite_revisoes"] = int(in_lim_rev)
+                            cfg["anki_limite_novos"] = int(in_lim_new)
+                        cfg["anki_ordem_estudo"] = in_ord_est
+                        salvar_dados(dados)
+                        st.session_state.anki_agenda_idx = 0
+                        st.success("Metas diárias e ordem salvas!")
+                        st.rerun()
+
+                if not ok_loc:
+                    st.markdown("---")
+                    anki_bridge.render_anki_pull_today_widget(
+                        modo_escuro=site_escuro, cor_destaque=cor_accent, anki_url=anki_url_ativa
+                    )
+                    up_ag = st.file_uploader("Suba o arquivo `agenda_hoje_anki.json` baixado acima", type=["json"], key="up_ag_json")
+                    if up_ag and st.button("📥 Carregar & Salvar na Nuvem p/ Celular", use_container_width=True):
+                        try:
+                            loaded_ag = json.loads(up_ag.read().decode("utf-8"))
+                            anki_cloud["agenda_hoje"] = loaded_ag
+                            anki_cloud["agenda_data"] = date.today().isoformat()
+                            anki_cloud["agenda_idx"] = 0
+                            salvar_dados(dados)
+                            st.session_state.anki_agenda_hoje = loaded_ag
+                            st.session_state.anki_agenda_idx = 0
+                            st.session_state.anki_agenda_deck_filtro = "Todos os Baralhos"
+                            st.session_state.estudo_revelado = False
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Erro ao ler arquivo: {e}")
 
     # ------------------------
     # ABA 4: CONEXÃO & ACERVO ANKI
