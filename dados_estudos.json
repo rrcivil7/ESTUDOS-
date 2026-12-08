@@ -25,6 +25,10 @@
       "Clínica Médica (MEDCURSO)": {
         "rev": 30,
         "new": 3
+      },
+      "GO (MEDCURSO)": {
+        "rev": 30,
+        "new": 2
       }
     }
   },
