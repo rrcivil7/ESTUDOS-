@@ -565,6 +565,10 @@ def _parsear_card_unico_v5(texto: str, tag_padrao: str, origem: str) -> dict | N
     frente = _limpar_bloco_html_unico(partes[0])
     frente = re.sub(r"^(?:card\s*\d+\s*[:\-]\s*|\d+\.\s+)(?=<)", "", frente, flags=re.IGNORECASE).strip()
     verso = _limpar_bloco_html_unico(partes[1])
+    frente = re.sub(r"(?is)<\s*(script|iframe|object|embed)[^>]*>.*?<\s*/\s*\1\s*>", "", frente)
+    verso = re.sub(r"(?is)<\s*(script|iframe|object|embed)[^>]*>.*?<\s*/\s*\1\s*>", "", verso)
+    frente = re.sub(r'(?i)\son\w+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', "", frente)
+    verso = re.sub(r'(?i)\son\w+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', "", verso)
     if not frente or not verso:
         return None
     tags_raw = _limpar_bloco_html_unico(partes[2]) if len(partes) >= 3 else tag_padrao
@@ -676,7 +680,7 @@ MATERIAL-BASE DO ALUNO:
             contents=contents,
             task_tier=TIER_CAMADA_2_FLASH,
             system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
-            temperature=0.2,
+            temperature=0.25,
             zero_thinking=True,
             api_key=api_key,
             modelo_override=modelo,
@@ -932,7 +936,7 @@ Crie UMA questão inédita seguindo estritamente o schema JSON das instruções 
         contents=prompt,
         task_tier=TIER_CAMADA_2_FLASH,
         system_instruction=SYSTEM_QUESTAO_CLINICA_RESIDENCIA,
-        temperature=0.2,
+        temperature=0.35,
         response_mime_type="application/json",
         zero_thinking=True,
         api_key=api_key,

@@ -377,13 +377,14 @@ with st.sidebar:
             st.session_state.gemini_chaves_extras_sessao = api_key_manual.strip()
 
     modelos_vivos = ai_engine.listar_modelos_gemini_disponiveis(api_key) if api_key else list(ai_engine.MODELOS_DISPONIVEIS)
-    modelos_opts = list(dict.fromkeys(ai_engine.MODELOS_DISPONIVEIS + modelos_vivos))[:10]
-    modelo_ia = st.selectbox(
+    modelos_opts = ["Automático (Roteamento por Camada)"] + list(dict.fromkeys(ai_engine.MODELOS_DISPONIVEIS + modelos_vivos))[:8]
+    modelo_ia_sel = st.selectbox(
         "Modelo IA",
         modelos_opts,
         index=0,
-        help="gemini-3.8-flash = padrão rápido e estável recomendado pela API do Google. Em caso de 503/429 o sistema alterna automaticamente.",
+        help="Automático (recomendado): usa Lite para extração, Flash para cards/Notion/questões e Pro para Preceptor/Planos, evitando forçar o modelo Lite em tarefas complexas.",
     )
+    modelo_ia = "" if modelo_ia_sel.startswith("Automático") else modelo_ia_sel
 
     # Toggle rápido de tema do site na sidebar
     novo_modo_site_escuro = st.toggle("🌙 Tema Escuro (Site)", value=site_escuro)
@@ -2477,6 +2478,9 @@ elif pagina == "🃏 Central Anki":
                     opt_card = st.session_state.estudo_enriquecido[0]
                     with st.container(border=True):
                         st.markdown("#### ♻️ Novo Card V5 Pronto (Zero Duplicatas)")
+                        _m_usado, _k_usada = ai_engine.obter_info_ultima_chamada()
+                        if _m_usado:
+                            st.caption(f"⚡ Gerado com `{_m_usado}` (Chave #{_k_usada}) • Fiel às referências do original")
                         c_opt1, c_opt2 = st.columns([1.6, 1.0]) if ok_loc else (st.container(), None)
                         if c_opt1.button("💾 Aplicar & Enfileirar p/ Anki", key="rep_queue_mob_srs", type="primary", use_container_width=True, help="Atualiza este card agora e salva na fila da nuvem para gravar no Anki em 1 clique"):
                             if opt_card.get("note_id"):
