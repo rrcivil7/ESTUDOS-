@@ -301,3 +301,18 @@ def montar_fila_estudo(
 
     combinado = fila_devidos + fila_novos
     return combinado[:limite]
+
+
+def calcular_streak(historico_revisoes: dict | None) -> int:
+    """Calcula a ofensiva (dias consecutivos com pelo menos 1 card revisado até hoje ou ontem)."""
+    if not isinstance(historico_revisoes, dict) or not historico_revisoes:
+        return 0
+    hoje = date.today()
+    streak = 0
+    dia = hoje
+    if int(historico_revisoes.get(dia.isoformat(), 0) or 0) <= 0:
+        dia = hoje - timedelta(days=1)
+    while int(historico_revisoes.get(dia.isoformat(), 0) or 0) > 0:
+        streak += 1
+        dia -= timedelta(days=1)
+    return streak
