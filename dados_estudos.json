@@ -21,6 +21,10 @@
       "Cirurgia (MEDCURSO)": {
         "rev": 30,
         "new": 5
+      },
+      "Clínica Médica (MEDCURSO)": {
+        "rev": 30,
+        "new": 3
       }
     }
   },
