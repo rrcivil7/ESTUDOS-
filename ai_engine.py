@@ -8,7 +8,8 @@ from google.genai import types
 
 from srs_engine import texto_plano_card
 
-MODELO_IA_PADRAO = "gemini-2.5-flash"
+MODELO_IA_PADRAO = "gemini-4-hydrogen"
+MODELOS_DISPONIVEIS = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
 
 PROMPT_SISTEMA_FLASHCARD_V5 = """
 Você é um tutor médico sênior especialista em aprovação nas provas de Residência Médica mais concorridas do Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE).
@@ -62,10 +63,8 @@ ARSENAL DE COMPONENTES HTML INLINE V5:
 
 
 def _chamar_gemini(client, modelo: str, contents, config=None):
-    """Chama Gemini com retry automático em caso de 429/503."""
-    modelos_tentativa = [modelo]
-    if modelo != "gemini-2.5-flash":
-        modelos_tentativa.append("gemini-2.5-flash")
+    """Chama Gemini com fallback automático entre os modelos ativos (404/429/503)."""
+    modelos_tentativa = list(dict.fromkeys([modelo, "gemini-4-hydrogen", "gemini-3.5-flash-lite"]))
 
     ultimo_erro = None
     for mod in modelos_tentativa:
@@ -74,7 +73,7 @@ def _chamar_gemini(client, modelo: str, contents, config=None):
         except Exception as err:
             ultimo_erro = err
             msg = str(err)
-            if "503" in msg or "429" in msg or "UNAVAILABLE" in msg or "NOT_FOUND" in msg:
+            if any(x in msg for x in ("503", "429", "404", "UNAVAILABLE", "NOT_FOUND")):
                 time.sleep(0.8)
                 continue
             raise
