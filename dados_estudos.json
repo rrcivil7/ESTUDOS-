@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 15
+    "2026-12-09": 16
   },
   "simulados": [],
   "erros": [],
@@ -28386,6 +28386,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "Achados do Caso: Dor abdominal + amilase 3x Admissão: Cr 2,5 e oligúri",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1778168918897,
+        "ease": 1,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo cl",
         "data": "2026-12-09"
       }
     ],
