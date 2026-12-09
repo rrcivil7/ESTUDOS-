@@ -329,6 +329,8 @@ for _k, _v in {
     "cal_ano": 2027 if date.today().month >= 11 else date.today().year,
     "cal_mes": 1 if date.today().month >= 11 else date.today().month,
     "rev_cards_v5": [],
+    "rev_copiloto_tema": None,
+    "fc_copiloto_chats": {},
     "apostila_cards_v5": [],
     "anki_agenda_hoje": anki_cloud.get("agenda_hoje", []),
     "anki_agenda_idx": int(anki_cloud.get("agenda_idx", 0) or 0),
@@ -370,6 +372,222 @@ def atualizar_acervo(novo_acervo: list[dict]):
 
 def buscar_relacionados(consulta: str, limite: int = 12) -> list[dict]:
     return anki_sync.buscar_cards_relacionados(acervo, consulta, limite=limite, indice=indice_acervo)
+
+
+def _render_copiloto_flashcards(
+    *,
+    ctx_key: str,
+    conteudo: str,
+    area: str,
+    subtema: str,
+    quantidade: int,
+    target_state_key: str,
+    api_key: str,
+    modelo_ia: str,
+    foco_frente: str = "Automático (Inteligente)",
+    profundidade: str = "⚡ Atômico Direto (1 Pergunta Pontual → Resposta em 3s)",
+    checar_duplicatas: bool = True,
+    anexos_lista: list[tuple[str, bytes]] | None = None,
+    auto_iniciar: bool = False,
+    label_motor: str = "",
+    modo_escuro_cards: bool = True,
+    telemetry_state_key: str = "",
+    limpar_gap: bool = False,
+) -> None:
+    """
+    Copiloto Interativo de Flashcards Atômicos:
+    1) A IA lê o conteúdo/tema em déficit, explica o que viu e propõe uma lista numerada de cards ATÔMICOS.
+    2) O aluno conversa livremente com a IA para trocar, dividir ou refinar os tópicos.
+    3) Em 1 clique, a IA gera os cards atômicos combinados em streaming ao vivo.
+    """
+    chats = st.session_state.fc_copiloto_chats
+    hist: list[dict] = chats.setdefault(ctx_key, [])
+
+    st.caption(
+        "🤝 **Copiloto de Cards Atômicos** — A IA explica o que viu de mais cobrado em prova e combina com você "
+        "quais micro-cards gerar (**1 pergunta pontual por card**, zero frente gigante, zero verso enciclopédico)."
+    )
+
+    def _executar_analise(msg_usuario: str = ""):
+        if not api_key:
+            st.error("Configure sua Chave Gemini API na barra lateral.")
+            return
+        if not (conteudo or "").strip() and not anexos_lista:
+            st.warning("Cole um texto, resumo ou anexe um print/PDF para a IA analisar.")
+            return
+        try:
+            rel = (
+                buscar_relacionados(f"{subtema} {(conteudo or '')[:500]}".strip(), limite=10)
+                if checar_duplicatas
+                else []
+            )
+            hist_anterior = list(hist)
+            if msg_usuario.strip():
+                hist.append({"role": "user", "content": msg_usuario.strip()})
+                with st.chat_message("user"):
+                    st.markdown(msg_usuario.strip())
+            with st.chat_message("assistant"):
+                resp_txt = st.write_stream(
+                    ai_engine.conversar_planejamento_flashcards_stream_ia(
+                        api_key=api_key,
+                        conteudo=conteudo,
+                        area=area,
+                        subtema=subtema,
+                        quantidade=int(quantidade),
+                        cards_existentes=rel,
+                        historico=hist_anterior,
+                        mensagem_usuario=msg_usuario.strip(),
+                        anexos=anexos_lista,
+                        modelo=modelo_ia,
+                    )
+                )
+            hist.append({"role": "assistant", "content": str(resp_txt or "").strip()})
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Erro no Copiloto IA: {exc}")
+
+    def _executar_geracao(usar_plano_chat: bool):
+        if not api_key:
+            st.error("Configure sua Chave Gemini API na barra lateral.")
+            return
+        if not (conteudo or "").strip() and not anexos_lista:
+            st.warning("Cole um texto, resumo ou anexe um print/PDF.")
+            return
+        try:
+            t_ini = time.perf_counter()
+            rel = (
+                buscar_relacionados(f"{subtema} {(conteudo or '')[:500]}".strip(), limite=10)
+                if checar_duplicatas
+                else []
+            )
+            if rel:
+                st.toast(f"Alça Fechada: {len(rel)} cards do seu Anki lidos para evitar repetição!", icon="🔍")
+
+            plano_comb = ""
+            if usar_plano_chat and hist:
+                ult_ia = next((m["content"] for m in reversed(hist) if m.get("role") == "assistant"), "")
+                pedidos_u = [m["content"] for m in hist if m.get("role") == "user"][-3:]
+                plano_comb = ult_ia
+                if pedidos_u:
+                    plano_comb += "\n\nPREFERÊNCIAS EXPLÍCITAS DO ALUNO NA CONVERSA:\n" + "\n".join(
+                        f"- {p}" for p in pedidos_u
+                    )
+
+            st.session_state[target_state_key] = []
+            if limpar_gap:
+                st.session_state.gap_resultado = ""
+            if telemetry_state_key:
+                st.session_state[telemetry_state_key] = ""
+
+            status_slot = st.empty()
+            live_slot = st.empty()
+            status_slot.markdown(
+                f'<div class="live-stream-bar">'
+                f'<span><span class="live-dot"></span>Gerando {int(quantidade)} cards atômicos V6 ao vivo...</span>'
+                f'<span>{label_motor}</span></div>',
+                unsafe_allow_html=True,
+            )
+
+            gerados_seq: list[dict] = []
+            for cards_parciais, concluido in ai_engine.gerar_flashcards_stream_ia(
+                api_key=api_key,
+                conteudo=conteudo,
+                area=area,
+                subtema=subtema,
+                quantidade=int(quantidade),
+                foco_frente=foco_frente,
+                profundidade=profundidade,
+                cards_existentes=rel,
+                anexos=anexos_lista,
+                modelo=modelo_ia,
+                plano_combinado=plano_comb,
+            ):
+                gerados_seq = cards_parciais
+                st.session_state[target_state_key] = list(gerados_seq)
+                dt_agora = time.perf_counter() - t_ini
+                mod_u, _ = ai_engine.obter_info_ultima_chamada()
+                if not concluido and gerados_seq:
+                    status_slot.markdown(
+                        f'<div class="live-stream-bar">'
+                        f'<span><span class="live-dot"></span>⚡ {len(gerados_seq)} de {int(quantidade)} card(s) atômicos prontos ao vivo...</span>'
+                        f'<span>{dt_agora:.1f}s • {mod_u or label_motor}</span></div>',
+                        unsafe_allow_html=True,
+                    )
+                    with live_slot.container():
+                        anki_bridge.renderizar_preview_anki(
+                            gerados_seq,
+                            modo_escuro=modo_escuro_cards,
+                            altura=min(560, 240 + len(gerados_seq) * 140),
+                        )
+
+            status_slot.empty()
+            live_slot.empty()
+            met = ai_engine.obter_metricas_ultima_chamada()
+            dt_tot = time.perf_counter() - t_ini
+            if telemetry_state_key:
+                st.session_state[telemetry_state_key] = (
+                    f"⚡ <b>{len(gerados_seq)} cards atômicos V6</b> em <b>{dt_tot:.1f}s</b> "
+                    f"(1º token em {met['ttft_s']:.1f}s) • <b>{met['modelo']}</b> • Chave #{met['chave_idx']}"
+                )
+            if gerados_seq:
+                st.success(f"✅ {len(gerados_seq)} card(s) atômicos prontos em {dt_tot:.1f}s!")
+            else:
+                st.warning("⚠️ Nenhum card pôde ser extraído desta resposta. Tente novamente.")
+        except Exception as exc:
+            st.error(f"Erro ao gerar cards: {exc}")
+
+    if not hist:
+        if auto_iniciar:
+            _executar_analise("")
+            return
+        cb_p, cb_d = st.columns([1.45, 1])
+        btn_plan = cb_p.button(
+            "💬 Conversar & Planejar Cards com a IA (Recomendado)",
+            type="primary",
+            use_container_width=True,
+            key=f"cop_init_{ctx_key}",
+        )
+        btn_fast = cb_d.button(
+            f"⚡ Gerar {int(quantidade)} Atômicos Direto",
+            use_container_width=True,
+            key=f"cop_fast_{ctx_key}",
+        )
+        if btn_plan:
+            _executar_analise("")
+        elif btn_fast:
+            _executar_geracao(usar_plano_chat=False)
+    else:
+        with st.container(border=True):
+            for msg in hist:
+                with st.chat_message("assistant" if msg.get("role") == "assistant" else "user"):
+                    st.markdown(msg.get("content", ""))
+
+        with st.form(key=f"cop_form_{ctx_key}", clear_on_submit=True):
+            fc_in, fc_send = st.columns([4, 1.15])
+            msg_u = fc_in.text_input(
+                "Converse com a IA:",
+                placeholder="Ex: Troca o 2 por dose pediátrica, quebra o 4 em dois cards menores, foca mais em pegadinha...",
+                label_visibility="collapsed",
+            )
+            enviou = fc_send.form_submit_button("💬 Enviar", use_container_width=True)
+
+        if enviou and msg_u.strip():
+            _executar_analise(msg_u.strip())
+
+        ca_g, ca_r, ca_c = st.columns([1.7, 0.9, 0.8])
+        if ca_g.button(
+            "⚡ Gerar Cards Atômicos Combinados",
+            type="primary",
+            use_container_width=True,
+            key=f"cop_gen_{ctx_key}",
+        ):
+            _executar_geracao(usar_plano_chat=True)
+        if ca_r.button("🔄 Reanalisar", use_container_width=True, key=f"cop_re_{ctx_key}"):
+            chats[ctx_key] = []
+            _executar_analise("")
+        if ca_c.button("🧹 Limpar Chat", use_container_width=True, key=f"cop_clr_{ctx_key}"):
+            chats[ctx_key] = []
+            st.rerun()
 
 
 def aplicar_preset_otimizacao(preset: str):
@@ -633,26 +851,45 @@ if pagina == "📊 Dashboard & Revisões":
                                     salvar_dados(dados)
                                     st.success(f"Revisão de '{rv['tema']}' registrada! Próxima data recalculada.")
                                     st.rerun()
-                            if rc_act.button("⚡ Cards V5", key=f"rev_v5_{rv['id']}_{i_rv}", use_container_width=True):
-                                if not api_key:
-                                    st.error("Configure a Gemini API na barra lateral.")
-                                else:
-                                    try:
-                                        with st.spinner(f"Gerando 3 cards V5 focados em '{rv['tema']}'..."):
-                                            st.session_state.rev_cards_v5 = ai_engine.gerar_flashcards_ia(
-                                                api_key=api_key,
-                                                conteudo=f"Revisão estratégica de ponto fraco em {rv['area']}: {rv['tema']} (acerto atual: {pct_lbl}, dificuldade {rv['dificuldade']}/5). Foque nas pegadinhas clássicas e condutas que mais derrubam candidatos.",
-                                                area=rv["area"],
-                                                subtema=rv["tema"],
-                                                quantidade=3,
-                                                cards_existentes=buscar_relacionados(rv["tema"], limite=8),
-                                                modelo=modelo_ia,
-                                            )
-                                    except Exception as e:
-                                        st.error(f"Erro ao gerar cards: {e}")
+                            if rc_act.button("💬 Cards Atômicos", key=f"rev_v5_{rv['id']}_{i_rv}", use_container_width=True):
+                                st.session_state.rev_copiloto_tema = {
+                                    "id": str(rv["id"]),
+                                    "tema": rv["tema"],
+                                    "area": rv["area"],
+                                    "pct_lbl": pct_lbl,
+                                    "dificuldade": rv["dificuldade"],
+                                    "conteudo": (
+                                        f"Tema em déficit de revisão ({rv['area']}): {rv['tema']} "
+                                        f"(acerto atual: {pct_lbl}, dificuldade {rv['dificuldade']}/5). "
+                                        f"Foque em micro-tópicos pontuais, critérios objetivos, doses/condutas e pegadinhas clássicas de prova."
+                                    ),
+                                }
+                                st.rerun()
+
+        if st.session_state.rev_copiloto_tema:
+            rev_cop = st.session_state.rev_copiloto_tema
+            with st.container(border=True):
+                rc_h1, rc_h2, rc_h3 = st.columns([2.2, 0.8, 0.5])
+                rc_h1.markdown(f"### 💬 Copiloto de Cards Atômicos — **{rev_cop['tema']}**")
+                qtd_rev_c = rc_h2.number_input("Qtd. Cards", min_value=2, max_value=10, value=4, key="rev_cop_qtd")
+                if rc_h3.button("✖️", key="rev_cop_close", help="Fechar Copiloto", use_container_width=True):
+                    st.session_state.rev_copiloto_tema = None
+                    st.rerun()
+                _render_copiloto_flashcards(
+                    ctx_key=f"rev_{rev_cop['id']}",
+                    conteudo=rev_cop["conteudo"],
+                    area=rev_cop["area"],
+                    subtema=rev_cop["tema"],
+                    quantidade=int(qtd_rev_c),
+                    target_state_key="rev_cards_v5",
+                    api_key=api_key,
+                    modelo_ia=modelo_ia,
+                    label_motor=_label_motor_ativo,
+                    modo_escuro_cards=modo_escuro_cards,
+                )
 
         if st.session_state.rev_cards_v5:
-            st.markdown("### ⚡ Cards V5 da Revisão Prioritária")
+            st.markdown("### ⚡ Cards Atômicos da Revisão Prioritária")
             anki_bridge.render_anki_send_widget(
                 st.session_state.rev_cards_v5, widget_id="rev_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
             )
@@ -1596,86 +1833,32 @@ elif pagina == "🃏 Central Anki":
                     profundidade = st.selectbox(
                         "Profundidade do Verso",
                         [
-                            "Estratégico Completo (Resposta + Mecanismo/Conduta + Pegadinha + Tabela quando útil)",
-                            "Enxuto Alta Velocidade (Resposta + Pegadinha Ultra-Rápida)",
+                            "⚡ Atômico Direto (1 Pergunta Pontual → Resposta em 3s)",
+                            "🎯 Atômico Completo (+ 1 Módulo Visual: Comparativo/Fluxograma/Pegadinha)",
                         ],
                     )
                     qtd_ia = st.slider("Quantidade de Cards", 1, 15, 5)
                     checar_duplicatas = st.checkbox("Alça Fechada (consultar meu Anki antes de gerar)", value=True)
-                    disparar_geracao = st.button("⚡ Gerar Flashcards V6 Ao Vivo", type="primary", use_container_width=True)
 
-            if disparar_geracao:
-                if not api_key:
-                    st.error("Insira sua Chave Gemini API na barra lateral.")
-                elif not conteudo.strip() and not anexos_files:
-                    st.warning("Cole um texto ou anexe um print/PDF.")
-                else:
-                    try:
-                        t_ini_fc = time.perf_counter()
-                        consulta_ref = f"{subtema_ia} {conteudo}".strip()
-                        relacionados = buscar_relacionados(consulta_ref, limite=10) if checar_duplicatas else []
-                        if relacionados:
-                            st.toast(f"Alça Fechada: {len(relacionados)} cards do seu baralho lidos para evitar repetição!", icon="🔍")
-                        anexos_lista = [(f.name, f.read()) for f in (anexos_files or [])]
-
-                        st.session_state.cards_gerados = []
-                        st.session_state.gap_resultado = ""
-                        st.session_state.cards_ultima_telemetria = ""
-
-                        status_slot = st.empty()
-                        live_gen_slot = st.empty()
-                        status_slot.markdown(
-                            f'<div class="live-stream-bar">'
-                            f'<span><span class="live-dot"></span>Gerando {qtd_ia} cards V6 em chamada única com streaming...</span>'
-                            f'<span>{_label_motor_ativo}</span></div>',
-                            unsafe_allow_html=True,
-                        )
-
-                        gerados_seq: list[dict] = []
-                        for cards_parciais, concluido in ai_engine.gerar_flashcards_stream_ia(
-                            api_key=api_key,
-                            conteudo=conteudo,
-                            area=area_ia,
-                            subtema=subtema_ia,
-                            quantidade=qtd_ia,
-                            foco_frente=foco_frente,
-                            profundidade=profundidade,
-                            cards_existentes=relacionados,
-                            anexos=anexos_lista,
-                            modelo=modelo_ia,
-                        ):
-                            gerados_seq = cards_parciais
-                            st.session_state.cards_gerados = list(gerados_seq)
-                            dt_agora = time.perf_counter() - t_ini_fc
-                            mod_u, k_u = ai_engine.obter_info_ultima_chamada()
-                            if not concluido and gerados_seq:
-                                status_slot.markdown(
-                                    f'<div class="live-stream-bar">'
-                                    f'<span><span class="live-dot"></span>⚡ {len(gerados_seq)} de {qtd_ia} card(s) prontos ao vivo...</span>'
-                                    f'<span>{dt_agora:.1f}s • {mod_u or _label_motor_ativo}</span></div>',
-                                    unsafe_allow_html=True,
-                                )
-                                with live_gen_slot.container():
-                                    anki_bridge.renderizar_preview_anki(
-                                        gerados_seq,
-                                        modo_escuro=modo_escuro_cards,
-                                        altura=min(600, 260 + len(gerados_seq) * 145),
-                                    )
-
-                        status_slot.empty()
-                        live_gen_slot.empty()
-                        met_fc = ai_engine.obter_metricas_ultima_chamada()
-                        dt_tot_fc = time.perf_counter() - t_ini_fc
-                        st.session_state.cards_ultima_telemetria = (
-                            f"⚡ <b>{len(gerados_seq)} cards V6</b> em <b>{dt_tot_fc:.1f}s</b> "
-                            f"(1º token em {met_fc['ttft_s']:.1f}s) • <b>{met_fc['modelo']}</b> • Chave #{met_fc['chave_idx']}"
-                        )
-                        if gerados_seq:
-                            st.success(f"✅ {len(gerados_seq)} card(s) V6 prontos em {dt_tot_fc:.1f}s!")
-                        else:
-                            st.warning("⚠️ Nenhum card pôde ser extraído desta resposta. Tente novamente.")
-                    except Exception as e:
-                        st.error(f"Erro ao gerar cards: {e}")
+            anexos_lista_anki = [(f.name, f.getvalue()) for f in (anexos_files or [])]
+            _render_copiloto_flashcards(
+                ctx_key="anki_criar",
+                conteudo=conteudo,
+                area=area_ia,
+                subtema=subtema_ia,
+                quantidade=int(qtd_ia),
+                target_state_key="cards_gerados",
+                api_key=api_key,
+                modelo_ia=modelo_ia,
+                foco_frente=foco_frente,
+                profundidade=profundidade,
+                checar_duplicatas=checar_duplicatas,
+                anexos_lista=anexos_lista_anki,
+                label_motor=_label_motor_ativo,
+                modo_escuro_cards=modo_escuro_cards,
+                telemetry_state_key="cards_ultima_telemetria",
+                limpar_gap=True,
+            )
         else:
             st.caption("A IA audita os cards que você JÁ possui sobre o tema, monta o mapa mental e gera 5 cards V6 apenas das lacunas.")
             col_g1, col_g2, col_g3 = st.columns([2, 1.2, 1])
@@ -3924,40 +4107,27 @@ elif pagina == "📓 Notion Studio":
                             st.rerun()
 
             with rt_cards:
-                c_ex_a, c_ex_b, c_ex_c = st.columns([1.4, 0.7, 0.9])
-                qtd_pg_cards = c_ex_b.number_input("Qtd. Cards", min_value=2, max_value=12, value=5, key="not_pg_qtd_c")
-                if c_ex_a.button(f"⚡ Gerar {qtd_pg_cards} Cards V6 desta Página (Ao Vivo)", type="primary", use_container_width=True):
-                    if not api_key:
-                        st.error("Configure a Gemini API.")
-                    else:
-                        try:
-                            rel_pg = buscar_relacionados(f"{meta_p.get('titulo', '')} {md_pag[:500]}", limite=12)
-                            st_pg_bar = st.empty()
-                            st_pg_bar.markdown(
-                                f'<div class="live-stream-bar"><span><span class="live-dot"></span>Gerando {qtd_pg_cards} cards V6 desta página...</span><span>{_label_motor_ativo}</span></div>',
-                                unsafe_allow_html=True,
-                            )
-                            cards_pg_fin: list[dict] = []
-                            for cp, _ in ai_engine.gerar_flashcards_stream_ia(
-                                api_key=api_key,
-                                conteudo=md_pag[:16000],
-                                area="Clínica Médica",
-                                subtema=meta_p.get("titulo", ""),
-                                quantidade=int(qtd_pg_cards),
-                                cards_existentes=rel_pg,
-                                modelo=modelo_ia,
-                            ):
-                                cards_pg_fin = cp
-                            st_pg_bar.empty()
-                            st.session_state.notion_page_cards_v5 = cards_pg_fin
-                        except Exception as e:
-                            st.error(f"Erro ao gerar cards: {e}")
+                c_ex_a, c_ex_b, c_ex_c = st.columns([1.2, 0.9, 0.9])
+                area_pg_cards = c_ex_a.selectbox("Grande Área", GRANDES_AREAS, key="not_pg_area_c")
+                qtd_pg_cards = c_ex_b.number_input("Qtd. Cards Atômicos", min_value=2, max_value=12, value=5, key="not_pg_qtd_c")
                 c_ex_c.download_button(
                     "⬇️ Baixar .md",
                     data=md_pag.encode("utf-8"),
                     file_name=f"{(meta_p.get('titulo') or 'resumo').replace(' ', '_')}.md",
                     mime="text/markdown",
                     use_container_width=True,
+                )
+                _render_copiloto_flashcards(
+                    ctx_key=f"not_pg_{(meta_p.get('id') or meta_p.get('titulo') or 'pag')[:20]}",
+                    conteudo=md_pag[:18000],
+                    area=area_pg_cards,
+                    subtema=meta_p.get("titulo", ""),
+                    quantidade=int(qtd_pg_cards),
+                    target_state_key="notion_page_cards_v5",
+                    api_key=api_key,
+                    modelo_ia=modelo_ia,
+                    label_motor=_label_motor_ativo,
+                    modo_escuro_cards=modo_escuro_cards,
                 )
                 if st.session_state.notion_page_cards_v5:
                     anki_bridge.render_anki_send_widget(
@@ -4158,15 +4328,32 @@ elif pagina == "📓 Notion Studio":
                 except Exception as e:
                     st.error(f"Erro ao refinar: {e}")
 
-        # Abas do Preview: Visual Notion, Refinar Livre, Markdown, JSON
-        tv_vis, tv_ref, tv_md, tv_json = st.tabs([
+        # Abas do Preview: Visual Notion, Copiloto de Cards Atômicos, Refinar Livre, Markdown, JSON
+        tv_vis, tv_cards, tv_ref, tv_md, tv_json = st.tabs([
             "👁️ Preview Visual (Estilo Notion)",
+            "💬 Extrair Cards Atômicos (Copiloto IA)",
             "✨ Pedir Ajuste Personalizado",
             "📋 Markdown (.md)",
             "🧩 Estrutura JSON",
         ])
         with tv_vis:
             st.markdown(notion_engine.notion_doc_para_html(doc_ativo, modo_escuro=site_escuro), unsafe_allow_html=True)
+        with tv_cards:
+            dc_c1, dc_c2 = st.columns([1.2, 0.8])
+            area_doc_c = dc_c1.selectbox("Grande Área", GRANDES_AREAS, key="not_doc_area_c")
+            qtd_doc_c = dc_c2.number_input("Qtd. Cards Atômicos", min_value=2, max_value=12, value=6, key="not_doc_qtd_c")
+            _render_copiloto_flashcards(
+                ctx_key=f"not_doc_{(doc_ativo.get('titulo') or 'resumo')[:20]}",
+                conteudo=md_gerado[:18000],
+                area=area_doc_c,
+                subtema=doc_ativo.get("titulo", ""),
+                quantidade=int(qtd_doc_c),
+                target_state_key="notion_cards_v5",
+                api_key=api_key,
+                modelo_ia=modelo_ia,
+                label_motor=_label_motor_ativo,
+                modo_escuro_cards=modo_escuro_cards,
+            )
         with tv_ref:
             ajuste_ped = st.text_area(
                 "O que deseja alterar neste resumo antes de enviar ao Notion?",
@@ -4198,7 +4385,7 @@ elif pagina == "📓 Notion Studio":
             st.code(json.dumps(doc_ativo, ensure_ascii=False, indent=2), language="json")
 
         if st.session_state.notion_cards_v5:
-            st.markdown("### ⚡ Cards V6 Gerados a partir deste Resumo")
+            st.markdown("### ⚡ Cards Atômicos Gerados a partir deste Resumo")
             anki_bridge.render_anki_send_widget(
                 st.session_state.notion_cards_v5, widget_id="not_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
             )

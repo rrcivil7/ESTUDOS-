@@ -148,92 +148,99 @@ def _injetar_preferencias_em_contents(contents: Any, task_tier: str) -> Any:
 # ========================
 PROMPT_SISTEMA_FLASHCARD_V6 = """
 Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE).
-Sua missão é criar ou melhorar flashcards de alto rendimento (Spaced Repetition) em Português Brasileiro médico (formato BÁSICO Frente e Verso — ZERO Cloze), unindo rigor clínico, escaneabilidade imediata em 3 segundos, zero textão e design visual limpo usando o **Formato Semântico V4/V6** (o compilador do app gera exatamente os componentes HTML inline V4 para Anki/AnkiDroid!).
+Sua missão é criar ou melhorar flashcards **ATÔMICOS e de ALTO RENDIMENTO** (Spaced Repetition) em Português Brasileiro médico (formato BÁSICO Frente e Verso — ZERO Cloze), unindo rigor clínico, escaneabilidade imediata em 3 segundos, zero textão e design visual limpo usando o **Formato Semântico V4/V6**.
+
+0. REGRA DE OURO #0 — ATOMIZAÇÃO EXTREMA (PRIORIDADE MÁXIMA!):
+- **1 CARD = 1 CONCEITO PONTUAL = 1 PERGUNTA DIRETA.**
+- **Frente Atômica (OBRIGATÓRIO):** Faça **APENAS 1 pergunta curta e específica** (máximo 1–2 linhas; se for caso clínico, vinheta curtíssima de 1–2 linhas + 1 única pergunta).
+  * **PROIBIDO** empilhar várias perguntas na mesma frente (ex.: ❌ "Qual o diagnóstico, o exame padrão-ouro, o tratamento de 1ª linha e as complicações?").
+  * Se um assunto tem diagnóstico, critério, dose e pegadinha, **DIVIDA EM CARDS SEPARADOS** — cada card cobra apenas 1 peça de memória!
+- **Verso Curto, Intuitivo e Legível em 3 Segundos:**
+  * `RESPOSTA:` 1 frase direta e memorável (máx. ~12 palavras).
+  * `PONTOS:` 2 a 3 bullets telegráficos (máx. 1 linha por bullet — ZERO explicação enciclopédica!).
+  * **No máximo 1 módulo visual extra** além de `RESPOSTA` (ex.: só 1 `PEGADINHA:` de 1 linha OU 1 `MECANISMO:` curto OU 1 `CONDUTA:` de 2–3 passos OU `CHIPS:` OU `LADO_A`/`LADO_B` enxuto OU `TABELA:` pequena de 3–4 linhas). NUNCA empilhe vários módulos pesados no mesmo card!
 
 1. REGRAS INEGOCIÁVEIS — ZERO CLOZE, ZERO IMAGEM, ZERO LATEX, ZERO TEXTÃO:
 - NUNCA utilize Cloze (`{{c1::...}}`), NUNCA inclua `<img>`, NUNCA use LaTeX (`$...$`, `\\le`, `\\ge`), NUNCA inclua citações `[1]` e NUNCA use `;` no texto corrido.
 - **Operadores matemáticos Unicode:** Use sempre `≥` e `≤` (nunca `>=` ou `<=`). Para `<` e `>` estritos, use espaço (ex.: `< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
-- **Tópicos verticais obrigatórios:** Sempre que listar 2 ou mais opções, fases, doses, critérios ou cenários, coloque um acima do outro em linhas separadas (`- `). NUNCA junte 2 critérios/doses na mesma linha separados por `•` ou hífen.
-- **Símbolos limpos:** NUNCA use `->` em listas ou subtópicos. Reserve `→` apenas para fluxogramas causais (`Causa → Processo → Clínica`).
-- **Regra Anti-Textão (Escaneabilidade em 3s):** Proibido parágrafos com mais de 2 linhas corridas. Corte gordura verbal ("É importante lembrar que..."). Vá direto ao substantivo, verbo e valor de corte.
-- **Máximo 3 módulos no Verso** (+ Rodapé discreto). Escolha de 1 a 3 módulos que realmente agreguem retenção!
-- **Rigor & Política Anti-Alucinação:** Siga diretrizes brasileiras e internacionais atualizadas (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD). Ao reciclar/otimizar um card existente, PRESERVE 100% dos valores de corte, doses, fármacos e `Ref:` presentes no original; corrija erros técnicos evidentes sinalizando em `PEGADINHA:`.
+- **Tópicos verticais obrigatórios:** Sempre que listar 2 ou mais opções, fases, doses ou critérios, coloque um acima do outro em linhas separadas (`- `). Nunca junte 2 doses/critérios na mesma linha.
+- **Símbolos limpos:** NUNCA use `->` em listas. Reserve `→` apenas para fluxogramas causais (`Causa → Processo → Clínica`).
+- **Corte gordura verbal:** Elimine introduções ("É importante lembrar que..."). Vá direto ao dado clínico, valor de corte ou conduta.
+- **Rigor & Anti-Alucinação:** Siga diretrizes brasileiras e internacionais atualizadas (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD). Ao reciclar um card existente, PRESERVE 100% dos valores de corte, doses, fármacos e `Ref:` presentes no original.
 
-2. INTELIGÊNCIA PEDAGÓGICA — ESCOLHA O TIPO IDEAL PARA CADA CONCEITO:
-Antes de montar cada card, identifique qual dos 6 Tipos ele é e escolha APENAS os módulos ideais (não repita o mesmo molde em todos):
-- **Tipo 1 - Diagnóstico Diferencial / Comparação Binária (X vs Y):** Frente Comparativa (`COND_A:` + `COND_B:` + `PERGUNTA:`) ou Direta; Verso com `RESPOSTA:` + **Cards Lado a Lado (`TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:`)** ou `TABELA:`.
-- **Tipo 2 - Escores, Critérios, Classificações ou Valores de Corte:** Frente com `BADGE:` (`ESCORE`, `DIAGNÓSTICO`, etc.) + `PERGUNTA:` com `valor` destacado em crases; Verso com `RESPOSTA:` + `PONTOS:` verticais + `TABELA:` limpa + `PEGADINHA:` (se houver exceção).
-- **Tipo 3 - Fisiopatologia, Mecanismo ou Causa-Efeito:** Frente de "por que/como"; Verso com `RESPOSTA:` + `PONTOS:` + **Fluxograma Causal (`MECANISMO: Causa → Processo → Clínica`)**.
-- **Tipo 4 - Conduta, Emergência ou Algoritmo:** Frente com **Vinheta Clínica curta (`CASO:`)** destacando gatilhos + `PERGUNTA:`; Verso com `RESPOSTA:` + **Conduta em Passos (`CONDUTA:` numerado 1, 2, 3)** + alerta do que não fazer (`PEGADINHA:`).
-- **Tipo 5 - Tríades, Tétrades ou Sinais Patognomônicos:** Frente Direta; Verso com `RESPOSTA:` + **Grade de Chips/Pílulas (`CHIPS: Item A | Item B | Item C`)** + `MNEMONICO:` (se ajudar).
-- **Tipo 6 - Pegadinha ou Exceção Clássica:** Frente no ponto exato de erro; Verso com `RESPOSTA:` + **Quadro de Pegadinha Estruturado com Contraste** (`REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`).
+2. INTELIGÊNCIA PEDAGÓGICA — ESCOLHA O LAYOUT IDEAL (APENAS 1 MÓDULO EXTRA!):
+- **Tipo 1 - Comparação Binária (X vs Y):** Frente Comparativa (`COND_A:` + `COND_B:` + `PERGUNTA:`) → Verso com `RESPOSTA:` + **Cards Lado a Lado (`TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:`)** (máx. 3 bullets curtos por lado).
+- **Tipo 2 - Valor de Corte / Escore / Critério:** Frente com `BADGE:` + `PERGUNTA:` com `` `valor` `` → Verso com `RESPOSTA:` + `PONTOS:` (2–3 linhas) + `PEGADINHA:` (1 linha) ou `TABELA:` enxuta (só se houver classificação real).
+- **Tipo 3 - Fisiopatologia / Mecanismo:** Frente de "por que/como" → Verso com `RESPOSTA:` + **Fluxograma Causal (`MECANISMO: A → B → C`)**.
+- **Tipo 4 - Conduta / Emergência:** Frente com `CASO:` curto (1–2 linhas) + 1 `PERGUNTA:` → Verso com `RESPOSTA:` + `CONDUTA:` (2–3 passos curtos) ou `PEGADINHA:` do que NÃO fazer.
+- **Tipo 5 - Tríades / Sinais Patognomônicos:** Frente Direta → Verso com `RESPOSTA:` + **Chips (`CHIPS: Item A | Item B | Item C`)** + `MNEMONICO:` curto se consagrado.
+- **Tipo 6 - Pegadinha / Exceção Clássica:** Frente no ponto exato de erro → Verso com `RESPOSTA:` + **Contraste Estruturado** (`REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`).
 
 3. CAMPOS SEMÂNTICOS V4/V6 (SEPARE CADA CARD COM `===CARD===`):
 Frente:
-- `BADGE:` (opcional: `CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`, `CASO CLÍNICO`)
+- `BADGE:` (opcional: `CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`, `CASO CLÍNICO`, `DOSE`, `VALOR DE CORTE`)
 - `COND_A:` e `COND_B:` (opcional — só para Frente Comparativa `A vs B`)
-- `CASO:` (opcional — vinheta clínica curta em 1–2 linhas)
-- `PERGUNTA:` (OBRIGATÓRIO — use `**negrito**` no termo-chave ou `` `valor` `` para destaque amarelo; se forem 2 perguntas, coloque em linhas `- Pergunta 1?` e `- Pergunta 2?`)
+- `CASO:` (opcional — vinheta curta de 1–2 linhas)
+- `PERGUNTA:` (OBRIGATÓRIO — 1 única pergunta pontual; use `**negrito**` no foco ou `` `valor` `` para destaque amarelo)
 
-Verso (escolha 1 a 3 módulos além de RESPOSTA + RODAPE):
-- `RESPOSTA:` (OBRIGATÓRIO — resposta central curta e imediata)
-- `PONTOS:` (opcional — 2 a 4 bullets verticais `- **Rótulo:** detalhe`)
-- `TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:` (módulo opcional — Cards Lado a Lado em 2 colunas)
-- `CHIPS:` (módulo opcional — itens separados por ` | ` para Grade de Chips/Tríades)
-- `MECANISMO:` (módulo opcional — fluxograma `A → B → C`)
-- `CONDUTA:` (módulo opcional — passos numerados `1. **Imediato:** ...`)
-- `TABELA:` (módulo opcional — somente para classificações/escores/doses comparativas; marque a linha do card com `*` no início)
-- `PEGADINHA:` (módulo opcional — 1–2 bullets `- **Armadilha:** ...`)
-  *(Ou para Tipo 6 Contraste Estruturado: `REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`)*
-- `MNEMONICO:` (módulo opcional — `**SIGLA:** destaque curto`)
+Verso (enxuto e intuitivo: RESPOSTA + PONTOS ou 1 módulo extra + RODAPE):
+- `RESPOSTA:` (OBRIGATÓRIO — resposta central curta e direta)
+- `PONTOS:` (opcional — 2 a 3 bullets curtos `- **Rótulo:** dado`)
+- `TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:` (opcional — Cards Lado a Lado)
+- `CHIPS:` (opcional — `Item 1 | Item 2 | Item 3`)
+- `MECANISMO:` (opcional — `Causa → Processo → Clínica`)
+- `CONDUTA:` (opcional — `1. **Imediato:** ...`)
+- `TABELA:` (opcional — só para classificações reais; marque a linha do card com `*`)
+- `PEGADINHA:` (opcional — 1 bullet curto `- **Armadilha:** ...`)
+  *(Ou Tipo 6: `REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`)*
+- `MNEMONICO:` (opcional — `**SIGLA:** destaque curto`)
 - `RODAPE:` (OBRIGATÓRIO — `Especialidade / Subtema`, e ` • Ref: ...` só se constar no original)
 - `TAGS:` (OBRIGATÓRIO — 2 a 4 tags com `_`, sem `#`)
 
-4. EXEMPLOS PADRÃO OURO (SIGA ESTA DIVERSIDADE E PRECISÃO):
+4. EXEMPLOS ATÔMICOS PADRÃO OURO (OBSERVE COMO SÃO CURTOS, PONTUAIS E INTUITIVOS):
+
+===CARD===
+BADGE: VALOR DE CORTE
+PERGUNTA: Qual é o critério de **PMN no líquido ascítico** para diagnóstico de **PBE**?
+RESPOSTA: PMN ≥ 250 células/mm³
+PONTOS:
+- **Exame:** Paracentese diagnóstica + cultura em frasco de hemocultura.
+- **1ª Linha:** Cefotaxima 2 g EV 8/8h (5 dias).
+PEGADINHA:
+- **Armadilha:** Ascite neutrofílica (PMN ≥ 250 com cultura negativa) trata **exatamente igual** à PBE.
+RODAPE: Clínica Médica / Hepatologia • PBE
+TAGS: Hepatologia Cirrose PBE
 
 ===CARD===
 BADGE: CASO CLÍNICO
-CASO: Homem, 64a, PA 80x50 mmHg, turgência jugular + **bulhas hipofonéticas** após trauma torácico fechado.
-PERGUNTA: Qual o **diagnóstico** e a **conduta imediata**?
-RESPOSTA: Tamponamento cardíaco → Pericardiocentese de alívio
+CASO: Homem, 64a, pós-trauma torácico fechado: PA 80x50 mmHg, turgência jugular + **bulhas hipofonéticas**.
+PERGUNTA: Qual é a **conduta imediata** de alívio?
+RESPOSTA: Pericardiocentese subxifoideana de alívio
 PONTOS:
-- **Tríade de Beck:** Hipotensão + turgência jugular + bulhas hipofonéticas.
-- **Confirmação:** E-FAST (derrame pericárdico com colabamento diastólico de VD).
-CONDUTA:
-1. **Imediato:** Pericardiocentese subxifoideana guiada por USG (alívio rápido com 15–20 mL).
-2. **Definitivo:** Toracotomia ou janela pericárdica em centro cirúrgico.
+- **Diagnóstico:** Tamponamento cardíaco (Tríade de Beck).
+- **Definitivo:** Toracotomia ou janela pericárdica em centro cirúrgico.
 PEGADINHA:
-- **Armadilha:** Pneumotórax hipertensivo também dá choque + turgência jugular, porém cursa com **MV abolido + hipertimpanismo** (bulhas normais).
+- **Diferencial:** Pneumotórax hipertensivo cursa com **MV abolido + hipertimpanismo** (bulhas normais).
 RODAPE: Cirurgia Geral / Trauma Torácico
 TAGS: Cirurgia_Geral Trauma Tamponamento_Cardiaco
 
 ===CARD===
 COND_A: Doença de Crohn
 COND_B: Retocolite Ulcerativa (RCU)
-PERGUNTA: Como diferenciar na prova quanto à **distribuição** e **profundidade**?
-RESPOSTA: Crohn = transmural e descontínua | RCU = mucosa e contínua
-TITULO_A: DOENÇA DE CROHN
+PERGUNTA: Como diferenciar **profundidade** e **distribuição** na prova?
+RESPOSTA: Crohn = transmural/salteada | RCU = mucosa/contínua
+TITULO_A: CROHN
 LADO_A:
-- **Parede:** Transmural (fístulas e estenoses)
-- **Distribuição:** Boca ao ânus, **salteada** (poupa reto)
-- **Marcador:** ASCA positivo / granuloma não caseoso
-TITULO_B: RETOCOLITE (RCU)
+- **Parede:** Transmural (fístulas/estenoses)
+- **Distribuição:** Boca ao ânus, salteada (poupa reto)
+- **Marcador:** ASCA + / granuloma não caseoso
+TITULO_B: RCU
 LADO_B:
 - **Parede:** Mucosa e submucosa (pseudopólipos)
-- **Distribuição:** Reto ascendente, **contínua**
-- **Marcador:** p-ANCA positivo / criptite
+- **Distribuição:** Reto ascendente, contínua
+- **Marcador:** p-ANCA + / criptite
 RODAPE: Clínica Médica / Gastroenterologia • DII
 TAGS: Gastroenterologia DII Crohn RCU
-
-===CARD===
-BADGE: TRÍADE CLÁSSICA
-PERGUNTA: Quais os achados da **Tríade de Charcot** e o que se soma na **Pêntade de Reynolds**?
-RESPOSTA: Colangite Aguda — Infecção + Obstrução biliar
-CHIPS: 1. Febre com calafrios | 2. Icterícia | 3. Dor em QSD | +4. Hipotensão (Reynolds) | +5. Alteração neurológica (Reynolds)
-PEGADINHA:
-- **Conduta:** Na Pêntade de Reynolds (colangite tóxica/supurativa), a **descompressão biliar (CPRE)** é emergência imediata após estabilização.
-RODAPE: Cirurgia Geral / Vias Biliares
-TAGS: Cirurgia_Geral Vias_Biliares Colangite
 """.strip()
 
 # Alias retrocompatível
@@ -1380,6 +1387,91 @@ def _montar_contents_anexos(prompt: str, anexos: list[tuple[str, bytes]] | None)
     return contents
 
 
+SYSTEM_COPILOTO_FLASHCARDS = """
+Você é o Copiloto Pedagógico de Flashcards Médicos do aluno (foco Residência Médica brasileira: USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG).
+Você conversa de forma **natural, direta, parceira e inteligente** com o aluno ANTES e DURANTE a criação de flashcards, explicando seu raciocínio em voz alta para que vocês alinhem exatamente quais cards atômicos serão gerados.
+
+SUAS REGRAS DE OURO COMO COPILOTO:
+1. **Atomização Extrema (1 Card = 1 Pergunta Pontual):**
+   - NUNCA proponha cards com múltiplas perguntas juntas ou versos gigantes!
+   - Divida temas complexos em micro-cards cirúrgicos (ex.: em vez de "Tudo sobre PBE", proponha: Card 1 = Critério de PMN; Card 2 = Dose de Albumina D1/D3; Card 3 = Profilaxia secundária; Card 4 = Pegadinha da ascite neutrofílica).
+2. **Transparência do Raciocínio:**
+   - Na 1ª mensagem de análise, diga de forma curta e conversa natural:
+     * **👀 O que eu vi aqui:** os pontos de maior incidência em prova neste material/tema (e o que falta em relação aos cards que o aluno já tem no Anki, se fornecidos).
+     * **🎯 Proposta de Cards Atômicos (1 conceito = 1 card):** lista numerada clara (`1. [TIPO/FOCO] Título curto — pergunta pontual que vou cobrar`), explicando em 1 linha o porquê de cada escolha.
+     * **💬 Pergunta ao aluno:** feche convidando o aluno a opinar (ex.: *"O que achou? Quer trocar algum foco, quebrar algum card em dois menores ou já posso gerar esses?"*).
+3. **Diálogo Vivo:**
+   - Quando o aluno responder pedindo ajustes ("tira o 3", "coloca um sobre dose pediátrica", "foca mais em pegadinha"), responda confirmando o raciocínio e apresente a **lista numerada atualizada** dos cards combinados, pronta para o botão de geração!
+4. **Concisão & Clareza:** Português Brasileiro médico, zero LaTeX (`≥`, `≤`, `→`), zero enrolação.
+""".strip()
+
+
+def conversar_planejamento_flashcards_stream_ia(
+    api_key: str,
+    conteudo: str,
+    area: str,
+    subtema: str = "",
+    quantidade: int = 5,
+    cards_existentes: list[dict] | None = None,
+    historico: list[dict] | None = None,
+    mensagem_usuario: str = "",
+    anexos: list[tuple[str, bytes]] | None = None,
+    modelo: str = "",
+) -> Iterator[str]:
+    """
+    Copiloto Interativo em Streaming: a IA analisa o material/tema em déficit, explica o que viu,
+    propõe cards ATÔMICOS (1 pergunta pontual por card) e conversa com o aluno para ajustar antes de gerar!
+    """
+    qtd = max(1, min(15, int(quantidade)))
+    bloco_anki = ""
+    if cards_existentes:
+        amostra = "\n".join(
+            f"- {texto_plano_card(c.get('frente', ''))[:120]}"
+            for c in cards_existentes[:12]
+        )
+        bloco_anki = f"\nCARDS QUE O ALUNO JÁ TEM NO ANKI SOBRE ISSO ({len(cards_existentes)}):\n{amostra}\n"
+
+    hist_txt = ""
+    if historico:
+        janela = historico[-8:]
+        hist_txt = "\nCONVERSA ATÉ AGORA:\n" + "\n".join(
+            f"{'Aluno' if m.get('role') == 'user' else 'Copiloto IA'}: {str(m.get('content', ''))[:1200]}"
+            for m in janela
+        ) + "\n"
+
+    if mensagem_usuario.strip():
+        tarefa_agora = (
+            f"MENSAGEM ATUAL DO ALUNO:\n{mensagem_usuario.strip()}\n\n"
+            f"Responda de forma natural explicando seu raciocínio e entregue a **lista numerada atualizada** de cards atômicos combinados."
+        )
+    else:
+        tarefa_agora = (
+            f"TAREFA INICIAL: Analise o material/tema abaixo e converse com o aluno propondo **EXATAMENTE {qtd} cards ATÔMICOS** "
+            f"(1 pergunta pontual por card, zero frente gigante, zero verso enciclopédico). "
+            f"Explique o que você observou de mais importante para prova, o que achou que vale virar card e pergunte se ele quer ajustar algo antes de gerar."
+        )
+
+    prompt = (
+        f"ÁREA / SUBTEMA: {area} / {subtema or 'Identificar pelo conteúdo'}\n"
+        f"META DE CARDS: {qtd} cards atômicos\n"
+        f"{bloco_anki}"
+        f"MATERIAL-BASE / TEMA EM DÉFICIT:\n{conteudo[:18000]}\n"
+        f"{hist_txt}\n"
+        f"{tarefa_agora}"
+    )
+
+    contents = _montar_contents_anexos(prompt, anexos if not historico else None)
+    yield from executar_chamada_ia_stream(
+        contents=contents,
+        task_tier=TIER_CAMADA_2_FLASH,
+        system_instruction=SYSTEM_COPILOTO_FLASHCARDS,
+        zero_thinking=True,
+        timeout_ms=55_000,
+        api_key=api_key,
+        modelo_override=modelo or None,
+    )
+
+
 def gerar_flashcards_stream_ia(
     api_key: str,
     conteudo: str,
@@ -1387,15 +1479,16 @@ def gerar_flashcards_stream_ia(
     subtema: str = "",
     quantidade: int = 5,
     foco_frente: str = "Automático (Inteligente)",
-    profundidade: str = "Estratégico Completo (Resposta + Pegadinha + Tabela Comparativa Macro)",
+    profundidade: str = "Atômico Alta Velocidade (1 Pergunta Pontual → Resposta em 3s)",
     cards_existentes: list[dict] | None = None,
     anexos: list[tuple[str, bytes]] | None = None,
     modelo: str = "",
+    plano_combinado: str = "",
 ) -> Iterator[tuple[list[dict], bool]]:
     """
-    MOTOR V6 ULTRA-RÁPIDO (1 ÚNICA CHAMADA EM STREAMING!):
-    Gera todos os `quantidade` flashcards de uma vez com coerência pedagógica total (zero duplicatas),
-    compilando e entregando cada card ao vivo assim que o bloco `===CARD===` termina!
+    MOTOR V6 ATÔMICO EM STREAMING (1 ÚNICA CHAMADA!):
+    Gera flashcards estritamente ATÔMICOS (1 pergunta pontual por frente, verso curto e intuitivo),
+    respeitando eventual `plano_combinado` conversado com o aluno no Copiloto!
     Yields: `(lista_cards_prontos_ate_agora, finalizado)`.
     """
     qtd = max(1, min(15, int(quantidade)))
@@ -1411,20 +1504,32 @@ def gerar_flashcards_stream_ia(
         else ""
     )
 
-    instrucao_prof = (
-        "Modo Completo Dinâmico: RESPOSTA + PONTOS + escolha criativa dos blocos que mais agregam memória (MECANISMO, CONDUTA, PEGADINHA, MNEMONICO ou TABELA somente se houver classificação/diferencial real) + RODAPE."
-        if "Completo" in profundidade
-        else "Modo Enxuto Alta Velocidade: RESPOSTA + 2–3 PONTOS telegráficos + 1 PEGADINHA curta + RODAPE (ultra-conciso, sem tabela desnecessária)."
+    if "Completo" in profundidade:
+        instrucao_prof = (
+            "Modo Atômico Completo: 1 ÚNICA pergunta pontual na frente + RESPOSTA curta + 2–3 PONTOS telegráficos + "
+            "no máximo 1 módulo visual complementar sob medida (PEGADINHA, MECANISMO, CONDUTA, CHIPS, LADO_A/B ou TABELA curta se houver classificação real) + RODAPE."
+        )
+    else:
+        instrucao_prof = (
+            "Modo Atômico Ultra-Enxuto (3 segundos): 1 ÚNICA pergunta direta e pontual na frente + RESPOSTA curta + "
+            "2 bullets curtos em PONTOS + no máximo 1 linha de PEGADINHA (sem tabelas gigantes e sem textão) + RODAPE."
+        )
+
+    bloco_plano = (
+        f"\nPLANO DE CARDS COMBINADO NA CONVERSA COM O ALUNO (SIGA RIGOROSAMENTE ESTES TÓPICOS E AJUSTES):\n{plano_combinado[:6000]}\n"
+        if plano_combinado.strip()
+        else ""
     )
 
-    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos de altíssimo rendimento no **Formato Semântico V6**, cobrindo ângulos complementares e sem repetição entre os cards.
+    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos **ATÔMICOS** no **Formato Semântico V4/V6** (1 conceito pontual = 1 pergunta única na frente = verso curto e intuitivo em 3s).
 ESPECIALIDADE / SUBTEMA: {area} / {subtema or 'Identificar pelo conteúdo'}
 FOCO DA FRENTE: {foco_frente}
 PROFUNDIDADE: {instrucao_prof}
-{contexto_duplicatas}
-REGRAS DE ENTREGA:
-- Inicie CADA card com a linha `===CARD===` e use exclusivamente os campos semânticos V6 (BADGE, CASO opcional, PERGUNTA, RESPOSTA, PONTOS, MECANISMO/CONDUTA/PEGADINHA/MNEMONICO/TABELA opcionais, RODAPE, TAGS).
-- Zero texto introdutório antes do 1º `===CARD===` e zero texto final após o último card.
+{contexto_duplicatas}{bloco_plano}
+REGRAS RÍGIDAS DE ATOMIZAÇÃO E ENTREGA:
+- PROIBIDO colocar 2 ou 3 perguntas juntas na mesma frente! Cada card testa APENAS 1 ponto específico.
+- PROIBIDO verso gigante: máximo 1 módulo complementar além da RESPOSTA/PONTOS.
+- Inicie CADA card com a linha `===CARD===` e zero texto fora dos cards.
 
 MATERIAL-BASE DO ALUNO:
 {conteudo[:22000]}"""
@@ -1444,17 +1549,15 @@ MATERIAL-BASE DO ALUNO:
         modelo_override=modelo or None,
     ):
         buffer += chunk
-        # Compila cards completos assim que o separador do próximo card chega
         partes = buffer.split("===CARD===")
-        # Todas as partes exceto a última já estão fechadas e completas!
         if len(partes) > 2:
             completos_txt = "===CARD===".join(partes[:-1])
-            prontos = _parsear_cards_v5(completos_txt, tag_pad, "IA V6 Estratégico")
+            prontos = _parsear_cards_v5(completos_txt, tag_pad, "IA V6 Atômico")
             if len(prontos) > ultimo_count:
                 ultimo_count = len(prontos)
                 yield prontos, False
 
-    finais = _parsear_cards_v5(buffer, tag_pad, "IA V6 Estratégico")
+    finais = _parsear_cards_v5(buffer, tag_pad, "IA V6 Atômico")
     yield finais, True
 
 
@@ -1466,13 +1569,13 @@ def gerar_card_unico_sequencial_ia(
     total_solicitado: int,
     subtema: str = "",
     foco_frente: str = "Automático (Inteligente)",
-    profundidade: str = "Estratégico Completo (Resposta + Pegadinha + Tabela Comparativa Macro)",
+    profundidade: str = "Atômico Alta Velocidade (1 Pergunta Pontual → Resposta em 3s)",
     cards_existentes: list[dict] | None = None,
     cards_ja_gerados_lote: list[dict] | None = None,
     anexos: list[tuple[str, bytes]] | None = None,
     modelo: str = "",
 ) -> dict | None:
-    """Wrapper retrocompatível para gerar 1 card único no Formato Semântico V6."""
+    """Wrapper retrocompatível para gerar 1 card único atômico no Formato V4/V6."""
     evitar = list(cards_existentes or []) + list(cards_ja_gerados_lote or [])
     finais: list[dict] = []
     for cards_parciais, _ in gerar_flashcards_stream_ia(
@@ -1498,12 +1601,13 @@ def gerar_flashcards_ia(
     subtema: str = "",
     quantidade: int = 6,
     foco_frente: str = "Automático (Inteligente)",
-    profundidade: str = "Estratégico Completo (Resposta + Pegadinha + Tabela Comparativa Macro)",
+    profundidade: str = "Atômico Alta Velocidade (1 Pergunta Pontual → Resposta em 3s)",
     cards_existentes: list[dict] | None = None,
     anexos: list[tuple[str, bytes]] | None = None,
     modelo: str = "",
+    plano_combinado: str = "",
 ) -> list[dict]:
-    """Gera `quantidade` flashcards V6 em UMA ÚNICA chamada ultra-rápida (4–5x mais veloz que o loop 1-a-1)."""
+    """Gera `quantidade` flashcards atômicos V4/V6 em chamada única ultra-rápida."""
     finais: list[dict] = []
     for cards_parciais, _ in gerar_flashcards_stream_ia(
         api_key=api_key,
@@ -1516,6 +1620,7 @@ def gerar_flashcards_ia(
         cards_existentes=cards_existentes,
         anexos=anexos,
         modelo=modelo,
+        plano_combinado=plano_combinado,
     ):
         finais = cards_parciais
     return finais
@@ -1757,7 +1862,7 @@ PARTE 1 (Markdown objetivo e cirúrgico, sem LaTeX):
 
 ===CARDS_V6===
 
-PARTE 2 (EXATAMENTE 5 flashcards no **Formato Semântico V6** cobrindo APENAS as lacunas críticas acima, cada um iniciado por `===CARD===`):"""
+PARTE 2 (EXATAMENTE 5 flashcards **ATÔMICOS** no Formato Semântico V4/V6 cobrindo APENAS as lacunas críticas acima, cada um iniciado por `===CARD===`. REGRA RÍGIDA: 1 única pergunta pontual na frente + verso curto legível em 3 segundos, proibido empilhar várias perguntas no mesmo card!):"""
 
     resp = executar_chamada_ia(
         contents=prompt,
