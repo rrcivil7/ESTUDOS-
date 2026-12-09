@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 12
+    "2026-12-09": 13
   },
   "simulados": [],
   "erros": [],
@@ -28362,6 +28362,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CIRURGIA PLÁSTICA Qual a indicação clássica do enxerto de pele de espe",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1779634267077,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CONDUTA Sobre a Doença de Whipple : Como é dividido o esquema terapêut",
         "data": "2026-12-09"
       }
     ],
