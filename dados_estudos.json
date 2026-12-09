@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 1
+    "2026-12-09": 2
   },
   "simulados": [],
   "erros": [],
@@ -23975,6 +23975,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CONDUTA CIRÚRGICA Caso: Paciente com ferida traumática em joelho esque",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1781443846319,
+        "ease": 1,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "ESCORE Caso: Pancreatite aguda em homem, 65 anos , lúcido, FC 100 , FR",
         "data": "2026-12-09"
       }
     ],
