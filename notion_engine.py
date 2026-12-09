@@ -23,6 +23,13 @@ import srs_engine
 MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-4-hydrogen")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
+try:
+    import requests as _requests
+    from requests.adapters import HTTPAdapter as _HTTPAdapter
+except Exception:
+    _requests = None
+    _HTTPAdapter = None
+
 _NOTION_SEMAPHORE = threading.Semaphore(2)
 _NOTION_RATE_LOCK = threading.Lock()
 _NOTION_NEXT_TS = 0.0
@@ -66,30 +73,6 @@ def _get_notion_session():
                 s.mount("http://", adapter)
                 _NOTION_SESSION = s
     return _NOTION_SESSION
-
-
-def _aguardar_slot_notion() -> None:
-    """Token bucket ágil (rajada de 15 reqs + 6 req/s) com backoff automático apenas se o Notion retornar 429."""
-    global _NOTION_BUCKET_TOKENS, _NOTION_BUCKET_LAST
-    while True:
-        with _NOTION_RATE_LOCK:
-            agora = time.monotonic()
-            dt = max(0.0, agora - _NOTION_BUCKET_LAST)
-            _NOTION_BUCKET_LAST = agora
-            _NOTION_BUCKET_TOKENS = min(_NOTION_BUCKET_CAPACITY, _NOTION_BUCKET_TOKENS + dt * _NOTION_BUCKET_RATE)
-            if _NOTION_BUCKET_TOKENS >= 1.0:
-                _NOTION_BUCKET_TOKENS -= 1.0
-                return
-            espera = (1.0 - _NOTION_BUCKET_TOKENS) / _NOTION_BUCKET_RATE
-        time.sleep(min(espera, 0.25))
-
-
-def _penalizar_bucket_notion(espera_s: float) -> None:
-    """Freia suavemente todas as threads somente quando o Notion realmente devolver HTTP 429."""
-    global _NOTION_BUCKET_TOKENS, _NOTION_BUCKET_LAST
-    with _NOTION_RATE_LOCK:
-        _NOTION_BUCKET_LAST = time.monotonic()
-        _NOTION_BUCKET_TOKENS = min(_NOTION_BUCKET_TOKENS, -max(0.4, espera_s) * 2.5)
 
 
 def limpar_cache_notion() -> None:
