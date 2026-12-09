@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 11
+    "2026-12-09": 12
   },
   "simulados": [],
   "erros": [],
@@ -28354,6 +28354,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "FISIOPATOLOGIA Qual é a principal função secretória e a localização an",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1775126733765,
+        "ease": 1,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CIRURGIA PLÁSTICA Qual a indicação clássica do enxerto de pele de espe",
         "data": "2026-12-09"
       }
     ],
