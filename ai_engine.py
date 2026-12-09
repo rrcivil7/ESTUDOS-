@@ -2087,7 +2087,7 @@ PERGUNTA ATUAL DO ALUNO:
         contents=prompt,
         task_tier=TIER_CAMADA_3_PRO,
         system_instruction=SYSTEM_PRECEPTOR_CLINICO_PROFUNDO,
-        timeout_ms=55_000,
+        timeout_ms=30_000,
         api_key=api_key,
         modelo_override=modelo or None,
     )

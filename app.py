@@ -4452,13 +4452,16 @@ elif pagina == "💬 Preceptor IA":
         blocos_ctx: list[str] = []
         fontes_usadas: list[str] = []
 
-        # 1. Páginas ao vivo do Notion (API) — usa cache dedicado de Markdown para não colidir com o dict do Notion Studio
+        # 1. Páginas ao vivo do Notion (API) — busca rápida (sem 40 databases) e orçamento rígido de 8s para nunca travar
         if notion_token:
             try:
-                pags_n = st.session_state.notion_paginas_cache
+                t_lim_notion = time.monotonic() + 8.0
+                pags_n = st.session_state.notion_paginas_cache or st.session_state.get("notion_preceptor_idx_cache")
                 if not pags_n:
-                    pags_n = notion_engine.listar_paginas_notion(notion_token, limite=120)
-                    st.session_state.notion_paginas_cache = pags_n
+                    pags_n = notion_engine.listar_paginas_notion(
+                        notion_token, limite=80, resolver_databases=False
+                    )
+                    st.session_state["notion_preceptor_idx_cache"] = pags_n
                 ranq_n = sorted(
                     ((_score_txt(f"{p.get('titulo', '')} {p.get('pasta') or p.get('caminho', '')}"), p) for p in pags_n),
                     key=lambda x: x[0],
@@ -4466,9 +4469,12 @@ elif pagina == "💬 Preceptor IA":
                 )
                 escolhidas_n = [p for sc, p in ranq_n if sc > 0][:2]
                 if not escolhidas_n and any(k in (consulta or "").lower() for k in ("notion", "resumo", "último", "ultimo")) and pags_n:
-                    escolhidas_n = pags_n[:2]
+                    escolhidas_n = pags_n[:1]
                 md_cache = st.session_state.setdefault("notion_md_cache", {})
                 for pn in escolhidas_n:
+                    restante_s = t_lim_notion - time.monotonic()
+                    if restante_s <= 0.8:
+                        break
                     pid_n = pn.get("id", "")
                     if not pid_n:
                         continue
@@ -4478,7 +4484,12 @@ elif pagina == "💬 Preceptor IA":
                     else:
                         md_n = md_cache.get(pid_n, "")
                     if not md_n:
-                        md_n = notion_engine.ler_pagina_notion_markdown(notion_token, pid_n)
+                        md_n = notion_engine.ler_pagina_notion_markdown(
+                            notion_token,
+                            pid_n,
+                            max_prof=2,
+                            timeout_total_s=min(5.0, restante_s),
+                        )
                         if md_n:
                             md_cache[pid_n] = md_n
                     if md_n:
@@ -4549,18 +4560,28 @@ elif pagina == "💬 Preceptor IA":
             st.error("Insira sua Chave Gemini API na barra lateral.")
         else:
             try:
-                st.session_state.chat_preceptor.append({"role": "user", "content": pergunta_chat.strip()})
-                relacionados_chat = buscar_relacionados(pergunta_chat, limite=15)
-                with st.spinner("Consultando Anki, Notion, Apostilas, Erros e Notas..."):
-                    ctx_pessoal, fontes_chat = _coletar_contexto_pessoal_preceptor(pergunta_chat)
-                    resp_ia = ai_engine.chat_preceptor_acervo_ia(
-                        api_key,
-                        pergunta_chat.strip(),
-                        relacionados_chat,
-                        st.session_state.chat_preceptor,
-                        modelo=modelo_ia,
-                        contexto_extra=ctx_pessoal,
-                    )
+                perg_limpa = pergunta_chat.strip()
+                hist_prev = list(st.session_state.chat_preceptor)
+                st.session_state.chat_preceptor.append({"role": "user", "content": perg_limpa})
+                with st.chat_message("user"):
+                    st.markdown(perg_limpa)
+                relacionados_chat = buscar_relacionados(perg_limpa, limite=15)
+                with st.spinner("🔎 Coletando contexto (Anki, Notion, Apostilas, Erros e Notas)..."):
+                    ctx_pessoal, fontes_chat = _coletar_contexto_pessoal_preceptor(perg_limpa)
+                with st.chat_message("assistant"):
+                    resp_ia = str(
+                        st.write_stream(
+                            ai_engine.chat_preceptor_stream_ia(
+                                api_key,
+                                perg_limpa,
+                                relacionados_chat,
+                                hist_prev,
+                                modelo=modelo_ia,
+                                contexto_extra=ctx_pessoal,
+                            )
+                        )
+                        or ""
+                    ).strip()
                 rodape_fontes = f"\n\n---\n*📚 Fontes consultadas: {len(relacionados_chat)} card(s) Anki" + (f" • {' • '.join(fontes_chat)}" if fontes_chat else "") + "*"
                 st.session_state.chat_preceptor.append({"role": "assistant", "content": resp_ia + rodape_fontes})
                 st.session_state.chat_cards_v5 = []

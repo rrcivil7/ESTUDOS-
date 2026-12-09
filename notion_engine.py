@@ -21,6 +21,20 @@ MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-4-hydrogen")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
 _NOTION_SEMAPHORE = threading.Semaphore(3)
+_NOTION_RATE_LOCK = threading.Lock()
+_NOTION_NEXT_TS = 0.0
+_NOTION_MIN_INTERVAL = 0.34
+
+
+def _aguardar_slot_notion() -> None:
+    """Espaça requisições em ~0.34s (~2.9 req/s) para respeitar o limite da API do Notion sem tomar 429."""
+    global _NOTION_NEXT_TS
+    with _NOTION_RATE_LOCK:
+        agora = time.monotonic()
+        espera = max(0.0, _NOTION_NEXT_TS - agora)
+        _NOTION_NEXT_TS = max(agora, _NOTION_NEXT_TS) + _NOTION_MIN_INTERVAL
+    if espera > 0:
+        time.sleep(espera)
 
 CORES_NOTION_VALIDAS = {
     "default",
@@ -145,7 +159,7 @@ def obter_credenciais_notion() -> tuple[str, str]:
     return str(token).strip(), str(parent_id).strip()
 
 
-def _notion_request(method: str, path: str, token: str, body: dict | None = None, timeout: int = 18, max_retries: int = 3) -> Any:
+def _notion_request(method: str, path: str, token: str, body: dict | None = None, timeout: int = 12, max_retries: int = 2) -> Any:
     if method.upper() == "DELETE":
         raise PermissionError("Ação bloqueada por segurança: o app nunca apaga ou sobrescreve páginas/blocos existentes no Notion.")
     url = f"{NOTION_API_BASE}{path}"
@@ -159,6 +173,7 @@ def _notion_request(method: str, path: str, token: str, body: dict | None = None
     for tentativa in range(max_retries + 1):
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
+            _aguardar_slot_notion()
             with _NOTION_SEMAPHORE:
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     raw = resp.read().decode("utf-8")
@@ -173,16 +188,16 @@ def _notion_request(method: str, path: str, token: str, body: dict | None = None
             if e.code in (429, 500, 502, 503, 504) and tentativa < max_retries:
                 retry_after = e.headers.get("Retry-After") if e.headers else None
                 try:
-                    espera = float(retry_after) if retry_after else (1.0 * (2 ** tentativa))
+                    espera = float(retry_after) if retry_after else (0.8 * (2 ** tentativa))
                 except ValueError:
-                    espera = 1.0 * (2 ** tentativa)
-                time.sleep(min(max(espera, 0.5), 15.0))
+                    espera = 0.8 * (2 ** tentativa)
+                time.sleep(min(max(espera, 0.5), 4.0))
                 ultimo_erro = e
                 continue
             raise RuntimeError(f"Notion API HTTP {e.code}: {detalhe or e.reason}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             if tentativa < max_retries:
-                time.sleep(1.0 * (2 ** tentativa))
+                time.sleep(0.8 * (tentativa + 1))
                 ultimo_erro = e
                 continue
             raise RuntimeError(f"Notion API falha de rede: {e}") from e
@@ -222,7 +237,7 @@ def chave_ordenacao_natural(texto: str) -> list:
     return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", str(texto or ""))]
 
 
-def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000) -> list[dict]:
+def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resolver_databases: bool = True) -> list[dict]:
     """
     Lista TODAS as páginas compartilhadas com a integração no Notion (paginação até 1000 páginas),
     resolvendo o nome da pasta-mãe ou database e o pai efetivo (para hierarquia MEDGRUPO → Área → Aula).
@@ -269,7 +284,7 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000) -> li
     id_para_titulo = {p["id"]: p["titulo"] for p in paginas}
     db_ids = list({p["parent_id"] for p in paginas if p["parent_type"] == "database_id" and p["parent_id"]})
     db_info: dict[str, dict] = {}
-    if db_ids:
+    if db_ids and resolver_databases:
         def _fetch_db(did: str) -> tuple[str, dict]:
             try:
                 db = _notion_request("GET", f"/databases/{did}", token, timeout=8)
@@ -451,28 +466,43 @@ _TIPOS_COM_FILHOS_LEITURA = {
 }
 
 
-def ler_blocos_recursivo(token: str, block_id: str, profundidade: int = 0, max_prof: int = 3) -> list[dict]:
-    """Lê todos os blocos filhos com paginação completa e recursão PARALELA (4–6x mais rápida)."""
+def ler_blocos_recursivo(
+    token: str,
+    block_id: str,
+    profundidade: int = 0,
+    max_prof: int = 3,
+    deadline_ts: float | None = None,
+) -> list[dict]:
+    """Lê blocos filhos com paginação, controle de rate limit e deadline opcional para nunca travar."""
+    if deadline_ts is not None and time.monotonic() >= deadline_ts:
+        return []
     bid = formatar_id_notion(block_id)
     blocos: list[dict] = []
     cursor = None
     while True:
+        if deadline_ts is not None and time.monotonic() >= deadline_ts:
+            break
         qs = f"?page_size=100{f'&start_cursor={cursor}' if cursor else ''}"
-        res = _notion_request("GET", f"/blocks/{bid}/children{qs}", token, timeout=20)
+        res = _notion_request("GET", f"/blocks/{bid}/children{qs}", token, timeout=15)
         blocos.extend(res.get("results", []))
         if not res.get("has_more") or not res.get("next_cursor"):
             break
         cursor = res["next_cursor"]
 
-    if profundidade < max_prof:
+    if profundidade < max_prof and (deadline_ts is None or time.monotonic() < deadline_ts):
         para_expandir = [
             blk for blk in blocos
             if blk.get("has_children") and blk.get("type", "") in _TIPOS_COM_FILHOS_LEITURA
         ]
+        if deadline_ts is not None:
+            para_expandir = para_expandir[:18]
         if len(para_expandir) > 1:
             def _load_child(b: dict):
+                if deadline_ts is not None and time.monotonic() >= deadline_ts:
+                    b["_children"] = []
+                    return
                 try:
-                    b["_children"] = ler_blocos_recursivo(token, b["id"], profundidade + 1, max_prof)
+                    b["_children"] = ler_blocos_recursivo(token, b["id"], profundidade + 1, max_prof, deadline_ts=deadline_ts)
                 except Exception:
                     b["_children"] = []
 
@@ -481,7 +511,7 @@ def ler_blocos_recursivo(token: str, block_id: str, profundidade: int = 0, max_p
         elif len(para_expandir) == 1:
             b = para_expandir[0]
             try:
-                b["_children"] = ler_blocos_recursivo(token, b["id"], profundidade + 1, max_prof)
+                b["_children"] = ler_blocos_recursivo(token, b["id"], profundidade + 1, max_prof, deadline_ts=deadline_ts)
             except Exception:
                 b["_children"] = []
     return blocos
@@ -660,9 +690,15 @@ def blocos_api_para_markdown(blocos: list[dict], nivel: int = 0) -> str:
     return "\n".join(l for l in linhas if l is not None).strip()
 
 
-def ler_pagina_notion_markdown(token: str, page_id: str) -> str:
-    """Extrai TODO o conteúdo de uma página do Notion (incluindo colunas, tabelas, callouts e toggles)."""
-    blocos = ler_blocos_recursivo(token, page_id)
+def ler_pagina_notion_markdown(
+    token: str,
+    page_id: str,
+    max_prof: int = 3,
+    timeout_total_s: float | None = None,
+) -> str:
+    """Extrai o conteúdo de uma página do Notion (com teto opcional de profundidade e tempo total)."""
+    deadline_ts = (time.monotonic() + float(timeout_total_s)) if timeout_total_s else None
+    blocos = ler_blocos_recursivo(token, page_id, max_prof=max_prof, deadline_ts=deadline_ts)
     return blocos_api_para_markdown(blocos)
 
 
