@@ -3593,11 +3593,94 @@ elif pagina == "📓 Notion Studio":
 
 
 # ========================
-# PÁGINA 4: PRECEPTOR IA (RAG ANKI + NOTION)
+# PÁGINA 4: PRECEPTOR IA (RAG COMPLETO: ANKI + NOTION + APOSTILAS + ERROS + NOTAS)
 # ========================
 elif pagina == "💬 Preceptor IA":
-    st.title("💬 Preceptor IA (Memória do seu Anki)")
-    st.caption(f"Consulta até 15 cards reais dos seus **{len(acervo):,} flashcards**, conecta ao Tema Maior e cria Cards V5 na hora.")
+    st.title("💬 Preceptor IA (Acervo Pessoal Completo)")
+    st.caption(
+        f"Consulta seu **Anki ({len(acervo):,} cards)**, **Notion ({'conectado' if notion_token else 'offline'})**, "
+        f"**Apostilas ({len(dados['apostilas'])})**, **Caderno de Erros ({len(dados['erros'])})** e **Notas ({len(dados['notas_estudo'])})**."
+    )
+
+    def _coletar_contexto_pessoal_preceptor(consulta: str) -> tuple[str, list[str]]:
+        import re as _re
+        palavras = [p.lower() for p in _re.findall(r"\w{4,}", consulta or "")]
+        stop_w = {"faca", "faça", "uma", "analise", "análise", "completa", "sobre", "ultimo", "último", "resumo", "enviei", "para", "notion", "capte", "pontos", "principais", "criar", "flashcards", "quais", "como", "meu", "minha", "meus", "minhas", "esse", "essa", "isso", "aqui"}
+        termos = [p for p in dict.fromkeys(palavras) if p not in stop_w]
+
+        def _score_txt(txt: str) -> int:
+            low = (txt or "").lower()
+            if not termos:
+                return 0
+            return sum(2 if t in low else (1 if len(t) >= 6 and t[:5] in low else 0) for t in termos)
+
+        blocos_ctx: list[str] = []
+        fontes_usadas: list[str] = []
+
+        # 1. Páginas ao vivo do Notion (API)
+        if notion_token:
+            try:
+                pags_n = st.session_state.notion_paginas_cache
+                if not pags_n:
+                    pags_n = notion_engine.listar_paginas_notion(notion_token, limite=120)
+                    st.session_state.notion_paginas_cache = pags_n
+                ranq_n = sorted(
+                    ((_score_txt(f"{p.get('titulo', '')} {p.get('caminho', '')}"), p) for p in pags_n),
+                    key=lambda x: x[0],
+                    reverse=True,
+                )
+                escolhidas_n = [p for sc, p in ranq_n if sc > 0][:2]
+                if not escolhidas_n and any(k in (consulta or "").lower() for k in ("notion", "resumo", "último", "ultimo")) and pags_n:
+                    escolhidas_n = pags_n[:2]
+                for pn in escolhidas_n:
+                    pid_n = pn.get("id", "")
+                    if not pid_n:
+                        continue
+                    md_n = st.session_state.notion_content_cache.get(pid_n)
+                    if not md_n:
+                        md_n = notion_engine.ler_pagina_notion_markdown(notion_token, pid_n)
+                        st.session_state.notion_content_cache[pid_n] = md_n
+                    if md_n:
+                        blocos_ctx.append(f"[NOTION AO VIVO: {pn.get('titulo', '')} ({pn.get('caminho', '')})]\n{md_n[:5500]}")
+                        fontes_usadas.append(f"Notion: {pn.get('titulo', '')}")
+            except Exception:
+                pass
+
+        # 2. Resumos Notion salvos na nuvem (dados["resumos_notion"])
+        res_salvos = sorted(
+            ((_score_txt(f"{r.get('titulo', '')} {r.get('conteudo', '')[:400]}"), r) for r in dados.get("resumos_notion", [])),
+            key=lambda x: x[0],
+            reverse=True,
+        )
+        for sc, rs in res_salvos[:2]:
+            if sc > 0 or (not fontes_usadas and "resumo" in (consulta or "").lower()):
+                blocos_ctx.append(f"[RESUMO SALVO: {rs.get('titulo', '')}]\n{str(rs.get('conteudo', ''))[:3500]}")
+                fontes_usadas.append(f"Resumo: {rs.get('titulo', '')}")
+
+        # 3. Apostilas mapeadas
+        ap_ranq = sorted(
+            ((_score_txt(f"{a.get('titulo', '')} {' '.join(a.get('topicos_mapeados') or [])} {a.get('mapa_ia', '')[:500]}"), a) for a in dados.get("apostilas", [])),
+            key=lambda x: x[0],
+            reverse=True,
+        )
+        for sc, ap in ap_ranq[:2]:
+            if sc > 0:
+                txt_ap = ap.get("mapa_ia") or ap.get("amostra_texto") or ""
+                blocos_ctx.append(f"[APOSTILA: {ap.get('titulo', '')} ({ap.get('area', '')})]\n{str(txt_ap)[:3000]}")
+                fontes_usadas.append(f"Apostila: {ap.get('titulo', '')}")
+
+        # 4. Caderno de Erros & Notas de Estudo
+        erros_hit = [e for sc, e in sorted(((_score_txt(f"{e.get('tema', '')} {e.get('conceito', '')} {e.get('motivo', '')}"), e) for e in dados.get("erros", [])), key=lambda x: x[0], reverse=True) if sc > 0][:5]
+        if erros_hit:
+            blocos_ctx.append("[CADERNO DE ERROS DO ALUNO]\n" + "\n".join(f"- [{e.get('area','')}] {e.get('tema','')}: {e.get('conceito','')}" for e in erros_hit))
+            fontes_usadas.append(f"{len(erros_hit)} erro(s)")
+
+        notas_hit = [n for sc, n in sorted(((_score_txt(f"{n.get('titulo', '')} {n.get('conteudo', '')}"), n) for n in dados.get("notas_estudo", [])), key=lambda x: x[0], reverse=True) if sc > 0][:3]
+        if notas_hit:
+            blocos_ctx.append("[NOTAS DO ALUNO]\n" + "\n".join(f"- {n.get('titulo','')}: {str(n.get('conteudo',''))[:600]}" for n in notas_hit))
+            fontes_usadas.append(f"{len(notas_hit)} nota(s)")
+
+        return "\n\n".join(blocos_ctx), fontes_usadas
 
     if st.session_state.chat_preceptor:
         for msg in st.session_state.chat_preceptor:
@@ -3607,7 +3690,7 @@ elif pagina == "💬 Preceptor IA":
     with st.form("form_chat_preceptor", clear_on_submit=True):
         pergunta_chat = st.text_input(
             "Sua pergunta ao Preceptor",
-            placeholder="Ex: Quais critérios de gravidade da pancreatite eu já tenho no meu Anki e como fechar o algoritmo completo?",
+            placeholder="Ex: Analise meu último resumo do Notion sobre doenças exantemáticas e crie flashcards!",
         )
         c_env, c_limp = st.columns([3, 1])
         enviado = c_env.form_submit_button("💬 Perguntar ao Preceptor", type="primary", use_container_width=True)
@@ -3625,11 +3708,18 @@ elif pagina == "💬 Preceptor IA":
             try:
                 st.session_state.chat_preceptor.append({"role": "user", "content": pergunta_chat.strip()})
                 relacionados_chat = buscar_relacionados(pergunta_chat, limite=15)
-                with st.spinner(f"Consultando {len(relacionados_chat)} cards do seu baralho..."):
+                with st.spinner("Consultando Anki, Notion, Apostilas, Erros e Notas..."):
+                    ctx_pessoal, fontes_chat = _coletar_contexto_pessoal_preceptor(pergunta_chat)
                     resp_ia = ai_engine.chat_preceptor_acervo_ia(
-                        api_key, pergunta_chat.strip(), relacionados_chat, st.session_state.chat_preceptor, modelo=modelo_ia
+                        api_key,
+                        pergunta_chat.strip(),
+                        relacionados_chat,
+                        st.session_state.chat_preceptor,
+                        modelo=modelo_ia,
+                        contexto_extra=ctx_pessoal,
                     )
-                st.session_state.chat_preceptor.append({"role": "assistant", "content": resp_ia})
+                rodape_fontes = f"\n\n---\n*📚 Fontes consultadas: {len(relacionados_chat)} card(s) Anki" + (f" • {' • '.join(fontes_chat)}" if fontes_chat else "") + "*"
+                st.session_state.chat_preceptor.append({"role": "assistant", "content": resp_ia + rodape_fontes})
                 st.session_state.chat_cards_v5 = []
                 st.rerun()
             except Exception as e:

@@ -1073,10 +1073,11 @@ def chat_preceptor_acervo_ia(
     cards_relacionados: list[dict],
     historico: list[dict],
     modelo: str = MODELO_IA_PADRAO,
+    contexto_extra: str = "",
 ) -> str:
     """
-    Camada 3 (Pro/Hydrogen, temp=0.4): Chat Preceptor RAG com janela deslizante estrita
-    das últimas 6 mensagens (3 pares P&R) e system_instruction 100% estático para Implicit Caching.
+    Camada 3 (Pro/Hydrogen, temp=0.4): Chat Preceptor RAG completo (Anki + Notion + Apostilas + Erros + Notas)
+    com janela deslizante estrita das últimas 6 mensagens e system_instruction 100% estático.
     """
     contexto_cards = "\n".join(
         f"[Card {i+1}] Frente: {texto_plano_card(c.get('frente', ''))[:200]} | Verso: {texto_plano_card(c.get('verso', ''))[:220]}"
@@ -1090,11 +1091,13 @@ def chat_preceptor_acervo_ia(
         for m in janela_6
     )
 
-    prompt = f"""MODO: Tutor Interativo (RAG sobre Baralho Anki).
+    bloco_extra = f"\nMATERIAIS PESSOAIS DO ALUNO (NOTION, APOSTILAS, ERROS & NOTAS):\n{contexto_extra[:14000]}\n" if contexto_extra.strip() else ""
 
-CARDS DO ACERVO RELACIONADOS:
+    prompt = f"""MODO: Tutor Interativo (RAG Completo sobre Acervo Pessoal do Aluno).
+
+CARDS DO ACERVO ANKI RELACIONADOS:
 {contexto_cards}
-
+{bloco_extra}
 HISTÓRICO RECENTE (ÚLTIMAS 6 MENSAGENS):
 {hist_txt or '(Início da conversa)'}
 
