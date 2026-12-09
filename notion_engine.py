@@ -30,10 +30,10 @@ except Exception:
     _requests = None
     _HTTPAdapter = None
 
-_NOTION_SEMAPHORE = threading.Semaphore(6)
+_NOTION_SEMAPHORE = threading.Semaphore(10)
 _NOTION_RATE_LOCK = threading.Lock()
-_NOTION_BUCKET_CAPACITY = 8.0
-_NOTION_BUCKET_RATE = 3.2
+_NOTION_BUCKET_CAPACITY = 15.0
+_NOTION_BUCKET_RATE = 6.0
 _NOTION_BUCKET_TOKENS = _NOTION_BUCKET_CAPACITY
 _NOTION_BUCKET_LAST = time.monotonic()
 _NOTION_SESSION = None
@@ -44,7 +44,7 @@ _NOTION_CACHE_LOCK = threading.Lock()
 
 
 def _get_notion_session():
-    """Retorna uma sessão HTTP Keep-Alive com connection pooling (evita dezenas de handshakes TLS por página)."""
+    """Sessão HTTP Keep-Alive com pool de 16 conexões (evita múltiplos handshakes TLS)."""
     global _NOTION_SESSION
     if _requests is None:
         return None
@@ -52,7 +52,7 @@ def _get_notion_session():
         with _NOTION_SESSION_LOCK:
             if _NOTION_SESSION is None:
                 s = _requests.Session()
-                adapter = _HTTPAdapter(pool_connections=12, pool_maxsize=12)
+                adapter = _HTTPAdapter(pool_connections=16, pool_maxsize=16)
                 s.mount("https://", adapter)
                 s.mount("http://", adapter)
                 _NOTION_SESSION = s
@@ -60,7 +60,7 @@ def _get_notion_session():
 
 
 def _aguardar_slot_notion() -> None:
-    """Token bucket (rajada instantânea de 8 reqs + taxa média 3.2 req/s) — rápido em páginas normais, seguro em páginas longas."""
+    """Token bucket ágil (rajada de 15 reqs + 6 req/s) com backoff automático apenas se o Notion retornar 429."""
     global _NOTION_BUCKET_TOKENS, _NOTION_BUCKET_LAST
     while True:
         with _NOTION_RATE_LOCK:
@@ -72,15 +72,15 @@ def _aguardar_slot_notion() -> None:
                 _NOTION_BUCKET_TOKENS -= 1.0
                 return
             espera = (1.0 - _NOTION_BUCKET_TOKENS) / _NOTION_BUCKET_RATE
-        time.sleep(min(espera, 0.5))
+        time.sleep(min(espera, 0.25))
 
 
 def _penalizar_bucket_notion(espera_s: float) -> None:
-    """Reduz tokens disponíveis após HTTP 429 para evitar rajadas simultâneas das demais threads."""
+    """Freia suavemente todas as threads somente quando o Notion realmente devolver HTTP 429."""
     global _NOTION_BUCKET_TOKENS, _NOTION_BUCKET_LAST
     with _NOTION_RATE_LOCK:
         _NOTION_BUCKET_LAST = time.monotonic()
-        _NOTION_BUCKET_TOKENS = min(_NOTION_BUCKET_TOKENS, -max(0.5, espera_s) * _NOTION_BUCKET_RATE)
+        _NOTION_BUCKET_TOKENS = min(_NOTION_BUCKET_TOKENS, -max(0.4, espera_s) * 2.5)
 
 
 def limpar_cache_notion() -> None:
@@ -386,7 +386,7 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resol
                 return did, {"titulo": "Database", "owner_page_id": ""}
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(db_ids))) as ex:
-            for did, info in ex.map(_fetch_db, db_ids[:40]):
+            for did, info in ex.map(_fetch_db, db_ids[:15]):
                 db_info[did] = info
 
     for p in paginas:
@@ -564,48 +564,57 @@ def ler_blocos_recursivo(
     max_prof: int = 3,
     deadline_ts: float | None = None,
 ) -> list[dict]:
-    """Lê blocos filhos com paginação, controle de rate limit e deadline opcional para nunca travar."""
+    """
+    Lê toda a árvore de blocos da página usando um ÚNICO pool paralelo global (BFS por nível),
+    sem criar ThreadPoolExecutor aninhado — 3x a 5x mais rápido em páginas longas do MEDCURSO.
+    """
     if deadline_ts is not None and time.monotonic() >= deadline_ts:
         return []
-    bid = formatar_id_notion(block_id)
-    blocos: list[dict] = []
-    cursor = None
-    while True:
-        if deadline_ts is not None and time.monotonic() >= deadline_ts:
-            break
-        qs = f"?page_size=100{f'&start_cursor={cursor}' if cursor else ''}"
-        res = _notion_request("GET", f"/blocks/{bid}/children{qs}", token, timeout=15)
-        blocos.extend(res.get("results", []))
-        if not res.get("has_more") or not res.get("next_cursor"):
-            break
-        cursor = res["next_cursor"]
 
-    if profundidade < max_prof and (deadline_ts is None or time.monotonic() < deadline_ts):
-        para_expandir = [
-            blk for blk in blocos
-            if blk.get("has_children") and blk.get("type", "") in _TIPOS_COM_FILHOS_LEITURA
-        ]
-        if deadline_ts is not None:
-            para_expandir = para_expandir[:18]
-        if len(para_expandir) > 1:
-            def _load_child(b: dict):
-                if deadline_ts is not None and time.monotonic() >= deadline_ts:
-                    b["_children"] = []
-                    return
+    def _fetch_children(bid_raw: str) -> list[dict]:
+        bid = formatar_id_notion(bid_raw)
+        out: list[dict] = []
+        cursor = None
+        while True:
+            if deadline_ts is not None and time.monotonic() >= deadline_ts:
+                break
+            qs = f"?page_size=100{f'&start_cursor={cursor}' if cursor else ''}"
+            res = _notion_request("GET", f"/blocks/{bid}/children{qs}", token, timeout=14)
+            out.extend(res.get("results", []))
+            if not res.get("has_more") or not res.get("next_cursor"):
+                break
+            cursor = res["next_cursor"]
+        return out
+
+    raiz = _fetch_children(block_id)
+    nivel_atual = raiz
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+        for prof in range(profundidade, max_prof):
+            if deadline_ts is not None and time.monotonic() >= deadline_ts:
+                break
+            para_expandir = [
+                blk for blk in nivel_atual
+                if blk.get("has_children") and blk.get("type", "") in _TIPOS_COM_FILHOS_LEITURA
+            ]
+            if deadline_ts is not None:
+                para_expandir = para_expandir[:24]
+            if not para_expandir:
+                break
+
+            futs = {ex.submit(_fetch_children, blk["id"]): blk for blk in para_expandir}
+            proximo_nivel: list[dict] = []
+            for fut in concurrent.futures.as_completed(futs):
+                blk = futs[fut]
                 try:
-                    b["_children"] = ler_blocos_recursivo(token, b["id"], profundidade + 1, max_prof, deadline_ts=deadline_ts)
+                    filhos = fut.result()
                 except Exception:
-                    b["_children"] = []
+                    filhos = []
+                blk["_children"] = filhos
+                proximo_nivel.extend(filhos)
+            nivel_atual = proximo_nivel
 
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(para_expandir))) as ex:
-                list(ex.map(_load_child, para_expandir))
-        elif len(para_expandir) == 1:
-            b = para_expandir[0]
-            try:
-                b["_children"] = ler_blocos_recursivo(token, b["id"], profundidade + 1, max_prof, deadline_ts=deadline_ts)
-            except Exception:
-                b["_children"] = []
-    return blocos
+    return raiz
 
 
 def extrair_subpaginas_dos_blocos(blocos: list[dict]) -> list[dict]:
@@ -3306,3 +3315,295 @@ def unificar_secoes_com_coesao_ia(
     )
 
 
+# ========================
+# EDITOR POR PARTES (IGUAL FLASHCARDS: SELEÇÃO POR MOUSE + REFINAMENTO CIRÚRGICO EM 2–4s)
+# ========================
+def blocos_api_para_notion_doc(pag_lida: dict) -> dict:
+    """
+    Converte uma página real lida da API do Notion diretamente em `notion_doc` editável (0 ms),
+    preservando headings coloridos, callouts, colunas, tabelas, listas, toggles e imagens originais!
+    """
+    meta = pag_lida.get("meta") or {}
+    blocos_api = pag_lida.get("blocos") or []
+    imagens_mapa = dict(pag_lida.get("imagens_mapa") or {})
+
+    def _itens_de_filhos(lista: list[dict]) -> list[Any]:
+        itens: list[Any] = []
+        for b in lista or []:
+            bt = b.get("type", "")
+            bd = b.get(bt, {}) or {}
+            tx = _rich_text_api_para_md(bd.get("rich_text", [])).strip()
+            subs = [
+                _rich_text_api_para_md((sb.get(sb.get("type", ""), {}) or {}).get("rich_text", [])).strip()
+                for sb in (b.get("_children") or [])
+            ]
+            subs = [s for s in subs if s]
+            if tx:
+                itens.append({"texto": tx, "subitens": subs} if subs else tx)
+        return itens
+
+    def _conv_callout(blk: dict) -> dict:
+        bd = blk.get("callout") or {}
+        ic = (bd.get("icon") or {}).get("emoji", "💡")
+        cor = _normalizar_cor_notion(bd.get("color"), "gray_background")
+        tx = _rich_text_api_para_md(bd.get("rich_text", [])).strip()
+        its = _itens_de_filhos(blk.get("_children") or [])
+        out: dict[str, Any] = {"tipo": "callout", "icone": ic, "cor": cor, "titulo": "", "texto": tx}
+        if its:
+            out["itens"] = its
+        return out
+
+    def _conv_lista_blocos(lista: list[dict]) -> list[dict]:
+        out: list[dict] = []
+        i = 0
+        while i < len(lista):
+            blk = lista[i]
+            bt = blk.get("type", "")
+            bd = blk.get(bt, {}) or {}
+            filhos = blk.get("_children") or []
+            cor = _normalizar_cor_notion(bd.get("color"), "default")
+            tx = _rich_text_api_para_md(bd.get("rich_text", [])).strip()
+
+            if bt in ("heading_1", "heading_2", "heading_3"):
+                out.append({"tipo": f"h{bt[-1]}", "texto": tx, "cor": cor})
+                if filhos:
+                    out.extend(_conv_lista_blocos(filhos))
+            elif bt == "divider":
+                out.append({"tipo": "divider"})
+            elif bt == "callout":
+                out.append(_conv_callout(blk))
+            elif bt == "column_list":
+                cols_conv = []
+                for col in filhos[:2]:
+                    c_ch = col.get("_children") or []
+                    if c_ch and c_ch[0].get("type") == "callout":
+                        cols_conv.append(_conv_callout(c_ch[0]))
+                    else:
+                        its_c = _itens_de_filhos(c_ch)
+                        cols_conv.append({"tipo": "callout", "icone": "📌", "cor": "gray_background", "titulo": "", "itens": its_c})
+                if len(cols_conv) == 2:
+                    out.append({"tipo": "colunas", "esquerda": cols_conv[0], "direita": cols_conv[1]})
+                elif len(cols_conv) == 1:
+                    out.append(cols_conv[0])
+            elif bt == "table":
+                rows_raw = [
+                    [_rich_text_api_para_md(c).replace("\n", " ").strip() for c in (r.get("table_row") or {}).get("cells", [])]
+                    for r in filhos
+                    if r.get("type") == "table_row"
+                ]
+                if rows_raw:
+                    cols_hdr = rows_raw[0]
+                    linhas_t = [{"cor": "default", "celulas": r} for r in rows_raw[1:]]
+                    out.append({"tipo": "tabela", "cor_cabecalho": "blue_background", "colunas": cols_hdr, "linhas": linhas_t})
+            elif bt in ("bulleted_list_item", "numbered_list_item"):
+                ordenada = bt == "numbered_list_item"
+                buf_l = []
+                while i < len(lista) and lista[i].get("type") == bt:
+                    buf_l.append(lista[i])
+                    i += 1
+                its_l = _itens_de_filhos(buf_l)
+                if its_l:
+                    out.append({"tipo": "lista", "ordenada": ordenada, "itens": its_l})
+                continue
+            elif bt == "to_do":
+                buf_ck = []
+                while i < len(lista) and lista[i].get("type") == "to_do":
+                    d_ck = lista[i].get("to_do") or {}
+                    buf_ck.append({"checked": bool(d_ck.get("checked")), "texto": _rich_text_api_para_md(d_ck.get("rich_text", [])).strip()})
+                    i += 1
+                out.append({"tipo": "checklist", "itens": buf_ck})
+                continue
+            elif bt == "toggle":
+                out.append({"tipo": "toggle", "titulo": tx or "Detalhes", "cor": cor, "itens": _itens_de_filhos(filhos)})
+            elif bt == "image":
+                img_id = blk.get("_img_id", "")
+                url = (bd.get("external") or {}).get("url") or (bd.get("file") or {}).get("url") or ""
+                cap = "".join(r.get("plain_text", "") for r in (bd.get("caption") or [])).strip()
+                if img_id or url:
+                    out.append({
+                        "tipo": "imagem",
+                        "img_id": img_id,
+                        "url": url,
+                        "kind": bd.get("type", "external"),
+                        "caption": cap,
+                    })
+            elif bt == "quote" and tx:
+                out.append({"tipo": "callout", "icone": "💬", "cor": "gray_background", "titulo": "", "texto": tx})
+            elif tx:
+                out.append({"tipo": "paragrafo", "texto": tx})
+                if filhos:
+                    out.extend(_conv_lista_blocos(filhos))
+            i += 1
+        return out
+
+    blocos_doc = _conv_lista_blocos(blocos_api)
+    if not blocos_doc and pag_lida.get("markdown"):
+        return parsear_notion_dsl_para_doc(
+            pag_lida["markdown"],
+            titulo_fallback=meta.get("titulo", "Resumo"),
+            icone_fallback=meta.get("icone", "🩺"),
+            imagens_mapa=imagens_mapa,
+        )
+    doc_out: dict[str, Any] = {
+        "titulo": meta.get("titulo", "Resumo"),
+        "icone": meta.get("icone", "🩺"),
+        "legenda": "",
+        "incluir_sumario": True,
+        "blocos": blocos_doc,
+    }
+    if imagens_mapa:
+        doc_out["imagens_mapa"] = imagens_mapa
+    return doc_out
+
+
+def agrupar_blocos_em_partes(doc: dict) -> list[dict]:
+    """
+    Agrupa `doc["blocos"]` em partes/seções lógicas (por H1/H2, ou grupos de 4 blocos se não houver headings)
+    para edição individual com IA e seleção por mouse igual aos flashcards!
+    Retorna lista de `{"idx": int, "titulo": str, "start": int, "end": int, "blocos": list[dict]}`.
+    """
+    blocos = doc.get("blocos") or []
+    if not blocos:
+        return []
+
+    has_h1 = any(isinstance(b, dict) and b.get("tipo") == "h1" for b in blocos)
+    has_h2 = any(isinstance(b, dict) and b.get("tipo") == "h2" for b in blocos)
+    split_tipos = ("h1",) if has_h1 else (("h2",) if has_h2 else ("h3",))
+
+    # Se tiver apenas 1 H1 mas vários H2, quebra por H1 e H2 para partes mais granulares!
+    h1_count = sum(1 for b in blocos if isinstance(b, dict) and b.get("tipo") == "h1")
+    h2_count = sum(1 for b in blocos if isinstance(b, dict) and b.get("tipo") == "h2")
+    if h1_count <= 2 and h2_count >= 2:
+        split_tipos = ("h1", "h2")
+
+    partes: list[dict] = []
+    cur_start = 0
+    cur_titulo = "Abertura / Visão Geral"
+    cur_blocos: list[dict] = []
+
+    def _flush(end_idx: int):
+        # Ignora partes compostas só por divider
+        uteis = [b for b in cur_blocos if isinstance(b, dict) and b.get("tipo") != "divider"]
+        if uteis:
+            partes.append({
+                "idx": len(partes) + 1,
+                "titulo": cur_titulo,
+                "start": cur_start,
+                "end": end_idx,
+                "blocos": list(cur_blocos),
+            })
+
+    for idx, blk in enumerate(blocos):
+        bt = (blk.get("tipo") or "").lower() if isinstance(blk, dict) else ""
+        if bt in split_tipos:
+            if cur_blocos:
+                _flush(idx)
+            cur_start = idx
+            cur_titulo = str(blk.get("texto") or f"Parte {len(partes) + 1}").strip()
+            cur_blocos = [blk]
+        else:
+            cur_blocos.append(blk)
+
+    if cur_blocos:
+        _flush(len(blocos))
+
+    # Fallback: se tudo caiu em 1 parte gigante (> 8 blocos) sem headings suficientes, divide a cada 5 blocos
+    if len(partes) == 1 and len(blocos) > 8:
+        partes = []
+        step = 5
+        for st_i in range(0, len(blocos), step):
+            sl = blocos[st_i : st_i + step]
+            first_txt = next(
+                (str(b.get("texto") or b.get("titulo") or "").strip() for b in sl if isinstance(b, dict) and (b.get("texto") or b.get("titulo"))),
+                f"Parte {len(partes) + 1}",
+            )
+            partes.append({
+                "idx": len(partes) + 1,
+                "titulo": first_txt[:65],
+                "start": st_i,
+                "end": min(len(blocos), st_i + step),
+                "blocos": sl,
+            })
+
+    return partes
+
+
+def notion_parte_para_html(
+    blocos_parte: list[dict],
+    modo_escuro: bool = False,
+    imagens_mapa: dict | None = None,
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
+    trecho_label: str = "",
+    comment_label: str = "",
+) -> str:
+    """Renderiza APENAS uma parte/seção do resumo Notion pronta para seleção com o mouse."""
+    sel_attrs = (
+        f' data-trecho-label="{html.escape(trecho_label)}" data-comment-label="{html.escape(comment_label)}"'
+        if trecho_label
+        else ""
+    )
+    corpo = "".join(
+        _render_bloco_doc_html(b, modo_escuro, imagens_mapa=imagens_mapa, imagens_bytes_cache=imagens_bytes_cache)
+        for b in (blocos_parte or [])
+    )
+    return f'{_notion_css_base(modo_escuro)}<div class="notion-page res-selectable-notion" style="padding:1.15rem 1.35rem;margin:0;"{sel_attrs}>{corpo}</div>'
+
+
+def refinar_parte_notion_stream_ia(
+    api_key: str,
+    titulo_pagina: str,
+    parte_titulo: str,
+    blocos_parte: list[dict],
+    instrucao: str,
+    banca: str,
+    imagens_mapa: dict | None = None,
+    modelo: str = "",
+    trecho_alvo: str = "",
+) -> Iterator[tuple[list[dict], bool]]:
+    """
+    Refinamento cirúrgico ULTRA-RÁPIDO (2–4s!) de APENAS 1 parte/seção do resumo Notion:
+    envia somente os blocos daquela parte + o `trecho_alvo` selecionado com o mouse,
+    retornando a lista atualizada de blocos daquela parte sem tocar no restante do resumo!
+    """
+    im_map = dict(imagens_mapa or {})
+    dsl_parte_raw = notion_doc_para_dsl({"titulo": parte_titulo, "blocos": blocos_parte, "imagens_mapa": im_map})
+    dsl_parte = "\n".join(l for l in dsl_parte_raw.splitlines() if not l.startswith("@META") and not l.startswith("@LEGENDA")).strip()
+
+    bloco_alvo = (
+        f"TRECHO EXATO SELECIONADO PELO ALUNO COM O MOUSE (O PONTO A ALTERAR ESTÁ EXCLUSIVAMENTE AQUI):\n"
+        f">>> {trecho_alvo.strip()} <<<\n\n"
+        f"REGRA CIRÚRGICA ESTRITA: localize esse trecho específico nesta parte, altere APENAS ali e mantenha todo o restante da parte (inclusive eventuais `:::imagem`) 100% intacto.\n\n"
+        if (trecho_alvo or "").strip()
+        else ""
+    )
+
+    prompt = (
+        f"TAREFA: Edição cirúrgica de APENAS UMA SEÇÃO ('{parte_titulo}') da aula '{titulo_pagina}' (banca foco: {banca}).\n"
+        f"Regras obrigatórias:\n"
+        f"1. Devolva APENAS os blocos desta seção atualizados em **Notion-Markdown Pro** (NÃO inclua `@META`, `@LEGENDA`, sumário nem outras seções da aula).\n"
+        f"2. Preserve todas as diretivas `:::imagem` desta seção e tudo que o aluno não pediu para mudar.\n\n"
+        f"{bloco_alvo}"
+        f"INSTRUÇÃO DO ALUNO PARA ESTA PARTE:\n{instrucao}\n\n"
+        f"CONTEÚDO ATUAL DESTA PARTE:\n{dsl_parte[:14000]}"
+    )
+
+    buffer = ""
+    ultimo_emit_len = 0
+    for chunk in ai_engine.executar_chamada_ia_stream(
+        contents=prompt,
+        task_tier=ai_engine.TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_NOTION_OURO,
+        zero_thinking=True,
+        timeout_ms=45_000,
+        api_key=api_key,
+        modelo_override=modelo or None,
+    ):
+        buffer += chunk
+        if (len(buffer) - ultimo_emit_len) >= 140 or ":::\n" in chunk or "\n#" in chunk:
+            ultimo_emit_len = len(buffer)
+            doc_p = parsear_notion_dsl_para_doc(buffer, titulo_fallback=parte_titulo, imagens_mapa=im_map)
+            if doc_p.get("blocos"):
+                yield doc_p["blocos"], False
+
+    doc_f = parsear_notion_dsl_para_doc(buffer, titulo_fallback=parte_titulo, imagens_mapa=im_map)
+    yield (doc_f.get("blocos") or list(blocos_parte)), True

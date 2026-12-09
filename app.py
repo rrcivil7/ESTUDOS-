@@ -3787,7 +3787,7 @@ elif pagina == "📓 Notion Studio":
             if notion_token and not st.session_state.notion_paginas_cache:
                 try:
                     with st.spinner("Indexando suas aulas do Notion..."):
-                        st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=1000)
+                        st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=500)
                 except Exception as e:
                     st.error(f"Erro ao listar páginas: {e}")
 
@@ -4083,13 +4083,8 @@ elif pagina == "📓 Notion Studio":
                                     doc_novo["imagens_mapa"] = dict(pag_lida["imagens_mapa"])
                                 _definir_doc_notion_ativo(doc_novo, salvar_undo=True, abrir_editor=True)
                                 st.rerun()
-                        if b_go2.button("🧱 Editar Manual (sem IA)", use_container_width=True, key=f"btn_man_ed_{chave_pag_mod[:16]}"):
-                            doc_man = notion_engine.parsear_notion_dsl_para_doc(
-                                md_pag,
-                                titulo_fallback=meta_p.get("titulo", "Resumo"),
-                                icone_fallback=meta_p.get("icone", "🩺"),
-                                imagens_mapa=pag_lida.get("imagens_mapa") or {},
-                            )
+                        if b_go2.button("🎯 Abrir por Partes (0s)", use_container_width=True, key=f"btn_man_ed_{chave_pag_mod[:16]}"):
+                            doc_man = notion_engine.blocos_api_para_notion_doc(pag_lida)
                             _definir_doc_notion_ativo(doc_man, salvar_undo=True, abrir_editor=True)
                             st.rerun()
 
@@ -4445,15 +4440,156 @@ elif pagina == "📓 Notion Studio":
                     st.session_state.notion_vista = "📖 Minhas Aulas"
                     st.rerun()
 
-            ed_tabs = ["👁️ Ler & Apontar com Mouse", f"🧱 Blocos ({len(doc_ativo.get('blocos') or [])})", "🃏 Extrair Cards", "📝 DSL & Markdown"]
+            ed_tabs = ["🎯 Editar por Partes (IA + Mouse)", "👁️ Página Completa", f"🧱 Blocos ({len(doc_ativo.get('blocos') or [])})", "🃏 Extrair Cards", "📝 DSL & Markdown"]
             tem_original = bool(st.session_state.notion_pagina_lida)
             if tem_original:
-                ed_tabs.insert(2, "⚖️ Original × Novo")
+                ed_tabs.insert(3, "⚖️ Original × Novo")
             tabs_objs = st.tabs(ed_tabs)
-            tv_vis, tv_blk = tabs_objs[0], tabs_objs[1]
-            tv_cmp = tabs_objs[2] if tem_original else None
-            tv_cards = tabs_objs[3 if tem_original else 2]
-            tv_dsl = tabs_objs[4 if tem_original else 3]
+            tv_partes = tabs_objs[0]
+            tv_vis = tabs_objs[1]
+            tv_blk = tabs_objs[2]
+            tv_cmp = tabs_objs[3] if tem_original else None
+            tv_cards = tabs_objs[4 if tem_original else 3]
+            tv_dsl = tabs_objs[5 if tem_original else 4]
+
+            with tv_partes:
+                partes_doc = notion_engine.agrupar_blocos_em_partes(doc_ativo)
+                if not partes_doc:
+                    st.info("Resumo sem blocos ainda.")
+                else:
+                    for p_obj in partes_doc:
+                        p_idx = p_obj["idx"]
+                        p_tit = p_obj["titulo"]
+                        p_start = p_obj["start"]
+                        p_end = p_obj["end"]
+                        p_blks = p_obj["blocos"]
+                        lbl_t_pt = f"Trecho selecionado (Parte #{p_idx})"
+                        lbl_c_pt = f"Ajuste IA (Parte #{p_idx})"
+
+                        with st.container(border=True):
+                            ph1, ph2, ph3, ph4 = st.columns([3.2, 0.45, 0.45, 0.45])
+                            ph1.markdown(f"**Parte #{p_idx}/{len(partes_doc)}** — {p_tit}")
+                            if ph2.button("⬆️", key=f"pt_up_{p_idx}", disabled=(p_idx == 1), use_container_width=True):
+                                prev_p = partes_doc[p_idx - 2]
+                                _salvar_undo_notion()
+                                blks_all = list(doc_ativo["blocos"])
+                                doc_ativo["blocos"] = (
+                                    blks_all[: prev_p["start"]]
+                                    + blks_all[p_start:p_end]
+                                    + blks_all[prev_p["start"] : prev_p["end"]]
+                                    + blks_all[p_end:]
+                                )
+                                st.rerun()
+                            if ph3.button("⬇️", key=f"pt_dn_{p_idx}", disabled=(p_idx == len(partes_doc)), use_container_width=True):
+                                nxt_p = partes_doc[p_idx]
+                                _salvar_undo_notion()
+                                blks_all = list(doc_ativo["blocos"])
+                                doc_ativo["blocos"] = (
+                                    blks_all[:p_start]
+                                    + blks_all[nxt_p["start"] : nxt_p["end"]]
+                                    + blks_all[p_start:p_end]
+                                    + blks_all[nxt_p["end"] :]
+                                )
+                                st.rerun()
+                            if ph4.button("🗑️", key=f"pt_rm_{p_idx}", use_container_width=True):
+                                _salvar_undo_notion()
+                                del doc_ativo["blocos"][p_start:p_end]
+                                st.rerun()
+
+                            st.markdown(
+                                notion_engine.notion_parte_para_html(
+                                    p_blks,
+                                    modo_escuro=site_escuro,
+                                    imagens_mapa=doc_ativo.get("imagens_mapa") or {},
+                                    imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
+                                    trecho_label=lbl_t_pt,
+                                    comment_label=lbl_c_pt,
+                                ),
+                                unsafe_allow_html=True,
+                            )
+
+                            with st.form(key=f"form_pt_ia_{p_idx}_{p_start}", clear_on_submit=True):
+                                trecho_pt = st.text_area(
+                                    lbl_t_pt,
+                                    height=68,
+                                    placeholder="Selecione qualquer frase acima com o mouse (opcional)",
+                                )
+                                ajuste_pt = st.text_area(
+                                    lbl_c_pt,
+                                    height=68,
+                                    placeholder="O que mudar nesta parte?",
+                                )
+                                sub_pt = st.form_submit_button(
+                                    f"✨ Refinar só a Parte #{p_idx} com IA",
+                                    type="primary",
+                                    use_container_width=True,
+                                )
+
+                            if sub_pt:
+                                if not api_key:
+                                    st.error("Configure a Gemini API na barra lateral.")
+                                elif not ajuste_pt.strip():
+                                    st.warning("Escreva o que deseja ajustar nesta parte.")
+                                else:
+                                    try:
+                                        t_p0 = time.perf_counter()
+                                        st_pt = st.empty()
+                                        pv_pt = st.empty()
+                                        st_pt.markdown(
+                                            f'<div class="live-stream-bar"><span><span class="live-dot"></span>Refinando Parte #{p_idx}...</span><span>{_label_motor_ativo}</span></div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                        novos_blks_pt: list[dict] = list(p_blks)
+                                        ult_t = -1.0
+                                        for blks_parc, conc_pt in notion_engine.refinar_parte_notion_stream_ia(
+                                            api_key=api_key,
+                                            titulo_pagina=doc_ativo.get("titulo", "Resumo"),
+                                            parte_titulo=p_tit,
+                                            blocos_parte=p_blks,
+                                            instrucao=ajuste_pt.strip(),
+                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                            imagens_mapa=doc_ativo.get("imagens_mapa") or {},
+                                            modelo=modelo_ia,
+                                            trecho_alvo=trecho_pt.strip(),
+                                        ):
+                                            novos_blks_pt = blks_parc
+                                            dt_p = time.perf_counter() - t_p0
+                                            if not conc_pt and (dt_p - ult_t) >= 0.35:
+                                                ult_t = dt_p
+                                                pv_pt.markdown(
+                                                    notion_engine.notion_parte_para_html(
+                                                        blks_parc,
+                                                        modo_escuro=site_escuro,
+                                                        imagens_mapa=doc_ativo.get("imagens_mapa") or {},
+                                                        imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
+                                                    ),
+                                                    unsafe_allow_html=True,
+                                                )
+                                        st_pt.empty()
+                                        pv_pt.empty()
+                                        _salvar_undo_notion()
+                                        doc_ativo["blocos"][p_start:p_end] = novos_blks_pt
+                                        st.toast(f"✅ Parte #{p_idx} refinada em {time.perf_counter() - t_p0:.1f}s!", icon="✨")
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error(f"Erro ao refinar Parte #{p_idx}: {e}")
+
+                            with st.expander(f"🛠️ Editar texto/DSL da Parte #{p_idx} manualmente", expanded=False):
+                                dsl_pt_raw = notion_engine.notion_doc_para_dsl(
+                                    {"titulo": p_tit, "blocos": p_blks, "imagens_mapa": doc_ativo.get("imagens_mapa") or {}}
+                                )
+                                dsl_pt_clean = "\n".join(
+                                    l for l in dsl_pt_raw.splitlines() if not l.startswith("@META") and not l.startswith("@LEGENDA")
+                                ).strip()
+                                nv_dsl_pt = st.text_area("DSL da parte", value=dsl_pt_clean, height=130, key=f"pt_dsl_{p_idx}_{p_start}")
+                                if st.button("💾 Aplicar edição manual", key=f"pt_dsl_sv_{p_idx}_{p_start}"):
+                                    parsed_pt = notion_engine.parsear_notion_dsl_para_doc(
+                                        nv_dsl_pt, imagens_mapa=doc_ativo.get("imagens_mapa") or {}
+                                    )
+                                    if parsed_pt.get("blocos"):
+                                        _salvar_undo_notion()
+                                        doc_ativo["blocos"][p_start:p_end] = parsed_pt["blocos"]
+                                        st.rerun()
 
             with tv_vis:
                 lbl_t_not = "Trecho selecionado no resumo"
