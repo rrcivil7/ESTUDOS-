@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 13
+    "2026-12-09": 14
   },
   "simulados": [],
   "erros": [],
@@ -28370,6 +28370,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CONDUTA Sobre a Doença de Whipple : Como é dividido o esquema terapêut",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1773189555785,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "TRAUMA UROLÓGICO Qual a definição anatômica dos Traumas Renais Menores",
         "data": "2026-12-09"
       }
     ],
