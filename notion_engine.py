@@ -1,11 +1,14 @@
+import base64
 import concurrent.futures
 import html
 import json
+import mimetypes
 import os
 import re
 import threading
 import time
 import urllib.error
+import uuid
 import urllib.request
 from pathlib import Path
 from typing import Any, Iterator
@@ -533,19 +536,153 @@ def extrair_subpaginas_dos_blocos(blocos: list[dict]) -> list[dict]:
     return subpags
 
 
+def extrair_imagens_dos_blocos(blocos: list[dict]) -> list[dict]:
+    """Cataloga todas as imagens com IDs estáveis (IMG_1, IMG_2...) e anota `_img_id` nos blocos."""
+    imagens: list[dict] = []
+    secao_atual = ["Introdução"]
+
+    def _walk(lista: list[dict]):
+        for b in lista or []:
+            bt = b.get("type", "")
+            if bt in ("heading_1", "heading_2", "heading_3"):
+                rich = (b.get(bt) or {}).get("rich_text", [])
+                tit = "".join(r.get("plain_text", "") for r in rich).strip()
+                if tit:
+                    secao_atual[0] = tit
+            elif bt == "image":
+                bdata = b.get("image") or {}
+                img_kind = bdata.get("type", "")
+                url = (bdata.get("external") or {}).get("url") or (bdata.get("file") or {}).get("url") or ""
+                if url:
+                    img_id = f"IMG_{len(imagens) + 1}"
+                    b["_img_id"] = img_id
+                    cap = "".join(r.get("plain_text", "") for r in (bdata.get("caption") or [])).strip()
+                    imagens.append({
+                        "id": img_id,
+                        "block_id": b.get("id", ""),
+                        "url": url,
+                        "kind": img_kind or ("file" if ("amazonaws.com" in url or "notion-static" in url) else "external"),
+                        "caption": cap,
+                        "secao_titulo": secao_atual[0],
+                    })
+            if b.get("_children"):
+                _walk(b["_children"])
+
+    _walk(blocos)
+    return imagens
+
+
+def baixar_imagem_bytes(url: str, timeout: int = 7, max_bytes: int = 4_500_000) -> tuple[bytes, str] | None:
+    """Baixa bytes de uma imagem do Notion/web com validação de tipo MIME e teto de tamanho."""
+    if not url or not url.startswith(("http://", "https://")):
+        return None
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "ResidenciaOS/2.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            data = resp.read(max_bytes + 1)
+            if not data or len(data) > max_bytes:
+                return None
+            if ctype not in ("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"):
+                guess, _ = mimetypes.guess_type(url.split("?")[0])
+                ctype = (guess or "image/png").lower()
+            if ctype == "image/jpg":
+                ctype = "image/jpeg"
+            if not ctype.startswith("image/"):
+                ctype = "image/png"
+            return data, ctype
+    except Exception:
+        return None
+
+
+def preparar_cache_imagens_notion(
+    imagens: list[dict],
+    cache: dict[str, tuple[bytes, str]],
+    max_imgs: int = 8,
+    timeout_each: int = 6,
+) -> dict[str, tuple[bytes, str]]:
+    """Baixa em paralelo (e guarda em cache) os bytes das imagens originais antes que a URL S3 expire."""
+    pendentes = [im for im in (imagens or [])[:max_imgs] if im.get("id") and im["id"] not in cache and im.get("url")]
+    if not pendentes:
+        return cache
+
+    def _fetch(im: dict):
+        res = baixar_imagem_bytes(im["url"], timeout=timeout_each)
+        if res:
+            cache[im["id"]] = res
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(pendentes))) as ex:
+        list(ex.map(_fetch, pendentes))
+    return cache
+
+
+def imagem_para_data_uri(data: bytes, mime: str) -> str:
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def _upload_imagem_para_notion(token: str, data: bytes, filename: str, mime: str) -> str:
+    """Faz upload nativo de imagem para o workspace do Notion via File Upload API (single_part)."""
+    ext = mimetypes.guess_extension(mime) or ".png"
+    if ext == ".jpe":
+        ext = ".jpg"
+    nome_seg = re.sub(r"[^a-zA-Z0-9._-]", "_", filename or f"img{ext}")
+    if "." not in nome_seg:
+        nome_seg += ext
+
+    criado = _notion_request(
+        "POST",
+        "/file_uploads",
+        token,
+        body={"mode": "single_part", "filename": nome_seg[:80], "content_type": mime},
+        timeout=15,
+    )
+    upload_id = criado.get("id", "")
+    if not upload_id:
+        raise RuntimeError("Notion File Upload não retornou ID.")
+
+    boundary = f"----ResOSUpload{uuid.uuid4().hex}"
+    parte_hdr = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{nome_seg[:80]}"\r\n'
+        f"Content-Type: {mime}\r\n\r\n"
+    ).encode("utf-8")
+    parte_fim = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    payload = parte_hdr + data + parte_fim
+
+    url_send = f"{NOTION_API_BASE}/file_uploads/{upload_id}/send"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Notion-Version": NOTION_VERSION,
+        "Content-Type": f"multipart/form-data; boundary={boundary}",
+    }
+    _aguardar_slot_notion()
+    req = urllib.request.Request(url_send, data=payload, headers=headers, method="POST")
+    with _NOTION_SEMAPHORE:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            resp.read()
+    return upload_id
+
+
 def extrair_secoes_pagina(blocos: list[dict]) -> list[dict]:
-    """
-    Divide uma página longa do Notion em seções/tópicos pelos headings (H1/H2/H3),
-    permitindo pular direto para um tópico ou melhorar APENAS 1 tópico específico com a IA.
-    """
+    """Divide uma página longa do Notion em seções pelos headings (H1/H2/H3), preservando imagens por tópico."""
     secoes: list[dict] = []
     atual: dict | None = None
     bloco_buf: list[dict] = []
+
+    def _coletar_img_ids(lista: list[dict]) -> list[str]:
+        ids: list[str] = []
+        for b in lista or []:
+            if b.get("_img_id"):
+                ids.append(b["_img_id"])
+            if b.get("_children"):
+                ids.extend(_coletar_img_ids(b["_children"]))
+        return ids
 
     def _flush():
         if atual is not None:
             atual["markdown"] = blocos_api_para_markdown(bloco_buf)
             atual["qtd_blocos"] = len(bloco_buf)
+            atual["imagens_ids"] = _coletar_img_ids(bloco_buf)
             secoes.append(atual)
 
     for blk in blocos or []:
@@ -681,6 +818,11 @@ def blocos_api_para_markdown(blocos: list[dict], nivel: int = 0) -> str:
                 for r in rows[1:]:
                     linhas.append("| " + " | ".join(r) + " |")
                 linhas.append("")
+        elif btype == "image":
+            img_id = blk.get("_img_id", "")
+            cap = "".join(r.get("plain_text", "") for r in (bdata.get("caption") or [])).strip()
+            if img_id:
+                linhas.append(f"{indent}[IMAGEM {img_id}{f' — {cap}' if cap else ''}]")
         elif btype == "child_page":
             linhas.append(f"{indent}📄 Subpágina: {bdata.get('title', '')}")
         elif txt:
@@ -703,9 +845,10 @@ def ler_pagina_notion_markdown(
 
 
 def ler_pagina_notion_completa(token: str, page_id: str) -> dict:
-    """Lê metadados, árvore de blocos, subpáginas, seções/tópicos e Markdown completo de uma página do Notion."""
+    """Lê metadados, blocos, imagens originais catalogadas, subpáginas, seções e Markdown completo."""
     meta = obter_metadados_pagina(token, page_id)
     blocos = ler_blocos_recursivo(token, page_id)
+    imagens = extrair_imagens_dos_blocos(blocos)
     md = blocos_api_para_markdown(blocos)
     subpaginas = extrair_subpaginas_dos_blocos(blocos)
     secoes = extrair_secoes_pagina(blocos)
@@ -715,6 +858,8 @@ def ler_pagina_notion_completa(token: str, page_id: str) -> dict:
         "markdown": md,
         "subpaginas": subpaginas,
         "secoes": secoes,
+        "imagens": imagens,
+        "imagens_mapa": {im["id"]: im for im in imagens},
     }
 
 
@@ -768,6 +913,9 @@ def _notion_css_base(modo_escuro: bool) -> str:
 .hl-blue {{color:{blue_hl};font-weight:750;}}
 .notion-todo {{list-style:none;margin-left:0;padding-left:0;}}
 .notion-todo li {{margin:0.32rem 0;}}
+.notion-figure {{margin:0.9rem auto;text-align:center;padding:0.65rem;border:1px solid {border};border-radius:12px;background:{"rgba(148,163,184,0.06)" if modo_escuro else "#FAFAFA"};max-width:680px;}}
+.notion-figure img {{max-width:100%;max-height:420px;object-fit:contain;border-radius:8px;display:block;margin:0 auto;}}
+.notion-figcaption {{font-size:0.82rem;color:{muted};margin-top:0.45rem;font-style:italic;}}
 @media (max-width:768px) {{.notion-page {{padding:1.1rem 1rem;border-radius:12px;}} .notion-cols {{grid-template-columns:1fr;}}}}
 </style>"""
     return css
@@ -810,12 +958,32 @@ def _render_itens_html(itens: list, ordenada: bool = False) -> str:
     return "".join(partes)
 
 
-def _render_bloco_doc_html(blk: dict, modo_escuro: bool) -> str:
+def _render_bloco_doc_html(
+    blk: dict,
+    modo_escuro: bool,
+    imagens_mapa: dict | None = None,
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
+) -> str:
     if not isinstance(blk, dict):
         return ""
     tipo = (blk.get("tipo") or "paragrafo").lower()
     cor = blk.get("cor", "default")
     fg, bg = _cor_css(cor, modo_escuro)
+
+    if tipo == "imagem":
+        img_id = str(blk.get("img_id") or "").strip()
+        info_im = (imagens_mapa or {}).get(img_id, {}) if img_id else {}
+        src = ""
+        if img_id and imagens_bytes_cache and img_id in imagens_bytes_cache:
+            b_data, b_mime = imagens_bytes_cache[img_id]
+            src = imagem_para_data_uri(b_data, b_mime)
+        if not src:
+            src = str(blk.get("url") or info_im.get("url") or "").strip()
+        cap = str(blk.get("caption") or info_im.get("caption") or "").strip()
+        if not src:
+            return f'<div class="notion-figure"><div class="notion-figcaption">🖼️ {html.escape(cap or img_id or "Imagem")}</div></div>'
+        cap_html = f'<figcaption class="notion-figcaption">{_inline_texto_para_html(cap)}</figcaption>' if cap else ""
+        return f'<figure class="notion-figure"><img src="{html.escape(src)}" alt="{html.escape(cap or img_id)}"/>{cap_html}</figure>'
 
     if tipo in ("h1", "h2", "h3"):
         style = f"color:{fg};" + (f"background:{bg};" if bg != "transparent" else "")
@@ -849,8 +1017,8 @@ def _render_bloco_doc_html(blk: dict, modo_escuro: bool) -> str:
         )
 
     if tipo == "colunas":
-        esq = _render_bloco_doc_html(blk.get("esquerda", {}), modo_escuro)
-        dir_ = _render_bloco_doc_html(blk.get("direita", {}), modo_escuro)
+        esq = _render_bloco_doc_html(blk.get("esquerda", {}), modo_escuro, imagens_mapa, imagens_bytes_cache)
+        dir_ = _render_bloco_doc_html(blk.get("direita", {}), modo_escuro, imagens_mapa, imagens_bytes_cache)
         return f'<div class="notion-cols"><div class="notion-col">{esq}</div><div class="notion-col">{dir_}</div></div>'
 
     if tipo == "tabela":
@@ -916,14 +1084,28 @@ def _render_bloco_doc_html(blk: dict, modo_escuro: bool) -> str:
     return f'<p style="margin:0.4rem 0;">{_inline_texto_para_html(blk.get("texto", ""))}</p>'
 
 
-def notion_doc_para_html(doc: dict, modo_escuro: bool = False) -> str:
-    """Renderiza um documento estruturado notion_doc no estilo visual fiel ao Notion."""
+def notion_doc_para_html(
+    doc: dict,
+    modo_escuro: bool = False,
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
+    selectable: bool = False,
+    trecho_label: str = "",
+    comment_label: str = "",
+) -> str:
+    """Renderiza um documento estruturado notion_doc no estilo visual fiel ao Notion (com imagens e seleção por mouse)."""
     titulo = html.escape(str(doc.get("titulo") or "Resumo Notion"))
     icone = html.escape(str(doc.get("icone") or "🩺"))
     legenda = doc.get("legenda", "")
     blocos = doc.get("blocos", []) or []
+    imagens_mapa = doc.get("imagens_mapa") or {}
 
-    partes = [_notion_css_base(modo_escuro), '<div class="notion-page">']
+    sel_cls = " res-selectable-notion" if selectable else ""
+    sel_attrs = (
+        f' data-trecho-label="{html.escape(trecho_label)}" data-comment-label="{html.escape(comment_label)}"'
+        if selectable
+        else ""
+    )
+    partes = [_notion_css_base(modo_escuro), f'<div class="notion-page{sel_cls}"{sel_attrs}>']
     partes.append(f'<div class="notion-header"><span class="notion-page-icon">{icone}</span><h1 class="notion-page-title">{titulo}</h1></div>')
 
     if legenda:
@@ -945,7 +1127,7 @@ def notion_doc_para_html(doc: dict, modo_escuro: bool = False) -> str:
             partes.append(f'<div class="notion-toc"><div class="notion-toc-title">Sumário da Página</div>{toc_items}</div>')
 
     for blk in blocos:
-        partes.append(_render_bloco_doc_html(blk, modo_escuro))
+        partes.append(_render_bloco_doc_html(blk, modo_escuro, imagens_mapa, imagens_bytes_cache))
 
     partes.append("</div>")
     return "".join(partes)
@@ -1177,6 +1359,13 @@ def notion_doc_para_markdown(doc: dict) -> str:
                     linhas.append(f"- [{mark}] {it.get('texto', '')}")
                 else:
                     linhas.append(f"- [ ] {it}")
+        elif t == "imagem":
+            cap = str(blk.get("caption") or blk.get("img_id") or "Imagem").strip()
+            url = str(blk.get("url") or (doc.get("imagens_mapa") or {}).get(blk.get("img_id", ""), {}).get("url") or "").strip()
+            if url:
+                linhas.append(f"\n![{cap}]({url})")
+            else:
+                linhas.append(f"\n> 🖼️ {cap}")
         elif t == "toggle":
             linhas.append(f"\n### ▸ {blk.get('titulo', '')}")
             if blk.get("texto"):
@@ -1312,15 +1501,27 @@ def _callout_para_bloco_api(blk: dict, inline_children: bool = True) -> tuple[di
     return {"object": "block", "type": "callout", "callout": callout_body}, deferred
 
 
-def _doc_bloco_para_api_items(blk: dict) -> list[dict]:
-    """
-    Retorna lista de instruções de upload:
-    - {"kind": "block", "block": <notion_block>}
-    - {"kind": "columns", "block": <column_list_block>, "deferred_cols": [left_children, right_children]}
-    """
+def _doc_bloco_para_api_items(blk: dict, imagens_mapa: dict | None = None) -> list[dict]:
+    """Retorna lista de instruções de upload (block, columns ou image)."""
     if not isinstance(blk, dict):
         return []
     tipo = (blk.get("tipo") or "paragrafo").lower()
+
+    if tipo == "imagem":
+        img_id = str(blk.get("img_id") or "").strip()
+        info_im = (imagens_mapa or {}).get(img_id, {}) if img_id else {}
+        url = str(blk.get("url") or info_im.get("url") or "").strip()
+        cap = str(blk.get("caption") or info_im.get("caption") or "").strip()
+        img_kind = str(blk.get("kind") or info_im.get("kind") or "external").strip()
+        if img_id or url:
+            return [{
+                "kind": "image",
+                "img_id": img_id,
+                "url": url,
+                "caption": cap,
+                "img_kind": img_kind,
+            }]
+        return []
 
     if tipo in ("h1", "h2", "h3"):
         btype = {"h1": "heading_1", "h2": "heading_2", "h3": "heading_3"}[tipo]
@@ -1453,6 +1654,7 @@ def _doc_bloco_para_api_items(blk: dict) -> list[dict]:
 
 def _montar_itens_upload_doc(doc: dict) -> list[dict]:
     itens: list[dict] = []
+    imagens_mapa = doc.get("imagens_mapa") or {}
     if doc.get("legenda"):
         leg_blk, _ = _callout_para_bloco_api(
             {"icone": "📚", "cor": "gray_background", "titulo": "Legenda", "texto": doc["legenda"]},
@@ -1465,24 +1667,70 @@ def _montar_itens_upload_doc(doc: dict) -> list[dict]:
             "block": {"object": "block", "type": "table_of_contents", "table_of_contents": {"color": "gray"}},
         })
     for b in doc.get("blocos", []) or []:
-        itens.extend(_doc_bloco_para_api_items(b))
+        itens.extend(_doc_bloco_para_api_items(b, imagens_mapa=imagens_mapa))
     return itens
 
 
-def _enviar_itens_para_parent(token: str, parent_block_id: str, itens: list[dict]):
-    """
-    Envia lotes de blocos à API do Notion respeitando o limite de 100 blocos por chamada
-    e fazendo o 2º passe automático para popular filhos dos callouts dentro de column_list!
-    """
+def _resolver_bloco_imagem_api(
+    token: str,
+    it: dict,
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
+) -> dict:
+    """Converte um item de imagem em bloco nativo do Notion (external ou file_upload permanente)."""
+    img_id = str(it.get("img_id") or "").strip()
+    url = str(it.get("url") or "").strip()
+    cap = str(it.get("caption") or "").strip()
+    img_kind = str(it.get("img_kind") or "external").strip()
+    cap_rt = _rich_text_chunks(cap) if cap else []
+
+    eh_s3_temp = ("amazonaws.com" in url) or ("notion-static.com" in url) or (img_kind in ("file", "local"))
+    if not eh_s3_temp and url.startswith(("http://", "https://")):
+        img_obj: dict[str, Any] = {"type": "external", "external": {"url": url}}
+        if cap_rt:
+            img_obj["caption"] = cap_rt
+        return {"object": "block", "type": "image", "image": img_obj}
+
+    dados_img = (imagens_bytes_cache or {}).get(img_id) if img_id else None
+    if not dados_img and url:
+        dados_img = baixar_imagem_bytes(url, timeout=8)
+    if dados_img:
+        try:
+            b_data, b_mime = dados_img
+            up_id = _upload_imagem_para_notion(token, b_data, f"{img_id or 'imagem'}.png", b_mime)
+            img_obj = {"type": "file_upload", "file_upload": {"id": up_id}}
+            if cap_rt:
+                img_obj["caption"] = cap_rt
+            return {"object": "block", "type": "image", "image": img_obj}
+        except Exception:
+            pass
+
+    fallback_blk, _ = _callout_para_bloco_api(
+        {"icone": "🖼️", "cor": "gray_background", "titulo": "Imagem clínica", "texto": cap or img_id or "Consulte imagem na página original"},
+        inline_children=True,
+    )
+    return fallback_blk
+
+
+def _enviar_itens_para_parent(
+    token: str,
+    parent_block_id: str,
+    itens: list[dict],
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
+):
+    """Envia lotes de blocos à API do Notion, com upload permanente de imagens e 2º passe para column_list."""
     pid = formatar_id_notion(parent_block_id)
     lote_tamanho = 80
     for i in range(0, len(itens), lote_tamanho):
         sub_itens = itens[i : i + lote_tamanho]
-        payload_blocks = [it["block"] for it in sub_itens]
+        payload_blocks = [
+            _resolver_bloco_imagem_api(token, it, imagens_bytes_cache=imagens_bytes_cache)
+            if it["kind"] == "image"
+            else it["block"]
+            for it in sub_itens
+        ]
         resp = _notion_request("PATCH", f"/blocks/{pid}/children", token, body={"children": payload_blocks}, timeout=25)
         criados = resp.get("results", [])
 
-        # 2º passe: popula filhos dos callouts dentro de cada column_list criado neste lote
         for idx_sub, it in enumerate(sub_itens):
             if it["kind"] == "columns" and idx_sub < len(criados):
                 deferred_cols = it.get("deferred_cols", [])
@@ -1514,8 +1762,9 @@ def publicar_notion_doc_nova_pagina(
     doc: dict,
     parent_type: str = "page_id",
     title_prop_name: str = "title",
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
 ) -> tuple[str, str]:
-    """Cria uma página nova no padrão ouro dentro da página-mãe ou database escolhido no Notion e retorna (page_id, url)."""
+    """Cria uma página nova no padrão ouro dentro da página-mãe ou database escolhido no Notion."""
     pid = formatar_id_notion(parent_page_id)
     titulo = str(doc.get("titulo") or "Resumo Residência OS")[:180]
     icone = str(doc.get("icone") or "🩺").strip()
@@ -1539,7 +1788,7 @@ def publicar_notion_doc_nova_pagina(
     new_page_id = page.get("id", "")
     itens = _montar_itens_upload_doc(doc)
     if itens and new_page_id:
-        _enviar_itens_para_parent(token, new_page_id, itens)
+        _enviar_itens_para_parent(token, new_page_id, itens, imagens_bytes_cache=imagens_bytes_cache)
     return new_page_id, page.get("url", "")
 
 
@@ -1548,12 +1797,9 @@ def publicar_copia_alterada_notion(
     page_id_original: str,
     doc: dict,
     parent_fallback_id: str = "",
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
 ) -> tuple[str, str]:
-    """
-    SEMPRE cria uma nova página cópia da página original (nunca sobrescreve nem apaga a original).
-    Tenta salvar ao lado da original (mesma página-mãe ou mesma database); se estiver na raiz do workspace,
-    usa parent_fallback_id ou cria como subpágina da original.
-    """
+    """SEMPRE cria uma nova página cópia da página original preservando a original intacta."""
     meta = obter_metadados_pagina(token, page_id_original)
     doc_copia = dict(doc)
     titulo_orig = (meta.get("titulo") or "").strip()
@@ -1567,13 +1813,13 @@ def publicar_copia_alterada_notion(
 
     if ptype == "database_id" and pid:
         return publicar_notion_doc_nova_pagina(
-            token, pid, doc_copia, parent_type="database_id", title_prop_name=meta.get("title_prop") or "title"
+            token, pid, doc_copia, parent_type="database_id", title_prop_name=meta.get("title_prop") or "title", imagens_bytes_cache=imagens_bytes_cache
         )
     if ptype == "page_id" and pid:
-        return publicar_notion_doc_nova_pagina(token, pid, doc_copia, parent_type="page_id")
+        return publicar_notion_doc_nova_pagina(token, pid, doc_copia, parent_type="page_id", imagens_bytes_cache=imagens_bytes_cache)
     if parent_fallback_id.strip():
-        return publicar_notion_doc_nova_pagina(token, parent_fallback_id, doc_copia, parent_type="page_id")
-    return publicar_notion_doc_nova_pagina(token, page_id_original, doc_copia, parent_type="page_id")
+        return publicar_notion_doc_nova_pagina(token, parent_fallback_id, doc_copia, parent_type="page_id", imagens_bytes_cache=imagens_bytes_cache)
+    return publicar_notion_doc_nova_pagina(token, page_id_original, doc_copia, parent_type="page_id", imagens_bytes_cache=imagens_bytes_cache)
 
 
 def atualizar_pagina_notion_doc(
@@ -1770,9 +2016,16 @@ Responda EXCLUSIVAMENTE no formato abaixo (sem blocos ```markdown ao redor, sem 
   * Transforme texto corrido em hierarquia colorida, callouts, colunas lado a lado e tabelas comparativas.
 - **Refinamento cirúrgico**: aplique EXATAMENTE a modificação solicitada preservando o restante da página intacto.
 
-5. REGRAS SINTÁTICAS RÍGIDAS:
+5. IMAGENS CLÍNICAS DO RESUMO ORIGINAL (PRESERVAÇÃO SELETIVA):
+- Quando o material trouxer imagens identificadas como `IMG_1`, `IMG_2`, etc., você pode mantê-las no tópico apropriado usando em uma linha isolada:
+  `:::imagem id=IMG_1 caption="Legenda clínica objetiva descrevendo o achado"`
+- MANTENHA quando agregar valor visual real para prova (ex.: lesões dermatológicas, RX, TC, RM, USG, ECG, fundoscopia, lâminas, anatomia, algoritmos/diagramas nítidos).
+- OMITA imagens decorativas, cabeçalhos genéricos ou prints de texto corrido já convertido em blocos/tabelas.
+- NUNCA invente um `id` de imagem que não tenha sido fornecido no prompt.
+
+6. REGRAS SINTÁTICAS RÍGIDAS:
 - Cores válidas: `default`, `gray`, `brown`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`, `red` e suas versões `*_background`.
-- Sempre feche cada `:::callout`, `:::toggle` e `:::colunas` com `:::` em sua própria linha.
+- Sempre feche cada `:::callout`, `:::toggle` e `:::colunas` com `:::` em sua própria linha (`:::imagem ...` ocupa 1 linha e NÃO precisa de `:::`).
 - Nas tabelas, coloque o marcador opcional de cor `[cor_background]` no início da 1ª célula de cada linha que merecer destaque semântico.
 """.strip()
 
@@ -1827,6 +2080,7 @@ def parsear_notion_dsl_para_doc(
     texto: str,
     titulo_fallback: str = "Resumo Notion",
     icone_fallback: str = "🩺",
+    imagens_mapa: dict | None = None,
 ) -> dict:
     """
     Parser incremental ultrarrápido de Notion-Markdown Pro DSL → `notion_doc` estruturado.
@@ -1897,6 +2151,45 @@ def parsear_notion_dsl_para_doc(
 
         if s.upper().startswith("@LEGENDA"):
             legenda = ai_engine._normalizar_unicode_clinico(s[8:].strip().lstrip(":").strip())
+            i += 1
+            continue
+
+        # Imagem inline :::imagem id=IMG_1 caption="..."
+        if s.lower().startswith(":::imagem") or s.lower().startswith(":::image"):
+            attrs_im = _extrair_atributos_diretiva(s.split(None, 1)[1] if " " in s else "")
+            img_id = (attrs_im.get("id") or attrs_im.get("img_id") or "").strip()
+            info_im = (imagens_mapa or {}).get(img_id, {}) if img_id else {}
+            url_im = (attrs_im.get("url") or info_im.get("url") or "").strip()
+            cap_im = ai_engine._normalizar_unicode_clinico(attrs_im.get("caption") or attrs_im.get("legenda") or info_im.get("caption") or "")
+            if img_id or url_im:
+                blocos.append({
+                    "tipo": "imagem",
+                    "img_id": img_id,
+                    "url": url_im,
+                    "kind": info_im.get("kind", "external"),
+                    "caption": cap_im,
+                })
+            i += 1
+            if i < n and linhas[i].strip() == ":::":
+                i += 1
+            continue
+
+        # Imagem Markdown ![Legenda](IMG_1) ou ![Legenda](https://...)
+        m_img_md = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", s)
+        if m_img_md:
+            cap_m = ai_engine._normalizar_unicode_clinico(m_img_md.group(1).strip())
+            ref_m = m_img_md.group(2).strip()
+            if ref_m in (imagens_mapa or {}):
+                info_m = (imagens_mapa or {})[ref_m]
+                blocos.append({
+                    "tipo": "imagem",
+                    "img_id": ref_m,
+                    "url": info_m.get("url", ""),
+                    "kind": info_m.get("kind", "external"),
+                    "caption": cap_m or info_m.get("caption", ""),
+                })
+            elif ref_m.startswith(("http://", "https://")):
+                blocos.append({"tipo": "imagem", "img_id": "", "url": ref_m, "kind": "external", "caption": cap_m})
             i += 1
             continue
 
@@ -2103,13 +2396,16 @@ def parsear_notion_dsl_para_doc(
         blocos.append({"tipo": "paragrafo", "texto": ai_engine._normalizar_unicode_clinico(s)})
         i += 1
 
-    return {
+    doc_out: dict[str, Any] = {
         "titulo": titulo or titulo_fallback,
         "icone": icone or icone_fallback,
         "legenda": legenda,
         "incluir_sumario": True,
         "blocos": blocos,
     }
+    if imagens_mapa:
+        doc_out["imagens_mapa"] = dict(imagens_mapa)
+    return doc_out
 
 
 def notion_doc_para_dsl(doc: dict) -> str:
@@ -2143,6 +2439,14 @@ def notion_doc_para_dsl(doc: dict) -> str:
             hashes = "#" * int(t[1])
             cor_tag = f"[{cor}] " if cor and cor != "default" else ""
             linhas.append(f"\n{hashes} {cor_tag}{blk.get('texto', '')}")
+        elif t == "imagem":
+            img_id = str(blk.get("img_id") or "").strip()
+            url_i = str(blk.get("url") or "").strip()
+            cap_i = str(blk.get("caption") or "").replace('"', "'").strip()
+            if img_id:
+                linhas.append(f'\n:::imagem id={img_id} caption="{cap_i}"')
+            elif url_i:
+                linhas.append(f'\n:::imagem url="{url_i}" caption="{cap_i}"')
         elif t == "divider":
             linhas.append("\n---")
         elif t == "callout":
@@ -2311,6 +2615,51 @@ def criar_resumo_notion_estruturado_ia(
     return doc_final
 
 
+def _montar_contexto_imagens_ia(
+    imagens_disponiveis: list[dict] | None,
+    modo_imagens: str = "ia",
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
+) -> tuple[str, list[Any], dict[str, dict]]:
+    """Monta diretriz de curadoria + anexos multimodais para a IA avaliar quais imagens clínicas manter."""
+    imgs = list(imagens_disponiveis or [])
+    imagens_mapa = {im["id"]: im for im in imgs if im.get("id")}
+    if not imgs or modo_imagens == "nenhuma":
+        return "\nIMAGENS: Não inclua blocos `:::imagem`.\n", [], {}
+
+    linhas_cat = [
+        f"- {im['id']} (seção: {im.get('secao_titulo', 'Geral')}; legenda: {im.get('caption') or 'sem legenda'})"
+        for im in imgs
+    ]
+    partes_visuais: list[Any] = []
+
+    if modo_imagens == "todas":
+        bloco_txt = (
+            f"\nIMAGENS SELECIONADAS PELO ALUNO PARA MANTER ({len(imgs)}):\n"
+            + "\n".join(linhas_cat)
+            + "\nREGRA: Inclua TODAS essas imagens nos tópicos correspondentes usando `:::imagem id=IMG_X caption=\"Legenda clínica objetiva\"`.\n"
+        )
+        return bloco_txt, partes_visuais, imagens_mapa
+
+    cache_uso = imagens_bytes_cache if imagens_bytes_cache is not None else {}
+    preparar_cache_imagens_notion(imgs, cache_uso, max_imgs=6, timeout_each=5)
+    for im in imgs[:6]:
+        dado = cache_uso.get(im["id"])
+        if dado:
+            b_data, b_mime = dado
+            partes_visuais.append(f"[PRÉVIA VISUAL DE {im['id']} — seção '{im.get('secao_titulo', '')}', legenda: '{im.get('caption', '')}']:")
+            partes_visuais.append(types.Part.from_bytes(data=b_data, mime_type=b_mime))
+
+    bloco_txt = (
+        f"\nIMAGENS PRESENTES NO RESUMO ORIGINAL ({len(imgs)}):\n"
+        + "\n".join(linhas_cat)
+        + "\nREGRA DE CURADORIA CLÍNICA DE IMAGENS: analise o conteúdo visual das imagens anexadas e o contexto. "
+        + "MANTENHA com `:::imagem id=IMG_X caption=\"Legenda clínica objetiva\"` APENAS as que tenham valor clínico/didático real "
+        + "(lesões dermatológicas, RX/TC/RM/USG, ECG, lâminas, anatomia, esquemas claros). "
+        + "DESCARTE prints de texto corrido, banners decorativos ou imagens redundantes.\n"
+    )
+    return bloco_txt, partes_visuais, imagens_mapa
+
+
 def melhorar_resumo_notion_stream_ia(
     api_key: str,
     titulo_atual: str,
@@ -2320,11 +2669,11 @@ def melhorar_resumo_notion_stream_ia(
     icone_atual: str = "🩺",
     cards_relacionados: list[dict] | None = None,
     modelo: str = "",
+    imagens_disponiveis: list[dict] | None = None,
+    modo_imagens: str = "ia",
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
 ) -> Iterator[tuple[dict, bool]]:
-    """
-    Reestrutura, enriquece e faz fact-check (⚠️) de um resumo Notion existente COM STREAMING AO VIVO.
-    Aceita até 42.000 caracteres sem truncamento prematuro!
-    """
+    """Reestrutura, faz fact-check (⚠️) e preserva imagens clínicas de um resumo Notion ao vivo."""
     bloco_anki = ""
     if cards_relacionados:
         amostra = "\n".join(
@@ -2332,6 +2681,10 @@ def melhorar_resumo_notion_stream_ia(
             for c in cards_relacionados[:30]
         )
         bloco_anki = f"\nCARDS RELACIONADOS DO ANKI DO ALUNO ({len(cards_relacionados)}):\n{amostra}\n"
+
+    bloco_imgs, partes_visuais, imagens_mapa = _montar_contexto_imagens_ia(
+        imagens_disponiveis, modo_imagens=modo_imagens, imagens_bytes_cache=imagens_bytes_cache
+    )
 
     titulo_sug = titulo_atual if "(formatada)" in titulo_atual.lower() else f"{titulo_atual} (formatada)"
     prompt = (
@@ -2342,15 +2695,16 @@ def melhorar_resumo_notion_stream_ia(
         f"- Objetivo / Instrução do aluno: {instrucao}\n"
         f"- REGRA DE FIDELIDADE: Preserve 100% das informações corretas, doses, valores de corte e mnemônicos do aluno. "
         f"Só altere erros clínicos reais, marcando-os explicitamente com `⚠️ (antes: \"trecho antigo\")`.\n"
-        f"{bloco_anki}\n"
+        f"{bloco_imgs}{bloco_anki}\n"
         f"RESUMO ORIGINAL DO ALUNO:\n"
         f"{conteudo_atual[:42000]}"
     )
 
+    contents: Any = [prompt] + partes_visuais if partes_visuais else prompt
     buffer = ""
     ultimo_emit_len = 0
     for chunk in ai_engine.executar_chamada_ia_stream(
-        contents=prompt,
+        contents=contents,
         task_tier=ai_engine.TIER_CAMADA_2_FLASH,
         system_instruction=PROMPT_SISTEMA_NOTION_OURO,
         zero_thinking=True,
@@ -2361,11 +2715,15 @@ def melhorar_resumo_notion_stream_ia(
         buffer += chunk
         if (len(buffer) - ultimo_emit_len) >= 180 or ":::\n" in chunk or "\n#" in chunk:
             ultimo_emit_len = len(buffer)
-            doc_parc = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo_sug, icone_fallback=icone_atual)
+            doc_parc = parsear_notion_dsl_para_doc(
+                buffer, titulo_fallback=titulo_sug, icone_fallback=icone_atual, imagens_mapa=imagens_mapa
+            )
             if doc_parc.get("blocos"):
                 yield doc_parc, False
 
-    doc_final = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo_sug, icone_fallback=icone_atual)
+    doc_final = parsear_notion_dsl_para_doc(
+        buffer, titulo_fallback=titulo_sug, icone_fallback=icone_atual, imagens_mapa=imagens_mapa
+    )
     yield doc_final, True
 
 
@@ -2378,6 +2736,9 @@ def melhorar_resumo_notion_estruturado_ia(
     icone_atual: str = "🩺",
     cards_relacionados: list[dict] | None = None,
     modelo: str = "",
+    imagens_disponiveis: list[dict] | None = None,
+    modo_imagens: str = "ia",
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
 ) -> dict:
     """Wrapper síncrono retrocompatível usando o motor V2."""
     doc_final: dict = {}
@@ -2390,6 +2751,9 @@ def melhorar_resumo_notion_estruturado_ia(
         icone_atual=icone_atual,
         cards_relacionados=cards_relacionados,
         modelo=modelo,
+        imagens_disponiveis=imagens_disponiveis,
+        modo_imagens=modo_imagens,
+        imagens_bytes_cache=imagens_bytes_cache,
     ):
         doc_final = doc_p
     return doc_final
@@ -2401,19 +2765,28 @@ def refinar_notion_doc_stream_ia(
     instrucao: str,
     banca: str,
     modelo: str = "",
+    trecho_alvo: str = "",
 ) -> Iterator[tuple[dict, bool]]:
-    """
-    Aplica ajustes cirúrgicos em 3–6s convertendo o documento atual em DSL compacta (sem JSON gigante)
-    e fazendo streaming ao vivo da versão atualizada!
-    """
+    """Refinamento cirúrgico do resumo Notion; quando `trecho_alvo` é informado, altera apenas aquele trecho."""
     tit_fb = doc_atual.get("titulo", "Resumo")
     ico_fb = doc_atual.get("icone", "🩺")
+    imagens_mapa = dict(doc_atual.get("imagens_mapa") or {})
     dsl_atual = notion_doc_para_dsl(doc_atual)
+
+    bloco_alvo = (
+        f"TRECHO EXATO SELECIONADO PELO ALUNO COM O MOUSE (O PONTO A ALTERAR ESTÁ EXCLUSIVAMENTE AQUI):\n"
+        f">>> {trecho_alvo.strip()} <<<\n\n"
+        f"REGRA CIRÚRGICA ESTRITA: localize esse trecho específico no documento, aplique o ajuste APENAS nele "
+        f"e mantenha TODOS os demais blocos, tabelas e diretivas `:::imagem` 100% IDÊNTICOS.\n\n"
+        if (trecho_alvo or "").strip()
+        else ""
+    )
 
     prompt = (
         f"TAREFA: Refinamento cirúrgico do resumo Notion abaixo (foco banca {banca}).\n"
-        f"Aplique EXATAMENTE a modificação solicitada preservando todo o restante do conteúdo intacto, "
+        f"Aplique EXATAMENTE a modificação solicitada preservando todo o restante do conteúdo (inclusive todos os `:::imagem`) intacto, "
         f"e devolva a página completa atualizada no formato **Notion-Markdown Pro**.\n\n"
+        f"{bloco_alvo}"
         f"MODIFICAÇÃO PEDIDA PELO ALUNO:\n{instrucao}\n\n"
         f"DOCUMENTO NOTION ATUAL:\n{dsl_atual[:36000]}"
     )
@@ -2432,11 +2805,15 @@ def refinar_notion_doc_stream_ia(
         buffer += chunk
         if (len(buffer) - ultimo_emit_len) >= 180 or ":::\n" in chunk or "\n#" in chunk:
             ultimo_emit_len = len(buffer)
-            doc_parc = parsear_notion_dsl_para_doc(buffer, titulo_fallback=tit_fb, icone_fallback=ico_fb)
+            doc_parc = parsear_notion_dsl_para_doc(
+                buffer, titulo_fallback=tit_fb, icone_fallback=ico_fb, imagens_mapa=imagens_mapa
+            )
             if doc_parc.get("blocos"):
                 yield doc_parc, False
 
-    doc_final = parsear_notion_dsl_para_doc(buffer, titulo_fallback=tit_fb, icone_fallback=ico_fb)
+    doc_final = parsear_notion_dsl_para_doc(
+        buffer, titulo_fallback=tit_fb, icone_fallback=ico_fb, imagens_mapa=imagens_mapa
+    )
     yield doc_final, True
 
 
@@ -2446,6 +2823,7 @@ def refinar_notion_doc_ia(
     instrucao: str,
     banca: str,
     modelo: str = "",
+    trecho_alvo: str = "",
 ) -> dict:
     """Wrapper síncrono retrocompatível para refinamento cirúrgico de documento Notion."""
     doc_final: dict = {}
@@ -2455,6 +2833,7 @@ def refinar_notion_doc_ia(
         instrucao=instrucao,
         banca=banca,
         modelo=modelo,
+        trecho_alvo=trecho_alvo,
     ):
         doc_final = doc_p
     return doc_final
@@ -2530,11 +2909,11 @@ def melhorar_secao_modular_stream_ia(
     cor_h1_sugerida: str = "",
     cards_relacionados: list[dict] | None = None,
     modelo: str = "",
+    imagens_disponiveis: list[dict] | None = None,
+    modo_imagens: str = "ia",
+    imagens_bytes_cache: dict[str, tuple[bytes, str]] | None = None,
 ) -> Iterator[tuple[dict, bool]]:
-    """
-    Gera/melhora EXATAMENTE 1 tópico com 100% de profundidade, criatividade e riqueza visual,
-    já preparado com consciência do capítulo inteiro para encaixar de forma contínua e natural na unificação!
-    """
+    """Gera/melhora 1 tópico com profundidade e curadoria multimodal de imagens clínicas."""
     cor_h1 = cor_h1_sugerida or CORES_H1_MODULAR[(max(1, indice_secao) - 1) % len(CORES_H1_MODULAR)]
 
     mapa_linhas = []
@@ -2550,6 +2929,10 @@ def melhorar_secao_modular_stream_ia(
             for c in cards_relacionados[:20]
         )
         bloco_anki = f"\nCARDS RELACIONADOS DO ANKI DO ALUNO ({len(cards_relacionados)}):\n{amostra}\n"
+
+    bloco_imgs, partes_visuais, imagens_mapa = _montar_contexto_imagens_ia(
+        imagens_disponiveis, modo_imagens=modo_imagens, imagens_bytes_cache=imagens_bytes_cache
+    )
 
     eh_novo_topico = not (conteudo_secao or "").strip()
     bloco_base = (
@@ -2569,14 +2952,15 @@ def melhorar_secao_modular_stream_ia(
         f"2. Comece DIRETAMENTE com `# [{cor_h1}] <Emoji temático> {titulo_secao}` (NÃO inclua `@LEGENDA`, NÃO crie introdução genérica da aula inteira e NÃO crie checklist final da página — esses elementos serão unificados automaticamente ao juntar os tópicos!).\n"
         f"3. Quando relevante para prova, faça pontes breves e naturais com os tópicos irmãos listados no mapa acima (ex.: diferenciando de outro tópico da mesma aula).\n"
         f"4. PROIBIDO texto superficial ou resumido demais: entregue um material de estudo realmente rico, didático e gostoso de revisar.\n"
-        f"{bloco_anki}\n"
+        f"{bloco_imgs}{bloco_anki}\n"
         f"{bloco_base}"
     )
 
+    contents: Any = [prompt] + partes_visuais if partes_visuais else prompt
     buffer = ""
     ultimo_emit_len = 0
     for chunk in ai_engine.executar_chamada_ia_stream(
-        contents=prompt,
+        contents=contents,
         task_tier=ai_engine.TIER_CAMADA_2_FLASH,
         system_instruction=PROMPT_SISTEMA_NOTION_OURO,
         zero_thinking=True,
@@ -2587,11 +2971,15 @@ def melhorar_secao_modular_stream_ia(
         buffer += chunk
         if (len(buffer) - ultimo_emit_len) >= 180 or ":::\n" in chunk or "\n#" in chunk:
             ultimo_emit_len = len(buffer)
-            doc_parc = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo_secao, icone_fallback=icone_pagina)
+            doc_parc = parsear_notion_dsl_para_doc(
+                buffer, titulo_fallback=titulo_secao, icone_fallback=icone_pagina, imagens_mapa=imagens_mapa
+            )
             if doc_parc.get("blocos"):
                 yield doc_parc, False
 
-    doc_final = parsear_notion_dsl_para_doc(buffer, titulo_fallback=titulo_secao, icone_fallback=icone_pagina)
+    doc_final = parsear_notion_dsl_para_doc(
+        buffer, titulo_fallback=titulo_secao, icone_fallback=icone_pagina, imagens_mapa=imagens_mapa
+    )
     yield doc_final, True
 
 
@@ -2706,13 +3094,21 @@ def montar_doc_unificado_secoes(
         "⚠️ = ponto revisado • 🎯 = pegadinha de prova • Verde = 1ª linha / reduz mortalidade • !!Vermelho!! = contraindicação absoluta"
     )
 
-    return {
+    imagens_unificadas: dict[str, dict] = {}
+    for sec in secoes_prontas or []:
+        im_map = (sec.get("doc") or {}).get("imagens_mapa") or {}
+        imagens_unificadas.update(im_map)
+
+    doc_unif: dict[str, Any] = {
         "titulo": titulo_limpo,
         "icone": icone_pagina or "🩺",
         "legenda": legenda,
         "incluir_sumario": True,
         "blocos": blocos_finais,
     }
+    if imagens_unificadas:
+        doc_unif["imagens_mapa"] = imagens_unificadas
+    return doc_unif
 
 
 def unificar_secoes_com_coesao_ia(
