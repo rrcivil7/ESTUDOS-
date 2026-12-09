@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 17
+    "2026-12-09": 18
   },
   "simulados": [],
   "erros": [],
@@ -28402,6 +28402,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CONDUTA Quais são os critérios clínicos obrigatórios para liberar a di",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1773873221694,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CONDUTA Quais são os 3 critérios clássicos para indicar Vigilância Ati",
         "data": "2026-12-09"
       }
     ],
