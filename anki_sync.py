@@ -6,6 +6,8 @@ import re
 import sqlite3
 import tempfile
 import threading
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -164,6 +166,7 @@ def pull_cards_from_anki(deck_name: str | None = None, url: str = "http://127.0.
         verso = fields[keys[1]]["value"].strip() if len(keys) >= 2 else ""
         if texto_plano_card(frente):
             extracted.append({
+                "note_id": info.get("noteId"),
                 "frente": frente,
                 "verso": verso,
                 "tags": info.get("tags", []),
@@ -381,6 +384,13 @@ def sincronizar_fila_nuvem_anki(
     }
 
 
+_GITHUB_QUEUE_LOCK = threading.Lock()
+_GITHUB_UPLOAD_LOCK = threading.Lock()
+_GITHUB_PENDING: dict[str, tuple[str, str]] = {}
+_GITHUB_TIMERS: dict[str, threading.Timer] = {}
+_GITHUB_BRANCH_OK: set[str] = set()
+
+
 def _github_headers():
     token = ""
     try:
@@ -398,70 +408,155 @@ def _github_headers():
     return token, repo
 
 
-def _github_ler_json(caminho_repo: str) -> Any | None:
-    """Lê um JSON do GitHub suportando arquivos > 1 MB via Git Blobs API."""
-    token, repo = _github_headers()
-    if not (token and repo):
-        return None
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
-    url = f"https://api.github.com/repos/{repo}/contents/{caminho_repo}"
+def _github_data_branch() -> str:
+    """Retorna a branch dedicada aos JSONs de estudo (padrão: data-sync, isolada da main)."""
+    branch = ""
     try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=10) as r:
-            payload = json.loads(r.read().decode("utf-8"))
-        b64_data = (payload.get("content") or "").strip()
-        if not b64_data and payload.get("sha"):
-            # Arquivos > 1 MB no GitHub retornam content vazio -> busca pelo Git Blobs API
-            blob_url = f"https://api.github.com/repos/{repo}/git/blobs/{payload['sha']}"
-            req_blob = urllib.request.Request(blob_url, headers=headers)
-            with urllib.request.urlopen(req_blob, timeout=20) as rb:
-                b64_data = (json.loads(rb.read().decode("utf-8")).get("content") or "").strip()
-        if b64_data:
-            conteudo = base64.b64decode(b64_data).decode("utf-8")
-            return json.loads(conteudo)
+        branch = st.secrets.get("GITHUB_DATA_BRANCH", "")
     except Exception:
-        return None
-    return None
+        pass
+    return (str(branch) or os.getenv("GITHUB_DATA_BRANCH", "") or "data-sync").strip()
 
 
-def _github_salvar_json(caminho_repo: str, conteudo_str: str, mensagem: str) -> bool:
-    """Salva/atualiza um JSON no GitHub via Contents API."""
-    token, repo = _github_headers()
-    if not (token and repo):
-        return False
+def _garantir_branch_dados(token: str, repo: str, branch: str) -> str:
+    """Garante que a branch de dados exista no GitHub (cria a partir da main se ainda não existir)."""
+    if not branch or branch == "main":
+        return "main"
+    cache_key = f"{repo}@{branch}"
+    if cache_key in _GITHUB_BRANCH_OK:
+        return branch
 
-    url = f"https://api.github.com/repos/{repo}/contents/{caminho_repo}"
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
         "Content-Type": "application/json",
     }
-    sha_atual = None
     try:
-        req_get = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req_get, timeout=8) as r:
-            sha_atual = json.loads(r.read().decode("utf-8")).get("sha")
+        req_chk = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/git/ref/heads/{branch}",
+            headers=headers,
+        )
+        with urllib.request.urlopen(req_chk, timeout=8):
+            _GITHUB_BRANCH_OK.add(cache_key)
+            return branch
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            return branch
+    except Exception:
+        return branch
+
+    # Branch ainda não existe: cria a partir do HEAD atual da main
+    try:
+        req_main = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/git/ref/heads/main",
+            headers=headers,
+        )
+        with urllib.request.urlopen(req_main, timeout=8) as rm:
+            main_sha = (json.loads(rm.read().decode("utf-8")).get("object") or {}).get("sha", "")
+        if main_sha:
+            body_ref = json.dumps({"ref": f"refs/heads/{branch}", "sha": main_sha}).encode("utf-8")
+            req_cr = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/git/refs",
+                data=body_ref,
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req_cr, timeout=10):
+                _GITHUB_BRANCH_OK.add(cache_key)
+                return branch
+    except urllib.error.HTTPError as e:
+        if e.code == 422:
+            _GITHUB_BRANCH_OK.add(cache_key)
+            return branch
     except Exception:
         pass
+    return "main"
 
-    body = {
-        "message": mensagem,
-        "content": base64.b64encode(conteudo_str.encode("utf-8")).decode("utf-8"),
-    }
-    if sha_atual:
-        body["sha"] = sha_atual
 
-    try:
-        req_put = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            headers=headers,
-            method="PUT",
-        )
-        with urllib.request.urlopen(req_put, timeout=20):
-            return True
-    except Exception:
+def _github_ler_json(caminho_repo: str) -> Any | None:
+    """Lê um JSON da branch de dados (com fallback para main na migração) suportando > 1 MB via Blobs API."""
+    token, repo = _github_headers()
+    if not (token and repo):
+        return None
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+    branch_pref = _github_data_branch()
+    refs_tentativa = [branch_pref, "main"] if branch_pref != "main" else ["main"]
+
+    for ref_atual in refs_tentativa:
+        url = f"https://api.github.com/repos/{repo}/contents/{caminho_repo}?ref={ref_atual}"
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=10) as r:
+                payload = json.loads(r.read().decode("utf-8"))
+            b64_data = (payload.get("content") or "").strip()
+            if not b64_data and payload.get("sha"):
+                # Arquivos > 1 MB no GitHub retornam content vazio -> busca pelo Git Blobs API
+                blob_url = f"https://api.github.com/repos/{repo}/git/blobs/{payload['sha']}"
+                req_blob = urllib.request.Request(blob_url, headers=headers)
+                with urllib.request.urlopen(req_blob, timeout=20) as rb:
+                    b64_data = (json.loads(rb.read().decode("utf-8")).get("content") or "").strip()
+            if b64_data:
+                conteudo = base64.b64decode(b64_data).decode("utf-8")
+                return json.loads(conteudo)
+        except Exception:
+            continue
+    return None
+
+
+def _github_salvar_json(caminho_repo: str, conteudo_str: str, mensagem: str) -> bool:
+    """Salva/atualiza um JSON na branch de dados com lock serializado e retry automático em HTTP 409."""
+    token, repo = _github_headers()
+    if not (token and repo):
         return False
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json",
+    }
+    b64_content = base64.b64encode(conteudo_str.encode("utf-8")).decode("utf-8")
+
+    with _GITHUB_UPLOAD_LOCK:
+        branch = _garantir_branch_dados(token, repo, _github_data_branch())
+        url_base = f"https://api.github.com/repos/{repo}/contents/{caminho_repo}"
+
+        for tentativa in range(3):
+            sha_atual = None
+            try:
+                req_get = urllib.request.Request(f"{url_base}?ref={branch}", headers=headers)
+                with urllib.request.urlopen(req_get, timeout=10) as r:
+                    sha_atual = json.loads(r.read().decode("utf-8")).get("sha")
+            except Exception:
+                pass
+
+            body: dict[str, Any] = {
+                "message": mensagem,
+                "content": b64_content,
+                "branch": branch,
+            }
+            if sha_atual:
+                body["sha"] = sha_atual
+
+            try:
+                req_put = urllib.request.Request(
+                    url_base,
+                    data=json.dumps(body).encode("utf-8"),
+                    headers=headers,
+                    method="PUT",
+                )
+                with urllib.request.urlopen(req_put, timeout=25):
+                    return True
+            except urllib.error.HTTPError as e:
+                if e.code in (409, 422, 500, 502, 503) and tentativa < 2:
+                    time.sleep(0.6 * (tentativa + 1))
+                    continue
+                return False
+            except Exception:
+                if tentativa < 2:
+                    time.sleep(0.6 * (tentativa + 1))
+                    continue
+                return False
+    return False
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -470,7 +565,7 @@ def carregar_acervo_nuvem() -> list[dict]:
     dados = _github_ler_json("acervo_anki.json")
     if isinstance(dados, list):
         try:
-            ACERVO_LOCAL.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+            ACERVO_LOCAL.write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         except Exception:
             pass
         return dados
@@ -482,55 +577,45 @@ def carregar_acervo_nuvem() -> list[dict]:
     return []
 
 
-def _github_salvar_async(caminho_repo: str, conteudo_str: str, mensagem: str):
-    """Dispara o sync com o GitHub em background para nunca travar a interface do usuário."""
+def _github_salvar_async(caminho_repo: str, conteudo_str: str, mensagem: str, debounce_s: float = 2.5):
+    """
+    Agrupa salvamentos rápidos em lote (debounce) e envia apenas o snapshot mais recente
+    para a branch de dados em background — zero travamento e zero 409 Conflict em cliques rápidos.
+    """
     token, repo = _github_headers()
     if not (token and repo):
         return
 
-    def _worker():
-        url = f"https://api.github.com/repos/{repo}/contents/{caminho_repo}"
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-        }
-        sha_atual = None
-        try:
-            req_get = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req_get, timeout=8) as r:
-                sha_atual = json.loads(r.read().decode("utf-8")).get("sha")
-        except Exception:
-            pass
+    def _flush():
+        while True:
+            with _GITHUB_QUEUE_LOCK:
+                item = _GITHUB_PENDING.pop(caminho_repo, None)
+                _GITHUB_TIMERS.pop(caminho_repo, None)
+            if not item:
+                return
+            c_str, msg = item
+            _github_salvar_json(caminho_repo, c_str, msg)
+            with _GITHUB_QUEUE_LOCK:
+                if caminho_repo not in _GITHUB_PENDING:
+                    return
 
-        body = {
-            "message": mensagem,
-            "content": base64.b64encode(conteudo_str.encode("utf-8")).decode("utf-8"),
-        }
-        if sha_atual:
-            body["sha"] = sha_atual
-
-        try:
-            req_put = urllib.request.Request(
-                url,
-                data=json.dumps(body).encode("utf-8"),
-                headers=headers,
-                method="PUT",
-            )
-            with urllib.request.urlopen(req_put, timeout=20):
-                pass
-        except Exception:
-            pass
-
-    threading.Thread(target=_worker, daemon=True).start()
+    with _GITHUB_QUEUE_LOCK:
+        _GITHUB_PENDING[caminho_repo] = (conteudo_str, mensagem)
+        timer_ant = _GITHUB_TIMERS.get(caminho_repo)
+        if timer_ant is not None:
+            timer_ant.cancel()
+        t = threading.Timer(max(0.2, float(debounce_s)), _flush)
+        t.daemon = True
+        _GITHUB_TIMERS[caminho_repo] = t
+        t.start()
 
 
 def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
-    """Salva instantaneamente no disco local e sincroniza com o GitHub em segundo plano."""
+    """Salva instantaneamente no disco local e sincroniza com a branch de dados no GitHub."""
     conteudo_str = json.dumps(acervo, ensure_ascii=False, separators=(",", ":"))
     ACERVO_LOCAL.write_text(conteudo_str, encoding="utf-8")
     carregar_acervo_nuvem.clear()
-    _github_salvar_async("acervo_anki.json", conteudo_str, f"Sync acervo Anki ({len(acervo)} cards)")
+    _github_salvar_async("acervo_anki.json", conteudo_str, f"Sync acervo Anki ({len(acervo)} cards)", debounce_s=1.0)
     return True
 
 
@@ -542,7 +627,7 @@ def carregar_dados_nuvem(padrao: dict) -> dict:
             if k not in remoto:
                 remoto[k] = v
         try:
-            DADOS_LOCAL.write_text(json.dumps(remoto, ensure_ascii=False, indent=2), encoding="utf-8")
+            DADOS_LOCAL.write_text(json.dumps(remoto, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         except Exception:
             pass
         return remoto
@@ -559,10 +644,10 @@ def carregar_dados_nuvem(padrao: dict) -> dict:
 
 
 def salvar_dados_nuvem(dados: dict) -> bool:
-    """Salva instantaneamente localmente e sincroniza com o GitHub em segundo plano (zero travamento)."""
-    conteudo_str = json.dumps(dados, ensure_ascii=False, indent=2)
+    """Salva instantaneamente localmente (compacto) e agrupa o push para a branch de dados no GitHub."""
+    conteudo_str = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
     DADOS_LOCAL.write_text(conteudo_str, encoding="utf-8")
-    _github_salvar_async("dados_estudos.json", conteudo_str, "Sync progresso de estudos (Residência OS)")
+    _github_salvar_async("dados_estudos.json", conteudo_str, "Sync progresso de estudos (Residência OS)", debounce_s=2.5)
     return True
 
 

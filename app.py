@@ -2538,6 +2538,36 @@ elif pagina == "🃏 Central Anki":
                 </div>
                 """
             st.markdown(html_card, unsafe_allow_html=True)
+            st.components.v1.html(
+                """<script>
+                (function() {
+                    const doc = window.parent.document;
+                    if (window.parent.__resOsKeyHandler) {
+                        doc.removeEventListener('keydown', window.parent.__resOsKeyHandler);
+                    }
+                    window.parent.__resOsKeyHandler = function(e) {
+                        const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+                        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+                        if (e.ctrlKey || e.metaKey || e.altKey) return;
+                        const clickBtn = (needle) => {
+                            const btns = Array.from(doc.querySelectorAll('button'));
+                            const alvo = btns.find(b => !b.disabled && (b.innerText || '').includes(needle));
+                            if (alvo) { e.preventDefault(); alvo.click(); return true; }
+                            return false;
+                        };
+                        if (e.code === 'Space') { clickBtn('Mostrar Verso'); }
+                        else if (e.key === '1') { clickBtn('Errei'); }
+                        else if (e.key === '2') { clickBtn('Difícil'); }
+                        else if (e.key === '3') { clickBtn('Bom'); }
+                        else if (e.key === '4') { clickBtn('Fácil'); }
+                        else if (e.key === 'z' || e.key === 'Z') { clickBtn('Desfazer'); }
+                    };
+                    doc.addEventListener('keydown', window.parent.__resOsKeyHandler);
+                })();
+                </script>""",
+                height=0,
+                width=0,
+            )
 
             if not st.session_state.estudo_revelado:
                 col_rev, col_skip, col_undo = st.columns([1.4, 0.8, 0.9])
@@ -3249,12 +3279,14 @@ elif pagina == "📓 Notion Studio":
             unsafe_allow_html=True,
         )
         doc_final: dict = {}
+        ultimo_render_t = -1.0
         for doc_parc, concluido in iterador_docs:
             doc_final = doc_parc
             dt_n = time.perf_counter() - t0_n
             n_blks = len(doc_parc.get("blocos") or [])
             mod_u, _ = ai_engine.obter_info_ultima_chamada()
-            if not concluido:
+            if not concluido and (dt_n - ultimo_render_t) >= 0.35:
+                ultimo_render_t = dt_n
                 status_n.markdown(
                     f'<div class="live-stream-bar">'
                     f'<span><span class="live-dot"></span>✍️ Montando página Notion ao vivo ({n_blks} blocos)...</span>'
@@ -4757,7 +4789,7 @@ elif pagina == "🎨 Aparência & Sistema":
                 f"- **Gemini API (Pool anti-429/503):** {'✅ ' + str(len(pool_atual)) + ' chave(s) ativa(s) em rotação automática' if pool_atual else '⚠️ Nenhuma chave configurada'}"
             )
             st.markdown(f"- **Notion API (`NOTION_TOKEN`):** {'✅ Configurada' if notion_token else '⚠️ Não configurada'}")
-            st.markdown(f"- **GitHub Sync (`GITHUB_TOKEN`):** {'✅ Configurado' if anki_sync._github_headers()[0] else '⚠️ Apenas local'}")
+            st.markdown(f"- **GitHub Sync (`GITHUB_TOKEN`):** {'✅ Configurado (branch `' + anki_sync._github_data_branch() + '`)' if anki_sync._github_headers()[0] else '⚠️ Apenas local'}")
 
             if st.button("🧪 Testar Modelo & Latência da IA Agora", use_container_width=True):
                 with st.spinner(f"Testando `{modelo_ia}` e detectando modelos ativos na sua conta..."):

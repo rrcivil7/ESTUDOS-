@@ -3,6 +3,7 @@ import html
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Iterator
@@ -69,8 +70,10 @@ CADEIA_MODELOS_POR_TIER: dict[str, list[str]] = {
 
 _CLIENT_CACHE: dict[tuple[str, int], genai.Client] = {}
 _MODELOS_VIVOS_CACHE: dict[str, tuple[float, list[str]]] = {}
+_STATE_LOCK = threading.Lock()
 _MODELOS_404_CONHECIDOS: set[str] = set()
 _MODELO_COOLDOWN_503: dict[str, float] = {}
+_CHAVE_COOLDOWN_429: dict[str, float] = {}
 _ULTIMO_MODELO_USADO: str = ""
 _ULTIMA_CHAVE_IDX: int = 1
 _ULTIMA_LATENCIA_S: float = 0.0
@@ -333,22 +336,42 @@ def obter_metricas_ultima_chamada() -> dict[str, Any]:
     }
 
 
+def _ordenar_chaves_saudaveis(chaves: list[str]) -> list[tuple[int, str]]:
+    """Mantém ordem estrita 1->2->3 entre chaves saudáveis e move chaves em cooldown 429/auth para o fim."""
+    agora = time.time()
+    pares = list(enumerate(chaves, 1))
+    with _STATE_LOCK:
+        saudaveis = [(i, k) for i, k in pares if _CHAVE_COOLDOWN_429.get(k, 0.0) <= agora]
+        em_cooldown = [(i, k) for i, k in pares if _CHAVE_COOLDOWN_429.get(k, 0.0) > agora]
+    return saudaveis + em_cooldown
+
+
+def _marcar_chave_cooldown(chave: str, msg_erro: str) -> None:
+    if not chave:
+        return
+    eh_auth = any(x in msg_erro for x in ("401", "403", "API_KEY_INVALID", "PERMISSION_DENIED"))
+    with _STATE_LOCK:
+        _CHAVE_COOLDOWN_429[chave] = time.time() + (300.0 if eh_auth else 60.0)
+
+
 def _get_client(api_key: str, timeout_ms: int = 35_000) -> genai.Client:
     """
     Reutiliza o cliente Gemini/TLS em memória por `(api_key, timeout_ms)` com `attempts=1`
-    no SDK para failover imediato entre chaves/modelos sem travamentos silenciosos.
+    no SDK e proteção thread-safe para reciclagem paralela.
     """
     chave_cache = (api_key, int(timeout_ms))
-    cli = _CLIENT_CACHE.get(chave_cache)
+    with _STATE_LOCK:
+        cli = _CLIENT_CACHE.get(chave_cache)
     if cli is None:
         http_kwargs: dict[str, Any] = {"timeout": int(timeout_ms)}
         if hasattr(types, "HttpRetryOptions"):
             http_kwargs["retry_options"] = types.HttpRetryOptions(attempts=1)
-        cli = genai.Client(
+        novo_cli = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(**http_kwargs),
         )
-        _CLIENT_CACHE[chave_cache] = cli
+        with _STATE_LOCK:
+            cli = _CLIENT_CACHE.setdefault(chave_cache, novo_cli)
     return cli
 
 
@@ -603,12 +626,12 @@ def executar_chamada_ia(
 
     t0 = time.perf_counter()
     chaves = obter_pool_chaves_gemini(api_key)
-    clientes_sequenciais: list[tuple[int, genai.Client]] = []
+    clientes_sequenciais: list[tuple[int, str, genai.Client]] = []
     if chaves:
-        for idx_k, k in enumerate(chaves, 1):
-            clientes_sequenciais.append((idx_k, _get_client(k, timeout_ms=timeout_ms)))
+        for idx_k, k in _ordenar_chaves_saudaveis(chaves):
+            clientes_sequenciais.append((idx_k, k, _get_client(k, timeout_ms=timeout_ms)))
     elif client_fallback is not None:
-        clientes_sequenciais.append((1, client_fallback))
+        clientes_sequenciais.append((1, "", client_fallback))
     else:
         raise ValueError("Nenhuma chave Gemini API configurada.")
 
@@ -631,7 +654,7 @@ def executar_chamada_ia(
             config_base=config_base,
         )
 
-        for idx_k, cli in clientes_sequenciais:
+        for idx_k, chave_k, cli in clientes_sequenciais:
             try:
                 resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_atual)
                 dt = time.perf_counter() - t0
@@ -639,7 +662,10 @@ def executar_chamada_ia(
                 _ULTIMA_CHAVE_IDX = idx_k
                 _ULTIMA_LATENCIA_S = dt
                 _ULTIMO_TTFT_S = dt
-                _MODELO_COOLDOWN_503.pop(mod, None)
+                with _STATE_LOCK:
+                    _MODELO_COOLDOWN_503.pop(mod, None)
+                    if chave_k:
+                        _CHAVE_COOLDOWN_429.pop(chave_k, None)
                 return resp
             except Exception as err:
                 msg = str(err)
@@ -665,7 +691,10 @@ def executar_chamada_ia(
                         _ULTIMA_CHAVE_IDX = idx_k
                         _ULTIMA_LATENCIA_S = dt
                         _ULTIMO_TTFT_S = dt
-                        _MODELO_COOLDOWN_503.pop(mod, None)
+                        with _STATE_LOCK:
+                            _MODELO_COOLDOWN_503.pop(mod, None)
+                            if chave_k:
+                                _CHAVE_COOLDOWN_429.pop(chave_k, None)
                         return resp
                     except Exception as err2:
                         err = err2
@@ -674,7 +703,8 @@ def executar_chamada_ia(
 
                 ultimo_erro = err
                 if eh_404:
-                    _MODELOS_404_CONHECIDOS.add(mod)
+                    with _STATE_LOCK:
+                        _MODELOS_404_CONHECIDOS.add(mod)
                     modelo_404 = True
                     break
                 if eh_503:
@@ -684,6 +714,7 @@ def executar_chamada_ia(
                         break
                     continue
                 if eh_quota:
+                    _marcar_chave_cooldown(chave_k, msg)
                     continue
                 raise
 
@@ -721,7 +752,7 @@ def executar_chamada_ia_stream(
     chaves = obter_pool_chaves_gemini(api_key)
     if not chaves:
         raise ValueError("Nenhuma chave Gemini API configurada.")
-    clientes_sequenciais = [(idx_k, _get_client(k, timeout_ms=timeout_ms)) for idx_k, k in enumerate(chaves, 1)]
+    clientes_sequenciais = [(idx_k, k, _get_client(k, timeout_ms=timeout_ms)) for idx_k, k in _ordenar_chaves_saudaveis(chaves)]
     modelos_tentativa = _montar_cadeia_modelos(task_tier, modelo_override)
     contents_exec = _injetar_preferencias_em_contents(contents, task_tier)
     ultimo_erro: Exception | None = None
@@ -740,7 +771,7 @@ def executar_chamada_ia_stream(
             max_output_tokens=max_output_tokens,
         )
 
-        for idx_k, cli in clientes_sequenciais:
+        for idx_k, chave_k, cli in clientes_sequenciais:
             emitiu_algo = False
             try:
                 stream = cli.models.generate_content_stream(model=mod, contents=contents_exec, config=cfg_atual)
@@ -757,7 +788,9 @@ def executar_chamada_ia_stream(
                             _ULTIMO_MODELO_USADO = mod
                             _ULTIMA_CHAVE_IDX = idx_k
                             _ULTIMO_TTFT_S = time.perf_counter() - t0
-                            _MODELO_COOLDOWN_503.pop(mod, None)
+                            with _STATE_LOCK:
+                                _MODELO_COOLDOWN_503.pop(mod, None)
+                                _CHAVE_COOLDOWN_429.pop(chave_k, None)
                         yield txt
                 if emitiu_algo:
                     _ULTIMA_LATENCIA_S = time.perf_counter() - t0
@@ -798,7 +831,9 @@ def executar_chamada_ia_stream(
                                     _ULTIMO_MODELO_USADO = mod
                                     _ULTIMA_CHAVE_IDX = idx_k
                                     _ULTIMO_TTFT_S = time.perf_counter() - t0
-                                    _MODELO_COOLDOWN_503.pop(mod, None)
+                                    with _STATE_LOCK:
+                                        _MODELO_COOLDOWN_503.pop(mod, None)
+                                        _CHAVE_COOLDOWN_429.pop(chave_k, None)
                                 yield txt
                         if emitiu_algo:
                             _ULTIMA_LATENCIA_S = time.perf_counter() - t0
@@ -810,7 +845,8 @@ def executar_chamada_ia_stream(
 
                 ultimo_erro = err
                 if eh_404:
-                    _MODELOS_404_CONHECIDOS.add(mod)
+                    with _STATE_LOCK:
+                        _MODELOS_404_CONHECIDOS.add(mod)
                     modelo_404 = True
                     break
                 if eh_503:
@@ -819,6 +855,7 @@ def executar_chamada_ia_stream(
                         break
                     continue
                 if eh_quota:
+                    _marcar_chave_cooldown(chave_k, msg)
                     continue
                 raise
 
@@ -1352,7 +1389,7 @@ def _parsear_card_unico_v5(texto: str, tag_padrao: str, origem: str) -> dict | N
         if len(partes_pipe) >= 2:
             frente_raw = partes_pipe[0]
             # Se houver um 3º segmento sem HTML (tags), separa; caso contrário junta tudo no verso
-            if len(partes_pipe) >= 3 and "<" not in partes_pipe[-1] and len(partes_pipe[-1].strip()) <= 80:
+            if len(partes_pipe) >= 3 and "<" not in partes_pipe[-1] and len(partes_pipe[-1].strip()) <= 80 and re.fullmatch(r"[#\wÀ-ÿ_,\s-]+", partes_pipe[-1].strip()):
                 verso_raw = " ".join(partes_pipe[1:-1])
                 tags_extra = partes_pipe[-1]
             else:
@@ -2017,7 +2054,7 @@ def chat_preceptor_stream_ia(
     historico: list[dict],
     modelo: str = MODELO_IA_PADRAO,
     contexto_extra: str = "",
-) -> str:
+) -> Iterator[str]:
     """
     Camada 3 (Pro/Hydrogen, temp=0.4): Chat Preceptor RAG completo (Anki + Notion + Apostilas + Erros + Notas)
     com janela deslizante estrita das últimas 6 mensagens e system_instruction 100% estático.
