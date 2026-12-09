@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 2
+    "2026-12-09": 3
   },
   "simulados": [],
   "erros": [],
@@ -23983,6 +23983,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "ESCORE Caso: Pancreatite aguda em homem, 65 anos , lúcido, FC 100 , FR",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1779638191894,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "ASSOCIAÇÃO CLÍNICA Quais são as duas síndromes genéticas clássicas ass",
         "data": "2026-12-09"
       }
     ],
