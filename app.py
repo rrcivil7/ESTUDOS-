@@ -3747,6 +3747,10 @@ elif pagina == "📓 Notion Studio":
             return f"📚 Biblioteca ({n_bib})"
         return v
 
+    # Mudança programática (ex.: "Unificar → Abrir no Editor") precisa atualizar o estado do widget
+    # ANTES de instanciá-lo; senão o radio mantém o valor antigo e reverte para "Minhas Aulas".
+    if st.session_state.get("_not_vista_last") != st.session_state.notion_vista:
+        st.session_state["not_vista_radio"] = st.session_state.notion_vista
     vista_sel = st.radio(
         "Vista Notion",
         vistas_opts,
@@ -3758,7 +3762,9 @@ elif pagina == "📓 Notion Studio":
     )
     if vista_sel != st.session_state.notion_vista:
         st.session_state.notion_vista = vista_sel
+        st.session_state["_not_vista_last"] = vista_sel
         st.rerun()
+    st.session_state["_not_vista_last"] = st.session_state.notion_vista
 
     # VISTA 1: MINHAS AULAS
     if st.session_state.notion_vista == "📖 Minhas Aulas":
