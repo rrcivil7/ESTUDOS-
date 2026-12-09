@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 8
+    "2026-12-09": 9
   },
   "simulados": [],
   "erros": [],
@@ -24031,6 +24031,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "TRAUMA UROLÓGICO • CLASSIFICAÇÃO AAST Como se definem os Traumas Renai",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1780837766625,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "O que define o estágio Hinchey II na classificação da diverticulite ag",
         "data": "2026-12-09"
       }
     ],
