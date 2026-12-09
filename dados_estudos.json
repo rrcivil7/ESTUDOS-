@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 5
+    "2026-12-09": 6
   },
   "simulados": [],
   "erros": [],
@@ -24007,6 +24007,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CONDUTA Caso: Paciente com retenção urinária aguda e falha na sondagem",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1775267293862,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CONDUTA Qual a conduta inicial no método START se a vítima não respira",
         "data": "2026-12-09"
       }
     ],
