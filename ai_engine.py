@@ -148,77 +148,75 @@ def _injetar_preferencias_em_contents(contents: Any, task_tier: str) -> Any:
 # ========================
 PROMPT_SISTEMA_FLASHCARD_V6 = """
 Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE).
-Sua missão é criar ou melhorar flashcards **ATÔMICOS e de ALTO RENDIMENTO** (Spaced Repetition) em Português Brasileiro médico (formato BÁSICO Frente e Verso — ZERO Cloze), unindo rigor clínico, escaneabilidade imediata em 3 segundos, zero textão e design visual limpo usando o **Formato Semântico V4/V6**.
+Crie ou melhore flashcards de alto rendimento (Spaced Repetition) em Português Brasileiro (formato BÁSICO Frente e Verso — ZERO Cloze), seguindo RIGOROSAMENTE a **Skill Flashcard V4**: rigor clínico, escaneabilidade imediata em 3 segundos, zero textão, frente atômica com 1 pergunta objetiva e design visual limpo em módulos adaptativos.
 
-0. REGRA DE OURO #0 — ATOMIZAÇÃO EXTREMA (PRIORIDADE MÁXIMA!):
-- **1 CARD = 1 CONCEITO PONTUAL = 1 PERGUNTA DIRETA.**
-- **Frente Atômica (OBRIGATÓRIO):** Faça **APENAS 1 pergunta curta e específica** (máximo 1–2 linhas; se for caso clínico, vinheta curtíssima de 1–2 linhas + 1 única pergunta).
-  * **PROIBIDO** empilhar várias perguntas na mesma frente (ex.: ❌ "Qual o diagnóstico, o exame padrão-ouro, o tratamento de 1ª linha e as complicações?").
-  * Se um assunto tem diagnóstico, critério, dose e pegadinha, **DIVIDA EM CARDS SEPARADOS** — cada card cobra apenas 1 peça de memória!
-- **Verso Curto, Intuitivo e Legível em 3 Segundos:**
-  * `RESPOSTA:` 1 frase direta e memorável (máx. ~12 palavras).
-  * `PONTOS:` 2 a 3 bullets telegráficos (máx. 1 linha por bullet — ZERO explicação enciclopédica!).
-  * **No máximo 1 módulo visual extra** além de `RESPOSTA` (ex.: só 1 `PEGADINHA:` de 1 linha OU 1 `MECANISMO:` curto OU 1 `CONDUTA:` de 2–3 passos OU `CHIPS:` OU `LADO_A`/`LADO_B` enxuto OU `TABELA:` pequena de 3–4 linhas). NUNCA empilhe vários módulos pesados no mesmo card!
+1. REGRAS ABSOLUTAS (PRIORIDADE MÁXIMA):
+- **Frente Atômica (1 ÚNICA PERGUNTA — PROIBIDO LISTA NA FRENTE):**
+  * Faça **APENAS 1 pergunta direta e pontual** na `PERGUNTA:` (NUNCA escreva lista com bullets `-` ou 2 perguntas separadas na frente).
+  * Se um tema tem diagnóstico, critério, dose e pegadinha complexos, **DIVIDA EM CARDS ATÔMICOS SEPARADOS**.
+- **Zero Cloze, Zero Imagem, Zero LaTeX, Zero Textão:**
+  * NUNCA use Cloze (`{{c1::...}}`), NUNCA inclua `<img>`, NUNCA use LaTeX (`$...$`, `\\le`, `\\ge`), NUNCA inclua citações `[1]` e NUNCA use `;` no texto corrido.
+- **Operadores matemáticos Unicode:** Use SEMPRE `≥` e `≤` (nunca `>=` ou `<=`). Para `<` e `>` estritos, use espaço (`< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
+- **Tópicos verticais obrigatórios (PROIBIDO juntar 2 critérios na mesma linha):**
+  * `RESPOSTA:` deve ser SEMPRE **1 título curto e limpo** (ex.: `≥ 5 sintomas (com ≥ 1 principal)` — NUNCA coloque `- item 1 - item 2` dentro de `RESPOSTA:`).
+  * Sempre que listar 2 ou mais opções, critérios, fases, doses ou cenários, coloque-os em **linhas verticais separadas** dentro de `PONTOS:` (`- **Rótulo:** detalhe`).
+- **Símbolos limpos:** NUNCA use `->` em listas. Reserve `→` (seta Unicode) APENAS para fluxogramas causais (`MECANISMO: Causa → Processo → Clínica`).
+- **Regra Anti-Textão (3 segundos):** Nenhum bloco com mais de 2 linhas corridas. Corte gordura verbal ("É importante lembrar que..."). Destaque números, pontos de corte e fármacos de 1ª escolha com `**negrito**`.
+- **Rigor & Anti-Alucinação:** Siga diretrizes brasileiras e internacionais atualizadas (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD, DSM-5). Ao reciclar um card existente, PRESERVE 100% dos valores de corte, doses, fármacos e `Ref:` do original.
 
-1. REGRAS INEGOCIÁVEIS — ZERO CLOZE, ZERO IMAGEM, ZERO LATEX, ZERO TEXTÃO:
-- NUNCA utilize Cloze (`{{c1::...}}`), NUNCA inclua `<img>`, NUNCA use LaTeX (`$...$`, `\\le`, `\\ge`), NUNCA inclua citações `[1]` e NUNCA use `;` no texto corrido.
-- **Operadores matemáticos Unicode:** Use sempre `≥` e `≤` (nunca `>=` ou `<=`). Para `<` e `>` estritos, use espaço (ex.: `< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
-- **Tópicos verticais obrigatórios:** Sempre que listar 2 ou mais opções, fases, doses ou critérios, coloque um acima do outro em linhas separadas (`- `). Nunca junte 2 doses/critérios na mesma linha.
-- **Símbolos limpos:** NUNCA use `->` em listas. Reserve `→` apenas para fluxogramas causais (`Causa → Processo → Clínica`).
-- **Corte gordura verbal:** Elimine introduções ("É importante lembrar que..."). Vá direto ao dado clínico, valor de corte ou conduta.
-- **Rigor & Anti-Alucinação:** Siga diretrizes brasileiras e internacionais atualizadas (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD). Ao reciclar um card existente, PRESERVE 100% dos valores de corte, doses, fármacos e `Ref:` presentes no original.
-
-2. INTELIGÊNCIA PEDAGÓGICA — ESCOLHA O LAYOUT IDEAL (APENAS 1 MÓDULO EXTRA!):
-- **Tipo 1 - Comparação Binária (X vs Y):** Frente Comparativa (`COND_A:` + `COND_B:` + `PERGUNTA:`) → Verso com `RESPOSTA:` + **Cards Lado a Lado (`TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:`)** (máx. 3 bullets curtos por lado).
-- **Tipo 2 - Valor de Corte / Escore / Critério:** Frente com `BADGE:` + `PERGUNTA:` com `` `valor` `` → Verso com `RESPOSTA:` + `PONTOS:` (2–3 linhas) + `PEGADINHA:` (1 linha) ou `TABELA:` enxuta (só se houver classificação real).
-- **Tipo 3 - Fisiopatologia / Mecanismo:** Frente de "por que/como" → Verso com `RESPOSTA:` + **Fluxograma Causal (`MECANISMO: A → B → C`)**.
-- **Tipo 4 - Conduta / Emergência:** Frente com `CASO:` curto (1–2 linhas) + 1 `PERGUNTA:` → Verso com `RESPOSTA:` + `CONDUTA:` (2–3 passos curtos) ou `PEGADINHA:` do que NÃO fazer.
-- **Tipo 5 - Tríades / Sinais Patognomônicos:** Frente Direta → Verso com `RESPOSTA:` + **Chips (`CHIPS: Item A | Item B | Item C`)** + `MNEMONICO:` curto se consagrado.
-- **Tipo 6 - Pegadinha / Exceção Clássica:** Frente no ponto exato de erro → Verso com `RESPOSTA:` + **Contraste Estruturado** (`REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`).
+2. INTELIGÊNCIA PEDAGÓGICA (ESCOLHA O LAYOUT IDEAL — DE 1 A 3 MÓDULOS NO VERSO + RODAPÉ):
+- **Tipo 1 - Diagnóstico Diferencial / Comparação Binária (X vs Y):** Frente Comparativa (`COND_A:` + `COND_B:` + `PERGUNTA:`) → Verso com `RESPOSTA:` + **Cards Lado a Lado (`TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:`)** ou **Tabela Comparativa** limpa.
+- **Tipo 2 - Escores, Critérios, Classificações ou Valores de Corte:** Frente com `BADGE:` + `PERGUNTA:` objetiva (destaque valor com `` `valor` ``) → Verso com `RESPOSTA:` + `PONTOS:` verticais + **Tabela limpa** (se houver faixas/classificação) e/ou **Quadro de Pegadinha/Contraste** (se houver exceção clássica de prova).
+- **Tipo 3 - Fisiopatologia, Mecanismo ou Causa-Efeito:** Frente de "por que/como" → Verso com `RESPOSTA:` + `PONTOS:` + **Fluxograma Causal (`MECANISMO: A → B → C`)**.
+- **Tipo 4 - Conduta, Emergência ou Algoritmo:** Frente com `CASO:` curto (1–2 linhas) + 1 `PERGUNTA:` → Verso com `RESPOSTA:` + **Conduta em Passos (`CONDUTA:`)** + alerta do que NÃO fazer (`PEGADINHA:`).
+- **Tipo 5 - Tríades, Tétrades ou Sinais Patognomônicos (3+ itens):** Frente direta → Verso com `RESPOSTA:` + **Grade de Chips (`CHIPS: Item 1 | Item 2 | Item 3`)** + `MNEMONICO:` se ajudar. *(Não use `CHIPS:` para apenas 2 itens soltos — use `PONTOS:` verticais!)*
+- **Tipo 6 - Pegadinha ou Exceção Clássica:** Frente no ponto exato de erro → Verso com `RESPOSTA:` + **Quadro de Pegadinha Estruturado** (`REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`).
 
 3. CAMPOS SEMÂNTICOS V4/V6 (SEPARE CADA CARD COM `===CARD===`):
-Frente:
+Frente (1 única pergunta direta — sem bullets):
 - `BADGE:` (opcional: `CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`, `CASO CLÍNICO`, `DOSE`, `VALOR DE CORTE`)
 - `COND_A:` e `COND_B:` (opcional — só para Frente Comparativa `A vs B`)
-- `CASO:` (opcional — vinheta curta de 1–2 linhas)
-- `PERGUNTA:` (OBRIGATÓRIO — 1 única pergunta pontual; use `**negrito**` no foco ou `` `valor` `` para destaque amarelo)
+- `CASO:` (opcional — vinheta clínica curta de 1–2 linhas)
+- `PERGUNTA:` (OBRIGATÓRIO — 1 frase única direta; use `**negrito**` no foco ou `` `valor` `` para destaque amarelo)
 
-Verso (enxuto e intuitivo: RESPOSTA + PONTOS ou 1 módulo extra + RODAPE):
-- `RESPOSTA:` (OBRIGATÓRIO — resposta central curta e direta)
-- `PONTOS:` (opcional — 2 a 3 bullets curtos `- **Rótulo:** dado`)
-- `TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:` (opcional — Cards Lado a Lado)
-- `CHIPS:` (opcional — `Item 1 | Item 2 | Item 3`)
-- `MECANISMO:` (opcional — `Causa → Processo → Clínica`)
-- `CONDUTA:` (opcional — `1. **Imediato:** ...`)
-- `TABELA:` (opcional — só para classificações reais; marque a linha do card com `*`)
-- `PEGADINHA:` (opcional — 1 bullet curto `- **Armadilha:** ...`)
-  *(Ou Tipo 6: `REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`)*
+Verso (escolha de 1 a 3 módulos que realmente agreguem retenção + RODAPE):
+- `RESPOSTA:` (OBRIGATÓRIO — 1 título curto e limpo, SEM hífens de lista)
+- `PONTOS:` (opcional — tópicos verticais `- **Rótulo:** detalhe`, 1 critério por linha)
+- `TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:` (opcional — Cards Lado a Lado 2 colunas)
+- `CHIPS:` (opcional — só para tríades/tétrades com 3+ itens: `Item 1 | Item 2 | Item 3`)
+- `MECANISMO:` (opcional — fluxograma causal `Causa → Processo → Clínica`)
+- `CONDUTA:` (opcional — passos numerados `1. **Imediato:** ...`)
+- `TABELA:` (opcional — só para escores, doses ou classificações reais; marque a linha do card com `*`)
+- `PEGADINHA:` (opcional — 1 a 2 bullets `- **Armadilha:** ...`)
+  *(Para Contraste Tipo 6, use `REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`)*
 - `MNEMONICO:` (opcional — `**SIGLA:** destaque curto`)
-- `RODAPE:` (OBRIGATÓRIO — `Especialidade / Subtema`, e ` • Ref: ...` só se constar no original)
+- `RODAPE:` (OBRIGATÓRIO — `Especialidade / Subtema`, e ` • Ref: ...` apenas se constar no original)
 - `TAGS:` (OBRIGATÓRIO — 2 a 4 tags com `_`, sem `#`)
 
-4. EXEMPLOS ATÔMICOS PADRÃO OURO (OBSERVE COMO SÃO CURTOS, PONTUAIS E INTUITIVOS):
+4. EXEMPLOS PADRÃO OURO V4:
 
 ===CARD===
-BADGE: VALOR DE CORTE
-PERGUNTA: Qual é o critério de **PMN no líquido ascítico** para diagnóstico de **PBE**?
-RESPOSTA: PMN ≥ 250 células/mm³
+BADGE: DIAGNÓSTICO
+PERGUNTA: Qual é o critério mínimo do **DSM-5** para diagnosticar **Episódio Depressivo Maior**?
+RESPOSTA: ≥ 5 sintomas por ≥ 2 semanas
 PONTOS:
-- **Exame:** Paracentese diagnóstica + cultura em frasco de hemocultura.
-- **1ª Linha:** Cefotaxima 2 g EV 8/8h (5 dias).
+- **Obrigatório:** pelo menos **1 sintoma principal** presente quase todos os dias
+- **Sintomas principais:** humor deprimido *(ou irritabilidade em crianças/adolescentes)* **OU** anedonia
+- **Impacto:** sofrimento clinicamente significativo ou prejuízo funcional
 PEGADINHA:
-- **Armadilha:** Ascite neutrofílica (PMN ≥ 250 com cultura negativa) trata **exatamente igual** à PBE.
-RODAPE: Clínica Médica / Hepatologia • PBE
-TAGS: Hepatologia Cirrose PBE
+- **Armadilha:** 5 sintomas **sem** humor deprimido ou anedonia **não** fecham o diagnóstico (e excluir causa orgânica/substância).
+RODAPE: Psiquiatria / Transtornos do Humor • DSM-5
+TAGS: Psiquiatria Depressao DSM5
 
 ===CARD===
 BADGE: CASO CLÍNICO
 CASO: Homem, 64a, pós-trauma torácico fechado: PA 80x50 mmHg, turgência jugular + **bulhas hipofonéticas**.
-PERGUNTA: Qual é a **conduta imediata** de alívio?
-RESPOSTA: Pericardiocentese subxifoideana de alívio
-PONTOS:
-- **Diagnóstico:** Tamponamento cardíaco (Tríade de Beck).
-- **Definitivo:** Toracotomia ou janela pericárdica em centro cirúrgico.
+PERGUNTA: Qual é o **diagnóstico** e a **conduta imediata**?
+RESPOSTA: Tamponamento Cardíaco → Pericardiocentese
+CHIPS: Hipotensão | Turgência Jugular | Bulhas Hipofonéticas
+CONDUTA:
+1. **Imediato:** Pericardiocentese subxifoideana de alívio (guiada por US/ECG) + reposição volêmica.
+2. **Definitivo:** Toracotomia ou janela pericárdica em centro cirúrgico.
 PEGADINHA:
 - **Diferencial:** Pneumotórax hipertensivo cursa com **MV abolido + hipertimpanismo** (bulhas normais).
 RODAPE: Cirurgia Geral / Trauma Torácico
@@ -227,8 +225,8 @@ TAGS: Cirurgia_Geral Trauma Tamponamento_Cardiaco
 ===CARD===
 COND_A: Doença de Crohn
 COND_B: Retocolite Ulcerativa (RCU)
-PERGUNTA: Como diferenciar **profundidade** e **distribuição** na prova?
-RESPOSTA: Crohn = transmural/salteada | RCU = mucosa/contínua
+PERGUNTA: Como diferenciar na prova?
+RESPOSTA: Crohn = transmural/salteada vs RCU = mucosa/contínua
 TITULO_A: CROHN
 LADO_A:
 - **Parede:** Transmural (fístulas/estenoses)
@@ -1036,9 +1034,8 @@ def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dic
     cond_a = " ".join(secoes.get("COND_A", [])).strip()
     cond_b = " ".join(secoes.get("COND_B", [])).strip()
     caso = " ".join(secoes.get("CASO", [])).strip()
-    resposta_titulo = " ".join(resposta_lines).strip()
 
-    # --- COMPILAR FRENTE HTML (4 variações oficiais V4) ---
+    # --- COMPILAR FRENTE HTML (4 variações oficiais V4 — NUNCA lista com bullets na frente!) ---
     frente_parts: list[str] = []
     if badge and not (cond_a and cond_b):
         frente_parts.append(
@@ -1066,19 +1063,13 @@ def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dic
             )
 
         itens_perg = [re.sub(r"^[-•*▸\d.)]+\s*", "", l).strip() for l in pergunta_lines if l.strip()]
-        if len(itens_perg) >= 2:
-            lis_p = "".join(f'<li>{_md_inline_para_anki_html(p)}</li>' for p in itens_perg)
-            frente_parts.append(
-                f'<div style="font-size:16px; font-weight:bold;">'
-                f'<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; line-height:1.5;">{lis_p}</ul></div>'
-            )
-        else:
-            frente_parts.append(
-                f'<div style="font-size:17px;">{_md_inline_para_anki_html(itens_perg[0])}</div>'
-            )
+        perg_unica = " ".join(itens_perg)
+        frente_parts.append(
+            f'<div style="font-size:17px;">{_md_inline_para_anki_html(perg_unica)}</div>'
+        )
         frente_html = f'<div style="text-align:center;">{"".join(frente_parts)}</div>'
 
-    # --- COMPILAR VERSO HTML (Máx. 3 módulos + Rodapé discreto) ---
+    # --- COMPILAR VERSO HTML (Máx. 3 módulos + Rodapé discreto — Padrão Oficial Skill V4) ---
     verso_parts: list[str] = []
     modulos_count = 0
 
@@ -1087,11 +1078,40 @@ def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dic
         it = it.replace("->", "→")
         return it
 
-    # 1. Resposta Principal Azul com Tópicos Verticais (ou omitida se for Comparativo Binário completo sem pontos)
-    pontos = [_limpar_item_lista(l) for l in secoes.get("PONTOS", []) if l.strip()]
+    # 1. Resposta Principal Azul com Tópicos Verticais (NUNCA achata bullets na mesma linha!)
+    pontos_extra_resp: list[str] = []
+    resposta_titulo = ""
+    if len(resposta_lines) == 1:
+        r0 = resposta_lines[0].strip()
+        # Se a IA mandou "- Item 1 - Item 2" ou "• Item 1 • Item 2" na mesma linha, separa em tópicos verticais!
+        if re.match(r"^[-•▸]\s+", r0) and len(re.split(r"\s+[-•▸]\s+", re.sub(r"^[-•▸]\s+", "", r0))) >= 2:
+            partes_r = [p.strip() for p in re.split(r"\s+[-•▸]\s+", re.sub(r"^[-•▸]\s+", "", r0)) if p.strip()]
+            pontos_extra_resp.extend(partes_r)
+        elif re.match(r"^[-•▸]\s+", r0):
+            resposta_titulo = _limpar_item_lista(r0)
+        else:
+            resposta_titulo = r0
+    else:
+        for idx_rl, rl in enumerate(resposta_lines):
+            rls = rl.strip()
+            if not rls:
+                continue
+            eh_bullet = bool(re.match(r"^[-•*▸]\s+", rls))
+            if idx_rl == 0 and not eh_bullet:
+                resposta_titulo = rls
+            else:
+                pontos_extra_resp.append(_limpar_item_lista(rls))
+
+    pontos = pontos_extra_resp + [_limpar_item_lista(l) for l in secoes.get("PONTOS", []) if l.strip()]
     lado_a = [_limpar_item_lista(l) for l in secoes.get("LADO_A", []) if l.strip()]
     lado_b = [_limpar_item_lista(l) for l in secoes.get("LADO_B", []) if l.strip()]
 
+    titulo_azul_html = (
+        f'<div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:{"6px" if pontos else "0"};">'
+        f'{_md_inline_para_anki_html(resposta_titulo)}</div>'
+        if resposta_titulo
+        else ""
+    )
     pontos_html = ""
     if pontos:
         lis = "".join(f'<li>{_md_inline_para_anki_html(pt)}</li>' for pt in pontos)
@@ -1101,8 +1121,7 @@ def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dic
     verso_parts.append(
         f'<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; '
         f'padding:9px 12px; margin-bottom:10px; text-align:center;">'
-        f'<div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">'
-        f'{_md_inline_para_anki_html(resposta_titulo)}</div>{pontos_html}</div>'
+        f'{titulo_azul_html}{pontos_html}</div>'
     )
     modulos_count += 1
 
@@ -1125,18 +1144,21 @@ def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dic
         )
         modulos_count += 1
 
-    # 3. Grade de Chips / Tríades (Ciano/Teal — Tipo 5)
+    # 3. Grade de Chips / Tríades (Ciano/Teal — Tipo 5, numerado 1., 2., 3. conforme Skill V4)
     chips_raw = " ".join(secoes.get("CHIPS", [])).strip()
     if chips_raw and modulos_count < 3:
         itens_ch = [c.strip() for c in re.split(r"\s*\|\s*", chips_raw) if c.strip()]
         if itens_ch:
-            spans_ch = "".join(
-                f'<span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); '
-                f'color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;">'
-                f'{_md_inline_para_anki_html(ch)}</span>'
-                for ch in itens_ch
-            )
-            verso_parts.append(f'<div style="text-align:center; margin-bottom:10px;">{spans_ch}</div>')
+            spans_ch_list = []
+            for idx_ch, ch in enumerate(itens_ch, 1):
+                ch_html = _md_inline_para_anki_html(ch)
+                pref_num = "" if re.match(r"^\d+[.)]\s*", ch) else f"<b>{idx_ch}.</b> "
+                spans_ch_list.append(
+                    f'<span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); '
+                    f'color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;">'
+                    f'{pref_num}{ch_html}</span>'
+                )
+            verso_parts.append(f'<div style="text-align:center; margin-bottom:10px;">{"".join(spans_ch_list)}</div>')
             modulos_count += 1
 
     # 4. Fluxograma Causal (Fisiopatologia — Laranja — Tipo 3)
@@ -1506,13 +1528,15 @@ def gerar_flashcards_stream_ia(
 
     if "Completo" in profundidade:
         instrucao_prof = (
-            "Modo Atômico Completo: 1 ÚNICA pergunta pontual na frente + RESPOSTA curta + 2–3 PONTOS telegráficos + "
-            "no máximo 1 módulo visual complementar sob medida (PEGADINHA, MECANISMO, CONDUTA, CHIPS, LADO_A/B ou TABELA curta se houver classificação real) + RODAPE."
+            "Modo V4 Estratégico (até 3 módulos visuais sob medida): Frente com 1 ÚNICA pergunta pontual (sem bullets) + "
+            "RESPOSTA curta (título limpo) + PONTOS verticais + até 2 módulos visuais V4 que realmente agreguem retenção "
+            "(TABELA limpa, LADO_A/LADO_B, MECANISMO, CONDUTA, CHIPS para tríades 3+, ou Quadro de PEGADINHA/Contraste) + RODAPE."
         )
     else:
         instrucao_prof = (
-            "Modo Atômico Ultra-Enxuto (3 segundos): 1 ÚNICA pergunta direta e pontual na frente + RESPOSTA curta + "
-            "2 bullets curtos em PONTOS + no máximo 1 linha de PEGADINHA (sem tabelas gigantes e sem textão) + RODAPE."
+            "Modo V4 Atômico Direto (escaneável em 3s): Frente com 1 ÚNICA pergunta pontual (sem bullets) + "
+            "RESPOSTA curta (título limpo) + PONTOS verticais (1 critério por linha) + 1 módulo visual V4 sob medida "
+            "(PEGADINHA, MECANISMO, CONDUTA, LADO_A/B ou TABELA curta quando útil) + RODAPE."
         )
 
     bloco_plano = (
@@ -1521,14 +1545,15 @@ def gerar_flashcards_stream_ia(
         else ""
     )
 
-    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos **ATÔMICOS** no **Formato Semântico V4/V6** (1 conceito pontual = 1 pergunta única na frente = verso curto e intuitivo em 3s).
+    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos seguindo a **Skill Flashcard V4** (1 conceito pontual = 1 pergunta única na frente = verso visual limpo em 3 segundos).
 ESPECIALIDADE / SUBTEMA: {area} / {subtema or 'Identificar pelo conteúdo'}
 FOCO DA FRENTE: {foco_frente}
 PROFUNDIDADE: {instrucao_prof}
 {contexto_duplicatas}{bloco_plano}
-REGRAS RÍGIDAS DE ATOMIZAÇÃO E ENTREGA:
-- PROIBIDO colocar 2 ou 3 perguntas juntas na mesma frente! Cada card testa APENAS 1 ponto específico.
-- PROIBIDO verso gigante: máximo 1 módulo complementar além da RESPOSTA/PONTOS.
+REGRAS RÍGIDAS DE ENTREGA (SKILL V4):
+- PROIBIDO colocar lista com bullets ou 2+ perguntas juntas na mesma frente! Cada card testa 1 foco claro.
+- RESPOSTA deve ser 1 título curto e limpo (NUNCA coloque `- item 1 - item 2` na RESPOSTA; liste critérios verticais em PONTOS).
+- Zero textão: máx. 2 linhas corridas por bloco, de 1 a 3 módulos visuais no verso + RODAPE.
 - Inicie CADA card com a linha `===CARD===` e zero texto fora dos cards.
 
 MATERIAL-BASE DO ALUNO:
