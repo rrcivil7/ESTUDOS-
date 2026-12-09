@@ -23,21 +23,71 @@ import srs_engine
 MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-4-hydrogen")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
-_NOTION_SEMAPHORE = threading.Semaphore(3)
+try:
+    import requests as _requests
+    from requests.adapters import HTTPAdapter as _HTTPAdapter
+except Exception:
+    _requests = None
+    _HTTPAdapter = None
+
+_NOTION_SEMAPHORE = threading.Semaphore(6)
 _NOTION_RATE_LOCK = threading.Lock()
-_NOTION_NEXT_TS = 0.0
-_NOTION_MIN_INTERVAL = 0.34
+_NOTION_BUCKET_CAPACITY = 8.0
+_NOTION_BUCKET_RATE = 3.2
+_NOTION_BUCKET_TOKENS = _NOTION_BUCKET_CAPACITY
+_NOTION_BUCKET_LAST = time.monotonic()
+_NOTION_SESSION = None
+_NOTION_SESSION_LOCK = threading.Lock()
+_NOTION_PAGE_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
+_NOTION_LIST_CACHE: dict[tuple[str, str, int, bool], tuple[float, list[dict]]] = {}
+_NOTION_CACHE_LOCK = threading.Lock()
+
+
+def _get_notion_session():
+    """Retorna uma sessão HTTP Keep-Alive com connection pooling (evita dezenas de handshakes TLS por página)."""
+    global _NOTION_SESSION
+    if _requests is None:
+        return None
+    if _NOTION_SESSION is None:
+        with _NOTION_SESSION_LOCK:
+            if _NOTION_SESSION is None:
+                s = _requests.Session()
+                adapter = _HTTPAdapter(pool_connections=12, pool_maxsize=12)
+                s.mount("https://", adapter)
+                s.mount("http://", adapter)
+                _NOTION_SESSION = s
+    return _NOTION_SESSION
 
 
 def _aguardar_slot_notion() -> None:
-    """Espaça requisições em ~0.34s (~2.9 req/s) para respeitar o limite da API do Notion sem tomar 429."""
-    global _NOTION_NEXT_TS
+    """Token bucket (rajada instantânea de 8 reqs + taxa média 3.2 req/s) — rápido em páginas normais, seguro em páginas longas."""
+    global _NOTION_BUCKET_TOKENS, _NOTION_BUCKET_LAST
+    while True:
+        with _NOTION_RATE_LOCK:
+            agora = time.monotonic()
+            dt = max(0.0, agora - _NOTION_BUCKET_LAST)
+            _NOTION_BUCKET_LAST = agora
+            _NOTION_BUCKET_TOKENS = min(_NOTION_BUCKET_CAPACITY, _NOTION_BUCKET_TOKENS + dt * _NOTION_BUCKET_RATE)
+            if _NOTION_BUCKET_TOKENS >= 1.0:
+                _NOTION_BUCKET_TOKENS -= 1.0
+                return
+            espera = (1.0 - _NOTION_BUCKET_TOKENS) / _NOTION_BUCKET_RATE
+        time.sleep(min(espera, 0.5))
+
+
+def _penalizar_bucket_notion(espera_s: float) -> None:
+    """Reduz tokens disponíveis após HTTP 429 para evitar rajadas simultâneas das demais threads."""
+    global _NOTION_BUCKET_TOKENS, _NOTION_BUCKET_LAST
     with _NOTION_RATE_LOCK:
-        agora = time.monotonic()
-        espera = max(0.0, _NOTION_NEXT_TS - agora)
-        _NOTION_NEXT_TS = max(agora, _NOTION_NEXT_TS) + _NOTION_MIN_INTERVAL
-    if espera > 0:
-        time.sleep(espera)
+        _NOTION_BUCKET_LAST = time.monotonic()
+        _NOTION_BUCKET_TOKENS = min(_NOTION_BUCKET_TOKENS, -max(0.5, espera_s) * _NOTION_BUCKET_RATE)
+
+
+def limpar_cache_notion() -> None:
+    """Limpa caches em memória de listagem e leitura de páginas do Notion."""
+    with _NOTION_CACHE_LOCK:
+        _NOTION_PAGE_CACHE.clear()
+        _NOTION_LIST_CACHE.clear()
 
 CORES_NOTION_VALIDAS = {
     "default",
@@ -171,16 +221,40 @@ def _notion_request(method: str, path: str, token: str, body: dict | None = None
         "Notion-Version": NOTION_VERSION,
         "Content-Type": "application/json",
     }
-    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    sess = _get_notion_session()
     ultimo_erro: Exception | None = None
     for tentativa in range(max_retries + 1):
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             _aguardar_slot_notion()
             with _NOTION_SEMAPHORE:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    raw = resp.read().decode("utf-8")
-                    return json.loads(raw) if raw else {}
+                if sess is not None:
+                    resp = sess.request(method.upper(), url, headers=headers, json=body, timeout=timeout)
+                    if resp.status_code >= 400:
+                        detalhe = ""
+                        try:
+                            detalhe = (resp.json() or {}).get("message", "")
+                        except Exception:
+                            pass
+                        if resp.status_code in (429, 500, 502, 503, 504) and tentativa < max_retries:
+                            retry_after = resp.headers.get("Retry-After")
+                            try:
+                                espera = float(retry_after) if retry_after else (0.7 * (2 ** tentativa))
+                            except ValueError:
+                                espera = 0.7 * (2 ** tentativa)
+                            espera = min(max(espera, 0.4), 4.0)
+                            if resp.status_code == 429:
+                                _penalizar_bucket_notion(espera)
+                            time.sleep(espera)
+                            ultimo_erro = RuntimeError(f"HTTP {resp.status_code}: {detalhe or resp.reason}")
+                            continue
+                        raise RuntimeError(f"Notion API HTTP {resp.status_code}: {detalhe or resp.reason}")
+                    return resp.json() if resp.content else {}
+                else:
+                    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+                    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+                    with urllib.request.urlopen(req, timeout=timeout) as r_u:
+                        raw = r_u.read().decode("utf-8")
+                        return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
             detalhe = ""
             try:
@@ -191,16 +265,21 @@ def _notion_request(method: str, path: str, token: str, body: dict | None = None
             if e.code in (429, 500, 502, 503, 504) and tentativa < max_retries:
                 retry_after = e.headers.get("Retry-After") if e.headers else None
                 try:
-                    espera = float(retry_after) if retry_after else (0.8 * (2 ** tentativa))
+                    espera = float(retry_after) if retry_after else (0.7 * (2 ** tentativa))
                 except ValueError:
-                    espera = 0.8 * (2 ** tentativa)
-                time.sleep(min(max(espera, 0.5), 4.0))
+                    espera = 0.7 * (2 ** tentativa)
+                espera = min(max(espera, 0.4), 4.0)
+                if e.code == 429:
+                    _penalizar_bucket_notion(espera)
+                time.sleep(espera)
                 ultimo_erro = e
                 continue
             raise RuntimeError(f"Notion API HTTP {e.code}: {detalhe or e.reason}") from e
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
+        except RuntimeError:
+            raise
+        except Exception as e:
             if tentativa < max_retries:
-                time.sleep(0.8 * (tentativa + 1))
+                time.sleep(0.6 * (tentativa + 1))
                 ultimo_erro = e
                 continue
             raise RuntimeError(f"Notion API falha de rede: {e}") from e
@@ -240,11 +319,18 @@ def chave_ordenacao_natural(texto: str) -> list:
     return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", str(texto or ""))]
 
 
-def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resolver_databases: bool = True) -> list[dict]:
+def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resolver_databases: bool = True, forcar_reload: bool = False) -> list[dict]:
     """
     Lista TODAS as páginas compartilhadas com a integração no Notion (paginação até 1000 páginas),
     resolvendo o nome da pasta-mãe ou database e o pai efetivo (para hierarquia MEDGRUPO → Área → Aula).
     """
+    cache_key = (token[-12:] if token else "", busca.strip().lower(), int(limite), bool(resolver_databases))
+    if not forcar_reload:
+        with _NOTION_CACHE_LOCK:
+            hit_l = _NOTION_LIST_CACHE.get(cache_key)
+            if hit_l and (time.monotonic() - hit_l[0]) < 300.0:
+                return list(hit_l[1])
+
     paginas: list[dict] = []
     cursor = None
     while len(paginas) < limite:
@@ -319,6 +405,8 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resol
         else:
             p["pasta"] = "Outras Páginas"
 
+    with _NOTION_CACHE_LOCK:
+        _NOTION_LIST_CACHE[cache_key] = (time.monotonic(), list(paginas))
     return paginas
 
 
@@ -509,7 +597,7 @@ def ler_blocos_recursivo(
                 except Exception:
                     b["_children"] = []
 
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(para_expandir))) as ex:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(para_expandir))) as ex:
                 list(ex.map(_load_child, para_expandir))
         elif len(para_expandir) == 1:
             b = para_expandir[0]
@@ -614,6 +702,22 @@ def preparar_cache_imagens_notion(
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(pendentes))) as ex:
         list(ex.map(_fetch, pendentes))
     return cache
+
+
+def preparar_cache_imagens_notion_async(
+    imagens: list[dict],
+    cache: dict[str, tuple[bytes, str]],
+    max_imgs: int = 6,
+    timeout_each: int = 5,
+) -> None:
+    """Baixa imagens em background (0 ms de bloqueio ao abrir o resumo)."""
+    if not imagens:
+        return
+    threading.Thread(
+        target=preparar_cache_imagens_notion,
+        args=(list(imagens), cache, max_imgs, timeout_each),
+        daemon=True,
+    ).start()
 
 
 def imagem_para_data_uri(data: bytes, mime: str) -> str:
@@ -844,15 +948,28 @@ def ler_pagina_notion_markdown(
     return blocos_api_para_markdown(blocos)
 
 
-def ler_pagina_notion_completa(token: str, page_id: str) -> dict:
-    """Lê metadados, blocos, imagens originais catalogadas, subpáginas, seções e Markdown completo."""
-    meta = obter_metadados_pagina(token, page_id)
-    blocos = ler_blocos_recursivo(token, page_id)
+def ler_pagina_notion_completa(token: str, page_id: str, forcar_reload: bool = False) -> dict:
+    """Lê metadados e blocos EM PARALELO com cache TTL (10 min) para abertura rápida."""
+    pid = formatar_id_notion(page_id)
+    cache_key = (token[-12:] if token else "", pid)
+    agora = time.monotonic()
+    if not forcar_reload:
+        with _NOTION_CACHE_LOCK:
+            hit = _NOTION_PAGE_CACHE.get(cache_key)
+            if hit and (agora - hit[0]) < 600.0:
+                return hit[1]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        f_meta = ex.submit(obter_metadados_pagina, token, pid)
+        f_blocos = ex.submit(ler_blocos_recursivo, token, pid)
+        meta = f_meta.result()
+        blocos = f_blocos.result()
+
     imagens = extrair_imagens_dos_blocos(blocos)
     md = blocos_api_para_markdown(blocos)
     subpaginas = extrair_subpaginas_dos_blocos(blocos)
     secoes = extrair_secoes_pagina(blocos)
-    return {
+    res = {
         "meta": meta,
         "blocos": blocos,
         "markdown": md,
@@ -861,6 +978,12 @@ def ler_pagina_notion_completa(token: str, page_id: str) -> dict:
         "imagens": imagens,
         "imagens_mapa": {im["id"]: im for im in imagens},
     }
+    with _NOTION_CACHE_LOCK:
+        if len(_NOTION_PAGE_CACHE) >= 40:
+            mais_antiga = min(_NOTION_PAGE_CACHE.items(), key=lambda kv: kv[1][0])[0]
+            _NOTION_PAGE_CACHE.pop(mais_antiga, None)
+        _NOTION_PAGE_CACHE[cache_key] = (time.monotonic(), res)
+    return res
 
 
 # ========================

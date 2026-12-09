@@ -3651,7 +3651,7 @@ elif pagina == "📓 Notion Studio":
             st.session_state.notion_pagina_lida = cache_pags[page_id]
         else:
             with st.spinner(f"Carregando '{titulo_hint or 'página'}' do Notion..."):
-                lida = notion_engine.ler_pagina_notion_completa(notion_token, page_id)
+                lida = notion_engine.ler_pagina_notion_completa(notion_token, page_id, forcar_reload=forcar_reload)
                 cache_pags[page_id] = lida
                 st.session_state.notion_pagina_lida = lida
         st.session_state.notion_origem_page_id = page_id
@@ -3661,7 +3661,7 @@ elif pagina == "📓 Notion Studio":
         st.session_state.notion_nav_aberto = False
         imgs_pg = st.session_state.notion_pagina_lida.get("imagens") or []
         if imgs_pg:
-            notion_engine.preparar_cache_imagens_notion(
+            notion_engine.preparar_cache_imagens_notion_async(
                 imgs_pg, st.session_state.notion_img_bytes_cache, max_imgs=6, timeout_each=5
             )
 
@@ -3812,7 +3812,8 @@ elif pagina == "📓 Notion Studio":
                     busca_rapida = tb2.text_input("Buscar aula", placeholder="Nome da aula...", key="not_busca_global")
                     if tb4.button("🔄", help="Recarregar árvore", use_container_width=True):
                         with st.spinner("Sincronizando Notion..."):
-                            st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=1000)
+                            notion_engine.limpar_cache_notion()
+                            st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=1000, forcar_reload=True)
                             st.session_state.notion_content_cache = {}
                             st.session_state.notion_aulas_cache = {}
                         st.rerun()
