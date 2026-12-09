@@ -537,7 +537,30 @@ def inject_custom_css(tema_cfg: dict | None = None):
             border-radius: 6px;
         }}
 
-        /* Buttons */
+        /* Buttons — nunca cortar texto com "..." */
+        .stButton > button,
+        .stDownloadButton > button,
+        .stLinkButton > a {{
+            height: auto !important;
+            min-height: 2.5rem !important;
+            padding: 0.48rem 0.85rem !important;
+            white-space: normal !important;
+            word-break: normal !important;
+            overflow-wrap: break-word !important;
+            line-height: 1.28 !important;
+        }}
+        .stButton > button p,
+        .stButton > button span,
+        .stButton > button div[data-testid="stMarkdownContainer"],
+        .stDownloadButton > button p,
+        .stLinkButton > a p {{
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            word-break: normal !important;
+            overflow-wrap: break-word !important;
+            line-height: 1.28 !important;
+        }}
         button[kind="primary"] {{
             background: linear-gradient(135deg, var(--accent-btn-1) 0%, var(--accent-btn-2) 100%) !important;
             color: #FFFFFF !important;
@@ -557,17 +580,120 @@ def inject_custom_css(tema_cfg: dict | None = None):
             font-weight: 600 !important;
         }}
 
-        /* Tabs */
+        /* Tabs modernos com pill sutil */
+        div[data-baseweb="tab-list"] {{
+            gap: 0.35rem !important;
+            border-bottom: 1px solid var(--border-subtle) !important;
+            padding-bottom: 2px !important;
+        }}
         button[data-baseweb="tab"] {{
             font-weight: 600 !important;
             font-size: 0.92rem !important;
             color: var(--text-secondary) !important;
+            border-radius: 10px 10px 0 0 !important;
+            padding: 0.55rem 0.9rem !important;
+            transition: background 0.15s ease, color 0.15s ease !important;
+        }}
+        button[data-baseweb="tab"]:hover {{
+            background: var(--accent-soft) !important;
+            color: var(--text-primary) !important;
         }}
         button[data-baseweb="tab"][aria-selected="true"] {{
             color: var(--accent-primary) !important;
+            font-weight: 700 !important;
         }}
         div[data-baseweb="tab-highlight"] {{
             background-color: var(--accent-primary) !important;
+            height: 3px !important;
+            border-radius: 999px !important;
+        }}
+
+        /* Studio V2 Hero & Live Telemetry Components */
+        .studio-hero {{
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 18px;
+            padding: 1.15rem 1.4rem;
+            margin-bottom: 1rem;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }}
+        .studio-hero-title {{
+            font-size: 1.45rem;
+            font-weight: 800;
+            letter-spacing: -0.025em;
+            color: var(--text-primary);
+            margin: 0;
+            line-height: 1.2;
+        }}
+        .studio-hero-sub {{
+            font-size: 0.88rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+            line-height: 1.45;
+        }}
+        .engine-pill {{
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 0.38rem 0.8rem;
+            border-radius: 999px;
+            background: {t["accent_rgba_12"]};
+            border: 1px solid {t["accent_rgba_35"]};
+            color: var(--accent-primary);
+            font-size: 0.78rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            white-space: nowrap;
+        }}
+        @keyframes streamPulse {{
+            0%, 100% {{ opacity: 1; }}
+            50% {{ opacity: 0.45; }}
+        }}
+        .live-stream-bar {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.8rem;
+            flex-wrap: wrap;
+            background: {t["accent_rgba_12"]};
+            border: 1px solid {t["accent_rgba_35"]};
+            border-radius: 12px;
+            padding: 0.65rem 1rem;
+            margin: 0.5rem 0 0.9rem 0;
+            font-size: 0.86rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }}
+        .live-dot {{
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent-primary);
+            margin-right: 6px;
+            animation: streamPulse 1.1s ease-in-out infinite;
+        }}
+        .telemetry-bar {{
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            padding: 0.4rem 0.85rem;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            font-family: 'JetBrains Mono', monospace;
+            margin-bottom: 0.65rem;
+        }}
+        .telemetry-bar b {{
+            color: var(--text-primary);
         }}
 
         /* Swatch de paleta na página de Aparência */
@@ -590,31 +716,49 @@ def inject_custom_css(tema_cfg: dict | None = None):
             display: inline-block;
         }}
 
-        /* Otimização Mobile (Android / telas <= 768px) para estudar flashcards com 1 mão */
+        /* Otimização Mobile (Android / telas <= 768px): empilha layouts principais em 100% e evita cortes */
         @media (max-width: 768px) {{
+            .studio-hero {{
+                padding: 0.85rem 1rem !important;
+                border-radius: 14px !important;
+            }}
+            .studio-hero-title {{
+                font-size: 1.18rem !important;
+            }}
+            .engine-pill {{
+                white-space: normal !important;
+                line-height: 1.3 !important;
+            }}
             .block-container {{
                 padding-top: 0.55rem !important;
-                padding-left: 0.6rem !important;
-                padding-right: 0.6rem !important;
+                padding-left: 0.65rem !important;
+                padding-right: 0.65rem !important;
                 padding-bottom: 2.5rem !important;
             }}
             h1 {{
                 font-size: 1.32rem !important;
-                line-height: 1.2 !important;
+                line-height: 1.22 !important;
                 margin-bottom: 0.3rem !important;
             }}
             h2 {{
                 font-size: 1.12rem !important;
             }}
-            h3 {{
-                font-size: 1.0rem !important;
+            h3, h4 {{
+                font-size: 1.02rem !important;
+                word-break: normal !important;
+                overflow-wrap: break-word !important;
             }}
-            /* Colunas horizontais viram grade confortável (2 por linha quando há 3-4 botões) sem cortar texto */
+            /* Por padrão no celular, blocos horizontais empilham em 100% (nunca esmagam painéis ou títulos) */
             div[data-testid="stHorizontalBlock"] {{
                 flex-wrap: wrap !important;
                 gap: 0.45rem !important;
             }}
             div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+                min-width: 100% !important;
+                flex: 1 1 100% !important;
+            }}
+            /* Grade 2×2 confortável APENAS para linhas puras de botões (sem containers aninhados, títulos ou inputs) */
+            div[data-testid="stHorizontalBlock"]:not(:has(div[data-testid="stVerticalBlockBorderWrapper"])):not(:has(div[data-testid="stHorizontalBlock"])):not(:has(h1, h2, h3, h4, input, textarea, [data-baseweb="select"], [data-testid="stRadio"])) > div[data-testid="stColumn"] {{
                 min-width: 46% !important;
                 flex: 1 1 46% !important;
             }}
@@ -638,17 +782,20 @@ def inject_custom_css(tema_cfg: dict | None = None):
                 overflow-x: auto !important;
                 -webkit-overflow-scrolling: touch;
             }}
-            .stButton > button {{
+            .stButton > button,
+            .stDownloadButton > button,
+            .stLinkButton > a {{
                 min-height: 44px !important;
+                height: auto !important;
                 font-size: 0.88rem !important;
-                padding: 0.4rem 0.6rem !important;
+                padding: 0.48rem 0.65rem !important;
                 white-space: normal !important;
-                line-height: 1.2 !important;
+                line-height: 1.25 !important;
             }}
             button[data-baseweb="tab"] {{
-                font-size: 0.8rem !important;
-                padding-left: 7px !important;
-                padding-right: 7px !important;
+                font-size: 0.82rem !important;
+                padding-left: 8px !important;
+                padding-right: 8px !important;
             }}
         }}
 

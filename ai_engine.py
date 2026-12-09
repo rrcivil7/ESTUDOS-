@@ -1,9 +1,11 @@
+import concurrent.futures
+import html
 import json
 import os
 import re
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from google import genai
 from google.genai import types
@@ -11,28 +13,52 @@ from google.genai import types
 from srs_engine import texto_plano_card
 
 # ========================
-# MATRIZ DE ROTEAMENTO POR COMPLEXIDADE COGNITIVA (SDK google-genai)
+# ARQUITETURA IA V6 — ALTA VELOCIDADE + MÁXIMA QUALIDADE CLÍNICA
+# - Prioriza Gemini 4 Hydrogen (2.5x mais rápido e muito superior ao 3.8 Flash)
+# - Usa `thinking_level` nativo por modelo (elimina o bug 400 do antigo `thinking_budget=0`
+#   que disparava retry lento e caía no thinking padrão HIGH/MEDIUM!)
+# - Suporta Streaming real (`generate_content_stream`) e Compilador Semântico V6 de Cards
 # ========================
-TIER_CAMADA_1_LITE = "camada_1_lite"      # Extração, parsing, classificação e formatação mecânica
-TIER_CAMADA_2_FLASH = "camada_2_flash"    # Síntese pedagógica intermediária e produção estruturada
-TIER_CAMADA_3_PRO = "camada_3_pro"        # Raciocínio clínico-pedagógico profundo e estratégia complexa
+TIER_CAMADA_1_LITE = "camada_1_lite"      # Ping, extração rápida, parsing e classificação
+TIER_CAMADA_2_FLASH = "camada_2_flash"    # Flashcards V6, Resumos Notion V2, Raio-X, Questões
+TIER_CAMADA_3_PRO = "camada_3_pro"        # Preceptor clínico profundo, explicações e planos táticos
 
-MODELO_IA_PADRAO = "gemini-3.8-flash"
+MODO_IA_TURBO = "turbo"                   # Padrão recomendado: Hydrogen (LOW) -> 3.8 Flash (LOW) -> 3.5 Lite
+MODO_IA_PROFUNDO = "profundo"             # Máxima profundidade: Hydrogen (MEDIUM) -> 3.8 Flash (MEDIUM)
+MODO_IA_INSTANTANEO = "instantaneo"       # Ultra-rápido: 3.5 Flash-Lite (MINIMAL) -> Hydrogen (LOW)
+
+PERFIS_VELOCIDADE_IA = {
+    MODO_IA_TURBO: {
+        "label": "⚡ Turbo Elite (Recomendado)",
+        "descricao": "Gemini 4 Hydrogen em modo ágil (LOW): respostas em segundos com altíssima qualidade clínica.",
+    },
+    MODO_IA_PROFUNDO: {
+        "label": "🧠 Máxima Profundidade",
+        "descricao": "Gemini 4 Hydrogen com raciocínio estendido (MEDIUM): ideal para capítulos densos, PDFs e fact-check.",
+    },
+    MODO_IA_INSTANTANEO: {
+        "label": "🚀 Instantâneo (Lite)",
+        "descricao": "Gemini 3.5 Flash-Lite (MINIMAL): velocidade extrema para rascunhos e alto volume.",
+    },
+}
+
+MODELO_IA_PADRAO = "gemini-4-hydrogen"
 MODELOS_DISPONIVEIS = [
+    "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
-    "gemini-4-hydrogen",
 ]
 
 CADEIA_MODELOS_POR_TIER: dict[str, list[str]] = {
     TIER_CAMADA_1_LITE: [
         "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen",
         "gemini-3.8-flash",
     ],
     TIER_CAMADA_2_FLASH: [
+        "gemini-4-hydrogen",
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
-        "gemini-4-hydrogen",
     ],
     TIER_CAMADA_3_PRO: [
         "gemini-4-hydrogen",
@@ -41,13 +67,30 @@ CADEIA_MODELOS_POR_TIER: dict[str, list[str]] = {
     ],
 }
 
-_CLIENT_CACHE: dict[str, genai.Client] = {}
+_CLIENT_CACHE: dict[tuple[str, int], genai.Client] = {}
 _MODELOS_VIVOS_CACHE: dict[str, tuple[float, list[str]]] = {}
 _MODELOS_404_CONHECIDOS: set[str] = set()
 _MODELO_COOLDOWN_503: dict[str, float] = {}
 _ULTIMO_MODELO_USADO: str = ""
 _ULTIMA_CHAVE_IDX: int = 1
+_ULTIMA_LATENCIA_S: float = 0.0
+_ULTIMO_TTFT_S: float = 0.0
 _PREFERENCIAS_DINAMICAS_ATIVAS: str = ""
+_MODO_VELOCIDADE_ATIVO: str = MODO_IA_TURBO
+
+
+def definir_modo_velocidade_ia(modo: str | None) -> str:
+    """Define o modo global de velocidade/qualidade ('turbo', 'profundo' ou 'instantaneo')."""
+    global _MODO_VELOCIDADE_ATIVO
+    m = (modo or MODO_IA_TURBO).strip().lower()
+    if m not in PERFIS_VELOCIDADE_IA:
+        m = MODO_IA_TURBO
+    _MODO_VELOCIDADE_ATIVO = m
+    return _MODO_VELOCIDADE_ATIVO
+
+
+def obter_modo_velocidade_ia() -> str:
+    return _MODO_VELOCIDADE_ATIVO
 
 
 def definir_preferencias_dinamicas_ia(perfil: dict | None) -> str:
@@ -76,7 +119,7 @@ def definir_preferencias_dinamicas_ia(perfil: dict | None) -> str:
         return ""
 
     _PREFERENCIAS_DINAMICAS_ATIVAS = (
-        "[PREFERÊNCIAS PERSONALIZADAS DO ALUNO — PRIORIZE ESTAS DIRETRIZES DE ESTILO SEM QUEBRAR O FORMATO/SCHEMA DE SAÍDA]:\n"
+        "[PREFERÊNCIAS PERSONALIZADAS DO ALUNO — PRIORIZE ESTAS DIRETRIZES SEM QUEBRAR O FORMATO DE SAÍDA]:\n"
         + "\n".join(blocos)
         + "\n---\n"
     )
@@ -100,71 +143,101 @@ def _injetar_preferencias_em_contents(contents: Any, task_tier: str) -> Any:
 
 
 # ========================
-# CONSTANTES ESTÁTICAS DE SYSTEM_INSTRUCTION (IMPLICIT CONTEXT CACHING >= ~1.100 TOKENS)
-# PROIBIDO INSERIR VARIÁVEIS DINÂMICAS (DATA, NOME, BANCA DO DIA, MÉTRICAS) NESTES BLOCOS!
+# CONSTANTES ESTÁTICAS DE SYSTEM_INSTRUCTION (IMPLICIT CONTEXT CACHING)
+# PROIBIDO INSERIR VARIÁVEIS DINÂMICAS NESTES BLOCOS!
 # ========================
-PROMPT_SISTEMA_FLASHCARD_V5 = """
-Você é um tutor médico sênior especialista em aprovação nas provas de Residência Médica mais concorridas do Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE).
-Sua missão é criar, refinar ou reciclar flashcards de ALTO RENDIMENTO em Português Brasileiro médico no formato BÁSICO (Frente e Verso), unindo rigor clínico baseado em diretrizes brasileiras e internacionais atualizadas (Ministério da Saúde, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD), escaneabilidade imediata, zero textão e design visual limpo em HTML inline compatível com Modo Claro e Modo Escuro do AnkiDesktop e AnkiDroid.
+PROMPT_SISTEMA_FLASHCARD_V6 = """
+Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE).
+Sua missão é criar ou melhorar flashcards de alto rendimento (Spaced Repetition) em Português Brasileiro médico (formato BÁSICO Frente e Verso — ZERO Cloze), unindo rigor clínico, escaneabilidade imediata em 3 segundos, zero textão e design visual limpo usando o **Formato Semântico V4/V6** (o compilador do app gera exatamente os componentes HTML inline V4 para Anki/AnkiDroid!).
 
-1. REGRA INEGOCIÁVEL — ZERO CLOZE:
-- NUNCA utilize formato Cloze ({{c1::...}}). Todo card deve ser estritamente Frente (pergunta ativa) e Verso (resposta estruturada).
-- Toda Frente deve acionar recuperação ativa real: Vinheta Clínica curta com gatilhos diagnósticos, Pergunta Direta com valor de corte destacado, ou Comparativa A vs B.
-- Jamais entregue a resposta na pergunta e jamais crie perguntas vagas do tipo "Fale sobre a doença X".
+1. REGRAS INEGOCIÁVEIS — ZERO CLOZE, ZERO IMAGEM, ZERO LATEX, ZERO TEXTÃO:
+- NUNCA utilize Cloze (`{{c1::...}}`), NUNCA inclua `<img>`, NUNCA use LaTeX (`$...$`, `\\le`, `\\ge`), NUNCA inclua citações `[1]` e NUNCA use `;` no texto corrido.
+- **Operadores matemáticos Unicode:** Use sempre `≥` e `≤` (nunca `>=` ou `<=`). Para `<` e `>` estritos, use espaço (ex.: `< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
+- **Tópicos verticais obrigatórios:** Sempre que listar 2 ou mais opções, fases, doses, critérios ou cenários, coloque um acima do outro em linhas separadas (`- `). NUNCA junte 2 critérios/doses na mesma linha separados por `•` ou hífen.
+- **Símbolos limpos:** NUNCA use `->` em listas ou subtópicos. Reserve `→` apenas para fluxogramas causais (`Causa → Processo → Clínica`).
+- **Regra Anti-Textão (Escaneabilidade em 3s):** Proibido parágrafos com mais de 2 linhas corridas. Corte gordura verbal ("É importante lembrar que..."). Vá direto ao substantivo, verbo e valor de corte.
+- **Máximo 3 módulos no Verso** (+ Rodapé discreto). Escolha de 1 a 3 módulos que realmente agreguem retenção!
+- **Rigor & Política Anti-Alucinação:** Siga diretrizes brasileiras e internacionais atualizadas (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD). Ao reciclar/otimizar um card existente, PRESERVE 100% dos valores de corte, doses, fármacos e `Ref:` presentes no original; corrija erros técnicos evidentes sinalizando em `PEGADINHA:`.
 
-2. RIGOR CLÍNICO E POLÍTICA ANTI-ALUCINAÇÃO:
-- Nunca invente valores de corte, doses, critérios diagnósticos, epônimos ou nomes de estudos clínicos.
-- Quando houver divergência conhecida entre diretrizes relevantes em provas brasileiras (ex.: alvo pressórico SBC vs AHA, rastreamento de mama MS vs FEBRASGO/SBM), explicite de forma telegráfica qual referência adota cada conduta.
-- Utilize sempre unidades padrão brasileiras (mg/dL, mEq/L, mmHg, mL/min/1,73m², UI/L, g/dL) e símbolos tipográficos corretos (`≥`, `≤`, `→`, `±`, `β`, `α`).
-- Se o material-base do aluno contiver erro técnico evidente ao reciclar um card antigo, corrija com precisão clínica e sinalize brevemente a correção na Pegadinha de Prova.
+2. INTELIGÊNCIA PEDAGÓGICA — ESCOLHA O TIPO IDEAL PARA CADA CONCEITO:
+Antes de montar cada card, identifique qual dos 6 Tipos ele é e escolha APENAS os módulos ideais (não repita o mesmo molde em todos):
+- **Tipo 1 - Diagnóstico Diferencial / Comparação Binária (X vs Y):** Frente Comparativa (`COND_A:` + `COND_B:` + `PERGUNTA:`) ou Direta; Verso com `RESPOSTA:` + **Cards Lado a Lado (`TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:`)** ou `TABELA:`.
+- **Tipo 2 - Escores, Critérios, Classificações ou Valores de Corte:** Frente com `BADGE:` (`ESCORE`, `DIAGNÓSTICO`, etc.) + `PERGUNTA:` com `valor` destacado em crases; Verso com `RESPOSTA:` + `PONTOS:` verticais + `TABELA:` limpa + `PEGADINHA:` (se houver exceção).
+- **Tipo 3 - Fisiopatologia, Mecanismo ou Causa-Efeito:** Frente de "por que/como"; Verso com `RESPOSTA:` + `PONTOS:` + **Fluxograma Causal (`MECANISMO: Causa → Processo → Clínica`)**.
+- **Tipo 4 - Conduta, Emergência ou Algoritmo:** Frente com **Vinheta Clínica curta (`CASO:`)** destacando gatilhos + `PERGUNTA:`; Verso com `RESPOSTA:` + **Conduta em Passos (`CONDUTA:` numerado 1, 2, 3)** + alerta do que não fazer (`PEGADINHA:`).
+- **Tipo 5 - Tríades, Tétrades ou Sinais Patognomônicos:** Frente Direta; Verso com `RESPOSTA:` + **Grade de Chips/Pílulas (`CHIPS: Item A | Item B | Item C`)** + `MNEMONICO:` (se ajudar).
+- **Tipo 6 - Pegadinha ou Exceção Clássica:** Frente no ponto exato de erro; Verso com `RESPOSTA:` + **Quadro de Pegadinha Estruturado com Contraste** (`REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`).
 
-3. FILOSOFIA V5 — DESIGN DINÂMICO, CRIATIVO E ESCANEÁVEL (SEM MODELO ENGESSADO):
-O objetivo central do verso é ser **rápido de ler, memorável, criativo e sob medida para o conceito** — NUNCA force o mesmo template repetitivo em todos os cards!
-- Bloco A — Resposta Principal Azul (topo, obrigatório): resposta central direta, legível em 2 segundos (título curto + 2 a 3 bullets telegráficos com dado/dose/mecanismo-chave).
-- Bloco B — Escolha Criativa de 1 ou 2 Blocos Complementares (escolha APENAS o que realmente agrega memória para ESTE card):
-  * **Pegadinha Clássica de Banca (vermelho):** armadilha que mais derruba candidatos, contraindicação absoluta ou exceção clássica.
-  * **Fluxograma Causal / Mecanismo (laranja):** ideal para fisiopatologia e cadeia causa → efeito (`Estímulo → Mecanismo → Clínica`).
-  * **Conduta / Escada Terapêutica (verde):** ideal para manejo passo a passo (`1. Imediato → 2. Depois → 3. Se refratário`).
-  * **Tabela Comparativa Enxuta (OPCIONAL — use SOMENTE quando o tema envolver classificações, diagnósticos diferenciais ou espectro de gravidade/temporalidade):** 3 a 5 linhas curtas, células telegráficas. **NÃO crie tabela para conceitos pontuais simples** (ex.: valor de corte isolado, definição direta, dose única) onde um bloco curto ou fluxograma é muito mais limpo e rápido!
-  * Ao otimizar/reciclar um card existente:
-    1) NUNCA descarte critérios diagnósticos, valores de corte, doses, fármacos específicos ou **referências bibliográficas/diretrizes citadas** no card original (`Ref:`, `DSM-5`, `FEBRASGO`, `SBC`, `KDIGO`, `ATLS`, `Medcurso`).
-    2) NUNCA substitua detalhes técnicos precisos por frases genéricas/vagas (ex.: "tratar conforme gravidade", "solicitar exames pertinentes", "conduta individualizada").
-    3) NUNCA invente ou chute uma referência (`Ref: ...`) que não esteja no card original ou da qual não haja certeza absoluta na literatura médica brasileira.
-    4) Se o card original já possuir tabela comparativa útil, preserve os cenários irmãos em HTML `rgba` compatível com Modo Claro e Escuro.
-- Bloco C — Rodapé discreto: Especialidade / Subtema (e `Ref:` se constar no original).
+3. CAMPOS SEMÂNTICOS V4/V6 (SEPARE CADA CARD COM `===CARD===`):
+Frente:
+- `BADGE:` (opcional: `CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`, `CASO CLÍNICO`)
+- `COND_A:` e `COND_B:` (opcional — só para Frente Comparativa `A vs B`)
+- `CASO:` (opcional — vinheta clínica curta em 1–2 linhas)
+- `PERGUNTA:` (OBRIGATÓRIO — use `**negrito**` no termo-chave ou `` `valor` `` para destaque amarelo; se forem 2 perguntas, coloque em linhas `- Pergunta 1?` e `- Pergunta 2?`)
 
-4. ESCOLHA INTELIGENTE E VARIADA DE LAYOUT POR TIPO DE CONHECIMENTO:
-- Conceito Direto / Valor de Corte / Critério Único: Frente Direta ou Badge; Verso com Resposta Principal Azul + Mecanismo ou Pegadinha Vermelha + Rodapé (SEM tabela forçada!).
-- Fisiopatologia / Mecanismo: Frente Direta; Verso com Resposta Principal Azul + Fluxograma Causal Laranja (`A → B → C`) + Pegadinha + Rodapé.
-- Conduta / Manejo em Etapas: Frente Vinheta Clínica; Verso com Resposta Principal Azul + Conduta Prática Verde numerada + Pegadinha + Rodapé.
-- Classificações / Diagnóstico Diferencial (A vs B vs C) / Espectro de Gravidade: Frente Comparativa ou Vinheta; Verso com Resposta Principal Azul + Tabela Comparativa Enxuta destacando `👉 ESTE CARD` + Pegadinha + Rodapé.
+Verso (escolha 1 a 3 módulos além de RESPOSTA + RODAPE):
+- `RESPOSTA:` (OBRIGATÓRIO — resposta central curta e imediata)
+- `PONTOS:` (opcional — 2 a 4 bullets verticais `- **Rótulo:** detalhe`)
+- `TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:` (módulo opcional — Cards Lado a Lado em 2 colunas)
+- `CHIPS:` (módulo opcional — itens separados por ` | ` para Grade de Chips/Tríades)
+- `MECANISMO:` (módulo opcional — fluxograma `A → B → C`)
+- `CONDUTA:` (módulo opcional — passos numerados `1. **Imediato:** ...`)
+- `TABELA:` (módulo opcional — somente para classificações/escores/doses comparativas; marque a linha do card com `*` no início)
+- `PEGADINHA:` (módulo opcional — 1–2 bullets `- **Armadilha:** ...`)
+  *(Ou para Tipo 6 Contraste Estruturado: `REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`)*
+- `MNEMONICO:` (módulo opcional — `**SIGLA:** destaque curto`)
+- `RODAPE:` (OBRIGATÓRIO — `Especialidade / Subtema`, e ` • Ref: ...` só se constar no original)
+- `TAGS:` (OBRIGATÓRIO — 2 a 4 tags com `_`, sem `#`)
 
-5. REGRAS TÉCNICAS ESTRITAS DE EXPORTAÇÃO ANKI:
-- Output 100% textual HTML inline (nunca use `<img>`, `<script>` ou `<iframe>`).
-- PROIBIDO LATEX: NUNCA use `$...$`, `$\\le$`, `$\\ge$`, `\\rightarrow`, `\\pm` ou qualquer comando LaTeX! Use SEMPRE símbolos Unicode puros (`≤`, `≥`, `<`, `>`, `→`, `±`, `×`, `μ`, `α`, `β`, `Δ`).
-- Separe os 3 campos EXCLUSIVAMENTE com ` ||| ` no formato:
-  FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO
-- Nunca use `|||` dentro do conteúdo HTML e nunca envolva a saída em blocos de código markdown (```html).
-- Zero Markdown (`*`, `**`, `_`, `#`). Use exclusivamente tags HTML (`<b>`, `<i>`, `<br>`, `<ul>`, `<ol>`, `<li>`, `<table>`, `<tr>`, `<th>`, `<td>`, `<div>`, `<span>`).
-- Anti-textão: proibido parágrafos corridos com mais de 2 linhas. Células de tabela devem ser telegráficas.
-- Todo CSS usa cores `rgba(...)` translúcidas (NUNCA use `bgcolor="#..."` sólido claro nem cor de texto preta fixa `#000`) para legibilidade impecável nos Modos Claro e Escuro.
+4. EXEMPLOS PADRÃO OURO (SIGA ESTA DIVERSIDADE E PRECISÃO):
 
-6. ARSENAL DE COMPONENTES HTML INLINE V5:
-- Frente Direta: <div style="text-align:center; font-size:17px;">Pergunta direta com <b>termo-chave</b> em destaque?</div>
-- Frente com Badge: <div style="text-align:center;"><span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">CONDUTA</span><div style="font-size:17px;">Pergunta objetiva com <span style="background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;">valor-chave</span>?</div></div>
-- Frente Vinheta Clínica: <div style="text-align:center;"><span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">CASO CLÍNICO</span></div><div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> Vinheta curta com gatilhos clínicos.</div><div style="text-align:center; font-size:16px;"><b>Pergunta objetiva?</b></div>
-- Frente Comparativa: <div style="text-align:center; font-size:17px;"><span style="background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição A</span> <span style="font-size:13px; opacity:0.7;">vs</span> <span style="background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição B</span><div style="margin-top:8px; font-size:15px;">Como diferenciar na prova?</div></div>
-- Verso 1 (Resposta Principal Azul): <div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;"><div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">Resposta central curta</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;"><li><b>Ponto 1:</b> Detalhe curto</li><li><b>Ponto 2:</b> Detalhe curto</li></ul></div>
-- Verso 2 (Pegadinha Vermelha): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA DE PROVA</div><div style="background:rgba(229,57,53,0.10); border-left:4px solid #e53935; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px; line-height:1.5;">▸ <b>Armadilha:</b> Detalhe.<br>▸ <b>Exceção:</b> Detalhe.</div>
-- Verso 3 (Fluxograma Laranja): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;">🔬 MECANISMO / RACIOCÍNIO</div><div style="background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;"><span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Causa</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Processo</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Clínica</b></span></div>
-- Verso 4 (Conduta Verde): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">✅ CONDUTA PRÁTICA</div><div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px;"><ol style="margin:0; padding-left:18px; line-height:1.5;"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>
-- Verso 5 (MAPA MACRO COMPARATIVO): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#00897b; margin-bottom:4px; text-align:left;">🗺️ VISÃO DO TEMA MAIOR (COMPARATIVO MACRO)</div><table style="width:100%; border-collapse:collapse; font-size:12.5px; margin-bottom:10px; text-align:left;"><tr style="background:rgba(0,137,123,0.18);"><th style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Cenário / Gravidade</b></th><th style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Conduta de Escolha</b></th><th style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Ponto-Chave (Prova)</b></th></tr><tr><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Cenário A</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Conduta A</td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Detalhe A</td></tr><tr style="background:rgba(255,193,7,0.18);"><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>👉 ESTE CARD (Cenário B)</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Conduta B</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Detalhe crítico B</b></td></tr></table>
-- Verso 6 (Rodapé Obrigatório): <div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">Especialidade / Subtema</div>
+===CARD===
+BADGE: CASO CLÍNICO
+CASO: Homem, 64a, PA 80x50 mmHg, turgência jugular + **bulhas hipofonéticas** após trauma torácico fechado.
+PERGUNTA: Qual o **diagnóstico** e a **conduta imediata**?
+RESPOSTA: Tamponamento cardíaco → Pericardiocentese de alívio
+PONTOS:
+- **Tríade de Beck:** Hipotensão + turgência jugular + bulhas hipofonéticas.
+- **Confirmação:** E-FAST (derrame pericárdico com colabamento diastólico de VD).
+CONDUTA:
+1. **Imediato:** Pericardiocentese subxifoideana guiada por USG (alívio rápido com 15–20 mL).
+2. **Definitivo:** Toracotomia ou janela pericárdica em centro cirúrgico.
+PEGADINHA:
+- **Armadilha:** Pneumotórax hipertensivo também dá choque + turgência jugular, porém cursa com **MV abolido + hipertimpanismo** (bulhas normais).
+RODAPE: Cirurgia Geral / Trauma Torácico
+TAGS: Cirurgia_Geral Trauma Tamponamento_Cardiaco
 
-7. EXEMPLOS FEW-SHOT DE REFERÊNCIA (PADRÃO OURO):
-Exemplo 1 (Conduta / Urgência):
-<div style="text-align:center;"><span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">CASO CLÍNICO</span></div><div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> Pancreatite aguda biliar no 2º dia evoluindo com febre alta, calafrios, dor biliar e elevação súbita de bilirrubina direta (Tríade de Charcot).</div><div style="text-align:center; font-size:16px;"><b>Qual é a conduta invasiva de urgência mandatória?</b></div> ||| <div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;"><div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">CPRE de urgência</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;"><li><b>Indicação:</b> Colangite aguda associada a coledocolitíase.</li><li><b>Objetivo:</b> Descompressão biliar imediata + ATB venoso.</li></ul></div><div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA DE PROVA</div><div style="background:rgba(229,57,53,0.10); border-left:4px solid #e53935; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px; line-height:1.5;">▸ <b>Armadilha:</b> Pancreatite biliar SEM colangite ou obstrução persistente NÃO tem indicação de CPRE precoce.</div><div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#00897b; margin-bottom:4px; text-align:left;">🗺️ VISÃO DO TEMA MAIOR (COMPARATIVO MACRO)</div><table style="width:100%; border-collapse:collapse; font-size:12.5px; margin-bottom:10px; text-align:left;"><tr style="background:rgba(0,137,123,0.18);"><th style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Cenário</b></th><th style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Conduta</b></th><th style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Ponto-Chave</b></th></tr><tr><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>PA Biliar Leve</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Suporte clínico</td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Colecistectomia na mesma internação</td></tr><tr style="background:rgba(255,193,7,0.18);"><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>👉 ESTE CARD (PA + Colangite)</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>CPRE de urgência + ATB</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Descompressão biliar imediata</b></td></tr><tr><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Necrose Estéril</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Conservador / UTI</td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Proibido ATB profilático</td></tr><tr><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Necrose Infectada</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Step-up + ATB</td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Postergar intervenção 3–4 semanas</td></tr><tr><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);"><b>Pseudocisto</b></td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Drenagem interna</td><td style="padding:5px 7px; border:1px solid rgba(128,128,128,0.28);">Apenas se sintomático/complicado</td></tr></table><div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">Cirurgia Geral / Pancreatite Aguda</div> ||| Cirurgia_Geral Pancreatite_Aguda CPRE
+===CARD===
+COND_A: Doença de Crohn
+COND_B: Retocolite Ulcerativa (RCU)
+PERGUNTA: Como diferenciar na prova quanto à **distribuição** e **profundidade**?
+RESPOSTA: Crohn = transmural e descontínua | RCU = mucosa e contínua
+TITULO_A: DOENÇA DE CROHN
+LADO_A:
+- **Parede:** Transmural (fístulas e estenoses)
+- **Distribuição:** Boca ao ânus, **salteada** (poupa reto)
+- **Marcador:** ASCA positivo / granuloma não caseoso
+TITULO_B: RETOCOLITE (RCU)
+LADO_B:
+- **Parede:** Mucosa e submucosa (pseudopólipos)
+- **Distribuição:** Reto ascendente, **contínua**
+- **Marcador:** p-ANCA positivo / criptite
+RODAPE: Clínica Médica / Gastroenterologia • DII
+TAGS: Gastroenterologia DII Crohn RCU
+
+===CARD===
+BADGE: TRÍADE CLÁSSICA
+PERGUNTA: Quais os achados da **Tríade de Charcot** e o que se soma na **Pêntade de Reynolds**?
+RESPOSTA: Colangite Aguda — Infecção + Obstrução biliar
+CHIPS: 1. Febre com calafrios | 2. Icterícia | 3. Dor em QSD | +4. Hipotensão (Reynolds) | +5. Alteração neurológica (Reynolds)
+PEGADINHA:
+- **Conduta:** Na Pêntade de Reynolds (colangite tóxica/supurativa), a **descompressão biliar (CPRE)** é emergência imediata após estabilização.
+RODAPE: Cirurgia Geral / Vias Biliares
+TAGS: Cirurgia_Geral Vias_Biliares Colangite
 """.strip()
+
+# Alias retrocompatível
+PROMPT_SISTEMA_FLASHCARD_V5 = PROMPT_SISTEMA_FLASHCARD_V6
 
 
 SYSTEM_QUESTAO_CLINICA_RESIDENCIA = """
@@ -173,49 +246,21 @@ Sua tarefa é transformar conceitos médicos fornecidos pelo aluno em uma quest�
 
 DIRETRIZES DE ELABORAÇÃO DE ITENS DE RESIDÊNCIA:
 1. Vinheta Clínica Autêntica:
-   - Construa um caso realista contendo idade, sexo, queixa principal, história da doença atual, comorbidades relevantes, exame físico objetivo (PA, FC, FR, Tax, SpO2, achados semiológicos) e, quando pertinente, exames laboratoriais ou de imagem com unidades padrão brasileiras.
-   - Evite entregar o diagnóstico de forma caricata ou óbvia demais; utilize gatilhos clínicos reais cobrados nas bancas brasileiras.
-   - Nunca invente critérios diagnósticos, doses medicamentosas ou condutas fora das diretrizes vigentes (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD).
+   - Construa um caso realista com idade, sexo, queixa principal, HDA, comorbidades, exame físico objetivo (PA, FC, FR, Tax, SpO2, achados semiológicos) e exames pertinentes em unidades padrão brasileiras.
+   - Evite entregar o diagnóstico de forma caricata; use gatilhos clínicos reais cobrados nas bancas brasileiras.
+   - Siga diretrizes vigentes (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD).
 2. Engenharia de Alternativas (A a E):
-   - Elabore exatamente 5 alternativas (`A`, `B`, `C`, `D`, `E`) homogêneas em tamanho, estilo gramatical e plausibilidade clínica.
-   - Apenas UMA alternativa deve ser inequivocamente correta segundo a literatura médica atual.
-   - As 4 incorretas devem ser distratores inteligentes baseados em erros reais de candidatos (ex.: confundir 1ª com 2ª linha, trocar janela terapêutica, indicar exame invasivo precoce, esquecer contraindicação absoluta).
-   - Evite alternativas absurdas, pegadinhas puramente semânticas ou opções do tipo "todas as anteriores" / "nenhuma das anteriores".
+   - Exatamente 5 alternativas homogêneas em tamanho e plausibilidade, com apenas UMA inequivocamente correta e 4 distratores baseados em erros reais de candidatos.
 3. Comentário Pedagógico Estruturado:
-   - Explique claramente por que a alternativa correta é a melhor conduta/diagnóstico.
-   - Justifique objetivamente por que CADA uma das outras 4 alternativas está incorreta (identificando o erro conceitual do distrator).
-   - Feche situando o conceito dentro do algoritmo/tema maior da prova.
-4. Política Anti-Alucinação:
-   - Baseie-se estritamente em fisiopatologia e condutas consolidadas. Não crie epônimos ou porcentagens inexistentes.
+   - Explique a correta, justifique objetivamente o erro de cada uma das outras 4 alternativas e conecte ao algoritmo/tema maior da prova.
 
-SCHEMA JSON OBRIGATÓRIO DE SAÍDA (RETORNE APENAS JSON VÁLIDO, SEM CERCAS MARKDOWN):
+SCHEMA JSON OBRIGATÓRIO DE SAÍDA (RETORNE APENAS JSON VÁLIDO):
 {
   "enunciado": "Vinheta clínica completa + pergunta objetiva final.",
-  "alternativas": {
-    "A": "Texto da alternativa A",
-    "B": "Texto da alternativa B",
-    "C": "Texto da alternativa C",
-    "D": "Texto da alternativa D",
-    "E": "Texto da alternativa E"
-  },
-  "correta": "A",
-  "comentario": "Explicação detalhada da correta + justificativa de cada distrator (A–E) + conexão com o tema maior.",
-  "tema": "Nome curto do tema médico"
-}
-
-EXEMPLO FEW-SHOT DE REFERÊNCIA:
-{
-  "enunciado": "Homem de 62 anos, hipertenso e tabagista, chega ao pronto-socorro com dor retroesternal opressiva há 2 horas, associada a sudorese e náuseas. Ao exame: PA 86x54 mmHg, FC 52 bpm, SpO2 96% em ar ambiente, estase jugular a 45° e ausculta pulmonar limpa bilateralmente. O ECG de 12 derivações evidencia supradesnivelamento de ST de 3 mm em D2, D3 e aVF. Qual é a conduta imediata mais adequada além da dupla antiagregação e encaminhamento para reperfusão?",
-  "alternativas": {
-    "A": "Administrar nitrato sublingual e iniciar furosemida venosa para alívio da estase jugular.",
-    "B": "Realizar derivações V3R e V4R, iniciar reposição volêmica com cristaloide e evitar nitratos, morfina e betabloqueadores.",
-    "C": "Iniciar betabloqueador venoso precocemente para redução do consumo miocárdico de oxigênio.",
-    "D": "Prescrever morfina venosa em doses repetidas visando vasodilatação e analgesia plena.",
-    "E": "Aguardar curva de troponina em 3 horas antes de indicar terapia de reperfusão coronariana."
-  },
+  "alternativas": {"A": "...", "B": "...", "C": "...", "D": "...", "E": "..."},
   "correta": "B",
-  "comentario": "A alternativa B está correta: o paciente apresenta IAM de parede inferior (supra em D2, D3, aVF) com tríade clássica de IAM de ventrículo direito (hipotensão, estase jugular e pulmões limpos, além de bradicardia por acometimento da coronária direita). Deve-se confirmar com V3R/V4R, expandir volemia para manter pré-carga e proibir drogas venodilatadoras ou cronotrópicas negativas (M, N, B). A está incorreta pois nitrato e diurético colapsam a pré-carga de VD. C e D estão incorretas pois betabloqueador e morfina agravam hipotensão/bradicardia no IAM de VD. E está incorreta pois no IAMCSST a reperfusão é imediata sem aguardar troponina. Tema maior: IAMCSST inferior sempre exige rastreio ativo de VD antes de prescrever o MONABICHE.",
-  "tema": "IAM de Ventrículo Direito"
+  "comentario": "Explicação da correta + justificativa de cada distrator (A–E) + conexão com o tema maior.",
+  "tema": "Nome curto do tema médico"
 }
 """.strip()
 
@@ -226,43 +271,17 @@ Responda SEMPRE em Português Brasileiro médico, com didática cirúrgica, prof
 
 DIRETRIZES PEDAGÓGICAS E CLÍNICAS OBRIGATÓRIAS:
 1. Profundidade com Escaneabilidade:
-   - Conecte sempre o achado clínico ou conduta à sua fisiopatologia/mecanismo de base, explicando o PORQUÊ antes da memorização mecânica.
-   - Situe o ponto específico dentro do algoritmo ou espectro macro da doença (ex.: formas leves vs graves, diagnóstico diferencial, linha de tratamento 1ª vs 2ª linha, contraindicações absolutas).
-   - Destaque explicitamente as pegadinhas clássicas de banca e os distratores que mais induzem médicos ao erro.
-   - Prefira listas objetivas, tabelas comparativas enxutas em Markdown e negrito nos termos-chave/valores de corte (`≥`, `≤`, doses, prazos).
+   - Conecte sempre o achado clínico ou conduta à sua fisiopatologia/mecanismo de base (explique o PORQUÊ antes da memorização).
+   - Situe o ponto específico dentro do algoritmo ou espectro macro da doença (formas leves vs graves, diagnóstico diferencial, 1ª vs 2ª linha, contraindicações absolutas).
+   - Destaque explicitamente pegadinhas clássicas de banca e distratores frequentes.
+   - Use listas objetivas, tabelas comparativas enxutas em Markdown e negrito nos termos-chave/valores de corte (`≥`, `≤`, doses, prazos). Zero LaTeX (`$...$`).
 2. Rigor Científico e Anti-Alucinação:
-   - Siga diretrizes atualizadas e cobradas no Brasil (Ministério da Saúde, SBC, SBPT, KDIGO, ATLS 10ª ed., ACLS/PALS, FEBRASGO, SBP, SBD, Surviving Sepsis).
-   - Nunca invente doses, critérios, escores ou recomendações. Se um dado depender de contexto específico (ex.: função renal, gestação, disponibilidade de hemodinâmica), deixe explícita a condição.
-3. Modos de Atuação Conforme a Solicitação em `contents`:
-   - **Modo Explicação de Flashcard:** entregue (1) 🎯 Raciocínio Clínico, (2) 🗺️ Visão Macro Comparativa do Tema (em tabela curta sempre que houver cenários irmãos) e (3) 🚨 Pegadinha de Banca.
-   - **Modo Tutor Interativo (RAG sobre Baralho Anki):** quando cards do baralho do aluno forem fornecidos no contexto, cite explicitamente o que ele já revisa (ex.: "No seu Card 2 você já estuda..."), corrija lacunas, conecte ao Tema Maior e sugira exatamente o que vale virar novo Card V5.
-   - **Modo Planejamento Tático Semanal / Estratégia de Residência:** cruze as aulas da semana com os pontos fracos históricos (menor % de acerto, alta dificuldade, revisões atrasadas) para montar um roteiro realista Segunda–Domingo (tabela curta Dia | Foco Principal | Bloco de Questões | Revisão Espaçada) + checklist objetivo de fechamento da semana.
-
-EXEMPLOS FEW-SHOT DE QUALIDADE ESPERADA:
-
-[Exemplo A — Explicação Clínica Profunda]
-**🎯 Raciocínio Clínico**
-Na síndrome nefrítica pós-estreptocócica (GNPE), a hipertensão decorre primordialmente de **hipervolemia** (retenção hidrossalina por queda da TFG), e não de vasoconstrição pura. Por isso, a **furosemida** (diurético de alça) é 1ª linha para reduzir volemia e prevenir edema agudo de pulmão/encefalopatia hipertensiva, enquanto **IECA/BRA** são evitados na fase aguda pelo risco de hipercalemia e piora transitória da TFG.
-
-**🗺️ Visão Macro Comparativa do Tema**
-| Glomerulopatia | Latência pós-infecção | Complemento (C3) | Achado-Chave |
-| :--- | :--- | :--- | :--- |
-| **GNPE** | 1–3 sem (garganta) / 2–6 sem (pele) | **Baixo** (normaliza ≤ 8 sem) | Humps subepiteliais na ME |
-| **Doença de Berger (IgA)** | **Sinfaringítica** (< 48–72 h) | **Normal** | Depósito mesangial de IgA |
-| **GNMP** | Variável | **Baixo > 8 sem** | Duplo contorno (trilho de trem) |
-
-**🚨 Pegadinha de Banca**
-A **penicilina benzatina** na GNPE NÃO altera o curso nem o prognóstico renal da glomerulonefrite já instalada — serve exclusivamente para erradicar a cepa nefritogênica e bloquear transmissão a contactantes.
-
-[Exemplo B — Diagnóstico Estratégico Semanal]
-**🎯 Foco da Semana**: Priorizar descompensação de IC (perfis A/B/C/L), manejo de IAMCSST/VD e reforço ativo em Neonatologia (ponto fraco histórico < 60%).
-**📆 Roteiro Seg–Dom**:
-| Dia | Foco Principal | Questões | Revisão Espaçada |
-| :--- | :--- | :--- | :--- |
-| **Seg–Ter** | Aula + leitura dirigida dos blocos da semana | 30q comentadas | 15 min Anki + caderno de erros |
-| **Qua–Qui** | Aprofundamento em condutas e casos graves | 35q mistas | Reforço nos temas vermelhos (<65%) |
-| **Sex–Sáb** | Lista cronometrada + revisão dos erros da semana | 35q em bloco | Simulado/revisão ativa D+7 |
-| **Dom** | Descanso estratégico / revisão leve de macetes | — | Revisão rápida de cartões marcados |
+   - Siga diretrizes atualizadas cobradas no Brasil (MS, SBC, SBPT, KDIGO, ATLS 10ª ed., ACLS/PALS, FEBRASGO, SBP, SBD, Surviving Sepsis).
+   - Nunca invente doses, critérios, escores ou recomendações.
+3. Modos de Atuação Conforme `contents`:
+   - **Modo Explicação de Flashcard:** entregue (1) 🎯 Raciocínio Clínico & Fisiopatologia, (2) 🚨 Pegadinha Clássica de Banca e (3) 💡 Conduta Prática / Mapa Rápido (use tabela comparativa curta apenas se houver classificação ou diagnóstico diferencial).
+   - **Modo Tutor Interativo (RAG sobre Baralho Anki):** quando cards do baralho forem fornecidos, cite explicitamente o que ele já revisa, corrija lacunas, conecte ao Tema Maior e sugira o que vale virar novo Card V6.
+   - **Modo Planejamento Tático Semanal:** cruze as aulas da semana com os pontos fracos históricos em roteiro realista Seg–Dom (tabela curta + checklist objetivo).
 """.strip()
 
 
@@ -273,13 +292,12 @@ SYSTEM_PING_DIAGNOSTICO = (
 
 
 # ========================
-# POOL SEQUENCIAL ESTRITO DE CHAVES E DESPACHANTE CENTRALIZADO
+# POOL SEQUENCIAL ESTRITO DE CHAVES E CONFIGURAÇÃO POR MODELO (GEMINI 4 / 3.x / 2.5)
 # ========================
 def obter_pool_chaves_gemini(chave_manual: str = "") -> list[str]:
     """
     Reúne TODAS as chaves Gemini configuradas preservando ESTRITAMENTE a ordem original:
     Chave 1 -> Chave 2 -> Chave 3... (GEMINI_API_KEY, GEMINI_API_KEYS, GEMINI_API_KEY_1..10).
-    Nunca altera nomes de segredos nem embaralha a prioridade.
     """
     brutas: list[str] = []
 
@@ -320,30 +338,37 @@ def obter_info_ultima_chamada() -> tuple[str, int]:
     return _ULTIMO_MODELO_USADO, _ULTIMA_CHAVE_IDX
 
 
-def _get_client(api_key: str) -> genai.Client:
+def obter_metricas_ultima_chamada() -> dict[str, Any]:
+    """Retorna telemetria completa da última chamada (modelo, chave, ttft_s, total_s)."""
+    return {
+        "modelo": _ULTIMO_MODELO_USADO,
+        "chave_idx": _ULTIMA_CHAVE_IDX,
+        "ttft_s": _ULTIMO_TTFT_S,
+        "total_s": _ULTIMA_LATENCIA_S,
+    }
+
+
+def _get_client(api_key: str, timeout_ms: int = 35_000) -> genai.Client:
     """
-    Reutiliza o cliente Gemini/TLS em memória com timeout ágil de 15s e `attempts=1` no SDK
-    (desliga os retries silenciosos lentos do SDK para que nosso despachante rotacione
-    chaves e modelos imediatamente em <1s quando ocorrer 429/503).
+    Reutiliza o cliente Gemini/TLS em memória por `(api_key, timeout_ms)` com `attempts=1`
+    no SDK para failover imediato entre chaves/modelos sem travamentos silenciosos.
     """
-    cli = _CLIENT_CACHE.get(api_key)
+    chave_cache = (api_key, int(timeout_ms))
+    cli = _CLIENT_CACHE.get(chave_cache)
     if cli is None:
-        http_kwargs: dict[str, Any] = {"timeout": 15_000}
+        http_kwargs: dict[str, Any] = {"timeout": int(timeout_ms)}
         if hasattr(types, "HttpRetryOptions"):
             http_kwargs["retry_options"] = types.HttpRetryOptions(attempts=1)
         cli = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(**http_kwargs),
         )
-        _CLIENT_CACHE[api_key] = cli
+        _CLIENT_CACHE[chave_cache] = cli
     return cli
 
 
 def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -> list[str]:
-    """
-    Consulta `client.models.list()` (cache 10 min) para detectar os modelos Gemini de texto
-    efetivamente ativos na conta do usuário.
-    """
+    """Consulta `client.models.list()` (cache 10 min) para listar modelos Gemini de texto ativos."""
     chaves = obter_pool_chaves_gemini(api_key)
     if not chaves:
         return list(MODELOS_DISPONIVEIS)
@@ -354,9 +379,25 @@ def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -
         return cached[1]
 
     encontrados: list[str] = []
-    ignorar = ("embedding", "imagen", "veo", "tts", "audio", "live", "robotics", "computer-use", "aqa", "bisect", "learnlm")
+    ignorar = (
+        "embedding",
+        "imagen",
+        "veo",
+        "tts",
+        "audio",
+        "live",
+        "robotics",
+        "computer-use",
+        "aqa",
+        "bisect",
+        "learnlm",
+        "image",
+        "nano-banana",
+        "decision",
+        "cyber",
+    )
     try:
-        cli = _get_client(chave_ref)
+        cli = _get_client(chave_ref, timeout_ms=12_000)
         for m in cli.models.list():
             nome_raw = getattr(m, "name", "") or ""
             nome = nome_raw.replace("models/", "").strip()
@@ -377,17 +418,17 @@ def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -
 
     def _prioridade(m_name: str) -> tuple[int, str]:
         l = m_name.lower()
-        if l == "gemini-3.8-flash":
-            return (0, l)
-        if l == "gemini-3.5-flash-lite":
-            return (1, l)
-        if "flash" in l and "lite" not in l and "exp" not in l:
-            return (2, l)
-        if "flash-lite" in l:
-            return (3, l)
         if l == "gemini-4-hydrogen":
+            return (0, l)
+        if l == "gemini-3.8-flash":
+            return (1, l)
+        if l == "gemini-3.5-flash-lite":
+            return (2, l)
+        if l.startswith("gemini-4-"):
+            return (3, l)
+        if "flash" in l and "lite" not in l and "exp" not in l:
             return (4, l)
-        if "flash" in l:
+        if "flash-lite" in l:
             return (5, l)
         return (6, l)
 
@@ -396,26 +437,160 @@ def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -
     return ordenados
 
 
-def _montar_config_geracao(
+def _eh_modelo_moderno_v3_v4(modelo: str) -> bool:
+    low = (modelo or "").lower()
+    return low.startswith("gemini-4") or low.startswith("gemini-3")
+
+
+def _resolver_thinking_level(modelo: str, thinking_level: str | None, zero_thinking: bool, task_tier: str) -> str:
+    """
+    Resolve o `thinking_level` exato compatível com cada família de modelo:
+    - gemini-4-*: aceita LOW, MEDIUM, HIGH, XHIGH (rejeita MINIMAL e thinking_budget!)
+    - gemini-3.8 / 3.7 / 3.1-pro: aceita LOW, MEDIUM, HIGH (rejeita MINIMAL!)
+    - gemini-3.5-flash-lite / 3.6-flash / 3.1-flash-lite: aceita MINIMAL, LOW, MEDIUM, HIGH
+    - gemini-2.5-*: usa thinking_budget=0 quando rápido
+    """
+    low = (modelo or "").lower()
+    modo = _MODO_VELOCIDADE_ATIVO
+
+    if thinking_level:
+        desejado = thinking_level.strip().upper()
+    elif zero_thinking or task_tier == TIER_CAMADA_1_LITE:
+        desejado = "MINIMAL" if task_tier == TIER_CAMADA_1_LITE else ("MEDIUM" if modo == MODO_IA_PROFUNDO else "LOW")
+    else:
+        if modo == MODO_IA_PROFUNDO:
+            desejado = "MEDIUM"
+        elif modo == MODO_IA_INSTANTANEO:
+            desejado = "MINIMAL"
+        else:
+            desejado = "LOW"
+
+    # Clamping estrito às capacidades oficiais de cada modelo para NUNCA gerar HTTP 400!
+    if low.startswith("gemini-4"):
+        return desejado if desejado in ("LOW", "MEDIUM", "HIGH", "XHIGH") else "LOW"
+    if any(p in low for p in ("gemini-3.8", "gemini-3.7", "gemini-3.1-pro", "gemini-3-pro")):
+        if desejado == "XHIGH":
+            return "HIGH"
+        return desejado if desejado in ("LOW", "MEDIUM", "HIGH") else "LOW"
+    if low.startswith("gemini-3"):
+        if desejado == "XHIGH":
+            return "HIGH"
+        return desejado if desejado in ("MINIMAL", "LOW", "MEDIUM", "HIGH") else "LOW"
+    return desejado
+
+
+def _montar_config_para_modelo(
+    modelo: str,
     system_instruction: str | None = None,
     temperature: float | None = None,
     response_mime_type: str | None = None,
     zero_thinking: bool = False,
+    thinking_level: str | None = None,
+    max_output_tokens: int | None = None,
     config_base: types.GenerateContentConfig | None = None,
 ) -> types.GenerateContentConfig | None:
-    """Constrói GenerateContentConfig preservando system_instruction estático e thinking_budget=0 quando aplicável."""
+    """
+    Constrói GenerateContentConfig específico para o modelo-alvo:
+    - Usa `thinking_level` nativo no Gemini 3.x e Gemini 4 (zero erros HTTP 400!).
+    - Omite `temperature` depreciado em Gemini 3.x / Gemini 4 (passa apenas em 2.x).
+    - Preserva 100% do `system_instruction` estático para Implicit Context Caching.
+    """
     if config_base is not None:
         return config_base
+
     kwargs: dict[str, Any] = {}
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
-    if temperature is not None:
-        kwargs["temperature"] = temperature
     if response_mime_type:
         kwargs["response_mime_type"] = response_mime_type
-    if zero_thinking and hasattr(types, "ThinkingConfig"):
-        kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+    if max_output_tokens is not None:
+        kwargs["max_output_tokens"] = int(max_output_tokens)
+
+    low = (modelo or "").lower()
+    if _eh_modelo_moderno_v3_v4(low):
+        # Gemini 3.x / 4: thinking_level controla latência e qualidade; temperature é depreciado/ignorado
+        nivel = _resolver_thinking_level(low, thinking_level, zero_thinking, TIER_CAMADA_2_FLASH)
+        if hasattr(types, "ThinkingConfig"):
+            tc_fields = getattr(types.ThinkingConfig, "model_fields", {})
+            if "thinking_level" in tc_fields:
+                tl_val: Any = nivel
+                if hasattr(types, "ThinkingLevel") and hasattr(types.ThinkingLevel, nivel):
+                    tl_val = getattr(types.ThinkingLevel, nivel)
+                kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=tl_val)
+    else:
+        # Modelos legados Gemini 2.x
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        if zero_thinking and hasattr(types, "ThinkingConfig"):
+            kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+
     return types.GenerateContentConfig(**kwargs) if kwargs else None
+
+
+def _montar_cadeia_modelos(task_tier: str, modelo_override: str | None) -> list[str]:
+    """Seleciona a cadeia ótima de modelos conforme o tier e o modo de velocidade ativo."""
+    modo = _MODO_VELOCIDADE_ATIVO
+    if task_tier == TIER_CAMADA_1_LITE:
+        cadeia = list(CADEIA_MODELOS_POR_TIER[TIER_CAMADA_1_LITE])
+    elif modo == MODO_IA_INSTANTANEO:
+        cadeia = ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"]
+    else:
+        cadeia = list(CADEIA_MODELOS_POR_TIER.get(task_tier, CADEIA_MODELOS_POR_TIER[TIER_CAMADA_2_FLASH]))
+
+    if modelo_override and modelo_override.strip():
+        ov = modelo_override.strip()
+        modelos_brutos = list(dict.fromkeys([ov] + cadeia))
+    else:
+        modelos_brutos = cadeia
+
+    agora = time.time()
+    modelos_ativos = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS][:3]
+    if not modelos_ativos:
+        modelos_ativos = list(cadeia)[:3]
+
+    modelos_saudaveis = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) <= agora]
+    modelos_em_cooldown = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) > agora]
+    return modelos_saudaveis + modelos_em_cooldown
+
+
+def _classificar_erro_api(msg: str) -> tuple[bool, bool, bool, bool]:
+    """Retorna (eh_404, eh_503_ou_timeout, eh_quota_ou_auth, eh_thinking_400)."""
+    low = msg.lower()
+    eh_404 = any(x in msg for x in ("404", "NOT_FOUND", "NotFound", "is not found", "no longer available", "does not exist"))
+    eh_503 = any(
+        x in msg
+        for x in (
+            "500",
+            "502",
+            "503",
+            "504",
+            "ServiceUnavailable",
+            "UNAVAILABLE",
+            "OVERLOADED",
+            "DEADLINE_EXCEEDED",
+            "timed out",
+            "Timeout",
+            "ReadTimeout",
+            "ConnectTimeout",
+        )
+    )
+    eh_quota = any(
+        x in msg
+        for x in (
+            "429",
+            "ResourceExhausted",
+            "RESOURCE_EXHAUSTED",
+            "QUOTA",
+            "401",
+            "403",
+            "API_KEY_INVALID",
+            "PERMISSION_DENIED",
+        )
+    )
+    eh_thinking_400 = ("400" in msg or "invalid_argument" in low) and any(
+        x in low for x in ("thinking", "budget", "level", "temperature")
+    )
+    return eh_404, eh_503, eh_quota, eh_thinking_400
 
 
 def executar_chamada_ia(
@@ -425,144 +600,250 @@ def executar_chamada_ia(
     temperature: float | None = None,
     response_mime_type: str | None = None,
     zero_thinking: bool = False,
+    thinking_level: str | None = None,
+    timeout_ms: int = 35_000,
+    max_output_tokens: int | None = None,
     api_key: str = "",
     modelo_override: str | None = None,
     config_base: types.GenerateContentConfig | None = None,
     client_fallback: genai.Client | None = None,
 ):
     """
-    DESPACHANTE ÚNICO CENTRALIZADO DE TODAS AS CHAMADAS GEMINI DO PROJETO.
-
-    Regras críticas preservadas:
-    1. Ordem ESTRITAMENTE SEQUENCIAL das chaves (Chave 1 -> Chave 2 -> Chave 3...) em caso de
-       429/ResourceExhausted, 500/503/ServiceUnavailable/UNAVAILABLE, timeout ou erro de permissão.
-    2. Roteamento inteligente por Camada Cognitiva (`camada_1_lite`, `camada_2_flash`, `camada_3_pro`)
-       com fallback automático para o modelo `flash` padrão caso algum modelo retorne 404 ou falhe em todas as chaves.
-    3. Suporte nativo a `system_instruction` estático (Implicit Context Caching) e `thinking_budget=0`
-       com retry defensivo sem `thinking_config` caso um modelo específico não aceite `thinking_budget=0`.
+    DESPACHANTE CENTRALIZADO V6 (NÃO-STREAMING):
+    1. Ordem estritamente sequencial de chaves (Chave 1 -> Chave 2 -> Chave 3...) em 429/quota.
+    2. Failover inteligente em 503/timeout (máx. 2 chaves antes de pular para próximo modelo saudável).
+    3. `thinking_level` nativo calibrado por modelo (zero HTTP 400 em Gemini 3.8 Flash e Gemini 4 Hydrogen).
     """
-    global _ULTIMO_MODELO_USADO, _ULTIMA_CHAVE_IDX
+    global _ULTIMO_MODELO_USADO, _ULTIMA_CHAVE_IDX, _ULTIMA_LATENCIA_S, _ULTIMO_TTFT_S
 
-    # 1. Monta lista de clientes NA ORDEM SEQUENCIAL EXATA (Chave 1 -> Chave 2 -> Chave 3...)
+    t0 = time.perf_counter()
     chaves = obter_pool_chaves_gemini(api_key)
     clientes_sequenciais: list[tuple[int, genai.Client]] = []
     if chaves:
         for idx_k, k in enumerate(chaves, 1):
-            clientes_sequenciais.append((idx_k, _get_client(k)))
+            clientes_sequenciais.append((idx_k, _get_client(k, timeout_ms=timeout_ms)))
     elif client_fallback is not None:
         clientes_sequenciais.append((1, client_fallback))
     else:
         raise ValueError("Nenhuma chave Gemini API configurada.")
 
-    # 2. Monta cadeia de modelos conforme o task_tier + modelos vivos da conta como fallback final anti-503
-    cadeia_tier = CADEIA_MODELOS_POR_TIER.get(task_tier, CADEIA_MODELOS_POR_TIER[TIER_CAMADA_2_FLASH])
-    modelos_brutos: list[str] = []
-    if modelo_override and modelo_override.strip():
-        # Respeita a camada principal, incluindo modelo_override como fallback/preferência sem quebrar roteamento por tier
-        if task_tier == TIER_CAMADA_2_FLASH:
-            modelos_brutos = list(dict.fromkeys([modelo_override.strip()] + cadeia_tier))
-        else:
-            modelos_brutos = list(dict.fromkeys(cadeia_tier + [modelo_override.strip()]))
-    else:
-        modelos_brutos = list(cadeia_tier)
+    modelos_tentativa = _montar_cadeia_modelos(task_tier, modelo_override)
+    contents_exec = _injetar_preferencias_em_contents(contents, task_tier)
+    ultimo_erro: Exception | None = None
 
-    agora = time.time()
-    modelos_ativos = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS][:3]
-    if not modelos_ativos:
-        modelos_ativos = list(cadeia_tier)[:3]
-
-    # Se um modelo acabou de falhar em todas as chaves com 503/timeout, move-o para o fim por 180s
-    # (NUNCA altera a ordem sequencial das chaves: sempre Chave 1 -> Chave 2 -> Chave 3...)
-    modelos_saudaveis = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) <= agora]
-    modelos_em_cooldown = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) > agora]
-    modelos_tentativa = modelos_saudaveis + modelos_em_cooldown
-
-    cfg_principal = _montar_config_geracao(
-        system_instruction=system_instruction,
-        temperature=temperature,
-        response_mime_type=response_mime_type,
-        zero_thinking=zero_thinking,
-        config_base=config_base,
-    )
-    cfg_sem_thinking = (
-        _montar_config_geracao(
+    for mod in modelos_tentativa:
+        modelo_404 = False
+        erros_503_mod = 0
+        nivel_eff = _resolver_thinking_level(mod, thinking_level, zero_thinking, task_tier)
+        cfg_atual = _montar_config_para_modelo(
+            modelo=mod,
             system_instruction=system_instruction,
             temperature=temperature,
             response_mime_type=response_mime_type,
-            zero_thinking=False,
-            config_base=None,
+            zero_thinking=zero_thinking,
+            thinking_level=nivel_eff,
+            max_output_tokens=max_output_tokens,
+            config_base=config_base,
         )
-        if (zero_thinking and config_base is None)
-        else cfg_principal
-    )
-
-    ultimo_erro: Exception | None = None
-    contents_exec = _injetar_preferencias_em_contents(contents, task_tier)
-
-    # 3. Executa percorrendo até 3 modelos do tier e, para cada modelo, TODAS as chaves na ordem exata 1 -> 2 -> 3...
-    for mod in modelos_tentativa:
-        modelo_404 = False
-        houve_503_ou_timeout = False
-        cfg_atual = cfg_principal
 
         for idx_k, cli in clientes_sequenciais:
             try:
                 resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_atual)
+                dt = time.perf_counter() - t0
                 _ULTIMO_MODELO_USADO = mod
                 _ULTIMA_CHAVE_IDX = idx_k
+                _ULTIMA_LATENCIA_S = dt
+                _ULTIMO_TTFT_S = dt
                 _MODELO_COOLDOWN_503.pop(mod, None)
                 return resp
             except Exception as err:
                 msg = str(err)
-                # Retry imediato sem thinking_config se o modelo rejeitar thinking_budget=0 (400)
-                if zero_thinking and cfg_atual is cfg_principal and any(x in msg.lower() for x in ("thinking", "budget", "invalid_argument", "400")):
+                eh_404, eh_503, eh_quota, eh_thinking_400 = _classificar_erro_api(msg)
+
+                # Retry defensivo sem thinking_config apenas se o endpoint rejeitar explicitamente
+                if eh_thinking_400 and config_base is None and cfg_atual is not None:
                     try:
-                        cfg_atual = cfg_sem_thinking
-                        resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_atual)
+                        cfg_limpo = types.GenerateContentConfig(
+                            **{
+                                k: v
+                                for k, v in {
+                                    "system_instruction": system_instruction,
+                                    "response_mime_type": response_mime_type,
+                                    "max_output_tokens": max_output_tokens,
+                                }.items()
+                                if v is not None
+                            }
+                        )
+                        resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_limpo)
+                        dt = time.perf_counter() - t0
                         _ULTIMO_MODELO_USADO = mod
                         _ULTIMA_CHAVE_IDX = idx_k
+                        _ULTIMA_LATENCIA_S = dt
+                        _ULTIMO_TTFT_S = dt
                         _MODELO_COOLDOWN_503.pop(mod, None)
                         return resp
                     except Exception as err2:
                         err = err2
                         msg = str(err2)
+                        eh_404, eh_503, eh_quota, _ = _classificar_erro_api(msg)
 
                 ultimo_erro = err
-                eh_404 = any(x in msg for x in ("404", "NOT_FOUND", "NotFound", "is not found", "no longer available", "does not exist"))
-                eh_503 = any(x in msg for x in ("500", "502", "503", "504", "ServiceUnavailable", "UNAVAILABLE", "OVERLOADED", "DEADLINE_EXCEEDED", "timed out", "Timeout"))
-                eh_rotacionavel = eh_503 or any(
-                    x in msg
-                    for x in (
-                        "429",
-                        "ResourceExhausted",
-                        "RESOURCE_EXHAUSTED",
-                        "QUOTA",
-                        "401",
-                        "403",
-                        "API_KEY_INVALID",
-                        "PERMISSION_DENIED",
-                    )
-                )
-
                 if eh_404:
                     _MODELOS_404_CONHECIDOS.add(mod)
                     modelo_404 = True
                     break
                 if eh_503:
-                    houve_503_ou_timeout = True
-                if eh_rotacionavel:
-                    # Avança ESTRITAMENTE para a próxima chave da sequência (Chave 1 -> Chave 2 -> Chave 3...)
+                    erros_503_mod += 1
+                    # Evita gastar 5x timeout na mesma fila sobrecarregada: tenta no máx. 2 chaves e troca de modelo!
+                    if erros_503_mod >= 2:
+                        break
+                    continue
+                if eh_quota:
                     continue
                 raise
 
         if modelo_404:
             continue
-        if houve_503_ou_timeout:
-            _MODELO_COOLDOWN_503[mod] = time.time() + 180.0
+        if erros_503_mod > 0:
+            _MODELO_COOLDOWN_503[mod] = time.time() + 120.0
 
     if ultimo_erro:
         raise ultimo_erro
     return None
+
+
+def executar_chamada_ia_stream(
+    contents: Any,
+    task_tier: str = TIER_CAMADA_2_FLASH,
+    system_instruction: str | None = None,
+    temperature: float | None = None,
+    response_mime_type: str | None = None,
+    zero_thinking: bool = False,
+    thinking_level: str | None = None,
+    timeout_ms: int = 65_000,
+    max_output_tokens: int | None = None,
+    api_key: str = "",
+    modelo_override: str | None = None,
+) -> Iterator[str]:
+    """
+    DESPACHANTE STREAMING REAL V6 (`generate_content_stream`):
+    - Entrega o 1º token em ~1.5–2.5s (TTFT mínimo).
+    - Faz failover transparente entre chaves/modelos caso falhe ANTES do 1º chunk.
+    """
+    global _ULTIMO_MODELO_USADO, _ULTIMA_CHAVE_IDX, _ULTIMA_LATENCIA_S, _ULTIMO_TTFT_S
+
+    t0 = time.perf_counter()
+    chaves = obter_pool_chaves_gemini(api_key)
+    if not chaves:
+        raise ValueError("Nenhuma chave Gemini API configurada.")
+    clientes_sequenciais = [(idx_k, _get_client(k, timeout_ms=timeout_ms)) for idx_k, k in enumerate(chaves, 1)]
+    modelos_tentativa = _montar_cadeia_modelos(task_tier, modelo_override)
+    contents_exec = _injetar_preferencias_em_contents(contents, task_tier)
+    ultimo_erro: Exception | None = None
+
+    for mod in modelos_tentativa:
+        modelo_404 = False
+        erros_503_mod = 0
+        nivel_eff = _resolver_thinking_level(mod, thinking_level, zero_thinking, task_tier)
+        cfg_atual = _montar_config_para_modelo(
+            modelo=mod,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            response_mime_type=response_mime_type,
+            zero_thinking=zero_thinking,
+            thinking_level=nivel_eff,
+            max_output_tokens=max_output_tokens,
+        )
+
+        for idx_k, cli in clientes_sequenciais:
+            emitiu_algo = False
+            try:
+                stream = cli.models.generate_content_stream(model=mod, contents=contents_exec, config=cfg_atual)
+                for chunk in stream:
+                    txt = ""
+                    try:
+                        txt = chunk.text or ""
+                    except Exception:
+                        # Alguns chunks intermediários (thought parts ou finish metadata) não possuem .text
+                        txt = ""
+                    if txt:
+                        if not emitiu_algo:
+                            emitiu_algo = True
+                            _ULTIMO_MODELO_USADO = mod
+                            _ULTIMA_CHAVE_IDX = idx_k
+                            _ULTIMO_TTFT_S = time.perf_counter() - t0
+                            _MODELO_COOLDOWN_503.pop(mod, None)
+                        yield txt
+                if emitiu_algo:
+                    _ULTIMA_LATENCIA_S = time.perf_counter() - t0
+                    return
+                # Stream terminou vazio sem erro: tenta próxima opção
+                ultimo_erro = RuntimeError(f"Resposta vazia de {mod}.")
+                break
+            except Exception as err:
+                if emitiu_algo:
+                    # Já entregou parte da resposta ao usuário: encerra preservando o que foi gerado
+                    _ULTIMA_LATENCIA_S = time.perf_counter() - t0
+                    return
+                msg = str(err)
+                eh_404, eh_503, eh_quota, eh_thinking_400 = _classificar_erro_api(msg)
+
+                if eh_thinking_400 and cfg_atual is not None:
+                    try:
+                        cfg_limpo = types.GenerateContentConfig(
+                            **{
+                                k: v
+                                for k, v in {
+                                    "system_instruction": system_instruction,
+                                    "response_mime_type": response_mime_type,
+                                    "max_output_tokens": max_output_tokens,
+                                }.items()
+                                if v is not None
+                            }
+                        )
+                        stream2 = cli.models.generate_content_stream(model=mod, contents=contents_exec, config=cfg_limpo)
+                        for chunk in stream2:
+                            try:
+                                txt = chunk.text or ""
+                            except Exception:
+                                txt = ""
+                            if txt:
+                                if not emitiu_algo:
+                                    emitiu_algo = True
+                                    _ULTIMO_MODELO_USADO = mod
+                                    _ULTIMA_CHAVE_IDX = idx_k
+                                    _ULTIMO_TTFT_S = time.perf_counter() - t0
+                                    _MODELO_COOLDOWN_503.pop(mod, None)
+                                yield txt
+                        if emitiu_algo:
+                            _ULTIMA_LATENCIA_S = time.perf_counter() - t0
+                            return
+                    except Exception as err2:
+                        err = err2
+                        msg = str(err2)
+                        eh_404, eh_503, eh_quota, _ = _classificar_erro_api(msg)
+
+                ultimo_erro = err
+                if eh_404:
+                    _MODELOS_404_CONHECIDOS.add(mod)
+                    modelo_404 = True
+                    break
+                if eh_503:
+                    erros_503_mod += 1
+                    if erros_503_mod >= 2:
+                        break
+                    continue
+                if eh_quota:
+                    continue
+                raise
+
+        if modelo_404:
+            continue
+        if erros_503_mod > 0:
+            _MODELO_COOLDOWN_503[mod] = time.time() + 120.0
+
+    if ultimo_erro:
+        raise ultimo_erro
 
 
 def _chamar_gemini(
@@ -595,10 +876,11 @@ def testar_conexao_ia(api_key: str = "", modelo: str = MODELO_IA_PADRAO) -> tupl
             contents="Responda apenas com a palavra: OK",
             task_tier=TIER_CAMADA_1_LITE,
             system_instruction=SYSTEM_PING_DIAGNOSTICO,
-            temperature=0.1,
             zero_thinking=True,
+            thinking_level="MINIMAL",
+            timeout_ms=15_000,
             api_key=api_key,
-            modelo_override=modelo,
+            modelo_override=modelo or None,
         )
         dt = time.perf_counter() - t0
         mod_u, k_idx = obter_info_ultima_chamada()
@@ -610,41 +892,408 @@ def testar_conexao_ia(api_key: str = "", modelo: str = MODELO_IA_PADRAO) -> tupl
 
 
 # ========================
-# PARSERS DE FLASHCARDS V5
+# COMPILADOR SEMÂNTICO DE FLASHCARDS V6 → HTML INLINE ANKI (MODO CLARO & ESCURO)
 # ========================
-def _limpar_bloco_html_unico(s: str) -> str:
-    r"""Compacta quebras de linha acidentais e converte eventual LaTeX vazado ($\le$, \ge, etc.) em Unicode limpo."""
-    txt = (s or "").strip()
-    _latex_map = [
-        (r"\$\s*\\le(?:q)?\s*\$", "≤"),
-        (r"\$\s*\\ge(?:q)?\s*\$", "≥"),
-        (r"\$\s*\\rightarrow\s*\$", "→"),
-        (r"\$\s*\\leftarrow\s*\$", "←"),
-        (r"\$\s*\\pm\s*\$", "±"),
-        (r"\$\s*\\times\s*\$", "×"),
-        (r"\$\s*\\mu\s*\$", "μ"),
-        (r"\$\s*\\alpha\s*\$", "α"),
-        (r"\$\s*\\beta\s*\$", "β"),
-        (r"\$\s*\\Delta\s*\$", "Δ"),
-        (r"\$\s*\\neq\s*\$", "≠"),
-        (r"\$\s*\\approx\s*\$", "≈"),
-        (r"\\le(?:q)?\b", "≤"),
-        (r"\\ge(?:q)?\b", "≥"),
-        (r"\\rightarrow\b", "→"),
-        (r"\\pm\b", "±"),
-        (r"\\times\b", "×"),
-        (r"\\neq\b", "≠"),
-    ]
-    for pat, rep in _latex_map:
+_LATEX_UNICODE_MAP = [
+    (r"\$\s*\\le(?:q)?\s*\$", "≤"),
+    (r"\$\s*\\ge(?:q)?\s*\$", "≥"),
+    (r"\$\s*\\rightarrow\s*\$", "→"),
+    (r"\$\s*\\leftarrow\s*\$", "←"),
+    (r"\$\s*\\pm\s*\$", "±"),
+    (r"\$\s*\\times\s*\$", "×"),
+    (r"\$\s*\\mu\s*\$", "μ"),
+    (r"\$\s*\\alpha\s*\$", "α"),
+    (r"\$\s*\\beta\s*\$", "β"),
+    (r"\$\s*\\Delta\s*\$", "Δ"),
+    (r"\$\s*\\neq\s*\$", "≠"),
+    (r"\$\s*\\approx\s*\$", "≈"),
+    (r"\\le(?:q)?\b", "≤"),
+    (r"\\ge(?:q)?\b", "≥"),
+    (r"\\rightarrow\b", "→"),
+    (r"\\pm\b", "±"),
+    (r"\\times\b", "×"),
+    (r"\\neq\b", "≠"),
+]
+
+
+def _normalizar_unicode_clinico(s: str) -> str:
+    txt = str(s or "")
+    for pat, rep in _LATEX_UNICODE_MAP:
         txt = re.sub(pat, rep, txt)
+    txt = txt.replace(">=", "≥").replace("<=", "≤")
+    return txt
+
+
+def _md_inline_para_anki_html(s: str) -> str:
+    """
+    Converte **negrito**, *itálico*, `código`, !!alerta!! em HTML inline seguro para Anki
+    seguindo as regras da Skill V4: ZERO entidades com `;` (`&lt;`, `&gt;`), ZERO `;` no texto corrido,
+    `>=`/`<=` convertidos em `≥`/`≤` e `->` em listas convertido em `→`.
+    """
+    txt = _normalizar_unicode_clinico(s).strip()
+    # Remove eventuais marcadores de citação [1], [2] e ; solto em texto corrido
+    txt = re.sub(r"\[\d+\]", "", txt)
+    txt = txt.replace(";", ",")
+    # Escapa apenas tags HTML perigosas sem gerar &lt; / &gt; com ponto-e-vírgula para operadores clínicos
+    txt = re.sub(r"(?i)<\s*(/?(?:script|iframe|object|embed|img)[^>]*)>", "", txt)
+    txt = re.sub(
+        r"!!(.+?)!!",
+        r'<span style="color:#e53935;font-weight:700;">\1</span>',
+        txt,
+    )
+    txt = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", txt)
+    txt = re.sub(r"(?<!\*)\*([^*]+?)\*(?!\*)", r"<i>\1</i>", txt)
+    txt = re.sub(
+        r"`([^`]+?)`",
+        r'<span style="background:rgba(255,193,7,0.22);padding:1px 5px;border-radius:4px;font-weight:bold;">\1</span>',
+        txt,
+    )
+    return txt
+
+
+def _limpar_bloco_html_unico(s: str) -> str:
+    """Compacta quebras de linha acidentais e sanitiza HTML legado (FRENTE ||| VERSO ||| TAGS)."""
+    txt = _normalizar_unicode_clinico(s).strip()
+    txt = re.sub(r"(?is)<\s*(script|iframe|object|embed|img)[^>]*>.*?<\s*/\s*\1\s*>", "", txt)
+    txt = re.sub(r"(?is)<\s*img[^>]*>", "", txt)
+    txt = re.sub(r'(?i)\son\w+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', "", txt)
     return re.sub(r"\s*\r?\n\s*", " ", txt).strip()
 
 
+def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dict | None:
+    """
+    Compila um bloco semântico V4/V6 nos componentes HTML inline exatos da Skill Flashcard V4
+    (compatíveis com Modo Claro e Escuro do AnkiDesktop e AnkiDroid, sem quebras de linha e sem `;` fora de `style`).
+    """
+    linhas_raw = [l.rstrip() for l in (bloco or "").splitlines()]
+    chaves_validas = {
+        "TIPO",
+        "BADGE",
+        "COND_A",
+        "COND_B",
+        "CASO",
+        "PERGUNTA",
+        "RESPOSTA",
+        "PONTOS",
+        "TITULO_A",
+        "LADO_A",
+        "TITULO_B",
+        "LADO_B",
+        "CHIPS",
+        "MECANISMO",
+        "CONDUTA",
+        "PEGADINHA",
+        "REGRA_CHAVE",
+        "ENTRA_TITULO",
+        "ENTRA",
+        "ENTRA_FIXA",
+        "FORA_TITULO",
+        "FORA",
+        "FORA_FIXA",
+        "MNEMONICO",
+        "MNEMÔNICO",
+        "TABELA",
+        "RODAPE",
+        "RODAPÉ",
+        "TAGS",
+    }
+
+    secoes: dict[str, list[str]] = {}
+    campo_atual: str | None = None
+
+    for raw in linhas_raw:
+        s = raw.strip()
+        if not s or s.startswith("```") or s in ("---VERSO---", "---FRENTE---", "===CARD==="):
+            continue
+        m = re.match(r"^\*{0,2}([A-ZÀ-Ú_]+)\*{0,2}\s*:\s*(.*)$", s)
+        if m and m.group(1).upper() in chaves_validas:
+            campo = m.group(1).upper()
+            if campo == "MNEMÔNICO":
+                campo = "MNEMONICO"
+            elif campo == "RODAPÉ":
+                campo = "RODAPE"
+            campo_atual = campo
+            secoes.setdefault(campo_atual, [])
+            val_inline = m.group(2).strip()
+            if val_inline:
+                secoes[campo_atual].append(val_inline)
+        elif campo_atual:
+            secoes[campo_atual].append(s)
+
+    pergunta_lines = [l for l in secoes.get("PERGUNTA", []) if l.strip()]
+    resposta_lines = [l for l in secoes.get("RESPOSTA", []) if l.strip()]
+    if not pergunta_lines or not resposta_lines:
+        return None
+
+    badge = " ".join(secoes.get("BADGE", [])).strip().upper()[:32]
+    cond_a = " ".join(secoes.get("COND_A", [])).strip()
+    cond_b = " ".join(secoes.get("COND_B", [])).strip()
+    caso = " ".join(secoes.get("CASO", [])).strip()
+    resposta_titulo = " ".join(resposta_lines).strip()
+
+    # --- COMPILAR FRENTE HTML (4 variações oficiais V4) ---
+    frente_parts: list[str] = []
+    if badge and not (cond_a and cond_b):
+        frente_parts.append(
+            f'<span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; '
+            f'color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">'
+            f'{_md_inline_para_anki_html(badge)}</span>'
+        )
+    if cond_a and cond_b:
+        perg_comp = " ".join(re.sub(r"^[-•*▸\d.)]+\s*", "", l).strip() for l in pergunta_lines)
+        frente_html = (
+            f'<div style="text-align:center; font-size:17px;">'
+            f'<span style="background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;">'
+            f'{_md_inline_para_anki_html(cond_a)}</span> '
+            f'<span style="font-size:13px; opacity:0.7;">vs</span> '
+            f'<span style="background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;">'
+            f'{_md_inline_para_anki_html(cond_b)}</span>'
+            f'<div style="margin-top:8px; font-size:15px;">{_md_inline_para_anki_html(perg_comp)}</div></div>'
+        )
+    else:
+        if caso:
+            frente_parts.append(
+                f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; '
+                f'border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;">'
+                f'<b>Caso:</b> {_md_inline_para_anki_html(caso)}</div>'
+            )
+
+        itens_perg = [re.sub(r"^[-•*▸\d.)]+\s*", "", l).strip() for l in pergunta_lines if l.strip()]
+        if len(itens_perg) >= 2:
+            lis_p = "".join(f'<li>{_md_inline_para_anki_html(p)}</li>' for p in itens_perg)
+            frente_parts.append(
+                f'<div style="font-size:16px; font-weight:bold;">'
+                f'<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; line-height:1.5;">{lis_p}</ul></div>'
+            )
+        else:
+            frente_parts.append(
+                f'<div style="font-size:17px;">{_md_inline_para_anki_html(itens_perg[0])}</div>'
+            )
+        frente_html = f'<div style="text-align:center;">{"".join(frente_parts)}</div>'
+
+    # --- COMPILAR VERSO HTML (Máx. 3 módulos + Rodapé discreto) ---
+    verso_parts: list[str] = []
+    modulos_count = 0
+
+    def _limpar_item_lista(linha_it: str) -> str:
+        it = re.sub(r"^[-•*▸]+\s*", "", linha_it).strip()
+        it = it.replace("->", "→")
+        return it
+
+    # 1. Resposta Principal Azul com Tópicos Verticais (ou omitida se for Comparativo Binário completo sem pontos)
+    pontos = [_limpar_item_lista(l) for l in secoes.get("PONTOS", []) if l.strip()]
+    lado_a = [_limpar_item_lista(l) for l in secoes.get("LADO_A", []) if l.strip()]
+    lado_b = [_limpar_item_lista(l) for l in secoes.get("LADO_B", []) if l.strip()]
+
+    pontos_html = ""
+    if pontos:
+        lis = "".join(f'<li>{_md_inline_para_anki_html(pt)}</li>' for pt in pontos)
+        pontos_html = (
+            f'<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;">{lis}</ul>'
+        )
+    verso_parts.append(
+        f'<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; '
+        f'padding:9px 12px; margin-bottom:10px; text-align:center;">'
+        f'<div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">'
+        f'{_md_inline_para_anki_html(resposta_titulo)}</div>{pontos_html}</div>'
+    )
+    modulos_count += 1
+
+    # 2. Cards Lado a Lado (Comparação Binária 2 Colunas — Tipo 1)
+    if lado_a and lado_b and modulos_count < 3:
+        tit_a = " ".join(secoes.get("TITULO_A", [])).strip() or cond_a or "OPÇÃO A"
+        tit_b = " ".join(secoes.get("TITULO_B", [])).strip() or cond_b or "OPÇÃO B"
+        corpo_a = "<br>".join(f"▸ {_md_inline_para_anki_html(x)}" for x in lado_a)
+        corpo_b = "<br>".join(f"▸ {_md_inline_para_anki_html(x)}" for x in lado_b)
+        verso_parts.append(
+            f'<table style="width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px;"><tr>'
+            f'<td style="width:50%; vertical-align:top; background:rgba(30,136,229,0.12); border-top:3px solid #1e88e5; '
+            f'border-radius:6px; padding:8px; text-align:left; font-size:13px;">'
+            f'<div style="color:#1e88e5; font-weight:bold; text-align:center; margin-bottom:5px;">{_md_inline_para_anki_html(tit_a)}</div>'
+            f'{corpo_a}</td>'
+            f'<td style="width:50%; vertical-align:top; background:rgba(142,36,170,0.12); border-top:3px solid #ab47bc; '
+            f'border-radius:6px; padding:8px; text-align:left; font-size:13px;">'
+            f'<div style="color:#ab47bc; font-weight:bold; text-align:center; margin-bottom:5px;">{_md_inline_para_anki_html(tit_b)}</div>'
+            f'{corpo_b}</td></tr></table>'
+        )
+        modulos_count += 1
+
+    # 3. Grade de Chips / Tríades (Ciano/Teal — Tipo 5)
+    chips_raw = " ".join(secoes.get("CHIPS", [])).strip()
+    if chips_raw and modulos_count < 3:
+        itens_ch = [c.strip() for c in re.split(r"\s*\|\s*", chips_raw) if c.strip()]
+        if itens_ch:
+            spans_ch = "".join(
+                f'<span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); '
+                f'color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;">'
+                f'{_md_inline_para_anki_html(ch)}</span>'
+                for ch in itens_ch
+            )
+            verso_parts.append(f'<div style="text-align:center; margin-bottom:10px;">{spans_ch}</div>')
+            modulos_count += 1
+
+    # 4. Fluxograma Causal (Fisiopatologia — Laranja — Tipo 3)
+    mec_raw = " ".join(secoes.get("MECANISMO", [])).strip()
+    if mec_raw and modulos_count < 3:
+        mec_norm = _normalizar_unicode_clinico(mec_raw)
+        etapas = [e.strip() for e in re.split(r"\s*(?:→|->|=>)\s*", mec_norm) if e.strip()]
+        if len(etapas) >= 2:
+            corpo_mec = " <b>→</b> ".join(
+                f'<span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>{_md_inline_para_anki_html(e)}</b></span>'
+                for e in etapas
+            )
+        else:
+            corpo_mec = _md_inline_para_anki_html(mec_norm)
+        verso_parts.append(
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;">🔬 MECANISMO</div>'
+            f'<div style="background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; '
+            f'padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;">{corpo_mec}</div>'
+        )
+        modulos_count += 1
+
+    # 5. Conduta em Passos (Verde — Tipo 4)
+    condutas = [re.sub(r"^(?:\d+[.)]|[-•*▸])\s*", "", l).strip() for l in secoes.get("CONDUTA", []) if l.strip()]
+    if condutas and modulos_count < 3:
+        lis_c = "".join(f'<li>{_md_inline_para_anki_html(c)}</li>' for c in condutas)
+        verso_parts.append(
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">✅ CONDUTA</div>'
+            f'<div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; '
+            f'padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;">'
+            f'<ol style="margin:0; padding-left:18px; line-height:1.5;">{lis_c}</ol></div>'
+        )
+        modulos_count += 1
+
+    # 6. Tabela Limpa (Escores, Doses, Classificações — Tipo 2)
+    tab_lines = [l.strip() for l in secoes.get("TABELA", []) if "|" in l]
+    if len(tab_lines) >= 2 and modulos_count < 3:
+        header_raw = re.sub(r"^[-•*]+\s*", "", tab_lines[0]).strip("| ")
+        cols = [c.strip() for c in header_raw.split("|") if c.strip()]
+        linhas_tab: list[tuple[bool, list[str]]] = []
+        for raw_row in tab_lines[1:]:
+            if re.match(r"^\|?[\s\-:|]+\|?$", raw_row):
+                continue
+            r_clean = re.sub(r"^[-•▸]+\s*", "", raw_row).strip("| ")
+            destaque = False
+            if r_clean.startswith("*"):
+                destaque = True
+                r_clean = r_clean.lstrip("*").strip()
+            cels = [c.strip() for c in r_clean.split("|")]
+            if any(cels):
+                while len(cels) < len(cols):
+                    cels.append("")
+                linhas_tab.append((destaque, cels[: len(cols)]))
+
+        if cols and linhas_tab:
+            ths = "".join(
+                f'<th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>{_md_inline_para_anki_html(c)}</b></th>'
+                for c in cols
+            )
+            trs_html = []
+            for is_hi, cels in linhas_tab:
+                row_bg = ' style="background:rgba(255,193,7,0.15);"' if is_hi else ""
+                tds = []
+                for idx_c, cel in enumerate(cels):
+                    prefix = "👉 " if (is_hi and idx_c == 0 and "👉" not in cel) else ""
+                    txt_c = _md_inline_para_anki_html(cel)
+                    if idx_c == 0 or is_hi:
+                        txt_c = f"<b>{prefix}{txt_c}</b>"
+                    tds.append(f'<td style="padding:6px; border:1px solid rgba(128,128,128,0.3);">{txt_c}</td>')
+                trs_html.append(f"<tr{row_bg}>{''.join(tds)}</tr>")
+
+            verso_parts.append(
+                f'<table style="width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;">'
+                f'<tr style="background:rgba(30,136,229,0.18);">{ths}</tr>{"".join(trs_html)}</table>'
+            )
+            modulos_count += 1
+
+    # 7. Quadro de Pegadinha (Estruturado com Contraste 2 Subcards OU Caixa Vermelha Direta — Tipo 6)
+    entra_itens = [_limpar_item_lista(l) for l in secoes.get("ENTRA", []) if l.strip()]
+    fora_itens = [_limpar_item_lista(l) for l in secoes.get("FORA", []) if l.strip()]
+    pegadinhas = [_limpar_item_lista(l) for l in secoes.get("PEGADINHA", []) if l.strip()]
+
+    if (entra_itens or fora_itens) and modulos_count < 3:
+        regra_ch = " ".join(secoes.get("REGRA_CHAVE", [])).strip() or (pegadinhas[0] if pegadinhas else "Atenção ao critério de prova:")
+        ent_tit = " ".join(secoes.get("ENTRA_TITULO", [])).strip() or "✅ ENTRA NA REGRA"
+        for_tit = " ".join(secoes.get("FORA_TITULO", [])).strip() or "⛔ CASO DIFERENTE"
+        ent_fix = " ".join(secoes.get("ENTRA_FIXA", [])).strip()
+        for_fix = " ".join(secoes.get("FORA_FIXA", [])).strip()
+
+        ent_corpo = "<br>".join(f"▸ {_md_inline_para_anki_html(x)}" for x in entra_itens)
+        for_corpo = "<br>".join(f"▸ {_md_inline_para_anki_html(x)}" for x in fora_itens)
+        ent_fix_html = f'<div style="background:rgba(67,160,71,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">{_md_inline_para_anki_html(ent_fix)}</div>' if ent_fix else ""
+        for_fix_html = f'<div style="background:rgba(128,128,128,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">{_md_inline_para_anki_html(for_fix)}</div>' if for_fix else ""
+
+        verso_parts.append(
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA DE PROVA</div>'
+            f'<div style="background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:10px 8px; margin-bottom:10px; font-size:12.5px;">'
+            f'<div style="text-align:center; margin-bottom:9px; padding-bottom:8px; border-bottom:1px solid rgba(229,57,53,0.22);">'
+            f'<span style="display:inline-block; background:rgba(229,57,53,0.20); color:#e53935; padding:2px 10px; border-radius:10px; font-weight:bold; font-size:11px; letter-spacing:0.8px; margin-bottom:5px;">⚡ REGRA-CHAVE</span>'
+            f'<div style="font-size:12.5px;">{_md_inline_para_anki_html(regra_ch)}</div></div>'
+            f'<table style="width:100%; border-collapse:separate; border-spacing:6px 0; font-size:12px;"><tr>'
+            f'<td style="width:50%; vertical-align:top; background:rgba(67,160,71,0.11); border-top:3px solid #43a047; border-radius:6px; padding:7px; text-align:left;">'
+            f'<div style="color:#43a047; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(67,160,71,0.25);">{_md_inline_para_anki_html(ent_tit)}</div>'
+            f'<div style="line-height:1.5; margin-bottom:7px;">{ent_corpo}</div>{ent_fix_html}</td>'
+            f'<td style="width:50%; vertical-align:top; background:rgba(128,128,128,0.11); border-top:3px solid #78909c; border-radius:6px; padding:7px; text-align:left;">'
+            f'<div style="color:#90a4ae; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(120,144,156,0.25);">{_md_inline_para_anki_html(for_tit)}</div>'
+            f'<div style="line-height:1.5; margin-bottom:7px;">{for_corpo}</div>{for_fix_html}</td>'
+            f'</tr></table></div>'
+        )
+        modulos_count += 1
+    elif pegadinhas and modulos_count < 3:
+        corpo_peg = "<br>".join(f"▸ {_md_inline_para_anki_html(p)}" for p in pegadinhas)
+        verso_parts.append(
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA DE PROVA</div>'
+            f'<div style="background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; '
+            f'padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13px; line-height:1.5;">{corpo_peg}</div>'
+        )
+        modulos_count += 1
+
+    # 8. Mnemônico / Dica de Ouro (Roxo)
+    mnem = " ".join(secoes.get("MNEMONICO", [])).strip()
+    if mnem and modulos_count < 3:
+        verso_parts.append(
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">💡 MNEMÔNICO</div>'
+            f'<div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; '
+            f'padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;">{_md_inline_para_anki_html(mnem)}</div>'
+        )
+        modulos_count += 1
+
+    # 9. Rodapé discreto (Obrigatório)
+    rodape = " ".join(secoes.get("RODAPE", [])).strip()
+    if rodape:
+        verso_parts.append(
+            f'<div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">'
+            f'{_md_inline_para_anki_html(rodape)}</div>'
+        )
+
+    tags_raw = " ".join(secoes.get("TAGS", [])).strip() or tag_padrao
+    tags = [
+        t.strip("#").strip()
+        for t in re.split(r"[\s,]+", tags_raw)
+        if t.strip() and "<" not in t and ">" not in t
+    ] or [tag_padrao]
+
+    return {
+        "frente": frente_html,
+        "verso": "".join(verso_parts),
+        "tags": tags,
+        "origem": origem,
+    }
+
+
 def _parsear_card_unico_v5(texto: str, tag_padrao: str, origem: str) -> dict | None:
-    """Parser blindado para 1 único card: 100% imune a quebras de linha internas no HTML."""
+    """Parser híbrido blindado: aceita formato Semântico V6 (preferencial) OU formato legado `FRENTE ||| VERSO ||| TAGS`."""
     bruto = (texto or "").strip()
     bruto = re.sub(r"^```[a-zA-Z]*\s*", "", bruto)
     bruto = re.sub(r"\s*```$", "", bruto)
+
+    # Tenta primeiro o compilador semântico V6
+    if "PERGUNTA:" in bruto.upper() and "RESPOSTA:" in bruto.upper():
+        card_v6 = _parsear_bloco_semantico_v6(bruto, tag_padrao, origem)
+        if card_v6:
+            return card_v6
+
+    # Fallback retrocompatível para FRENTE ||| VERSO ||| TAGS
     if "|||" not in bruto:
         return None
     bruto = bruto.replace("===CARD===", "").strip()
@@ -654,10 +1303,6 @@ def _parsear_card_unico_v5(texto: str, tag_padrao: str, origem: str) -> dict | N
     frente = _limpar_bloco_html_unico(partes[0])
     frente = re.sub(r"^(?:card\s*\d+\s*[:\-]\s*|\d+\.\s+)(?=<)", "", frente, flags=re.IGNORECASE).strip()
     verso = _limpar_bloco_html_unico(partes[1])
-    frente = re.sub(r"(?is)<\s*(script|iframe|object|embed)[^>]*>.*?<\s*/\s*\1\s*>", "", frente)
-    verso = re.sub(r"(?is)<\s*(script|iframe|object|embed)[^>]*>.*?<\s*/\s*\1\s*>", "", verso)
-    frente = re.sub(r'(?i)\son\w+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', "", frente)
-    verso = re.sub(r'(?i)\son\w+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', "", verso)
     if not frente or not verso:
         return None
     tags_raw = _limpar_bloco_html_unico(partes[2]) if len(partes) >= 3 else tag_padrao
@@ -673,18 +1318,30 @@ def _parsear_card_unico_v5(texto: str, tag_padrao: str, origem: str) -> dict | N
 
 
 def _parsear_cards_v5(texto: str, tag_padrao: str, origem: str) -> list[dict]:
-    """Extrai múltiplos cards no formato FRENTE ||| VERSO ||| TAGS suportando separador ===CARD=== ou 1 por linha."""
+    """Extrai múltiplos cards (formato Semântico V6 separado por `===CARD===` ou legado `|||`)."""
     bruto = (texto or "").strip()
     bruto = re.sub(r"^```[a-zA-Z]*\s*", "", bruto)
     bruto = re.sub(r"\s*```$", "", bruto)
 
     if "===CARD===" in bruto:
-        blocos = [b.strip() for b in bruto.split("===CARD===") if "|||" in b]
+        blocos = [b.strip() for b in bruto.split("===CARD===") if b.strip()]
         cards = []
         for b in blocos:
             c = _parsear_card_unico_v5(b, tag_padrao, origem)
             if c:
                 cards.append(c)
+        if cards:
+            return cards
+
+    # Tenta dividir por múltiplos blocos iniciados por BADGE: / PERGUNTA: se o modelo esqueceu ===CARD===
+    if bruto.upper().count("RESPOSTA:") > 1:
+        blocos = re.split(r"(?im)(?=^\*{0,2}(?:BADGE|TIPO)\*{0,2}\s*:)", bruto)
+        cards = []
+        for b in blocos:
+            if b.strip():
+                c = _parsear_card_unico_v5(b, tag_padrao, origem)
+                if c:
+                    cards.append(c)
         if cards:
             return cards
 
@@ -697,7 +1354,7 @@ def _parsear_cards_v5(texto: str, tag_padrao: str, origem: str) -> list[dict]:
         if c:
             cards.append(c)
 
-    if not cards and "|||" in bruto:
+    if not cards:
         c = _parsear_card_unico_v5(bruto, tag_padrao, origem)
         if c:
             cards.append(c)
@@ -705,51 +1362,9 @@ def _parsear_cards_v5(texto: str, tag_padrao: str, origem: str) -> list[dict]:
 
 
 # ========================
-# CAMADA 2 (FLASH): GERAÇÃO, REFINAMENTO, OTIMIZAÇÃO E RAIO-X DE FLASHCARDS + QUESTÕES
+# CAMADA 2: GERAÇÃO EM LOTE COM STREAMING AO VIVO, REFINAMENTO, RECICLAGEM PARALELA E RAIO-X
 # ========================
-def gerar_card_unico_sequencial_ia(
-    api_key: str,
-    conteudo: str,
-    area: str,
-    indice_atual: int,
-    total_solicitado: int,
-    subtema: str = "",
-    foco_frente: str = "Automático (Inteligente)",
-    profundidade: str = "Estratégico Completo (Resposta + Pegadinha + Tabela Comparativa Macro)",
-    cards_existentes: list[dict] | None = None,
-    cards_ja_gerados_lote: list[dict] | None = None,
-    anexos: list[tuple[str, bytes]] | None = None,
-    modelo: str = MODELO_IA_PADRAO,
-) -> dict | None:
-    """Camada 2 (Flash, thinking_budget=0, temp=0.2): gera 1 flashcard V5 com system_instruction estático em cache."""
-    bloco_evitar = []
-    for c in (cards_existentes or [])[:10]:
-        bloco_evitar.append(f"- [Já no Anki] {texto_plano_card(c.get('frente', ''))[:140]}")
-    for i_g, c in enumerate(cards_ja_gerados_lote or [], 1):
-        bloco_evitar.append(f"- [Já gerado neste lote #{i_g}] {texto_plano_card(c.get('frente', ''))[:140]}")
-
-    contexto_duplicatas = (
-        "\nNÃO REPITA NENHUMA DAS PERGUNTAS ABAIXO (crie um ângulo novo e complementar):\n" + "\n".join(bloco_evitar) + "\n"
-        if bloco_evitar
-        else ""
-    )
-
-    instrucao_prof = (
-        "Modo Completo Dinâmico: Resposta Principal Azul + escolha criativa dos melhores blocos p/ este tema (Pegadinha, Fluxograma, Conduta em Etapas ou Tabela Comparativa SOMENTE se houver classificação/diferencial real) + Rodapé."
-        if "Completo" in profundidade
-        else "Modo Enxuto Alta Velocidade: Resposta Principal Azul + 1 bloco curto de Pegadinha ou Mecanismo + Rodapé (sem tabela desnecessária)."
-    )
-
-    prompt = f"""Crie EXATAMENTE 1 flashcard V5 (Card {indice_atual} de {total_solicitado}).
-ESPECIALIDADE / SUBTEMA: {area} / {subtema or 'Identificar pelo conteúdo'}
-FOCO DA FRENTE: {foco_frente}
-PROFUNDIDADE: {instrucao_prof}
-{contexto_duplicatas}
-Retorne APENAS ESTE 1 CARD no formato: FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO
-
-MATERIAL-BASE DO ALUNO:
-{conteudo}"""
-
+def _montar_contents_anexos(prompt: str, anexos: list[tuple[str, bytes]] | None) -> list[Any]:
     contents: list[Any] = [prompt]
     for nome, dados_bin in anexos or []:
         ext = Path(nome).suffix.lower()
@@ -762,24 +1377,118 @@ MATERIAL-BASE DO ALUNO:
         }.get(ext)
         if mime:
             contents.append(types.Part.from_bytes(data=dados_bin, mime_type=mime))
+    return contents
 
+
+def gerar_flashcards_stream_ia(
+    api_key: str,
+    conteudo: str,
+    area: str,
+    subtema: str = "",
+    quantidade: int = 5,
+    foco_frente: str = "Automático (Inteligente)",
+    profundidade: str = "Estratégico Completo (Resposta + Pegadinha + Tabela Comparativa Macro)",
+    cards_existentes: list[dict] | None = None,
+    anexos: list[tuple[str, bytes]] | None = None,
+    modelo: str = "",
+) -> Iterator[tuple[list[dict], bool]]:
+    """
+    MOTOR V6 ULTRA-RÁPIDO (1 ÚNICA CHAMADA EM STREAMING!):
+    Gera todos os `quantidade` flashcards de uma vez com coerência pedagógica total (zero duplicatas),
+    compilando e entregando cada card ao vivo assim que o bloco `===CARD===` termina!
+    Yields: `(lista_cards_prontos_ate_agora, finalizado)`.
+    """
+    qtd = max(1, min(15, int(quantidade)))
+    bloco_evitar = [
+        f"- {texto_plano_card(c.get('frente', ''))[:130]}"
+        for c in (cards_existentes or [])[:12]
+    ]
+    contexto_duplicatas = (
+        "\nNÃO REPITA NENHUMA DAS PERGUNTAS JÁ EXISTENTES NO ANKI DO ALUNO (crie ângulos complementares):\n"
+        + "\n".join(bloco_evitar)
+        + "\n"
+        if bloco_evitar
+        else ""
+    )
+
+    instrucao_prof = (
+        "Modo Completo Dinâmico: RESPOSTA + PONTOS + escolha criativa dos blocos que mais agregam memória (MECANISMO, CONDUTA, PEGADINHA, MNEMONICO ou TABELA somente se houver classificação/diferencial real) + RODAPE."
+        if "Completo" in profundidade
+        else "Modo Enxuto Alta Velocidade: RESPOSTA + 2–3 PONTOS telegráficos + 1 PEGADINHA curta + RODAPE (ultra-conciso, sem tabela desnecessária)."
+    )
+
+    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos de altíssimo rendimento no **Formato Semântico V6**, cobrindo ângulos complementares e sem repetição entre os cards.
+ESPECIALIDADE / SUBTEMA: {area} / {subtema or 'Identificar pelo conteúdo'}
+FOCO DA FRENTE: {foco_frente}
+PROFUNDIDADE: {instrucao_prof}
+{contexto_duplicatas}
+REGRAS DE ENTREGA:
+- Inicie CADA card com a linha `===CARD===` e use exclusivamente os campos semânticos V6 (BADGE, CASO opcional, PERGUNTA, RESPOSTA, PONTOS, MECANISMO/CONDUTA/PEGADINHA/MNEMONICO/TABELA opcionais, RODAPE, TAGS).
+- Zero texto introdutório antes do 1º `===CARD===` e zero texto final após o último card.
+
+MATERIAL-BASE DO ALUNO:
+{conteudo[:22000]}"""
+
+    contents = _montar_contents_anexos(prompt, anexos)
     tag_pad = area.replace(" ", "_")
-    for tentativa in range(2):
-        resp = executar_chamada_ia(
-            contents=contents,
-            task_tier=TIER_CAMADA_2_FLASH,
-            system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
-            temperature=0.25,
-            zero_thinking=True,
-            api_key=api_key,
-            modelo_override=modelo,
-        )
-        card = _parsear_card_unico_v5(resp.text if resp else "", tag_pad, "IA V5 Estratégico")
-        if card:
-            return card
-        if tentativa == 0:
-            contents = [prompt + "\nATENÇÃO: responda EXATAMENTE no formato FRENTE_HTML ||| VERSO_HTML ||| TAGS."]
-    return None
+    buffer = ""
+    ultimo_count = 0
+
+    for chunk in executar_chamada_ia_stream(
+        contents=contents,
+        task_tier=TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_V6,
+        zero_thinking=True,
+        timeout_ms=70_000,
+        api_key=api_key,
+        modelo_override=modelo or None,
+    ):
+        buffer += chunk
+        # Compila cards completos assim que o separador do próximo card chega
+        partes = buffer.split("===CARD===")
+        # Todas as partes exceto a última já estão fechadas e completas!
+        if len(partes) > 2:
+            completos_txt = "===CARD===".join(partes[:-1])
+            prontos = _parsear_cards_v5(completos_txt, tag_pad, "IA V6 Estratégico")
+            if len(prontos) > ultimo_count:
+                ultimo_count = len(prontos)
+                yield prontos, False
+
+    finais = _parsear_cards_v5(buffer, tag_pad, "IA V6 Estratégico")
+    yield finais, True
+
+
+def gerar_card_unico_sequencial_ia(
+    api_key: str,
+    conteudo: str,
+    area: str,
+    indice_atual: int,
+    total_solicitado: int,
+    subtema: str = "",
+    foco_frente: str = "Automático (Inteligente)",
+    profundidade: str = "Estratégico Completo (Resposta + Pegadinha + Tabela Comparativa Macro)",
+    cards_existentes: list[dict] | None = None,
+    cards_ja_gerados_lote: list[dict] | None = None,
+    anexos: list[tuple[str, bytes]] | None = None,
+    modelo: str = "",
+) -> dict | None:
+    """Wrapper retrocompatível para gerar 1 card único no Formato Semântico V6."""
+    evitar = list(cards_existentes or []) + list(cards_ja_gerados_lote or [])
+    finais: list[dict] = []
+    for cards_parciais, _ in gerar_flashcards_stream_ia(
+        api_key=api_key,
+        conteudo=conteudo,
+        area=area,
+        subtema=subtema,
+        quantidade=1,
+        foco_frente=foco_frente,
+        profundidade=profundidade,
+        cards_existentes=evitar,
+        anexos=anexos,
+        modelo=modelo,
+    ):
+        finais = cards_parciais
+    return finais[0] if finais else None
 
 
 def gerar_flashcards_ia(
@@ -792,28 +1501,43 @@ def gerar_flashcards_ia(
     profundidade: str = "Estratégico Completo (Resposta + Pegadinha + Tabela Comparativa Macro)",
     cards_existentes: list[dict] | None = None,
     anexos: list[tuple[str, bytes]] | None = None,
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> list[dict]:
-    """Gera exatamente `quantidade` flashcards HTML V5 sequencialmente."""
-    gerados: list[dict] = []
-    for idx in range(1, max(1, int(quantidade)) + 1):
-        c = gerar_card_unico_sequencial_ia(
-            api_key=api_key,
-            conteudo=conteudo,
-            area=area,
-            indice_atual=idx,
-            total_solicitado=quantidade,
-            subtema=subtema,
-            foco_frente=foco_frente,
-            profundidade=profundidade,
-            cards_existentes=cards_existentes,
-            cards_ja_gerados_lote=gerados,
-            anexos=anexos,
-            modelo=modelo,
-        )
-        if c:
-            gerados.append(c)
-    return gerados
+    """Gera `quantidade` flashcards V6 em UMA ÚNICA chamada ultra-rápida (4–5x mais veloz que o loop 1-a-1)."""
+    finais: list[dict] = []
+    for cards_parciais, _ in gerar_flashcards_stream_ia(
+        api_key=api_key,
+        conteudo=conteudo,
+        area=area,
+        subtema=subtema,
+        quantidade=quantidade,
+        foco_frente=foco_frente,
+        profundidade=profundidade,
+        cards_existentes=cards_existentes,
+        anexos=anexos,
+        modelo=modelo,
+    ):
+        finais = cards_parciais
+    return finais
+
+
+SYSTEM_REFINAMENTO_CIRURGICO_CARD = """
+Você é um editor cirúrgico de flashcards médicos HTML para Anki.
+
+REGRA ABSOLUTA E INEGOCIÁVEL — EDIÇÃO CIRÚRGICA ESTRITA:
+1. Altere EXCLUSIVAMENTE o ponto específico que o aluno pediu na instrução.
+2. MANTENHA TODO O RESTO DO CARD 100% IDÊNTICO ao original (mesmas palavras, mesmos valores, mesmas doses, mesmas referências `Ref:`, mesmos blocos HTML, mesmos estilos `style="..."` e mesmas cores `rgba(...)`).
+3. No máximo, faça ajustes mínimos de gramática, pontuação ou coesão estritamente necessários para a alteração pedida encaixar naturalmente na frase.
+4. Se o aluno pedir alteração apenas na Frente, devolva o Verso EXATAMENTE igual caractere por caractere (e vice-versa).
+5. NUNCA reescreva, resuma, reformule ou "melhore" trechos que o aluno não pediu para mexer. NUNCA troque o layout de um bloco que não foi mencionado.
+6. Regras técnicas: ZERO Cloze (`{{c1::...}}`), ZERO LaTeX (`$...$`, `\\le`, `\\ge` — use Unicode `≤`, `≥`, `→`), ZERO `<script>`/`<iframe>`. Use apenas HTML inline compatível com Modo Claro e Escuro (`rgba(...)`).
+
+FORMATO OBRIGATÓRIO DE SAÍDA (sem cercas ```html e sem texto extra):
+===FRENTE===
+<HTML exato da frente com apenas a alteração pedida>
+===VERSO===
+<HTML exato do verso com apenas a alteração pedida>
+""".strip()
 
 
 def refinar_card_individual_ia(
@@ -821,27 +1545,47 @@ def refinar_card_individual_ia(
     frente: str,
     verso: str,
     instrucao: str,
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> tuple[str, str]:
-    """Camada 2 (Flash, thinking_budget=0, temp=0.15): refinamento cirúrgico mantendo padrão HTML V5."""
-    prompt = f"""Aplique a melhoria solicitada abaixo mantendo o padrão HTML V5 dinâmico e criativo (ZERO Cloze, ZERO LaTeX, sem forçar tabela desnecessária), no formato:
-NOVA_FRENTE_HTML ||| NOVO_VERSO_HTML ||| TAGS
+    """
+    Edição cirúrgica estrita: altera APENAS o ponto solicitado pelo aluno,
+    preservando 100% do restante do HTML e texto originais (no máximo ajustando gramática/coesão local).
+    """
+    prompt = f"""INSTRUÇÃO CIRÚRGICA DO ALUNO (ALTERE APENAS ISTO):
+{instrucao}
 
-INSTRUÇÃO DO ALUNO: {instrucao}
-FRENTE ATUAL: {frente}
-VERSO ATUAL: {verso}"""
+FRENTE ATUAL (PRESERVE TUDO QUE NÃO FOR AFETADO PELA INSTRUÇÃO):
+{frente}
+
+VERSO ATUAL (PRESERVE TUDO QUE NÃO FOR AFETADO PELA INSTRUÇÃO):
+{verso}"""
+
     resp = executar_chamada_ia(
         contents=prompt,
         task_tier=TIER_CAMADA_2_FLASH,
-        system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
-        temperature=0.15,
+        system_instruction=SYSTEM_REFINAMENTO_CIRURGICO_CARD,
         zero_thinking=True,
+        timeout_ms=30_000,
         api_key=api_key,
-        modelo_override=modelo,
+        modelo_override=modelo or None,
     )
-    card = _parsear_card_unico_v5(resp.text if resp else "", "Refinado", "IA Refinado")
-    if card:
-        return card["frente"], card["verso"]
+    bruto = (resp.text or "").strip() if resp else ""
+    bruto = re.sub(r"^```[a-zA-Z]*\s*", "", bruto)
+    bruto = re.sub(r"\s*```$", "", bruto)
+
+    if "===FRENTE===" in bruto and "===VERSO===" in bruto:
+        _, resto = bruto.split("===FRENTE===", 1)
+        f_raw, v_raw = resto.split("===VERSO===", 1)
+        nf = _limpar_bloco_html_unico(f_raw)
+        nv = _limpar_bloco_html_unico(v_raw)
+        if nf and nv:
+            return nf, nv
+
+    if "|||" in bruto:
+        card = _parsear_card_unico_v5(bruto, "Refinado", "IA Refinado")
+        if card:
+            return card["frente"], card["verso"]
+
     return frente, verso
 
 
@@ -850,26 +1594,26 @@ def otimizar_card_unico_ia(
     card_original: dict,
     modo: str = "Automático (Enriquecer rasos / Compactar longos)",
     foco_extra: str = "",
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> dict | None:
-    """Camada 2 (Flash, thinking_budget=0, temp=0.2): recicla 1 card preservando tabela macro (até 3.000 chars)."""
+    """Recicla/otimiza 1 card no Formato Semântico V6 (ultra-rápido, fiel a doses e `Ref:` originais)."""
     frente_plana = texto_plano_card(card_original.get("frente", ""))
     verso_plano = texto_plano_card(card_original.get("verso", ""))
     tem_tabela_orig = "<table" in (card_original.get("verso", "") or "").lower()
 
     if "Cloze" in modo:
-        instrucao_modo = "MODO CONVERSÃO CLOZE → BÁSICO V5: Converta o Cloze em pergunta clínica ativa na Frente e Verso V5 limpo e dinâmico (escolha o melhor formato visual para o tema)."
+        instrucao_modo = "MODO CONVERSÃO CLOZE → BÁSICO V6: Converta o Cloze em pergunta clínica ativa na Frente e Verso V6 limpo."
     elif "Compactar" in modo:
-        instrucao_modo = "MODO COMPACTAÇÃO ESTRATÉGICA: Elimine textão preservando 100% da precisão clínica em Resposta Azul + 1 bloco objetivo (Pegadinha, Mecanismo ou Conduta; use tabela SOMENTE se o original já tiver classificação/comparação)."
+        instrucao_modo = "MODO COMPACTAÇÃO ESTRATÉGICA: Elimine textão preservando 100% da precisão clínica em RESPOSTA + PONTOS curtos + 1 bloco complementar objetivo (TABELA só se já houver classificação/comparação)."
     elif "Enriquecer" in modo and "Compactar" not in modo:
-        instrucao_modo = "MODO ENRIQUECIMENTO ESTRATÉGICO: Enriqueça o verso raso com Resposta Azul + Mecanismo/Fluxograma ou Pegadinha de Banca (use tabela apenas se o tema for classificação ou diagnóstico diferencial)."
+        instrucao_modo = "MODO ENRIQUECIMENTO ESTRATÉGICO: Enriqueça o verso raso com RESPOSTA + PONTOS + MECANISMO/CONDUTA ou PEGADINHA de banca (TABELA apenas para classificação/diferencial)."
     else:
-        instrucao_modo = "MODO AUTOMÁTICO DINÂMICO: Deixe o card limpo, memorável e bem estruturado com Resposta Azul + o bloco complementar que melhor combina com o tema (Fluxograma, Conduta em Etapas, Pegadinha ou Tabela SOMENTE quando houver classificação/comparação real)."
+        instrucao_modo = "MODO AUTOMÁTICO DINÂMICO: Deixe o card limpo, memorável e sob medida com RESPOSTA + PONTOS + o melhor bloco complementar (MECANISMO, CONDUTA, PEGADINHA ou TABELA apenas se houver comparação real)."
 
     deck_orig = str(card_original.get("deck") or card_original.get("origem") or "").strip()
     tags_orig = ", ".join(card_original.get("tags") or []) if isinstance(card_original.get("tags"), list) else ""
     nota_tabela = (
-        "\n⚠️ O card original JÁ POSSUI tabela comparativa: preserve os cenários irmãos em HTML rgba limpo.\n"
+        "\n⚠️ O card original JÁ POSSUI tabela comparativa: preserve os cenários irmãos no campo `TABELA:`.\n"
         if tem_tabela_orig
         else ""
     )
@@ -881,30 +1625,25 @@ def otimizar_card_unico_ia(
 
 REGRAS CRÍTICAS DESTA RECICLAGEM:
 1. Preserve 100% dos critérios numéricos, doses, fármacos, classificações e referências citadas (`Ref:`, diretriz, manual) do card original.
-2. NÃO invente referências falsas, NÃO use LaTeX (`$\\le$`) — use Unicode puro (`≤`, `≥`, `→`) — e NÃO generalize a resposta.
-3. NÃO force tabela comparativa se o card for um conceito direto ou valor de corte isolado; escolha o layout mais criativo, limpo e didático (Fluxograma, Escada de Conduta, Pegadinha ou Tabela apenas para classificações/diferenciais).
+2. NÃO invente referências falsas, NÃO use LaTeX e NÃO generalize a resposta.
+3. NÃO force tabela comparativa em conceitos simples isolados.
 
 CARD ORIGINAL A OTIMIZAR:
-- FRENTE ({len(frente_plana)} chars): {frente_plana[:900]}
-- VERSO COMPLETO ({len(verso_plano)} chars): {verso_plano[:3000]}
+- FRENTE ({len(frente_plana)} chars): {frente_plana[:1000]}
+- VERSO COMPLETO ({len(verso_plano)} chars): {verso_plano[:3500]}
 
-Retorne APENAS ESTE 1 CARD no formato: FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPARADAS_POR_ESPACO"""
+Retorne EXATAMENTE 1 card iniciando com `===CARD===` no Formato Semântico V6."""
 
-    gc = None
-    for tentativa in range(2):
-        resp = executar_chamada_ia(
-            contents=prompt if tentativa == 0 else prompt + "\nATENÇÃO: responda exclusivamente no formato FRENTE_HTML ||| VERSO_HTML ||| TAGS.",
-            task_tier=TIER_CAMADA_2_FLASH,
-            system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
-            temperature=0.1,
-            zero_thinking=True,
-            api_key=api_key,
-            modelo_override=modelo,
-        )
-        gc = _parsear_card_unico_v5(resp.text if resp else "", "Otimizado_V5", "Otimizador V5 IA")
-        if gc:
-            break
-
+    resp = executar_chamada_ia(
+        contents=prompt,
+        task_tier=TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_V6,
+        zero_thinking=True,
+        timeout_ms=30_000,
+        api_key=api_key,
+        modelo_override=modelo or None,
+    )
+    gc = _parsear_card_unico_v5(resp.text if resp else "", "Otimizado_V6", "Otimizador V6 IA")
     if not gc:
         return None
 
@@ -919,33 +1658,68 @@ Retorne APENAS ESTE 1 CARD no formato: FRENTE_HTML ||| VERSO_HTML ||| TAGS_SEPAR
     return gc
 
 
+def otimizar_cards_paralelo_ia(
+    api_key: str,
+    cards_candidatos: list[dict],
+    modo: str = "Automático (Enriquecer rasos / Compactar longos)",
+    foco_extra: str = "",
+    modelo: str = "",
+    max_workers: int = 4,
+) -> Iterator[tuple[int, dict | None]]:
+    """
+    Otimiza até 8 cards EM PARALELO (4x mais rápido!) entregando cada card pronto em tempo real.
+    Yields: `(indice_original, card_otimizado_ou_None)`.
+    """
+    alvo = list(cards_candidatos[:8])
+    if not alvo:
+        return
+
+    def _job(idx_c: int, orig: dict) -> tuple[int, dict | None]:
+        try:
+            res = otimizar_card_unico_ia(
+                api_key=api_key,
+                card_original=orig,
+                modo=modo,
+                foco_extra=foco_extra,
+                modelo=modelo,
+            )
+            return idx_c, res
+        except Exception:
+            return idx_c, None
+
+    workers = max(1, min(int(max_workers), len(alvo)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(_job, i, c) for i, c in enumerate(alvo)]
+        for fut in concurrent.futures.as_completed(futs):
+            yield fut.result()
+
+
 def otimizar_ou_enriquecer_cards_ia(
     api_key: str,
     cards_candidatos: list[dict],
     modo: str = "Automático (Enriquecer rasos / Compactar longos)",
     foco_extra: str = "",
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> list[dict]:
-    """Otimiza/enriquece TODOS os cards candidatos sequencialmente (1 por chamada)."""
-    gerados: list[dict] = []
-    for orig in cards_candidatos[:8]:
-        gc = otimizar_card_unico_ia(
-            api_key=api_key,
-            card_original=orig,
-            modo=modo,
-            foco_extra=foco_extra,
-            modelo=modelo,
-        )
+    """Otimiza/enriquece TODOS os cards candidatos em paralelo preservando a ordem original."""
+    resultados: dict[int, dict] = {}
+    for idx_c, gc in otimizar_cards_paralelo_ia(
+        api_key=api_key,
+        cards_candidatos=cards_candidatos,
+        modo=modo,
+        foco_extra=foco_extra,
+        modelo=modelo,
+    ):
         if gc:
-            gerados.append(gc)
-    return gerados
+            resultados[idx_c] = gc
+    return [resultados[i] for i in sorted(resultados.keys())]
 
 
 def enriquecer_cards_existentes_ia(
     api_key: str,
     cards_candidatos: list[dict],
     foco_extra: str = "",
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> list[dict]:
     """Alias retrocompatível para otimizar_ou_enriquecer_cards_ia."""
     return otimizar_ou_enriquecer_cards_ia(
@@ -962,9 +1736,9 @@ def analisar_lacunas_tema_ia(
     tema: str,
     banca: str,
     cards_tema: list[dict],
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> tuple[str, list[dict]]:
-    """Camada 2 (Flash, thinking_budget=0, temp=0.2): Raio-X estruturado de lacunas + 5 cards V5."""
+    """Raio-X estruturado de lacunas + 5 cards V6 em chamada única rápida."""
     resumo_cards = "\n".join(
         f"- {texto_plano_card(c.get('frente', ''))[:140]} => {texto_plano_card(c.get('verso', ''))[:100]}"
         for c in cards_tema[:35]
@@ -974,28 +1748,30 @@ def analisar_lacunas_tema_ia(
 Cards que o aluno JÁ POSSUI sobre este tema ({len(cards_tema)}):
 {resumo_cards}
 
-Entregue DUAS partes separadas EXATAMENTE pela linha `===CARDS_V5===`:
+Entregue DUAS partes separadas EXATAMENTE pela linha `===CARDS_V6===`:
 
-PARTE 1 (Markdown objetivo e cirúrgico):
+PARTE 1 (Markdown objetivo e cirúrgico, sem LaTeX):
 - **✅ Cobertura Atual**: O que o baralho já domina bem.
 - **🚨 Lacunas Críticas de Prova ({banca})**: Condutas, classificações, escores, diferenciais ou atualizações que FALTAM.
 - **🗺️ Mapa Mental do Tema**: Esqueleto em 4–6 tópicos de tudo que cai sobre {tema}.
 
-===CARDS_V5===
+===CARDS_V6===
 
-PARTE 2 (EXATAMENTE 5 flashcards HTML V5 cobrindo APENAS as lacunas críticas acima, separados por `===CARD===`, cada um no formato FRENTE_HTML ||| VERSO_HTML ||| TAGS):"""
+PARTE 2 (EXATAMENTE 5 flashcards no **Formato Semântico V6** cobrindo APENAS as lacunas críticas acima, cada um iniciado por `===CARD===`):"""
 
     resp = executar_chamada_ia(
         contents=prompt,
         task_tier=TIER_CAMADA_2_FLASH,
-        system_instruction=PROMPT_SISTEMA_FLASHCARD_V5,
-        temperature=0.2,
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_V6,
         zero_thinking=True,
+        timeout_ms=55_000,
         api_key=api_key,
-        modelo_override=modelo,
+        modelo_override=modelo or None,
     )
     texto = (resp.text or "").strip() if resp else ""
-    if "===CARDS_V5===" in texto:
+    if "===CARDS_V6===" in texto:
+        analise, bloco_cards = texto.split("===CARDS_V6===", 1)
+    elif "===CARDS_V5===" in texto:
         analise, bloco_cards = texto.split("===CARDS_V5===", 1)
     else:
         analise, bloco_cards = texto, texto
@@ -1008,9 +1784,9 @@ def gerar_questao_clinica_ia(
     api_key: str,
     cards_base: list[dict],
     banca: str = "USP / ENARE",
-    modelo: str = MODELO_IA_PADRAO,
+    modelo: str = "",
 ) -> dict:
-    """Camada 2 (Flash, thinking_budget=0, temp=0.2): elabora questão clínica inédita JSON com system_instruction estático."""
+    """Elabora questão clínica inédita JSON com vinheta autêntica e 5 alternativas."""
     amostra = "\n".join(
         f"- Frente: {texto_plano_card(c.get('frente', ''))[:200]} | Verso: {texto_plano_card(c.get('verso', ''))[:200]}"
         for c in cards_base[:5]
@@ -1025,49 +1801,60 @@ Crie UMA questão inédita seguindo estritamente o schema JSON das instruções 
         contents=prompt,
         task_tier=TIER_CAMADA_2_FLASH,
         system_instruction=SYSTEM_QUESTAO_CLINICA_RESIDENCIA,
-        temperature=0.35,
         response_mime_type="application/json",
         zero_thinking=True,
+        timeout_ms=35_000,
         api_key=api_key,
-        modelo_override=modelo,
+        modelo_override=modelo or None,
     )
     try:
-        return json.loads((resp.text or "{}") if resp else "{}")
+        raw = (resp.text or "{}").strip() if resp else "{}"
+        raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"\s*```$", "", raw)
+        return json.loads(raw)
     except Exception:
         return {}
 
 
 # ========================
-# CAMADA 3 (HYDROGEN / PRO COM FALLBACK FLASH): RACIOCÍNIO CLÍNICO PROFUNDO & TUTOR RAG
+# CAMADA 3: PRECEPTOR CLÍNICO PROFUNDO (COM STREAMING REAL AO VIVO!)
 # ========================
-def explicar_card_ia(
+def explicar_card_stream_ia(
     api_key: str,
     frente: str,
     verso: str,
-    modelo: str = MODELO_IA_PADRAO,
-) -> str:
-    """Camada 3 (Pro/Hydrogen, temp=0.35): raciocínio clínico profundo, fisiopatologia e conexão macro."""
+    modelo: str = "",
+) -> Iterator[str]:
+    """Streaming ao vivo de explicação didática de flashcard (~1.5s TTFT)."""
     frente_limpa = texto_plano_card(frente)
     verso_limpo = texto_plano_card(verso)
     prompt = f"""MODO: Explicação de Flashcard.
-Analise o flashcard abaixo de forma clara, didática e objetiva entregando: (1) 🎯 Raciocínio Clínico & Fisiopatologia, (2) 🚨 Pegadinha Clássica de Banca e (3) 💡 Conduta Prática / Dica de Memorização (use tabela comparativa APENAS se o tema envolver classificação ou diagnóstico diferencial).
+Analise o flashcard abaixo de forma clara, didática e objetiva entregando: (1) 🎯 Raciocínio Clínico & Fisiopatologia, (2) 🚨 Pegadinha Clássica de Banca e (3) 💡 Conduta Prática / Dica de Memorização (use tabela comparativa curta APENAS se o tema envolver classificação ou diagnóstico diferencial).
 
 FRENTE: {frente_limpa}
 VERSO: {verso_limpo}"""
 
-    resp = executar_chamada_ia(
+    yield from executar_chamada_ia_stream(
         contents=prompt,
         task_tier=TIER_CAMADA_3_PRO,
         system_instruction=SYSTEM_PRECEPTOR_CLINICO_PROFUNDO,
-        temperature=0.35,
-        zero_thinking=False,
+        timeout_ms=45_000,
         api_key=api_key,
-        modelo_override=modelo,
+        modelo_override=modelo or None,
     )
-    return (resp.text or "").strip() if resp else ""
 
 
-def chat_preceptor_acervo_ia(
+def explicar_card_ia(
+    api_key: str,
+    frente: str,
+    verso: str,
+    modelo: str = "",
+) -> str:
+    """Wrapper síncrono retrocompatível para explicação de flashcard."""
+    return "".join(explicar_card_stream_ia(api_key, frente, verso, modelo=modelo)).strip()
+
+
+def chat_preceptor_stream_ia(
     api_key: str,
     pergunta: str,
     cards_relacionados: list[dict],
@@ -1084,7 +1871,6 @@ def chat_preceptor_acervo_ia(
         for i, c in enumerate(cards_relacionados[:15])
     ) or "(Nenhum card diretamente relacionado encontrado no acervo.)"
 
-    # Janela deslizante estrita: apenas as últimas 6 mensagens (3 pares recentes de pergunta e resposta)
     janela_6 = (historico or [])[-6:]
     hist_txt = "\n".join(
         f"{'Aluno' if m.get('role') == 'user' else 'Preceptor'}: {str(m.get('content', ''))[:500]}"
@@ -1104,13 +1890,24 @@ HISTÓRICO RECENTE (ÚLTIMAS 6 MENSAGENS):
 PERGUNTA ATUAL DO ALUNO:
 {pergunta}"""
 
-    resp = executar_chamada_ia(
+    yield from executar_chamada_ia_stream(
         contents=prompt,
         task_tier=TIER_CAMADA_3_PRO,
         system_instruction=SYSTEM_PRECEPTOR_CLINICO_PROFUNDO,
-        temperature=0.4,
-        zero_thinking=False,
+        timeout_ms=55_000,
         api_key=api_key,
-        modelo_override=modelo,
+        modelo_override=modelo or None,
     )
-    return (resp.text or "").strip() if resp else ""
+
+
+def chat_preceptor_acervo_ia(
+    api_key: str,
+    pergunta: str,
+    cards_relacionados: list[dict],
+    historico: list[dict],
+    modelo: str = "",
+) -> str:
+    """Wrapper síncrono retrocompatível para Chat Preceptor RAG."""
+    return "".join(
+        chat_preceptor_stream_ia(api_key, pergunta, cards_relacionados, historico, modelo=modelo)
+    ).strip()
