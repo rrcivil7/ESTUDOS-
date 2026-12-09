@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 6
+    "2026-12-09": 7
   },
   "simulados": [],
   "erros": [],
@@ -24015,6 +24015,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CONDUTA Qual a conduta inicial no método START se a vítima não respira",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1780837766621,
+        "ease": 3,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CLASSIFICAÇÃO O que define o estágio Hinchey 0 na diverticulite aguda?",
         "data": "2026-12-09"
       }
     ],
