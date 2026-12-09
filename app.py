@@ -593,6 +593,164 @@ def _render_copiloto_flashcards(
             st.rerun()
 
 
+def _render_painel_cards_gerados(
+    *,
+    state_key: str,
+    widget_id: str,
+    titulo: str = "🃏 Cards V6 Prontos",
+    api_key: str,
+    modelo_ia: str,
+    modo_escuro_cards: bool,
+    site_escuro: bool,
+    cor_accent: str,
+    limpar_gap: bool = False,
+) -> None:
+    """
+    Painel unificado de cards gerados com revisão e apontamento individual para a IA
+    (mesmo padrão cirúrgico da aba Cards de Hoje) + memorização opcional nas preferências.
+    """
+    cards: list[dict] = st.session_state.get(state_key) or []
+    if not cards:
+        return
+
+    c_h1, c_h2, c_h3, c_h4 = st.columns([1.8, 1.0, 1.0, 0.65])
+    c_h1.subheader(f"{titulo} ({len(cards)})")
+    if c_h2.button("💾 Salvar no Acervo", key=f"sav_ac_{widget_id}", use_container_width=True):
+        atualizar_acervo(list(cards) + st.session_state.acervo)
+        st.success("Salvo no acervo e sincronizado com o GitHub!")
+    if c_h3.button(
+        "📱 Enfileirar p/ Anki (PC)",
+        key=f"q_all_{widget_id}",
+        use_container_width=True,
+        help="Ideal no celular: salva os cards na fila da nuvem para enviar ao Anki em 1 clique no PC",
+    ):
+        anki_cloud["novos_pendentes"].extend(cards)
+        st.session_state.anki_novos_pendentes = anki_cloud["novos_pendentes"]
+        salvar_dados(dados)
+        st.success(f"☁️ {len(cards)} card(s) salvos na Fila Mobile → Anki!")
+    if c_h4.button("🧹 Limpar", key=f"clr_all_{widget_id}", use_container_width=True):
+        st.session_state[state_key] = []
+        if limpar_gap:
+            st.session_state.gap_resultado = ""
+        st.rerun()
+
+    anki_bridge.render_anki_send_widget(
+        cards,
+        widget_id=widget_id,
+        modo_escuro=site_escuro,
+        cor_destaque=cor_accent,
+        anki_url=anki_url_ativa,
+    )
+
+    tab_ind, tab_prev, tab_copy = st.tabs([
+        "🎯 Revisar & Apontar por Card",
+        "👁️ Preview Compacto (AnkiDroid)",
+        "📋 Copiar (Frente | Verso)",
+    ])
+
+    classe_box = "flashcard-box-dark" if modo_escuro_cards else "flashcard-box"
+
+    with tab_ind:
+        st.caption(
+            "Faça apontamentos cirúrgicos em cada card separadamente (a IA altera só o que você pedir e mantém o resto intacto)."
+        )
+        for i, c in enumerate(cards):
+            tags_c = srs_engine.normalizar_tags(c.get("tags", []))
+            tags_lbl = " • ".join(f"`#{t}`" for t in tags_c[:5]) if tags_c else "`Geral`"
+            with st.container(border=True):
+                st.markdown(f"**Card #{i + 1} de {len(cards)}** — {tags_lbl}")
+                f_html = srs_engine.renderizar_conteudo_card_html(c.get("frente", ""), revelar=True)
+                v_html = srs_engine.renderizar_conteudo_card_html(c.get("verso", ""), revelar=True)
+                st.markdown(
+                    f'<div class="{classe_box}">'
+                    f'<div class="flashcard-badge">✨ CARD #{i + 1}</div>'
+                    f'<div class="flashcard-front">{f_html}</div>'
+                    f'<div class="flashcard-back">{v_html}</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+
+                with st.form(key=f"form_ref_{widget_id}_{i}", clear_on_submit=True):
+                    inst_card = st.text_input(
+                        f"✏️ Apontar ajuste à IA no Card #{i + 1}",
+                        placeholder="Ex: Deixe mais curto, adicione pegadinha de prova, corrija a dose, use fluxograma...",
+                    )
+                    mem_pref = st.checkbox(
+                        "💾 Memorizar este ajuste nas minhas Preferências Permanentes da IA",
+                        value=False,
+                        help="Salva esta regra para futuros cards (com histórico p/ desfazer em Aparência & Sistema).",
+                    )
+                    sub_ref = st.form_submit_button(
+                        f"✨ Refinar Card #{i + 1} com IA",
+                        type="primary",
+                        use_container_width=True,
+                    )
+
+                if sub_ref:
+                    if not api_key:
+                        st.warning("Configure a Chave Gemini API na barra lateral.")
+                    elif not inst_card.strip():
+                        st.warning("Digite o apontamento que deseja fazer neste card.")
+                    else:
+                        try:
+                            if mem_pref:
+                                _salvar_snapshot_ia_perfil(f"Regra rápida: {inst_card.strip()[:40]}")
+                                if inst_card.strip() not in ia_perfil["regras_rapidas"]:
+                                    ia_perfil["regras_rapidas"].append(inst_card.strip())
+                                ia_perfil["ativo"] = True
+                                ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
+                                salvar_dados(dados)
+                            with st.spinner(f"Aplicando seu apontamento no Card #{i + 1}..."):
+                                nf, nv = ai_engine.refinar_card_individual_ia(
+                                    api_key,
+                                    c.get("frente", ""),
+                                    c.get("verso", ""),
+                                    inst_card.strip(),
+                                    modelo=modelo_ia,
+                                )
+                                st.session_state[state_key][i]["frente"] = nf
+                                st.session_state[state_key][i]["verso"] = nv
+                            st.toast(f"✅ Card #{i + 1} refinado!", icon="✨")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Erro ao refinar Card #{i + 1}: {e}")
+
+                ac1, ac2 = st.columns([1.4, 0.8])
+                if ac1.button(f"📱 Enfileirar só o Card #{i + 1}", key=f"q_one_{widget_id}_{i}", use_container_width=True):
+                    anki_cloud["novos_pendentes"].append(dict(c))
+                    st.session_state.anki_novos_pendentes = anki_cloud["novos_pendentes"]
+                    salvar_dados(dados)
+                    st.toast(f"☁️ Card #{i + 1} salvo na Fila Mobile → Anki!", icon="📱")
+                if ac2.button(f"🗑️ Remover", key=f"rm_one_{widget_id}_{i}", use_container_width=True):
+                    st.session_state[state_key].pop(i)
+                    st.rerun()
+
+                with st.expander(f"🛠️ Editar HTML & Tags manualmente (Card #{i + 1})", expanded=False):
+                    with st.form(key=f"form_man_{widget_id}_{i}"):
+                        ed_f = st.text_area("Frente (HTML)", value=c.get("frente", ""), height=85)
+                        ed_v = st.text_area("Verso (HTML)", value=c.get("verso", ""), height=130)
+                        ed_t = st.text_input("Tags (separadas por espaço)", value=" ".join(tags_c))
+                        if st.form_submit_button("💾 Aplicar edição manual", use_container_width=True):
+                            st.session_state[state_key][i]["frente"] = ed_f
+                            st.session_state[state_key][i]["verso"] = ed_v
+                            st.session_state[state_key][i]["tags"] = srs_engine.normalizar_tags(ed_t)
+                            st.rerun()
+
+    with tab_prev:
+        anki_bridge.renderizar_preview_anki(
+            cards,
+            modo_escuro=modo_escuro_cards,
+            altura=min(620, 260 + len(cards) * 140),
+        )
+
+    with tab_copy:
+        linhas_txt = [
+            f"{srs_engine.limpar_html_card(c['frente'])} | {srs_engine.limpar_html_card(c['verso'])}"
+            for c in cards
+        ]
+        st.code("\n".join(linhas_txt), language="html")
+
+
 def aplicar_preset_otimizacao(preset: str):
     """Define valores explícitos e transparentes de caracteres para cada preset de reciclagem."""
     st.session_state.otim_preset_aplicado = preset
@@ -892,11 +1050,16 @@ if pagina == "📊 Dashboard & Revisões":
                 )
 
         if st.session_state.rev_cards_v5:
-            st.markdown("### ⚡ Cards Atômicos da Revisão Prioritária")
-            anki_bridge.render_anki_send_widget(
-                st.session_state.rev_cards_v5, widget_id="rev_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+            _render_painel_cards_gerados(
+                state_key="rev_cards_v5",
+                widget_id="rev_v5_sender",
+                titulo="⚡ Cards Atômicos da Revisão Prioritária",
+                api_key=api_key,
+                modelo_ia=modelo_ia,
+                modo_escuro_cards=modo_escuro_cards,
+                site_escuro=site_escuro,
+                cor_accent=cor_accent,
             )
-            anki_bridge.renderizar_preview_anki(st.session_state.rev_cards_v5, modo_escuro=modo_escuro_cards, altura=460)
 
     # ---- TAB 2: LISTAS DE QUESTÕES & SIMULADOS ----
     with tab_listas:
@@ -1004,11 +1167,16 @@ if pagina == "📊 Dashboard & Revisões":
                     st.rerun()
 
         if st.session_state.erro_card_v5:
-            st.markdown("### ✨ Card V5 Gerado a partir do Erro")
-            anki_bridge.render_anki_send_widget(
-                st.session_state.erro_card_v5, widget_id="err_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+            _render_painel_cards_gerados(
+                state_key="erro_card_v5",
+                widget_id="err_v5_sender",
+                titulo="✨ Card V6 Gerado a partir do Erro",
+                api_key=api_key,
+                modelo_ia=modelo_ia,
+                modo_escuro_cards=modo_escuro_cards,
+                site_escuro=site_escuro,
+                cor_accent=cor_accent,
             )
-            anki_bridge.renderizar_preview_anki(st.session_state.erro_card_v5, modo_escuro=modo_escuro_cards, altura=420)
 
         if dados["erros"]:
             st.markdown("### 📚 Seus Erros Recentes")
@@ -1111,10 +1279,16 @@ if pagina == "📊 Dashboard & Revisões":
                             st.error(f"Erro ao gerar card: {e}")
 
             if st.session_state.questao_cards_v5:
-                anki_bridge.render_anki_send_widget(
-                    st.session_state.questao_cards_v5, widget_id="caso_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+                _render_painel_cards_gerados(
+                    state_key="questao_cards_v5",
+                    widget_id="caso_v5_sender",
+                    titulo="⚡ Card V6 da Questão",
+                    api_key=api_key,
+                    modelo_ia=modelo_ia,
+                    modo_escuro_cards=modo_escuro_cards,
+                    site_escuro=site_escuro,
+                    cor_accent=cor_accent,
                 )
-                anki_bridge.renderizar_preview_anki(st.session_state.questao_cards_v5, modo_escuro=modo_escuro_cards, altura=420)
 
 
 # ========================
@@ -1726,10 +1900,16 @@ elif pagina == "📚 Apostilas & Notas":
                                 st.error(f"Erro ao gerar resumo: {e}")
 
                     if st.session_state.apostila_cards_v5:
-                        anki_bridge.render_anki_send_widget(
-                            st.session_state.apostila_cards_v5, widget_id="ap_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+                        _render_painel_cards_gerados(
+                            state_key="apostila_cards_v5",
+                            widget_id="ap_v5_sender",
+                            titulo="⚡ Cards V6 da Apostila",
+                            api_key=api_key,
+                            modelo_ia=modelo_ia,
+                            modo_escuro_cards=modo_escuro_cards,
+                            site_escuro=site_escuro,
+                            cor_accent=cor_accent,
                         )
-                        anki_bridge.renderizar_preview_anki(st.session_state.apostila_cards_v5, modo_escuro=modo_escuro_cards, altura=500)
 
     # ---- TAB 2: NOTAS & MACETES SALVOS ----
     with tab_notas:
@@ -1894,7 +2074,7 @@ elif pagina == "🃏 Central Anki":
                 with st.container(border=True):
                     st.markdown(st.session_state.gap_resultado)
 
-        # Área unificada de Preview, Edição e Envio para Anki
+        # Área unificada de Preview, Apontamento Individual e Envio para Anki
         if st.session_state.cards_gerados:
             st.markdown("---")
             if st.session_state.cards_ultima_telemetria:
@@ -1902,64 +2082,17 @@ elif pagina == "🃏 Central Anki":
                     f'<div class="telemetry-bar">{st.session_state.cards_ultima_telemetria}</div>',
                     unsafe_allow_html=True,
                 )
-            c_h1, c_h2, c_h3, c_h4 = st.columns([1.8, 1.0, 1.0, 0.65])
-            c_h1.subheader(f"🃏 Cards V6 Prontos ({len(st.session_state.cards_gerados)})")
-            if c_h2.button("💾 Salvar no Acervo", use_container_width=True):
-                atualizar_acervo(st.session_state.cards_gerados + st.session_state.acervo)
-                st.success("Salvo no acervo e sincronizado com o GitHub!")
-            if c_h3.button("📱 Enfileirar p/ Anki (PC)", use_container_width=True, help="Ideal no celular: salva os cards na fila da nuvem para enviar ao Anki em 1 clique no PC"):
-                anki_cloud["novos_pendentes"].extend(st.session_state.cards_gerados)
-                st.session_state.anki_novos_pendentes = anki_cloud["novos_pendentes"]
-                salvar_dados(dados)
-                st.success(f"☁️ {len(st.session_state.cards_gerados)} card(s) salvos na Fila Mobile → Anki!")
-            if c_h4.button("🧹 Limpar", use_container_width=True):
-                st.session_state.cards_gerados = []
-                st.session_state.gap_resultado = ""
-                st.rerun()
-
-            anki_bridge.render_anki_send_widget(
-                st.session_state.cards_gerados,
+            _render_painel_cards_gerados(
+                state_key="cards_gerados",
                 widget_id="gen_v5_sender",
-                modo_escuro=site_escuro,
-                cor_destaque=cor_accent,
-                anki_url=anki_url_ativa,
+                titulo="🃏 Cards V6 Prontos",
+                api_key=api_key,
+                modelo_ia=modelo_ia,
+                modo_escuro_cards=modo_escuro_cards,
+                site_escuro=site_escuro,
+                cor_accent=cor_accent,
+                limpar_gap=True,
             )
-
-            sub_prev, sub_edit, sub_copy = st.tabs(["👁️ Preview Visual Anki", "✏️ Editar / Refinar com IA", "📋 Copiar (Frente | Verso)"])
-            with sub_prev:
-                anki_bridge.renderizar_preview_anki(st.session_state.cards_gerados, modo_escuro=modo_escuro_cards, altura=560)
-            with sub_edit:
-                for i, c in enumerate(st.session_state.cards_gerados):
-                    with st.expander(f"Card #{i+1}: {srs_engine.texto_plano_card(c['frente'])[:95]}"):
-                        col_txt, col_ref = st.columns([2.6, 1.2])
-                        nova_frente = col_txt.text_area("Frente (HTML)", value=c["frente"], height=85, key=f"gf_{i}")
-                        novo_verso = col_txt.text_area("Verso (HTML)", value=c["verso"], height=130, key=f"gv_{i}")
-                        st.session_state.cards_gerados[i]["frente"] = nova_frente
-                        st.session_state.cards_gerados[i]["verso"] = novo_verso
-
-                        inst_ref = col_ref.text_input(
-                            "Pedir melhoria à IA",
-                            placeholder="Ex: Adicione tabela comparativa ou aprofunde o Tema Maior",
-                            key=f"gref_{i}",
-                        )
-                        if col_ref.button("✨ Refinar Card V5", key=f"bref_{i}", type="primary", use_container_width=True):
-                            if api_key and inst_ref.strip():
-                                try:
-                                    with st.spinner("Refinando card..."):
-                                        nf, nv = ai_engine.refinar_card_individual_ia(
-                                            api_key, nova_frente, novo_verso, inst_ref, modelo=modelo_ia
-                                        )
-                                        st.session_state.cards_gerados[i]["frente"] = nf
-                                        st.session_state.cards_gerados[i]["verso"] = nv
-                                        st.rerun()
-                                except Exception as e:
-                                    st.error(f"Erro ao refinar: {e}")
-            with sub_copy:
-                linhas_txt = [
-                    f"{srs_engine.limpar_html_card(c['frente'])} | {srs_engine.limpar_html_card(c['verso'])}"
-                    for c in st.session_state.cards_gerados
-                ]
-                st.code("\n".join(linhas_txt), language="html")
 
     # ------------------------
     # ABA 2: OTIMIZAR & RECICLAR CARDS (CRITÉRIOS 100% TRANSPARENTES!)
@@ -4165,10 +4298,16 @@ elif pagina == "📓 Notion Studio":
                     modo_escuro_cards=modo_escuro_cards,
                 )
                 if st.session_state.notion_page_cards_v5:
-                    anki_bridge.render_anki_send_widget(
-                        st.session_state.notion_page_cards_v5, widget_id="not_pg_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+                    _render_painel_cards_gerados(
+                        state_key="notion_page_cards_v5",
+                        widget_id="not_pg_v5_sender",
+                        titulo="⚡ Cards Atômicos desta Página",
+                        api_key=api_key,
+                        modelo_ia=modelo_ia,
+                        modo_escuro_cards=modo_escuro_cards,
+                        site_escuro=site_escuro,
+                        cor_accent=cor_accent,
                     )
-                    anki_bridge.renderizar_preview_anki(st.session_state.notion_page_cards_v5, modo_escuro=modo_escuro_cards, altura=520)
                 with st.expander("📋 Ver texto Markdown extraído da página"):
                     st.code(md_pag, language="markdown")
 
@@ -4420,11 +4559,16 @@ elif pagina == "📓 Notion Studio":
             st.code(json.dumps(doc_ativo, ensure_ascii=False, indent=2), language="json")
 
         if st.session_state.notion_cards_v5:
-            st.markdown("### ⚡ Cards Atômicos Gerados a partir deste Resumo")
-            anki_bridge.render_anki_send_widget(
-                st.session_state.notion_cards_v5, widget_id="not_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+            _render_painel_cards_gerados(
+                state_key="notion_cards_v5",
+                widget_id="not_v5_sender",
+                titulo="⚡ Cards Atômicos Gerados a partir deste Resumo",
+                api_key=api_key,
+                modelo_ia=modelo_ia,
+                modo_escuro_cards=modo_escuro_cards,
+                site_escuro=site_escuro,
+                cor_accent=cor_accent,
             )
-            anki_bridge.renderizar_preview_anki(st.session_state.notion_cards_v5, modo_escuro=modo_escuro_cards, altura=520)
 
 
 # ========================
@@ -4582,7 +4726,8 @@ elif pagina == "💬 Preceptor IA":
                         )
                         or ""
                     ).strip()
-                rodape_fontes = f"\n\n---\n*📚 Fontes consultadas: {len(relacionados_chat)} card(s) Anki" + (f" • {' • '.join(fontes_chat)}" if fontes_chat else "") + "*"
+                fontes_unicas = list(dict.fromkeys(fontes_chat))
+                rodape_fontes = f"\n\n---\n*📚 Fontes consultadas: {len(relacionados_chat)} card(s) Anki" + (f" • {' • '.join(fontes_unicas)}" if fontes_unicas else "") + "*"
                 st.session_state.chat_preceptor.append({"role": "assistant", "content": resp_ia + rodape_fontes})
                 st.session_state.chat_cards_v5 = []
                 st.rerun()
@@ -4590,25 +4735,41 @@ elif pagina == "💬 Preceptor IA":
                 st.error(f"Erro no chat IA: {e}")
 
     if st.session_state.chat_preceptor and st.session_state.chat_preceptor[-1]["role"] == "assistant":
-        if st.button("⚡ Transformar Última Explicação em 4 Cards V6 Estratégicos"):
-            if api_key:
+        cp_q, cp_b = st.columns([0.8, 2.6])
+        qtd_chat_c = cp_q.number_input("Qtd. Cards", min_value=1, max_value=15, value=5, key="chat_v5_qtd")
+        if cp_b.button(
+            f"⚡ Gerar {int(qtd_chat_c)} Cards V6 da Última Resposta (com Apontamento Individual)",
+            type="primary",
+            use_container_width=True,
+        ):
+            if not api_key:
+                st.error("Insira sua Chave Gemini API na barra lateral.")
+            else:
                 try:
                     ultima = st.session_state.chat_preceptor[-1]["content"]
-                    with st.spinner("Gerando 4 cards V6 em chamada única..."):
+                    with st.spinner(f"Formatando {int(qtd_chat_c)} cards V6 a partir da última resposta..."):
                         st.session_state.chat_cards_v5 = ai_engine.gerar_flashcards_ia(
                             api_key=api_key,
                             conteudo=ultima,
                             area="Clínica Médica",
-                            quantidade=4,
+                            quantidade=int(qtd_chat_c),
+                            plano_combinado=ultima,
                             modelo=modelo_ia,
                         )
                 except Exception as e:
                     st.error(f"Erro ao gerar cards: {e}")
     if st.session_state.chat_cards_v5:
-        anki_bridge.render_anki_send_widget(
-            st.session_state.chat_cards_v5, widget_id="chat_v5_sender", modo_escuro=site_escuro, cor_destaque=cor_accent
+        st.markdown("---")
+        _render_painel_cards_gerados(
+            state_key="chat_cards_v5",
+            widget_id="chat_v5_sender",
+            titulo="🃏 Cards V6 do Preceptor",
+            api_key=api_key,
+            modelo_ia=modelo_ia,
+            modo_escuro_cards=modo_escuro_cards,
+            site_escuro=site_escuro,
+            cor_accent=cor_accent,
         )
-        anki_bridge.renderizar_preview_anki(st.session_state.chat_cards_v5, modo_escuro=modo_escuro_cards, altura=500)
 
 
 # ========================
