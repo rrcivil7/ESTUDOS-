@@ -12,7 +12,7 @@
       "sidebar_escura": false,
       "densidade": "Compacto"
     },
-    "modo_escuro_cards": false,
+    "modo_escuro_cards": true,
     "anki_connect_url": "http://127.0.0.1:8765",
     "anki_limite_revisoes": 60,
     "anki_limite_novos": 15,
