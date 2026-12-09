@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 3
+    "2026-12-09": 4
   },
   "simulados": [],
   "erros": [],
@@ -23991,6 +23991,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "ASSOCIAÇÃO CLÍNICA Quais são as duas síndromes genéticas clássicas ass",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1772312934995,
+        "ease": 3,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "CASO CLÍNICO Caso: Vítima de trauma, ansioso , PA 115x75 mmHg , FC 98 ",
         "data": "2026-12-09"
       }
     ],
