@@ -193,12 +193,15 @@ if senha_mestra:
             width=0,
         )
 
-    # 2. Restaura sessão via query_param ?auth=... (instantâneo no F5 / retorno ao app)
+    # 2. Restaura sessão via query_param ?auth=... (instantâneo no F5 / retorno ao app) e limpa a URL
     if not st.session_state.get("autenticado_estudos"):
         _q_auth = str(st.query_params.get("auth", "") or "").strip()
         if _q_auth and hmac.compare_digest(_q_auth, _auth_token):
             st.session_state["autenticado_estudos"] = True
             st.session_state["_sync_auth_ls"] = True
+            st.query_params.pop("auth", None)
+    elif "auth" in st.query_params:
+        st.query_params.pop("auth", None)
 
     # 3. Se ainda não autenticado, tenta recuperar token salvo no localStorage do dispositivo
     if not st.session_state.get("autenticado_estudos"):
@@ -230,8 +233,8 @@ if senha_mestra:
                         if hmac.compare_digest(senha_dig.strip(), senha_mestra):
                             st.session_state["autenticado_estudos"] = True
                             if lembrar_disp:
-                                st.query_params["auth"] = _auth_token
                                 st.session_state["_sync_auth_ls"] = True
+                            st.query_params.pop("auth", None)
                             st.rerun()
                         else:
                             st.error("Senha incorreta.")
@@ -4417,7 +4420,7 @@ elif pagina == "💬 Preceptor IA":
         blocos_ctx: list[str] = []
         fontes_usadas: list[str] = []
 
-        # 1. Páginas ao vivo do Notion (API)
+        # 1. Páginas ao vivo do Notion (API) — usa cache dedicado de Markdown para não colidir com o dict do Notion Studio
         if notion_token:
             try:
                 pags_n = st.session_state.notion_paginas_cache
@@ -4425,36 +4428,44 @@ elif pagina == "💬 Preceptor IA":
                     pags_n = notion_engine.listar_paginas_notion(notion_token, limite=120)
                     st.session_state.notion_paginas_cache = pags_n
                 ranq_n = sorted(
-                    ((_score_txt(f"{p.get('titulo', '')} {p.get('caminho', '')}"), p) for p in pags_n),
+                    ((_score_txt(f"{p.get('titulo', '')} {p.get('pasta') or p.get('caminho', '')}"), p) for p in pags_n),
                     key=lambda x: x[0],
                     reverse=True,
                 )
                 escolhidas_n = [p for sc, p in ranq_n if sc > 0][:2]
                 if not escolhidas_n and any(k in (consulta or "").lower() for k in ("notion", "resumo", "último", "ultimo")) and pags_n:
                     escolhidas_n = pags_n[:2]
+                md_cache = st.session_state.setdefault("notion_md_cache", {})
                 for pn in escolhidas_n:
                     pid_n = pn.get("id", "")
                     if not pid_n:
                         continue
-                    md_n = st.session_state.notion_content_cache.get(pid_n)
+                    cached_full = st.session_state.notion_content_cache.get(pid_n)
+                    if isinstance(cached_full, dict) and cached_full.get("markdown"):
+                        md_n = str(cached_full["markdown"])
+                    else:
+                        md_n = md_cache.get(pid_n, "")
                     if not md_n:
                         md_n = notion_engine.ler_pagina_notion_markdown(notion_token, pid_n)
-                        st.session_state.notion_content_cache[pid_n] = md_n
+                        if md_n:
+                            md_cache[pid_n] = md_n
                     if md_n:
-                        blocos_ctx.append(f"[NOTION AO VIVO: {pn.get('titulo', '')} ({pn.get('caminho', '')})]\n{md_n[:5500]}")
+                        pasta_pn = pn.get("pasta") or pn.get("caminho") or "Notion"
+                        blocos_ctx.append(f"[NOTION AO VIVO: {pn.get('titulo', '')} ({pasta_pn})]\n{md_n[:5500]}")
                         fontes_usadas.append(f"Notion: {pn.get('titulo', '')}")
             except Exception:
                 pass
 
         # 2. Resumos Notion salvos na nuvem (dados["resumos_notion"])
         res_salvos = sorted(
-            ((_score_txt(f"{r.get('titulo', '')} {r.get('conteudo', '')[:400]}"), r) for r in dados.get("resumos_notion", [])),
+            ((_score_txt(f"{r.get('titulo', '')} {(r.get('markdown') or r.get('conteudo', ''))[:400]}"), r) for r in dados.get("resumos_notion", [])),
             key=lambda x: x[0],
             reverse=True,
         )
         for sc, rs in res_salvos[:2]:
             if sc > 0 or (not fontes_usadas and "resumo" in (consulta or "").lower()):
-                blocos_ctx.append(f"[RESUMO SALVO: {rs.get('titulo', '')}]\n{str(rs.get('conteudo', ''))[:3500]}")
+                txt_rs = str(rs.get("markdown") or rs.get("conteudo") or "")
+                blocos_ctx.append(f"[RESUMO SALVO: {rs.get('titulo', '')}]\n{txt_rs[:3500]}")
                 fontes_usadas.append(f"Resumo: {rs.get('titulo', '')}")
 
         # 3. Apostilas mapeadas
@@ -4470,14 +4481,14 @@ elif pagina == "💬 Preceptor IA":
                 fontes_usadas.append(f"Apostila: {ap.get('titulo', '')}")
 
         # 4. Caderno de Erros & Notas de Estudo
-        erros_hit = [e for sc, e in sorted(((_score_txt(f"{e.get('tema', '')} {e.get('conceito', '')} {e.get('motivo', '')}"), e) for e in dados.get("erros", [])), key=lambda x: x[0], reverse=True) if sc > 0][:5]
+        erros_hit = [e for sc, e in sorted(((_score_txt(f"{e.get('tema', '')} {e.get('motivo') or e.get('conceito', '')}"), e) for e in dados.get("erros", [])), key=lambda x: x[0], reverse=True) if sc > 0][:5]
         if erros_hit:
-            blocos_ctx.append("[CADERNO DE ERROS DO ALUNO]\n" + "\n".join(f"- [{e.get('area','')}] {e.get('tema','')}: {e.get('conceito','')}" for e in erros_hit))
+            blocos_ctx.append("[CADERNO DE ERROS DO ALUNO]\n" + "\n".join(f"- [{e.get('area','')}] {e.get('tema','')}: {e.get('motivo') or e.get('conceito','')}" for e in erros_hit))
             fontes_usadas.append(f"{len(erros_hit)} erro(s)")
 
-        notas_hit = [n for sc, n in sorted(((_score_txt(f"{n.get('titulo', '')} {n.get('conteudo', '')}"), n) for n in dados.get("notas_estudo", [])), key=lambda x: x[0], reverse=True) if sc > 0][:3]
+        notas_hit = [n for sc, n in sorted(((_score_txt(f"{n.get('tema') or n.get('titulo', '')} {n.get('conteudo', '')}"), n) for n in dados.get("notas_estudo", [])), key=lambda x: x[0], reverse=True) if sc > 0][:3]
         if notas_hit:
-            blocos_ctx.append("[NOTAS DO ALUNO]\n" + "\n".join(f"- {n.get('titulo','')}: {str(n.get('conteudo',''))[:600]}" for n in notas_hit))
+            blocos_ctx.append("[NOTAS DO ALUNO]\n" + "\n".join(f"- {n.get('tema') or n.get('titulo','')}: {str(n.get('conteudo',''))[:600]}" for n in notas_hit))
             fontes_usadas.append(f"{len(notas_hit)} nota(s)")
 
         return "\n\n".join(blocos_ctx), fontes_usadas

@@ -3,6 +3,8 @@ import html
 import json
 import os
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,6 +20,7 @@ import srs_engine
 MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-4-hydrogen")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
+_NOTION_SEMAPHORE = threading.Semaphore(3)
 
 CORES_NOTION_VALIDAS = {
     "default",
@@ -142,7 +145,7 @@ def obter_credenciais_notion() -> tuple[str, str]:
     return str(token).strip(), str(parent_id).strip()
 
 
-def _notion_request(method: str, path: str, token: str, body: dict | None = None, timeout: int = 18) -> Any:
+def _notion_request(method: str, path: str, token: str, body: dict | None = None, timeout: int = 18, max_retries: int = 3) -> Any:
     if method.upper() == "DELETE":
         raise PermissionError("Ação bloqueada por segurança: o app nunca apaga ou sobrescreve páginas/blocos existentes no Notion.")
     url = f"{NOTION_API_BASE}{path}"
@@ -152,19 +155,38 @@ def _notion_request(method: str, path: str, token: str, body: dict | None = None
         "Content-Type": "application/json",
     }
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        detalhe = ""
+    ultimo_erro: Exception | None = None
+    for tentativa in range(max_retries + 1):
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            err_body = json.loads(e.read().decode("utf-8"))
-            detalhe = err_body.get("message", "")
-        except Exception:
-            pass
-        raise RuntimeError(f"Notion API HTTP {e.code}: {detalhe or e.reason}") from e
+            with _NOTION_SEMAPHORE:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    raw = resp.read().decode("utf-8")
+                    return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as e:
+            detalhe = ""
+            try:
+                err_body = json.loads(e.read().decode("utf-8"))
+                detalhe = err_body.get("message", "")
+            except Exception:
+                pass
+            if e.code in (429, 500, 502, 503, 504) and tentativa < max_retries:
+                retry_after = e.headers.get("Retry-After") if e.headers else None
+                try:
+                    espera = float(retry_after) if retry_after else (1.0 * (2 ** tentativa))
+                except ValueError:
+                    espera = 1.0 * (2 ** tentativa)
+                time.sleep(min(max(espera, 0.5), 15.0))
+                ultimo_erro = e
+                continue
+            raise RuntimeError(f"Notion API HTTP {e.code}: {detalhe or e.reason}") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            if tentativa < max_retries:
+                time.sleep(1.0 * (2 ** tentativa))
+                ultimo_erro = e
+                continue
+            raise RuntimeError(f"Notion API falha de rede: {e}") from e
+    raise RuntimeError(f"Notion API falhou após {max_retries + 1} tentativas: {ultimo_erro}")
 
 
 def testar_notion_api(token: str) -> tuple[bool, str]:
@@ -454,7 +476,7 @@ def ler_blocos_recursivo(token: str, block_id: str, profundidade: int = 0, max_p
                 except Exception:
                     b["_children"] = []
 
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(para_expandir))) as ex:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(para_expandir))) as ex:
                 list(ex.map(_load_child, para_expandir))
         elif len(para_expandir) == 1:
             b = para_expandir[0]
@@ -1139,13 +1161,13 @@ def notion_doc_para_markdown(doc: dict) -> str:
 def _rich_text_chunks(texto: str, default_color: str = "default") -> list[dict]:
     """
     Converte texto com **negrito**, *itálico*, `código`, !!vermelho!!, @@verde:...@@ e @@azul:...@@
-    em array rich_text válido para a API do Notion (respeitando limite de 2000 chars por trecho).
+    em array rich_text válido para a API do Notion (dividindo trechos longos sem truncar).
     """
-    raw = str(texto or "")[:1900]
+    raw = str(texto or "")
     if not raw.strip():
         return [{"type": "text", "text": {"content": " "}}]
 
-    padrao = re.compile(r"(!!.+?!!|@@verde:.+?@@|@@azul:.+?@@|\*\*[^*]+\*\*|`[^`]+`)")
+    padrao = re.compile(r"(!!.+?!!|@@verde:.+?@@|@@azul:.+?@@|\*\*[^*]+\*\*|(?<!\*)\*[^*\n]+?\*(?!\*)|`[^`]+`)")
     partes = padrao.split(raw)
     result = []
     for p in partes:
@@ -1171,14 +1193,21 @@ def _rich_text_chunks(texto: str, default_color: str = "default") -> list[dict]:
         elif p.startswith("**") and p.endswith("**") and len(p) > 4:
             content = p[2:-2]
             ann["bold"] = True
+        elif p.startswith("*") and p.endswith("*") and not p.startswith("**") and len(p) > 2:
+            content = p[1:-1]
+            ann["italic"] = True
         elif p.startswith("`") and p.endswith("`") and len(p) > 2:
             content = p[1:-1]
             ann["code"] = True
 
-        obj: dict[str, Any] = {"type": "text", "text": {"content": content}}
-        if ann:
-            obj["annotations"] = ann
-        result.append(obj)
+        for idx_s in range(0, len(content), 1900):
+            pedaco = content[idx_s : idx_s + 1900]
+            if not pedaco:
+                continue
+            obj: dict[str, Any] = {"type": "text", "text": {"content": pedaco}}
+            if ann:
+                obj["annotations"] = dict(ann)
+            result.append(obj)
     return result or [{"type": "text", "text": {"content": " "}}]
 
 
