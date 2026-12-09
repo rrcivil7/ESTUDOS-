@@ -3645,7 +3645,13 @@ elif pagina == "📓 Notion Studio":
         if abrir_editor:
             st.session_state.notion_vista = "🎨 Editor Ativo"
 
-    def _abrir_pagina_notion(page_id: str, titulo_hint: str = "", pasta_hint: str = "", forcar_reload: bool = False):
+    @st.cache_data(ttl=600, show_spinner=False)
+def _listar_paginas_notion_cached(token_val: str, limite: int = 300, forcar: bool = False) -> list[dict]:
+    _ = forcar
+    return notion_engine.listar_paginas_notion(token_val, limite=limite, resolver_databases=True, forcar_reload=True)
+
+
+def _abrir_pagina_notion(page_id: str, titulo_hint: str = "", pasta_hint: str = "", forcar_reload: bool = False):
         cache_pags = st.session_state.notion_content_cache
         if not forcar_reload and page_id in cache_pags:
             st.session_state.notion_pagina_lida = cache_pags[page_id]
@@ -3725,7 +3731,7 @@ elif pagina == "📓 Notion Studio":
             if ok_n:
                 st.success(f"✅ {msg_n}")
                 st.session_state.notion_paginas_cache = []
-                st.session_state.notion_content_cache = {}
+                _listar_paginas_notion_cached.clear(); st.session_state.notion_content_cache = {}
             else:
                 st.error(msg_n)
 
@@ -3787,7 +3793,7 @@ elif pagina == "📓 Notion Studio":
             if notion_token and not st.session_state.notion_paginas_cache:
                 try:
                     with st.spinner("Indexando suas aulas do Notion..."):
-                        st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=500)
+                        st.session_state.notion_paginas_cache = _listar_paginas_notion_cached(notion_token, limite=300)
                 except Exception as e:
                     st.error(f"Erro ao listar páginas: {e}")
 
@@ -3813,8 +3819,8 @@ elif pagina == "📓 Notion Studio":
                     if tb4.button("🔄", help="Recarregar árvore", use_container_width=True):
                         with st.spinner("Sincronizando Notion..."):
                             notion_engine.limpar_cache_notion()
-                            st.session_state.notion_paginas_cache = notion_engine.listar_paginas_notion(notion_token, limite=1000, forcar_reload=True)
-                            st.session_state.notion_content_cache = {}
+                            st.session_state.notion_paginas_cache = _listar_paginas_notion_cached(notion_token, limite=300, forcar=True)
+                            _listar_paginas_notion_cached.clear(); st.session_state.notion_content_cache = {}
                             st.session_state.notion_aulas_cache = {}
                         st.rerun()
 

@@ -23,24 +23,33 @@ import srs_engine
 MODELO_IA_PADRAO = getattr(ai_engine, "MODELO_IA_PADRAO", "gemini-4-hydrogen")
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
-try:
-    import requests as _requests
-    from requests.adapters import HTTPAdapter as _HTTPAdapter
-except Exception:
-    _requests = None
-    _HTTPAdapter = None
-
-_NOTION_SEMAPHORE = threading.Semaphore(10)
+_NOTION_SEMAPHORE = threading.Semaphore(2)
 _NOTION_RATE_LOCK = threading.Lock()
-_NOTION_BUCKET_CAPACITY = 15.0
-_NOTION_BUCKET_RATE = 6.0
-_NOTION_BUCKET_TOKENS = _NOTION_BUCKET_CAPACITY
-_NOTION_BUCKET_LAST = time.monotonic()
+_NOTION_NEXT_TS = 0.0
+_NOTION_MIN_INTERVAL = 0.42
 _NOTION_SESSION = None
 _NOTION_SESSION_LOCK = threading.Lock()
 _NOTION_PAGE_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _NOTION_LIST_CACHE: dict[tuple[str, str, int, bool], tuple[float, list[dict]]] = {}
 _NOTION_CACHE_LOCK = threading.Lock()
+
+
+def _aguardar_slot_notion() -> None:
+    """Espaça requisições em ~0.42s (~2.4 req/s) para não estourar o limite de taxa da API do Notion."""
+    global _NOTION_NEXT_TS
+    with _NOTION_RATE_LOCK:
+        agora = time.monotonic()
+        espera = max(0.0, _NOTION_NEXT_TS - agora)
+        _NOTION_NEXT_TS = max(agora, _NOTION_NEXT_TS) + _NOTION_MIN_INTERVAL
+    if espera > 0:
+        time.sleep(min(espera, 1.0))
+
+
+def _penalizar_bucket_notion(espera_s: float) -> None:
+    """Empurra o próximo slot para depois do backoff em caso de HTTP 429."""
+    global _NOTION_NEXT_TS
+    with _NOTION_RATE_LOCK:
+        _NOTION_NEXT_TS = max(_NOTION_NEXT_TS, time.monotonic()) + max(1.0, espera_s)
 
 
 def _get_notion_session():
@@ -386,7 +395,7 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resol
                 return did, {"titulo": "Database", "owner_page_id": ""}
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(db_ids))) as ex:
-            for did, info in ex.map(_fetch_db, db_ids[:15]):
+            for did, info in ex.map(_fetch_db, db_ids[:8]):
                 db_info[did] = info
 
     for p in paginas:
