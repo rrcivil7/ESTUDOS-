@@ -3646,12 +3646,11 @@ elif pagina == "📓 Notion Studio":
             st.session_state.notion_vista = "🎨 Editor Ativo"
 
     @st.cache_data(ttl=600, show_spinner=False)
-def _listar_paginas_notion_cached(token_val: str, limite: int = 300, forcar: bool = False) -> list[dict]:
-    _ = forcar
-    return notion_engine.listar_paginas_notion(token_val, limite=limite, resolver_databases=True, forcar_reload=True)
+    def _listar_paginas_notion_cached(token_val: str, limite: int = 300, forcar: bool = False) -> list[dict]:
+        _ = forcar
+        return notion_engine.listar_paginas_notion(token_val, limite=limite, resolver_databases=True, forcar_reload=True)
 
-
-def _abrir_pagina_notion(page_id: str, titulo_hint: str = "", pasta_hint: str = "", forcar_reload: bool = False):
+    def _abrir_pagina_notion(page_id: str, titulo_hint: str = "", pasta_hint: str = "", forcar_reload: bool = False):
         cache_pags = st.session_state.notion_content_cache
         if not forcar_reload and page_id in cache_pags:
             st.session_state.notion_pagina_lida = cache_pags[page_id]
