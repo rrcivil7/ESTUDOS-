@@ -7,10 +7,10 @@
     "anki_deck": "Default",
     "tema": {
       "modo_site": "Claro",
-      "paleta": "Azul Clínico",
+      "paleta": "Violeta Studio",
       "cor_personalizada": "#0284C7",
       "sidebar_escura": false,
-      "densidade": "Compacto"
+      "densidade": "Confortável"
     },
     "modo_escuro_cards": false,
     "anki_connect_url": "http://127.0.0.1:8765",
