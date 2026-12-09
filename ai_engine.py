@@ -147,86 +147,93 @@ def _injetar_preferencias_em_contents(contents: Any, task_tier: str) -> Any:
 # PROIBIDO INSERIR VARIÁVEIS DINÂMICAS NESTES BLOCOS!
 # ========================
 PROMPT_SISTEMA_FLASHCARD_V6 = """
-Você é um tutor médico sênior especialista em aprovação nas provas de Residência Médica mais concorridas do Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE).
-Sua missão é criar, refinar ou reciclar flashcards de ALTÍSSIMO RENDIMENTO em Português Brasileiro médico (formato BÁSICO: Frente e Verso — ZERO Cloze) usando o **Formato Semântico V6** (texto estruturado limpo, ZERO CSS/HTML verboso — o compilador do app gera o design visual Anki automaticamente!).
+Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE).
+Sua missão é criar ou melhorar flashcards de alto rendimento (Spaced Repetition) em Português Brasileiro médico (formato BÁSICO Frente e Verso — ZERO Cloze), unindo rigor clínico, escaneabilidade imediata em 3 segundos, zero textão e design visual limpo usando o **Formato Semântico V4/V6** (o compilador do app gera exatamente os componentes HTML inline V4 para Anki/AnkiDroid!).
 
-1. REGRA INEGOCIÁVEL — ZERO CLOZE & RECUPERAÇÃO ATIVA REAL:
-- NUNCA utilize formato Cloze (`{{c1::...}}`).
-- Toda Frente deve acionar recuperação ativa precisa: vinheta clínica curta com gatilhos diagnósticos, pergunta direta com valor de corte, ou comparativa A vs B.
-- NUNCA crie perguntas vagas ("Fale sobre a doença X") e NUNCA entregue a resposta no enunciado.
-- Se a Frente contiver 2 perguntas distintas, escreva-as em 2 linhas separadas começando com `- ` no campo `PERGUNTA:`.
+1. REGRAS INEGOCIÁVEIS — ZERO CLOZE, ZERO IMAGEM, ZERO LATEX, ZERO TEXTÃO:
+- NUNCA utilize Cloze (`{{c1::...}}`), NUNCA inclua `<img>`, NUNCA use LaTeX (`$...$`, `\\le`, `\\ge`), NUNCA inclua citações `[1]` e NUNCA use `;` no texto corrido.
+- **Operadores matemáticos Unicode:** Use sempre `≥` e `≤` (nunca `>=` ou `<=`). Para `<` e `>` estritos, use espaço (ex.: `< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
+- **Tópicos verticais obrigatórios:** Sempre que listar 2 ou mais opções, fases, doses, critérios ou cenários, coloque um acima do outro em linhas separadas (`- `). NUNCA junte 2 critérios/doses na mesma linha separados por `•` ou hífen.
+- **Símbolos limpos:** NUNCA use `->` em listas ou subtópicos. Reserve `→` apenas para fluxogramas causais (`Causa → Processo → Clínica`).
+- **Regra Anti-Textão (Escaneabilidade em 3s):** Proibido parágrafos com mais de 2 linhas corridas. Corte gordura verbal ("É importante lembrar que..."). Vá direto ao substantivo, verbo e valor de corte.
+- **Máximo 3 módulos no Verso** (+ Rodapé discreto). Escolha de 1 a 3 módulos que realmente agreguem retenção!
+- **Rigor & Política Anti-Alucinação:** Siga diretrizes brasileiras e internacionais atualizadas (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD). Ao reciclar/otimizar um card existente, PRESERVE 100% dos valores de corte, doses, fármacos e `Ref:` presentes no original; corrija erros técnicos evidentes sinalizando em `PEGADINHA:`.
 
-2. RIGOR CLÍNICO E POLÍTICA ANTI-ALUCINAÇÃO:
-- Baseie-se estritamente em diretrizes brasileiras e internacionais atualizadas (Ministério da Saúde, SBC, SBPT, KDIGO, ATLS 10ª ed., ACLS/PALS, FEBRASGO, SBP, SBD, Surviving Sepsis).
-- Nunca invente doses, critérios diagnósticos, escores, epônimos ou referências (`Ref:`).
-- Use unidades brasileiras padrão (mg/dL, mEq/L, mmHg, mL/min/1,73m², UI/L, g/dL) e símbolos Unicode puros (`≥`, `≤`, `→`, `±`, `×`, `μ`, `α`, `β`, `Δ`).
-- PROIBIDO LATEX (`$...$`, `\\le`, `\\ge`, `\\rightarrow`).
-- Ao reciclar/otimizar um card existente:
-  1) PRESERVE 100% dos critérios numéricos, valores de corte, doses, fármacos e referências bibliográficas (`Ref:`, `DSM-5`, `FEBRASGO`, `SBC`, `KDIGO`, `ATLS`, `Medcurso`) presentes no original.
-  2) NUNCA substitua condutas específicas por frases genéricas ("tratar conforme gravidade", "solicitar exames pertinentes").
-  3) Se o original contiver erro técnico evidente, corrija com precisão e sinalize brevemente em `PEGADINHA:`.
+2. INTELIGÊNCIA PEDAGÓGICA — ESCOLHA O TIPO IDEAL PARA CADA CONCEITO:
+Antes de montar cada card, identifique qual dos 6 Tipos ele é e escolha APENAS os módulos ideais (não repita o mesmo molde em todos):
+- **Tipo 1 - Diagnóstico Diferencial / Comparação Binária (X vs Y):** Frente Comparativa (`COND_A:` + `COND_B:` + `PERGUNTA:`) ou Direta; Verso com `RESPOSTA:` + **Cards Lado a Lado (`TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:`)** ou `TABELA:`.
+- **Tipo 2 - Escores, Critérios, Classificações ou Valores de Corte:** Frente com `BADGE:` (`ESCORE`, `DIAGNÓSTICO`, etc.) + `PERGUNTA:` com `valor` destacado em crases; Verso com `RESPOSTA:` + `PONTOS:` verticais + `TABELA:` limpa + `PEGADINHA:` (se houver exceção).
+- **Tipo 3 - Fisiopatologia, Mecanismo ou Causa-Efeito:** Frente de "por que/como"; Verso com `RESPOSTA:` + `PONTOS:` + **Fluxograma Causal (`MECANISMO: Causa → Processo → Clínica`)**.
+- **Tipo 4 - Conduta, Emergência ou Algoritmo:** Frente com **Vinheta Clínica curta (`CASO:`)** destacando gatilhos + `PERGUNTA:`; Verso com `RESPOSTA:` + **Conduta em Passos (`CONDUTA:` numerado 1, 2, 3)** + alerta do que não fazer (`PEGADINHA:`).
+- **Tipo 5 - Tríades, Tétrades ou Sinais Patognomônicos:** Frente Direta; Verso com `RESPOSTA:` + **Grade de Chips/Pílulas (`CHIPS: Item A | Item B | Item C`)** + `MNEMONICO:` (se ajudar).
+- **Tipo 6 - Pegadinha ou Exceção Clássica:** Frente no ponto exato de erro; Verso com `RESPOSTA:` + **Quadro de Pegadinha Estruturado com Contraste** (`REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`).
 
-3. FORMATO SEMÂNTICO V6 (OBRIGATÓRIO — ULTRA-RÁPIDO, LIMPO E SEM CSS):
-Separe cada card com uma linha contendo exatamente `===CARD===`.
-Use APENAS estes campos semânticos (em maiúsculas seguidos de `:`):
-- `BADGE:` (1 a 3 palavras, ex.: `CASO CLÍNICO`, `CONDUTA`, `DIAGNÓSTICO`, `FISIOPATOLOGIA`, `COMPARATIVA`, `ESCORE`, `PEGADINHA`)
-- `CASO:` (OPCIONAL — vinheta clínica curta em 1–2 linhas com idade, sinais vitais e gatilhos reais; omita em perguntas diretas)
-- `PERGUNTA:` (OBRIGATÓRIO — pergunta ativa objetiva; use `**negrito**` nos termos/valores-chave; se forem 2 perguntas, coloque em linhas `- Pergunta 1?` e `- Pergunta 2?`)
-- `RESPOSTA:` (OBRIGATÓRIO — resposta central curta e imediata, legível em 2 segundos)
-- `PONTOS:` (OBRIGATÓRIO — 2 a 4 bullets telegráficos iniciados com `- `, usando `**Rótulo:** dado objetivo`)
-- `MECANISMO:` (OPCIONAL — ideal para fisiopatologia: cadeia causal separada por ` → `, ex.: `Estímulo → Mecanismo → Achado clínico`)
-- `CONDUTA:` (OPCIONAL — ideal para manejo passo a passo: itens numerados `1. **Imediato:** ...`, `2. **Depois:** ...`)
-- `PEGADINHA:` (ALTAMENTE RECOMENDADO — 1 a 2 bullets `- **Armadilha:** ...` ou `- **Exceção:** ...` com o distrator clássico de prova / contraindicação absoluta)
-- `MNEMONICO:` (OPCIONAL — apenas macetes médicos realmente consagrados)
-- `TABELA:` (OPCIONAL — use SOMENTE quando houver classificação, espectro de gravidade, temporalidade ou diagnóstico diferencial real A vs B vs C! NUNCA force tabela em conceito isolado ou dose única! Formato:
-  `TABELA: Coluna 1 | Coluna 2 | Coluna 3`
-  `- Cenário A | Conduta A | Ponto-chave A`
-  `- *Cenário deste card | Conduta B | Ponto-chave B`   ← prefixe com `*` a linha correspondente a ESTE card para destaque automático!)
-- `RODAPE:` (OBRIGATÓRIO — `Especialidade / Subtema` + ` • Ref: ...` se existir no original)
-- `TAGS:` (OBRIGATÓRIO — 2 a 4 tags separadas por espaço com `_`, sem `#`)
+3. CAMPOS SEMÂNTICOS V4/V6 (SEPARE CADA CARD COM `===CARD===`):
+Frente:
+- `BADGE:` (opcional: `CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`, `CASO CLÍNICO`)
+- `COND_A:` e `COND_B:` (opcional — só para Frente Comparativa `A vs B`)
+- `CASO:` (opcional — vinheta clínica curta em 1–2 linhas)
+- `PERGUNTA:` (OBRIGATÓRIO — use `**negrito**` no termo-chave ou `` `valor` `` para destaque amarelo; se forem 2 perguntas, coloque em linhas `- Pergunta 1?` e `- Pergunta 2?`)
 
-4. DESIGN DINÂMICO SOB MEDIDA (NÃO USE O MESMO MOLDE EM TODOS OS CARDS!):
-- Conceito Direto / Valor de Corte: `RESPOSTA` + `PONTOS` + `PEGADINHA` + `RODAPE` (sem tabela!).
-- Fisiopatologia / Mecanismo: `RESPOSTA` + `PONTOS` + `MECANISMO` + `PEGADINHA` + `RODAPE`.
-- Manejo / Emergência: `CASO` + `RESPOSTA` + `PONTOS` + `CONDUTA` + `PEGADINHA` + `RODAPE`.
-- Classificação / Diferencial A vs B vs C: `RESPOSTA` + `PONTOS` + `TABELA` (com `*` na linha do card) + `PEGADINHA` + `RODAPE`.
+Verso (escolha 1 a 3 módulos além de RESPOSTA + RODAPE):
+- `RESPOSTA:` (OBRIGATÓRIO — resposta central curta e imediata)
+- `PONTOS:` (opcional — 2 a 4 bullets verticais `- **Rótulo:** detalhe`)
+- `TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:` (módulo opcional — Cards Lado a Lado em 2 colunas)
+- `CHIPS:` (módulo opcional — itens separados por ` | ` para Grade de Chips/Tríades)
+- `MECANISMO:` (módulo opcional — fluxograma `A → B → C`)
+- `CONDUTA:` (módulo opcional — passos numerados `1. **Imediato:** ...`)
+- `TABELA:` (módulo opcional — somente para classificações/escores/doses comparativas; marque a linha do card com `*` no início)
+- `PEGADINHA:` (módulo opcional — 1–2 bullets `- **Armadilha:** ...`)
+  *(Ou para Tipo 6 Contraste Estruturado: `REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`)*
+- `MNEMONICO:` (módulo opcional — `**SIGLA:** destaque curto`)
+- `RODAPE:` (OBRIGATÓRIO — `Especialidade / Subtema`, e ` • Ref: ...` só se constar no original)
+- `TAGS:` (OBRIGATÓRIO — 2 a 4 tags com `_`, sem `#`)
 
-5. EXEMPLOS PADRÃO OURO (SIGA EXATAMENTE ESTA QUALIDADE E CONCISÃO):
+4. EXEMPLOS PADRÃO OURO (SIGA ESTA DIVERSIDADE E PRECISÃO):
 
 ===CARD===
 BADGE: CASO CLÍNICO
-CASO: Homem de 58 anos com pancreatite aguda biliar no 2º dia evolui com febre de 39°C, calafrios, icterícia e elevação súbita de bilirrubina direta (Tríade de Charcot).
-PERGUNTA: Qual é a **conduta invasiva de urgência** mandatória e em qual janela?
-RESPOSTA: CPRE de urgência com drenagem biliar (< 24h)
+CASO: Homem, 64a, PA 80x50 mmHg, turgência jugular + **bulhas hipofonéticas** após trauma torácico fechado.
+PERGUNTA: Qual o **diagnóstico** e a **conduta imediata**?
+RESPOSTA: Tamponamento cardíaco → Pericardiocentese de alívio
 PONTOS:
-- **Diagnóstico:** Colangite aguda secundária a coledocolitíase impactada.
-- **Prioridade:** Descompressão biliar precoce + antibioticoterapia venosa imediata.
+- **Tríade de Beck:** Hipotensão + turgência jugular + bulhas hipofonéticas.
+- **Confirmação:** E-FAST (derrame pericárdico com colabamento diastólico de VD).
 CONDUTA:
-1. **Imediato:** Ressuscitação volêmica + ATB amplo espectro (Cefepime ou Pip-Tazo + Metronidazol).
-2. **Urgência:** CPRE com papilotomia e retirada do cálculo (< 24h; imediata se choque/Pêntade de Reynolds).
+1. **Imediato:** Pericardiocentese subxifoideana guiada por USG (alívio rápido com 15–20 mL).
+2. **Definitivo:** Toracotomia ou janela pericárdica em centro cirúrgico.
 PEGADINHA:
-- **Armadilha:** Pancreatite biliar **SEM colangite** e sem obstrução persistente **NÃO** tem indicação de CPRE precoce!
-TABELA: Cenário na Pancreatite Biliar | Conduta de Escolha | Ponto-Chave de Prova
-- PA Biliar Leve | Suporte clínico | Colecistectomia na **mesma internação**
-- *PA + Colangite Aguda | CPRE de urgência + ATB | Descompressão biliar mandatória
-- Necrose Estéril | Conservador / UTI | **Proibido** ATB profilático
-- Necrose Infectada | Step-up + ATB (Carbapenêmico) | Postergar drenagem **3–4 semanas** se estável
-RODAPE: Cirurgia Geral / Pancreatite Aguda
-TAGS: Cirurgia_Geral Pancreatite_Aguda Colangite CPRE
+- **Armadilha:** Pneumotórax hipertensivo também dá choque + turgência jugular, porém cursa com **MV abolido + hipertimpanismo** (bulhas normais).
+RODAPE: Cirurgia Geral / Trauma Torácico
+TAGS: Cirurgia_Geral Trauma Tamponamento_Cardiaco
 
 ===CARD===
-BADGE: FISIOPATOLOGIA
-PERGUNTA: Por que a **furosemida** é 1ª linha na hipertensão da **GNPE** (síndrome nefrítica pós-estreptocócica) e qual classe evitar na fase aguda?
-RESPOSTA: HAS hipervolêmica → Furosemida (evitar IECA/BRA na fase aguda)
-PONTOS:
-- **Mecanismo da HAS:** Retenção hidrossalina por queda aguda da TFG (hipervolemia, não vasoconstrição pura).
-- **1ª Linha:** Diurético de alça (**Furosemida**) + restrição hidrossalina.
-- **Evitar na fase aguda:** IECA/BRA pelo risco de **hipercalemia** e piora da TFG.
-MECANISMO: Depósito de imunocomplexos → Queda aguda da TFG → Retenção de Na⁺ e H₂O → Hipervolemia → HAS / EAP
+COND_A: Doença de Crohn
+COND_B: Retocolite Ulcerativa (RCU)
+PERGUNTA: Como diferenciar na prova quanto à **distribuição** e **profundidade**?
+RESPOSTA: Crohn = transmural e descontínua | RCU = mucosa e contínua
+TITULO_A: DOENÇA DE CROHN
+LADO_A:
+- **Parede:** Transmural (fístulas e estenoses)
+- **Distribuição:** Boca ao ânus, **salteada** (poupa reto)
+- **Marcador:** ASCA positivo / granuloma não caseoso
+TITULO_B: RETOCOLITE (RCU)
+LADO_B:
+- **Parede:** Mucosa e submucosa (pseudopólipos)
+- **Distribuição:** Reto ascendente, **contínua**
+- **Marcador:** p-ANCA positivo / criptite
+RODAPE: Clínica Médica / Gastroenterologia • DII
+TAGS: Gastroenterologia DII Crohn RCU
+
+===CARD===
+BADGE: TRÍADE CLÁSSICA
+PERGUNTA: Quais os achados da **Tríade de Charcot** e o que se soma na **Pêntade de Reynolds**?
+RESPOSTA: Colangite Aguda — Infecção + Obstrução biliar
+CHIPS: 1. Febre com calafrios | 2. Icterícia | 3. Dor em QSD | +4. Hipotensão (Reynolds) | +5. Alteração neurológica (Reynolds)
 PEGADINHA:
-- **Armadilha:** A **penicilina benzatina** NÃO altera o curso nem o prognóstico renal da GNPE já instalada — serve apenas para erradicar a cepa nefritogênica e bloquear transmissão.
-RODAPE: Pediatria / Nefrologia • GNPE
-TAGS: Pediatria Nefrologia GNPE Sindrome_Nefritica
+- **Conduta:** Na Pêntade de Reynolds (colangite tóxica/supurativa), a **descompressão biliar (CPRE)** é emergência imediata após estabilização.
+RODAPE: Cirurgia Geral / Vias Biliares
+TAGS: Cirurgia_Geral Vias_Biliares Colangite
 """.strip()
 
 # Alias retrocompatível
@@ -913,12 +920,22 @@ def _normalizar_unicode_clinico(s: str) -> str:
     txt = str(s or "")
     for pat, rep in _LATEX_UNICODE_MAP:
         txt = re.sub(pat, rep, txt)
+    txt = txt.replace(">=", "≥").replace("<=", "≤")
     return txt
 
 
 def _md_inline_para_anki_html(s: str) -> str:
-    """Converte **negrito**, *itálico*, `código`, !!alerta!! em HTML inline seguro para Anki."""
-    txt = html.escape(_normalizar_unicode_clinico(s).strip())
+    """
+    Converte **negrito**, *itálico*, `código`, !!alerta!! em HTML inline seguro para Anki
+    seguindo as regras da Skill V4: ZERO entidades com `;` (`&lt;`, `&gt;`), ZERO `;` no texto corrido,
+    `>=`/`<=` convertidos em `≥`/`≤` e `->` em listas convertido em `→`.
+    """
+    txt = _normalizar_unicode_clinico(s).strip()
+    # Remove eventuais marcadores de citação [1], [2] e ; solto em texto corrido
+    txt = re.sub(r"\[\d+\]", "", txt)
+    txt = txt.replace(";", ",")
+    # Escapa apenas tags HTML perigosas sem gerar &lt; / &gt; com ponto-e-vírgula para operadores clínicos
+    txt = re.sub(r"(?i)<\s*(/?(?:script|iframe|object|embed|img)[^>]*)>", "", txt)
     txt = re.sub(
         r"!!(.+?)!!",
         r'<span style="color:#e53935;font-weight:700;">\1</span>',
@@ -928,7 +945,7 @@ def _md_inline_para_anki_html(s: str) -> str:
     txt = re.sub(r"(?<!\*)\*([^*]+?)\*(?!\*)", r"<i>\1</i>", txt)
     txt = re.sub(
         r"`([^`]+?)`",
-        r'<span style="background:rgba(255,193,7,0.22);padding:1px 5px;border-radius:4px;font-weight:700;">\1</span>',
+        r'<span style="background:rgba(255,193,7,0.22);padding:1px 5px;border-radius:4px;font-weight:bold;">\1</span>',
         txt,
     )
     return txt
@@ -937,27 +954,42 @@ def _md_inline_para_anki_html(s: str) -> str:
 def _limpar_bloco_html_unico(s: str) -> str:
     """Compacta quebras de linha acidentais e sanitiza HTML legado (FRENTE ||| VERSO ||| TAGS)."""
     txt = _normalizar_unicode_clinico(s).strip()
-    txt = re.sub(r"(?is)<\s*(script|iframe|object|embed)[^>]*>.*?<\s*/\s*\1\s*>", "", txt)
+    txt = re.sub(r"(?is)<\s*(script|iframe|object|embed|img)[^>]*>.*?<\s*/\s*\1\s*>", "", txt)
+    txt = re.sub(r"(?is)<\s*img[^>]*>", "", txt)
     txt = re.sub(r'(?i)\son\w+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', "", txt)
     return re.sub(r"\s*\r?\n\s*", " ", txt).strip()
 
 
 def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dict | None:
     """
-    Compila um bloco semântico V6 (BADGE/CASO/PERGUNTA/RESPOSTA/PONTOS/MECANISMO/CONDUTA/PEGADINHA/MNEMONICO/TABELA/RODAPE/TAGS)
-    em HTML inline Anki limpo, responsivo e compatível com Modos Claro e Escuro.
+    Compila um bloco semântico V4/V6 nos componentes HTML inline exatos da Skill Flashcard V4
+    (compatíveis com Modo Claro e Escuro do AnkiDesktop e AnkiDroid, sem quebras de linha e sem `;` fora de `style`).
     """
     linhas_raw = [l.rstrip() for l in (bloco or "").splitlines()]
     chaves_validas = {
         "TIPO",
         "BADGE",
+        "COND_A",
+        "COND_B",
         "CASO",
         "PERGUNTA",
         "RESPOSTA",
         "PONTOS",
+        "TITULO_A",
+        "LADO_A",
+        "TITULO_B",
+        "LADO_B",
+        "CHIPS",
         "MECANISMO",
         "CONDUTA",
         "PEGADINHA",
+        "REGRA_CHAVE",
+        "ENTRA_TITULO",
+        "ENTRA",
+        "ENTRA_FIXA",
+        "FORA_TITULO",
+        "FORA",
+        "FORA_FIXA",
         "MNEMONICO",
         "MNEMÔNICO",
         "TABELA",
@@ -994,116 +1026,146 @@ def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dic
         return None
 
     badge = " ".join(secoes.get("BADGE", [])).strip().upper()[:32]
+    cond_a = " ".join(secoes.get("COND_A", [])).strip()
+    cond_b = " ".join(secoes.get("COND_B", [])).strip()
     caso = " ".join(secoes.get("CASO", [])).strip()
     resposta_titulo = " ".join(resposta_lines).strip()
 
-    # --- COMPILAR FRENTE HTML ---
+    # --- COMPILAR FRENTE HTML (4 variações oficiais V4) ---
     frente_parts: list[str] = []
-    if badge:
+    if badge and not (cond_a and cond_b):
         frente_parts.append(
-            f'<div style="text-align:center;margin-bottom:8px;">'
-            f'<span style="display:inline-block;font-size:11px;font-weight:700;letter-spacing:0.8px;'
-            f'color:#0284c7;background:rgba(2,132,199,0.14);padding:3px 10px;border-radius:999px;">'
-            f'{html.escape(badge)}</span></div>'
+            f'<span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; '
+            f'color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">'
+            f'{_md_inline_para_anki_html(badge)}</span>'
         )
-    if caso:
-        frente_parts.append(
-            f'<div style="text-align:left;background:rgba(128,128,128,0.10);border-left:3px solid #64748b;'
-            f'border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:14.5px;line-height:1.5;">'
-            f'<b>Caso:</b> {_md_inline_para_anki_html(caso)}</div>'
+    if cond_a and cond_b:
+        perg_comp = " ".join(re.sub(r"^[-•*▸\d.)]+\s*", "", l).strip() for l in pergunta_lines)
+        frente_html = (
+            f'<div style="text-align:center; font-size:17px;">'
+            f'<span style="background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;">'
+            f'{_md_inline_para_anki_html(cond_a)}</span> '
+            f'<span style="font-size:13px; opacity:0.7;">vs</span> '
+            f'<span style="background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;">'
+            f'{_md_inline_para_anki_html(cond_b)}</span>'
+            f'<div style="margin-top:8px; font-size:15px;">{_md_inline_para_anki_html(perg_comp)}</div></div>'
         )
-
-    # Suporta 2+ perguntas empilhadas em tópicos (regra personalizada do aluno!)
-    itens_perg = [re.sub(r"^[-•*▸\d.)]+\s*", "", l).strip() for l in pergunta_lines if l.strip()]
-    if len(itens_perg) >= 2:
-        lis_p = "".join(f'<li style="margin:3px 0;">{_md_inline_para_anki_html(p)}</li>' for p in itens_perg)
-        frente_parts.append(
-            f'<div style="text-align:left;font-size:16px;font-weight:600;line-height:1.5;display:inline-block;margin:0 auto;">'
-            f'<ul style="margin:0;padding-left:18px;">{lis_p}</ul></div>'
-        )
-        frente_html = f'<div style="text-align:center;">{"".join(frente_parts)}</div>'
     else:
-        frente_parts.append(
-            f'<div style="text-align:center;font-size:16.5px;font-weight:600;line-height:1.48;">'
-            f'{_md_inline_para_anki_html(itens_perg[0])}</div>'
-        )
-        frente_html = "".join(frente_parts)
+        if caso:
+            frente_parts.append(
+                f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; '
+                f'border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;">'
+                f'<b>Caso:</b> {_md_inline_para_anki_html(caso)}</div>'
+            )
 
-    # --- COMPILAR VERSO HTML ---
+        itens_perg = [re.sub(r"^[-•*▸\d.)]+\s*", "", l).strip() for l in pergunta_lines if l.strip()]
+        if len(itens_perg) >= 2:
+            lis_p = "".join(f'<li>{_md_inline_para_anki_html(p)}</li>' for p in itens_perg)
+            frente_parts.append(
+                f'<div style="font-size:16px; font-weight:bold;">'
+                f'<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; line-height:1.5;">{lis_p}</ul></div>'
+            )
+        else:
+            frente_parts.append(
+                f'<div style="font-size:17px;">{_md_inline_para_anki_html(itens_perg[0])}</div>'
+            )
+        frente_html = f'<div style="text-align:center;">{"".join(frente_parts)}</div>'
+
+    # --- COMPILAR VERSO HTML (Máx. 3 módulos + Rodapé discreto) ---
     verso_parts: list[str] = []
+    modulos_count = 0
 
-    # 1. Bloco A: Resposta Principal Azul (Hero)
-    pontos = [re.sub(r"^[-•*▸]+\s*", "", l).strip() for l in secoes.get("PONTOS", []) if l.strip()]
+    def _limpar_item_lista(linha_it: str) -> str:
+        it = re.sub(r"^[-•*▸]+\s*", "", linha_it).strip()
+        it = it.replace("->", "→")
+        return it
+
+    # 1. Resposta Principal Azul com Tópicos Verticais (ou omitida se for Comparativo Binário completo sem pontos)
+    pontos = [_limpar_item_lista(l) for l in secoes.get("PONTOS", []) if l.strip()]
+    lado_a = [_limpar_item_lista(l) for l in secoes.get("LADO_A", []) if l.strip()]
+    lado_b = [_limpar_item_lista(l) for l in secoes.get("LADO_B", []) if l.strip()]
+
     pontos_html = ""
     if pontos:
-        lis = "".join(f'<li style="margin:3px 0;">{_md_inline_para_anki_html(pt)}</li>' for pt in pontos)
+        lis = "".join(f'<li>{_md_inline_para_anki_html(pt)}</li>' for pt in pontos)
         pontos_html = (
-            f'<ul style="display:inline-block;text-align:left;margin:6px 0 0 0;padding-left:18px;'
-            f'font-size:14px;line-height:1.5;">{lis}</ul>'
+            f'<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;">{lis}</ul>'
         )
     verso_parts.append(
-        f'<div style="background:rgba(2,132,199,0.12);border-left:4px solid #0284c7;border-radius:8px;'
-        f'padding:10px 13px;margin-bottom:10px;text-align:center;">'
-        f'<div style="font-size:17.5px;font-weight:800;color:#0284c7;line-height:1.3;">'
+        f'<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; '
+        f'padding:9px 12px; margin-bottom:10px; text-align:center;">'
+        f'<div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">'
         f'{_md_inline_para_anki_html(resposta_titulo)}</div>{pontos_html}</div>'
     )
+    modulos_count += 1
 
-    # 2. Fluxograma Causal / Mecanismo (Laranja)
+    # 2. Cards Lado a Lado (Comparação Binária 2 Colunas — Tipo 1)
+    if lado_a and lado_b and modulos_count < 3:
+        tit_a = " ".join(secoes.get("TITULO_A", [])).strip() or cond_a or "OPÇÃO A"
+        tit_b = " ".join(secoes.get("TITULO_B", [])).strip() or cond_b or "OPÇÃO B"
+        corpo_a = "<br>".join(f"▸ {_md_inline_para_anki_html(x)}" for x in lado_a)
+        corpo_b = "<br>".join(f"▸ {_md_inline_para_anki_html(x)}" for x in lado_b)
+        verso_parts.append(
+            f'<table style="width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px;"><tr>'
+            f'<td style="width:50%; vertical-align:top; background:rgba(30,136,229,0.12); border-top:3px solid #1e88e5; '
+            f'border-radius:6px; padding:8px; text-align:left; font-size:13px;">'
+            f'<div style="color:#1e88e5; font-weight:bold; text-align:center; margin-bottom:5px;">{_md_inline_para_anki_html(tit_a)}</div>'
+            f'{corpo_a}</td>'
+            f'<td style="width:50%; vertical-align:top; background:rgba(142,36,170,0.12); border-top:3px solid #ab47bc; '
+            f'border-radius:6px; padding:8px; text-align:left; font-size:13px;">'
+            f'<div style="color:#ab47bc; font-weight:bold; text-align:center; margin-bottom:5px;">{_md_inline_para_anki_html(tit_b)}</div>'
+            f'{corpo_b}</td></tr></table>'
+        )
+        modulos_count += 1
+
+    # 3. Grade de Chips / Tríades (Ciano/Teal — Tipo 5)
+    chips_raw = " ".join(secoes.get("CHIPS", [])).strip()
+    if chips_raw and modulos_count < 3:
+        itens_ch = [c.strip() for c in re.split(r"\s*\|\s*", chips_raw) if c.strip()]
+        if itens_ch:
+            spans_ch = "".join(
+                f'<span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); '
+                f'color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;">'
+                f'{_md_inline_para_anki_html(ch)}</span>'
+                for ch in itens_ch
+            )
+            verso_parts.append(f'<div style="text-align:center; margin-bottom:10px;">{spans_ch}</div>')
+            modulos_count += 1
+
+    # 4. Fluxograma Causal (Fisiopatologia — Laranja — Tipo 3)
     mec_raw = " ".join(secoes.get("MECANISMO", [])).strip()
-    if mec_raw:
+    if mec_raw and modulos_count < 3:
         mec_norm = _normalizar_unicode_clinico(mec_raw)
         etapas = [e.strip() for e in re.split(r"\s*(?:→|->|=>)\s*", mec_norm) if e.strip()]
         if len(etapas) >= 2:
-            chips = ' <b style="color:#ea580c;">→</b> '.join(
-                f'<span style="display:inline-block;background:rgba(234,88,12,0.16);padding:2px 8px;'
-                f'border-radius:6px;margin:2px 0;font-weight:600;">{_md_inline_para_anki_html(e)}</span>'
+            corpo_mec = " <b>→</b> ".join(
+                f'<span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>{_md_inline_para_anki_html(e)}</b></span>'
                 for e in etapas
             )
-            corpo_mec = chips
         else:
             corpo_mec = _md_inline_para_anki_html(mec_norm)
         verso_parts.append(
-            f'<div style="font-size:11px;font-weight:800;letter-spacing:0.8px;color:#ea580c;margin-bottom:4px;text-align:left;">'
-            f'🔬 MECANISMO / FISIOPATOLOGIA</div>'
-            f'<div style="background:rgba(234,88,12,0.10);border-left:4px solid #ea580c;border-radius:8px;'
-            f'padding:8px 11px;margin-bottom:10px;text-align:center;font-size:13.5px;line-height:1.6;">{corpo_mec}</div>'
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;">🔬 MECANISMO</div>'
+            f'<div style="background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; '
+            f'padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;">{corpo_mec}</div>'
         )
+        modulos_count += 1
 
-    # 3. Conduta Prática / Escada Terapêutica (Verde)
+    # 5. Conduta em Passos (Verde — Tipo 4)
     condutas = [re.sub(r"^(?:\d+[.)]|[-•*▸])\s*", "", l).strip() for l in secoes.get("CONDUTA", []) if l.strip()]
-    if condutas:
-        lis_c = "".join(f'<li style="margin:3px 0;">{_md_inline_para_anki_html(c)}</li>' for c in condutas)
+    if condutas and modulos_count < 3:
+        lis_c = "".join(f'<li>{_md_inline_para_anki_html(c)}</li>' for c in condutas)
         verso_parts.append(
-            f'<div style="font-size:11px;font-weight:800;letter-spacing:0.8px;color:#16a34a;margin-bottom:4px;text-align:left;">'
-            f'✅ CONDUTA PRÁTICA</div>'
-            f'<div style="background:rgba(22,163,74,0.11);border-left:4px solid #16a34a;border-radius:8px;'
-            f'padding:8px 11px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;">'
-            f'<ol style="margin:0;padding-left:18px;">{lis_c}</ol></div>'
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">✅ CONDUTA</div>'
+            f'<div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; '
+            f'padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;">'
+            f'<ol style="margin:0; padding-left:18px; line-height:1.5;">{lis_c}</ol></div>'
         )
+        modulos_count += 1
 
-    # 4. Pegadinha Clássica de Prova (Vermelho)
-    pegadinhas = [re.sub(r"^[-•*▸]+\s*", "", l).strip() for l in secoes.get("PEGADINHA", []) if l.strip()]
-    if pegadinhas:
-        corpo_peg = "<br>".join(f"▸ {_md_inline_para_anki_html(p)}" for p in pegadinhas)
-        verso_parts.append(
-            f'<div style="font-size:11px;font-weight:800;letter-spacing:0.8px;color:#dc2626;margin-bottom:4px;text-align:left;">'
-            f'🚨 PEGADINHA DE PROVA</div>'
-            f'<div style="background:rgba(220,38,38,0.10);border-left:4px solid #dc2626;border-radius:8px;'
-            f'padding:8px 11px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;">{corpo_peg}</div>'
-        )
-
-    # 5. Mnemônico (Roxo — opcional)
-    mnem = " ".join(secoes.get("MNEMONICO", [])).strip()
-    if mnem:
-        verso_parts.append(
-            f'<div style="background:rgba(124,58,237,0.11);border-left:4px solid #7c3aed;border-radius:8px;'
-            f'padding:7px 11px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.45;">'
-            f'<b style="color:#7c3aed;">🧠 Mnemônico:</b> {_md_inline_para_anki_html(mnem)}</div>'
-        )
-
-    # 6. Tabela Comparativa Enxuta (Teal — somente quando gerada!)
+    # 6. Tabela Limpa (Escores, Doses, Classificações — Tipo 2)
     tab_lines = [l.strip() for l in secoes.get("TABELA", []) if "|" in l]
-    if len(tab_lines) >= 2:
+    if len(tab_lines) >= 2 and modulos_count < 3:
         header_raw = re.sub(r"^[-•*]+\s*", "", tab_lines[0]).strip("| ")
         cols = [c.strip() for c in header_raw.split("|") if c.strip()]
         linhas_tab: list[tuple[bool, list[str]]] = []
@@ -1123,33 +1185,84 @@ def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dic
 
         if cols and linhas_tab:
             ths = "".join(
-                f'<th style="padding:5px 7px;border:1px solid rgba(128,128,128,0.28);"><b>{_md_inline_para_anki_html(c)}</b></th>'
+                f'<th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>{_md_inline_para_anki_html(c)}</b></th>'
                 for c in cols
             )
             trs_html = []
             for is_hi, cels in linhas_tab:
-                row_bg = ' style="background:rgba(255,193,7,0.18);"' if is_hi else ""
+                row_bg = ' style="background:rgba(255,193,7,0.15);"' if is_hi else ""
                 tds = []
                 for idx_c, cel in enumerate(cels):
                     prefix = "👉 " if (is_hi and idx_c == 0 and "👉" not in cel) else ""
                     txt_c = _md_inline_para_anki_html(cel)
                     if idx_c == 0 or is_hi:
                         txt_c = f"<b>{prefix}{txt_c}</b>"
-                    tds.append(f'<td style="padding:5px 7px;border:1px solid rgba(128,128,128,0.28);">{txt_c}</td>')
+                    tds.append(f'<td style="padding:6px; border:1px solid rgba(128,128,128,0.3);">{txt_c}</td>')
                 trs_html.append(f"<tr{row_bg}>{''.join(tds)}</tr>")
 
             verso_parts.append(
-                f'<div style="font-size:11px;font-weight:800;letter-spacing:0.8px;color:#0d9488;margin-bottom:4px;text-align:left;">'
-                f'🗺️ QUADRO COMPARATIVO</div>'
-                f'<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:10px;text-align:left;">'
-                f'<tr style="background:rgba(13,148,136,0.17);">{ths}</tr>{"".join(trs_html)}</table>'
+                f'<table style="width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;">'
+                f'<tr style="background:rgba(30,136,229,0.18);">{ths}</tr>{"".join(trs_html)}</table>'
             )
+            modulos_count += 1
 
-    # 7. Rodapé discreto
+    # 7. Quadro de Pegadinha (Estruturado com Contraste 2 Subcards OU Caixa Vermelha Direta — Tipo 6)
+    entra_itens = [_limpar_item_lista(l) for l in secoes.get("ENTRA", []) if l.strip()]
+    fora_itens = [_limpar_item_lista(l) for l in secoes.get("FORA", []) if l.strip()]
+    pegadinhas = [_limpar_item_lista(l) for l in secoes.get("PEGADINHA", []) if l.strip()]
+
+    if (entra_itens or fora_itens) and modulos_count < 3:
+        regra_ch = " ".join(secoes.get("REGRA_CHAVE", [])).strip() or (pegadinhas[0] if pegadinhas else "Atenção ao critério de prova:")
+        ent_tit = " ".join(secoes.get("ENTRA_TITULO", [])).strip() or "✅ ENTRA NA REGRA"
+        for_tit = " ".join(secoes.get("FORA_TITULO", [])).strip() or "⛔ CASO DIFERENTE"
+        ent_fix = " ".join(secoes.get("ENTRA_FIXA", [])).strip()
+        for_fix = " ".join(secoes.get("FORA_FIXA", [])).strip()
+
+        ent_corpo = "<br>".join(f"▸ {_md_inline_para_anki_html(x)}" for x in entra_itens)
+        for_corpo = "<br>".join(f"▸ {_md_inline_para_anki_html(x)}" for x in fora_itens)
+        ent_fix_html = f'<div style="background:rgba(67,160,71,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">{_md_inline_para_anki_html(ent_fix)}</div>' if ent_fix else ""
+        for_fix_html = f'<div style="background:rgba(128,128,128,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">{_md_inline_para_anki_html(for_fix)}</div>' if for_fix else ""
+
+        verso_parts.append(
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA DE PROVA</div>'
+            f'<div style="background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:10px 8px; margin-bottom:10px; font-size:12.5px;">'
+            f'<div style="text-align:center; margin-bottom:9px; padding-bottom:8px; border-bottom:1px solid rgba(229,57,53,0.22);">'
+            f'<span style="display:inline-block; background:rgba(229,57,53,0.20); color:#e53935; padding:2px 10px; border-radius:10px; font-weight:bold; font-size:11px; letter-spacing:0.8px; margin-bottom:5px;">⚡ REGRA-CHAVE</span>'
+            f'<div style="font-size:12.5px;">{_md_inline_para_anki_html(regra_ch)}</div></div>'
+            f'<table style="width:100%; border-collapse:separate; border-spacing:6px 0; font-size:12px;"><tr>'
+            f'<td style="width:50%; vertical-align:top; background:rgba(67,160,71,0.11); border-top:3px solid #43a047; border-radius:6px; padding:7px; text-align:left;">'
+            f'<div style="color:#43a047; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(67,160,71,0.25);">{_md_inline_para_anki_html(ent_tit)}</div>'
+            f'<div style="line-height:1.5; margin-bottom:7px;">{ent_corpo}</div>{ent_fix_html}</td>'
+            f'<td style="width:50%; vertical-align:top; background:rgba(128,128,128,0.11); border-top:3px solid #78909c; border-radius:6px; padding:7px; text-align:left;">'
+            f'<div style="color:#90a4ae; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(120,144,156,0.25);">{_md_inline_para_anki_html(for_tit)}</div>'
+            f'<div style="line-height:1.5; margin-bottom:7px;">{for_corpo}</div>{for_fix_html}</td>'
+            f'</tr></table></div>'
+        )
+        modulos_count += 1
+    elif pegadinhas and modulos_count < 3:
+        corpo_peg = "<br>".join(f"▸ {_md_inline_para_anki_html(p)}" for p in pegadinhas)
+        verso_parts.append(
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA DE PROVA</div>'
+            f'<div style="background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; '
+            f'padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13px; line-height:1.5;">{corpo_peg}</div>'
+        )
+        modulos_count += 1
+
+    # 8. Mnemônico / Dica de Ouro (Roxo)
+    mnem = " ".join(secoes.get("MNEMONICO", [])).strip()
+    if mnem and modulos_count < 3:
+        verso_parts.append(
+            f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">💡 MNEMÔNICO</div>'
+            f'<div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; '
+            f'padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;">{_md_inline_para_anki_html(mnem)}</div>'
+        )
+        modulos_count += 1
+
+    # 9. Rodapé discreto (Obrigatório)
     rodape = " ".join(secoes.get("RODAPE", [])).strip()
     if rodape:
         verso_parts.append(
-            f'<div style="margin-top:8px;font-size:11px;opacity:0.65;text-align:center;">'
+            f'<div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">'
             f'{_md_inline_para_anki_html(rodape)}</div>'
         )
 
