@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 14
+    "2026-12-09": 15
   },
   "simulados": [],
   "erros": [],
@@ -28378,6 +28378,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "TRAUMA UROLÓGICO Qual a definição anatômica dos Traumas Renais Menores",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1781443846323,
+        "ease": 1,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "Achados do Caso: Dor abdominal + amilase 3x Admissão: Cr 2,5 e oligúri",
         "data": "2026-12-09"
       }
     ],
