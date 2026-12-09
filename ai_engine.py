@@ -2011,8 +2011,11 @@ def chat_preceptor_acervo_ia(
     cards_relacionados: list[dict],
     historico: list[dict],
     modelo: str = "",
+    contexto_extra: str = "",
 ) -> str:
     """Wrapper síncrono retrocompatível para Chat Preceptor RAG."""
     return "".join(
-        chat_preceptor_stream_ia(api_key, pergunta, cards_relacionados, historico, modelo=modelo)
+        chat_preceptor_stream_ia(
+            api_key, pergunta, cards_relacionados, historico, modelo=modelo, contexto_extra=contexto_extra
+        )
     ).strip()
