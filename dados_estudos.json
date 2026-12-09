@@ -44,7 +44,7 @@
   "srs": {},
   "historico_revisoes": {
     "2026-12-08": 9,
-    "2026-12-09": 18
+    "2026-12-09": 19
   },
   "simulados": [],
   "erros": [],
@@ -28410,6 +28410,14 @@
         "deck": "Cirurgia (MEDCURSO)",
         "eh_novo": false,
         "frente": "CONDUTA Quais são os 3 critérios clássicos para indicar Vigilância Ati",
+        "data": "2026-12-09"
+      },
+      {
+        "card_id": 1779838312448,
+        "ease": 2,
+        "deck": "Cirurgia (MEDCURSO)",
+        "eh_novo": false,
+        "frente": "GASTRO • CIRURGIA Qual é o tipo de úlcera gástrica mais rara na classi",
         "data": "2026-12-09"
       }
     ],
