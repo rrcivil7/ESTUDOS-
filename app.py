@@ -251,6 +251,204 @@ if senha_mestra:
 anki_bridge.ativar_cola_print()
 
 
+def _ativar_selecao_trecho_cards():
+    """Habilita seleção de qualquer texto/linha com o mouse nos cards com botão flutuante para comentar."""
+    st.components.v1.html(
+        """<script>
+        (function() {
+            const win = window.parent;
+            const doc = win.document;
+
+            if (win.__resOsSelCleanup) {
+                try { win.__resOsSelCleanup(); } catch (e) {}
+            }
+
+            if (!doc.getElementById('res-os-sel-style')) {
+                const stEl = doc.createElement('style');
+                stEl.id = 'res-os-sel-style';
+                stEl.textContent = `
+                    .res-selectable-card, .res-selectable-card * {
+                        user-select: text !important;
+                        -webkit-user-select: text !important;
+                    }
+                    .res-selectable-card ::selection {
+                        background: rgba(250, 204, 21, 0.42);
+                        color: inherit;
+                    }
+                    #res-os-sel-pop {
+                        position: fixed;
+                        z-index: 999999;
+                        display: none;
+                        align-items: center;
+                        gap: 6px;
+                        background: #0F172A;
+                        color: #F8FAFC;
+                        border: 1px solid rgba(56, 189, 248, 0.45);
+                        border-radius: 999px;
+                        padding: 5px 8px;
+                        box-shadow: 0 10px 28px rgba(2, 6, 23, 0.42);
+                        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                        font-size: 12px;
+                    }
+                    #res-os-sel-pop button {
+                        border: none;
+                        border-radius: 999px;
+                        padding: 4px 10px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        cursor: pointer;
+                        transition: transform 0.1s ease, opacity 0.15s ease;
+                    }
+                    #res-os-sel-pop button:hover { transform: translateY(-1px); opacity: 0.94; }
+                    #res-os-sel-pop .sel-btn-main { background: #0284C7; color: #FFFFFF; }
+                    #res-os-sel-pop .sel-btn-add { background: rgba(148, 163, 184, 0.22); color: #E2E8F0; }
+                `;
+                doc.head.appendChild(stEl);
+            }
+
+            let pop = doc.getElementById('res-os-sel-pop');
+            if (!pop) {
+                pop = doc.createElement('div');
+                pop.id = 'res-os-sel-pop';
+                pop.innerHTML = '<button type="button" class="sel-btn-main">📌 Comentar este trecho</button><button type="button" class="sel-btn-add" style="display:none;">➕ Somar</button>';
+                doc.body.appendChild(pop);
+            }
+
+            const btnMain = pop.querySelector('.sel-btn-main');
+            const btnAdd = pop.querySelector('.sel-btn-add');
+            let pending = null;
+
+            const hidePop = () => { pop.style.display = 'none'; };
+
+            const findField = (cardEl, exactLabel, prefixFallback) => {
+                const scope = cardEl.closest('[data-testid="stVerticalBlockBorderWrapper"]') || doc;
+                const searchIn = (root) => {
+                    const list = Array.from(root.querySelectorAll('input, textarea'));
+                    if (exactLabel) {
+                        const hit = list.find(el => el.getAttribute('aria-label') === exactLabel);
+                        if (hit) return hit;
+                    }
+                    if (prefixFallback) {
+                        const hit2 = list.find(el => (el.getAttribute('aria-label') || '').startsWith(prefixFallback));
+                        if (hit2) return hit2;
+                    }
+                    return null;
+                };
+                return searchIn(scope) || searchIn(doc);
+            };
+
+            const setReactValue = (el, val) => {
+                if (!el) return;
+                const proto = el.tagName === 'TEXTAREA'
+                    ? win.HTMLTextAreaElement.prototype
+                    : win.HTMLInputElement.prototype;
+                const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+                const prev = el.value;
+                setter.call(el, val);
+                if (el._valueTracker) {
+                    el._valueTracker.setValue(prev);
+                }
+                el.dispatchEvent(new win.Event('input', { bubbles: true }));
+                el.dispatchEvent(new win.Event('change', { bubbles: true }));
+            };
+
+            const applySnippet = (appendMode) => {
+                if (!pending) return;
+                const { cardEl, snippet } = pending;
+                const trechoEl = findField(cardEl, cardEl.getAttribute('data-trecho-label'), '🎯 Trecho');
+                const commentEl = findField(cardEl, cardEl.getAttribute('data-comment-label'), '✏️');
+                if (trechoEl) {
+                    const cur = (trechoEl.value || '').trim();
+                    const novoVal = (appendMode && cur) ? (cur + '  +  ' + snippet) : snippet;
+                    setReactValue(trechoEl, novoVal);
+                    trechoEl.style.transition = 'box-shadow 0.2s ease';
+                    trechoEl.style.boxShadow = '0 0 0 3px rgba(2, 132, 199, 0.45)';
+                    setTimeout(() => { trechoEl.style.boxShadow = ''; }, 1300);
+                }
+                if (commentEl) {
+                    commentEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    setTimeout(() => commentEl.focus(), 60);
+                }
+                try { win.getSelection().removeAllRanges(); } catch (e) {}
+                hidePop();
+            };
+
+            btnMain.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); applySnippet(false); };
+            btnAdd.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); applySnippet(true); };
+
+            const checkSelection = () => {
+                const sel = win.getSelection ? win.getSelection() : null;
+                if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+                    hidePop();
+                    return;
+                }
+                const txt = sel.toString().replace(/\s+/g, ' ').trim();
+                if (txt.length < 2) {
+                    hidePop();
+                    return;
+                }
+                let node = sel.anchorNode;
+                if (node && node.nodeType === 3) node = node.parentElement;
+                const cardEl = node && node.closest ? node.closest('.res-selectable-card') : null;
+                if (!cardEl) {
+                    hidePop();
+                    return;
+                }
+                const inFront = !!(node.closest && node.closest('.flashcard-front'));
+                const inBack = !!(node.closest && node.closest('.flashcard-back'));
+                const lado = inFront ? 'FRENTE' : (inBack ? 'VERSO' : 'CARD');
+                const snippet = `[${lado}] "${txt.slice(0, 320)}"`;
+                pending = { cardEl, snippet };
+
+                const trechoEl = findField(cardEl, cardEl.getAttribute('data-trecho-label'), '🎯 Trecho');
+                btnAdd.style.display = (trechoEl && (trechoEl.value || '').trim().length > 0) ? 'inline-block' : 'none';
+
+                const range = sel.getRangeAt(0);
+                const rect = range.getBoundingClientRect();
+                if (!rect || (rect.width === 0 && rect.height === 0)) {
+                    hidePop();
+                    return;
+                }
+                pop.style.display = 'flex';
+                const popW = pop.offsetWidth || 210;
+                const left = Math.min(Math.max(12, rect.left + (rect.width - popW) / 2), win.innerWidth - popW - 12);
+                const top = rect.top > 56 ? (rect.top - 44) : Math.min(win.innerHeight - 48, rect.bottom + 10);
+                pop.style.left = `${Math.round(left)}px`;
+                pop.style.top = `${Math.round(top)}px`;
+            };
+
+            let selTimer = null;
+            const onUp = (e) => {
+                if (pop.contains(e.target)) return;
+                clearTimeout(selTimer);
+                selTimer = setTimeout(checkSelection, 20);
+            };
+            const onDown = (e) => {
+                if (!pop.contains(e.target)) hidePop();
+            };
+            const onScroll = () => hidePop();
+
+            doc.addEventListener('mouseup', onUp);
+            doc.addEventListener('touchend', onUp);
+            doc.addEventListener('mousedown', onDown);
+            win.addEventListener('scroll', onScroll, true);
+
+            win.__resOsSelCleanup = () => {
+                doc.removeEventListener('mouseup', onUp);
+                doc.removeEventListener('touchend', onUp);
+                doc.removeEventListener('mousedown', onDown);
+                win.removeEventListener('scroll', onScroll, true);
+            };
+        })();
+        </script>""",
+        height=0,
+        width=0,
+    )
+
+
+_ativar_selecao_trecho_cards()
+
+
 def salvar_dados(d: dict):
     anki_sync.salvar_dados_nuvem(d)
 
@@ -652,18 +850,20 @@ def _render_painel_cards_gerados(
 
     with tab_ind:
         st.caption(
-            "Faça apontamentos cirúrgicos em cada card separadamente (a IA altera só o que você pedir e mantém o resto intacto)."
+            "💡 **Dica:** arraste o mouse sobre qualquer linha/trecho do card e clique em **📌 Comentar este trecho** para apontar o erro exato à IA (ela altera só aquela parte e mantém o resto intacto)."
         )
         for i, c in enumerate(cards):
             tags_c = srs_engine.normalizar_tags(c.get("tags", []))
             tags_lbl = " • ".join(f"`#{t}`" for t in tags_c[:5]) if tags_c else "`Geral`"
+            lbl_trecho = f"🎯 Trecho selecionado no Card #{i + 1}"
+            lbl_coment = f"✏️ Apontar ajuste à IA no Card #{i + 1}"
             with st.container(border=True):
                 st.markdown(f"**Card #{i + 1} de {len(cards)}** — {tags_lbl}")
                 f_html = srs_engine.renderizar_conteudo_card_html(c.get("frente", ""), revelar=True)
                 v_html = srs_engine.renderizar_conteudo_card_html(c.get("verso", ""), revelar=True)
                 st.markdown(
-                    f'<div class="{classe_box}">'
-                    f'<div class="flashcard-badge">✨ CARD #{i + 1}</div>'
+                    f'<div class="{classe_box} res-selectable-card" data-trecho-label="{lbl_trecho}" data-comment-label="{lbl_coment}">'
+                    f'<div class="flashcard-badge">✨ CARD #{i + 1} • selecione qualquer texto com o mouse</div>'
                     f'<div class="flashcard-front">{f_html}</div>'
                     f'<div class="flashcard-back">{v_html}</div>'
                     f'</div>',
@@ -671,9 +871,13 @@ def _render_painel_cards_gerados(
                 )
 
                 with st.form(key=f"form_ref_{widget_id}_{i}", clear_on_submit=True):
+                    trecho_card = st.text_input(
+                        lbl_trecho,
+                        placeholder="Selecione qualquer frase/linha no card acima com o mouse e clique em '📌 Comentar este trecho' (opcional)",
+                    )
                     inst_card = st.text_input(
-                        f"✏️ Apontar ajuste à IA no Card #{i + 1}",
-                        placeholder="Ex: Deixe mais curto, adicione pegadinha de prova, corrija a dose, use fluxograma...",
+                        lbl_coment,
+                        placeholder="Ex: Corrija a dose aqui, deixe mais claro, adicione as faixas etárias...",
                     )
                     mem_pref = st.checkbox(
                         "💾 Memorizar este ajuste nas minhas Preferências Permanentes da IA",
@@ -707,6 +911,7 @@ def _render_painel_cards_gerados(
                                     c.get("verso", ""),
                                     inst_card.strip(),
                                     modelo=modelo_ia,
+                                    trecho_alvo=trecho_card.strip(),
                                 )
                                 st.session_state[state_key][i]["frente"] = nf
                                 st.session_state[state_key][i]["verso"] = nv
@@ -2862,22 +3067,29 @@ elif pagina == "🃏 Central Anki":
                                 except Exception as e:
                                     st.warning(f"Use **💾 Aplicar & Enfileirar p/ Anki** ({e}).")
 
-                        # Preview nativo responsivo (sem iframe cortado no celular!)
+                        # Preview nativo responsivo (sem iframe cortado no celular!) com seleção por mouse
                         f_new_h = srs_engine.renderizar_conteudo_card_html(opt_card.get("frente", ""), revelar=True)
                         v_new_h = srs_engine.renderizar_conteudo_card_html(opt_card.get("verso", ""), revelar=True)
                         cls_new = "flashcard-box-dark" if modo_escuro_cards else "flashcard-box"
+                        lbl_t_srs = "🎯 Trecho selecionado neste card refeito"
+                        lbl_c_srs = "✏️ Pedir ajuste à IA neste card refeito"
                         st.markdown(
-                            f'<div class="{cls_new}">'
-                            f'<div class="flashcard-badge">✨ NOVO PADRÃO V5</div>'
+                            f'<div class="{cls_new} res-selectable-card" data-trecho-label="{lbl_t_srs}" data-comment-label="{lbl_c_srs}">'
+                            f'<div class="flashcard-badge">✨ NOVO PADRÃO V6 • selecione qualquer texto com o mouse</div>'
                             f'<div class="flashcard-front">{f_new_h}</div>'
                             f'<div class="flashcard-back">{v_new_h}</div>'
                             f'</div>',
                             unsafe_allow_html=True,
                         )
                         # Pedir à IA para alterar/refinar algo neste card já refeito!
+                        trecho_ref_srs = st.text_input(
+                            lbl_t_srs,
+                            placeholder="Arraste o mouse sobre qualquer linha do card acima e clique em '📌 Comentar este trecho' (opcional)",
+                            key=f"srs_ref_trecho_{card_atual.get('card_id', cid)}",
+                        )
                         inst_ref_srs = st.text_input(
-                            "✏️ Pedir ajuste à IA neste card refeito",
-                            placeholder="Ex: Mantenha a ref. do DSM-5, sem tabela, use fluxograma curto...",
+                            lbl_c_srs,
+                            placeholder="Ex: Mantenha a ref. do DSM-5, corrija a dose, use fluxograma curto...",
                             key=f"srs_ref_opt_in_{card_atual.get('card_id', cid)}",
                         )
                         salvar_pref_perm = st.checkbox(
@@ -2901,13 +3113,14 @@ elif pagina == "🃏 Central Anki":
                                         ia_perfil["ativo"] = True
                                         ai_engine.definir_preferencias_dinamicas_ia(ia_perfil)
                                         salvar_dados(dados)
-                                    with st.spinner("Aplicando seu ajuste no card V5..."):
+                                    with st.spinner("Aplicando seu ajuste cirúrgico no card..."):
                                         nf_r, nv_r = ai_engine.refinar_card_individual_ia(
                                             api_key,
                                             opt_card.get("frente", ""),
                                             opt_card.get("verso", ""),
                                             inst_ref_srs.strip(),
                                             modelo=modelo_ia,
+                                            trecho_alvo=trecho_ref_srs.strip(),
                                         )
                                         st.session_state.estudo_enriquecido[0]["frente"] = nf_r
                                         st.session_state.estudo_enriquecido[0]["verso"] = nv_r

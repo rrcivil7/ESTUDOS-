@@ -1739,12 +1739,20 @@ def refinar_card_individual_ia(
     verso: str,
     instrucao: str,
     modelo: str = "",
+    trecho_alvo: str = "",
 ) -> tuple[str, str]:
     """
-    Edição cirúrgica estrita: altera APENAS o ponto solicitado pelo aluno,
-    preservando 100% do restante do HTML e texto originais (no máximo ajustando gramática/coesão local).
+    Edição cirúrgica estrita: altera APENAS o ponto solicitado pelo aluno (ou o `trecho_alvo`
+    selecionado com o mouse), preservando 100% do restante do HTML e texto originais.
     """
-    prompt = f"""INSTRUÇÃO CIRÚRGICA DO ALUNO (ALTERE APENAS ISTO):
+    bloco_alvo = (
+        f"TRECHO EXATO SELECIONADO PELO ALUNO COM O MOUSE (O ERRO / PONTO A ALTERAR ESTÁ EXCLUSIVAMENTE AQUI):\n"
+        f">>> {trecho_alvo.strip()} <<<\n\n"
+        f"REGRA EXTRA DE ALVO EXATO: localize esse trecho específico na Frente ou no Verso e aplique o ajuste APENAS nele, mantendo todos os demais blocos e tópicos idênticos.\n\n"
+        if (trecho_alvo or "").strip()
+        else ""
+    )
+    prompt = f"""{bloco_alvo}INSTRUÇÃO CIRÚRGICA DO ALUNO (ALTERE APENAS ISTO):
 {instrucao}
 
 FRENTE ATUAL (PRESERVE TUDO QUE NÃO FOR AFETADO PELA INSTRUÇÃO):
