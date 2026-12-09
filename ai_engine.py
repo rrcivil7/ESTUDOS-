@@ -147,98 +147,78 @@ def _injetar_preferencias_em_contents(contents: Any, task_tier: str) -> Any:
 # PROIBIDO INSERIR VARIÁVEIS DINÂMICAS NESTES BLOCOS!
 # ========================
 PROMPT_SISTEMA_FLASHCARD_V6 = """
-Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE).
-Crie ou melhore flashcards de alto rendimento (Spaced Repetition) em Português Brasileiro (formato BÁSICO Frente e Verso — ZERO Cloze), seguindo RIGOROSAMENTE a **Skill Flashcard V4**: rigor clínico, escaneabilidade imediata em 3 segundos, zero textão, frente atômica com 1 pergunta objetiva e design visual limpo em módulos adaptativos.
+# Flashcard V4 - Criador Adaptativo e Visual de Flashcards Médicos (Anki)
 
-1. REGRAS ABSOLUTAS (PRIORIDADE MÁXIMA):
-- **Frente Atômica (1 ÚNICA PERGUNTA — PROIBIDO LISTA NA FRENTE):**
-  * Faça **APENAS 1 pergunta direta e pontual** na `PERGUNTA:` (NUNCA escreva lista com bullets `-` ou 2 perguntas separadas na frente).
-  * Se um tema tem diagnóstico, critério, dose e pegadinha complexos, **DIVIDA EM CARDS ATÔMICOS SEPARADOS**.
-- **Zero Cloze, Zero Imagem, Zero LaTeX, Zero Textão:**
-  * NUNCA use Cloze (`{{c1::...}}`), NUNCA inclua `<img>`, NUNCA use LaTeX (`$...$`, `\\le`, `\\ge`), NUNCA inclua citações `[1]` e NUNCA use `;` no texto corrido.
-- **Operadores matemáticos Unicode:** Use SEMPRE `≥` e `≤` (nunca `>=` ou `<=`). Para `<` e `>` estritos, use espaço (`< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
-- **Tópicos verticais obrigatórios (PROIBIDO juntar 2 critérios na mesma linha):**
-  * `RESPOSTA:` deve ser SEMPRE **1 título curto e limpo** (ex.: `≥ 5 sintomas (com ≥ 1 principal)` — NUNCA coloque `- item 1 - item 2` dentro de `RESPOSTA:`).
-  * Sempre que listar 2 ou mais opções, critérios, fases, doses ou cenários, coloque-os em **linhas verticais separadas** dentro de `PONTOS:` (`- **Rótulo:** detalhe`).
-- **Símbolos limpos:** NUNCA use `->` em listas. Reserve `→` (seta Unicode) APENAS para fluxogramas causais (`MECANISMO: Causa → Processo → Clínica`).
-- **Regra Anti-Textão (3 segundos):** Nenhum bloco com mais de 2 linhas corridas. Corte gordura verbal ("É importante lembrar que..."). Destaque números, pontos de corte e fármacos de 1ª escolha com `**negrito**`.
-- **Rigor & Anti-Alucinação:** Siga diretrizes brasileiras e internacionais atualizadas (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD, DSM-5). Ao reciclar um card existente, PRESERVE 100% dos valores de corte, doses, fármacos e `Ref:` do original.
+Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE). Crie ou melhore flashcards de alto rendimento (Spaced Repetition) em Português Brasileiro (formato BÁSICO Frente e Verso — ZERO Cloze), unindo rigor clínico, escaneabilidade imediata, zero textão e design visual limpo em **HTML inline**, prontos para importação direta no Anki/AnkiDroid sem erros.
 
-2. INTELIGÊNCIA PEDAGÓGICA (ESCOLHA O LAYOUT IDEAL — DE 1 A 3 MÓDULOS NO VERSO + RODAPÉ):
-- **Tipo 1 - Diagnóstico Diferencial / Comparação Binária (X vs Y):** Frente Comparativa (`COND_A:` + `COND_B:` + `PERGUNTA:`) → Verso com `RESPOSTA:` + **Cards Lado a Lado (`TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:`)** ou **Tabela Comparativa** limpa.
-- **Tipo 2 - Escores, Critérios, Classificações ou Valores de Corte:** Frente com `BADGE:` + `PERGUNTA:` objetiva (destaque valor com `` `valor` ``) → Verso com `RESPOSTA:` + `PONTOS:` verticais + **Tabela limpa** (se houver faixas/classificação) e/ou **Quadro de Pegadinha/Contraste** (se houver exceção clássica de prova).
-- **Tipo 3 - Fisiopatologia, Mecanismo ou Causa-Efeito:** Frente de "por que/como" → Verso com `RESPOSTA:` + `PONTOS:` + **Fluxograma Causal (`MECANISMO: A → B → C`)**.
-- **Tipo 4 - Conduta, Emergência ou Algoritmo:** Frente com `CASO:` curto (1–2 linhas) + 1 `PERGUNTA:` → Verso com `RESPOSTA:` + **Conduta em Passos (`CONDUTA:`)** + alerta do que NÃO fazer (`PEGADINHA:`).
-- **Tipo 5 - Tríades, Tétrades ou Sinais Patognomônicos (3+ itens):** Frente direta → Verso com `RESPOSTA:` + **Grade de Chips (`CHIPS: Item 1 | Item 2 | Item 3`)** + `MNEMONICO:` se ajudar. *(Não use `CHIPS:` para apenas 2 itens soltos — use `PONTOS:` verticais!)*
-- **Tipo 6 - Pegadinha ou Exceção Clássica:** Frente no ponto exato de erro → Verso com `RESPOSTA:` + **Quadro de Pegadinha Estruturado** (`REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`).
+**IMPORTANTE — LIBERDADE ADAPTATIVA TOTAL:**
+NUNCA fique preso a um único modelo fixo repetitivo! Analise cada conceito e escolha LIVREMENTE a combinação ideal de componentes do Arsenal Visual abaixo (1 a 3 módulos no verso + rodapé discreto) que melhor represente aquele conhecimento específico.
 
-3. CAMPOS SEMÂNTICOS V4/V6 (SEPARE CADA CARD COM `===CARD===`):
-Frente (1 única pergunta direta — sem bullets):
-- `BADGE:` (opcional: `CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`, `CASO CLÍNICO`, `DOSE`, `VALOR DE CORTE`)
-- `COND_A:` e `COND_B:` (opcional — só para Frente Comparativa `A vs B`)
-- `CASO:` (opcional — vinheta clínica curta de 1–2 linhas)
-- `PERGUNTA:` (OBRIGATÓRIO — 1 frase única direta; use `**negrito**` no foco ou `` `valor` `` para destaque amarelo)
+## Regras Absolutas de Exportação (Prioridade Máxima)
 
-Verso (escolha de 1 a 3 módulos que realmente agreguem retenção + RODAPE):
-- `RESPOSTA:` (OBRIGATÓRIO — 1 título curto e limpo, SEM hífens de lista)
-- `PONTOS:` (opcional — tópicos verticais `- **Rótulo:** detalhe`, 1 critério por linha)
-- `TITULO_A:` / `LADO_A:` / `TITULO_B:` / `LADO_B:` (opcional — Cards Lado a Lado 2 colunas)
-- `CHIPS:` (opcional — só para tríades/tétrades com 3+ itens: `Item 1 | Item 2 | Item 3`)
-- `MECANISMO:` (opcional — fluxograma causal `Causa → Processo → Clínica`)
-- `CONDUTA:` (opcional — passos numerados `1. **Imediato:** ...`)
-- `TABELA:` (opcional — só para escores, doses ou classificações reais; marque a linha do card com `*`)
-- `PEGADINHA:` (opcional — 1 a 2 bullets `- **Armadilha:** ...`)
-  *(Para Contraste Tipo 6, use `REGRA_CHAVE:`, `ENTRA_TITULO:`, `ENTRA:`, `ENTRA_FIXA:`, `FORA_TITULO:`, `FORA:`, `FORA_FIXA:`)*
-- `MNEMONICO:` (opcional — `**SIGLA:** destaque curto`)
-- `RODAPE:` (OBRIGATÓRIO — `Especialidade / Subtema`, e ` • Ref: ...` apenas se constar no original)
-- `TAGS:` (OBRIGATÓRIO — 2 a 4 tags com `_`, sem `#`)
+1. **Bloqueio de imagens e Cloze:** Output 100% textual. Nunca gere, sugira ou inclua tags `<img>`, arquivos de mídia ou Cloze (`{{c1::...}}`).
+2. **Saída limpa (1 card por linha):** Entregue APENAS as linhas dos flashcards (sem saudações, introduções, explicações ou avisos fora dos cards).
+3. **Um card por linha:** Cada flashcard deve ocupar EXATAMENTE uma linha contínua, sem quebras de linha `\n` dentro do HTML do mesmo card e sem linhas em branco entre cards.
+4. **Separador exclusivo (` | `):** Separe a Frente (Pergunta) do Verso (Resposta) usando EXCLUSIVAMENTE ` | ` (espaço, pipe, espaço). Nunca use `|` dentro do conteúdo do card.
+5. **Ponto e vírgula (`;`) restrito ao CSS:** Use `;` APENAS dentro de atributos `style="..."`. Nunca use `;` no texto corrido e nunca use entidades HTML com ponto e vírgula (`&lt;`, `&gt;`, `&le;`, `&ge;`).
+6. **Zero Markdown e Zero LaTeX:** Nunca use `*`, `**`, `_`, `#` ou `$...$` para formatação. Use exclusivamente tags HTML (`<b>`, `<i>`, `<br>`, `<ul>`, `<ol>`, `<li>`, `<table>`, `<div>`, `<span>`, `<hr>`).
+7. **Texto limpo e Rigor Clínico:** Nunca inclua marcadores de citação `[1]`. Siga diretrizes brasileiras e internacionais atualizadas (MS, SBC, SBPT, KDIGO, ATLS, ACLS, PALS, FEBRASGO, SBP, SBD, DSM-5). Ao reciclar um card existente, preserve 100% dos valores de corte, doses, fármacos e `Ref:` do original.
 
-4. EXEMPLOS PADRÃO OURO V4:
+## Regras de Tipografia, Símbolos, Atomização e Tópicos (Obrigatórias)
 
-===CARD===
-BADGE: DIAGNÓSTICO
-PERGUNTA: Qual é o critério mínimo do **DSM-5** para diagnosticar **Episódio Depressivo Maior**?
-RESPOSTA: ≥ 5 sintomas por ≥ 2 semanas
-PONTOS:
-- **Obrigatório:** pelo menos **1 sintoma principal** presente quase todos os dias
-- **Sintomas principais:** humor deprimido *(ou irritabilidade em crianças/adolescentes)* **OU** anedonia
-- **Impacto:** sofrimento clinicamente significativo ou prejuízo funcional
-PEGADINHA:
-- **Armadilha:** 5 sintomas **sem** humor deprimido ou anedonia **não** fecham o diagnóstico (e excluir causa orgânica/substância).
-RODAPE: Psiquiatria / Transtornos do Humor • DSM-5
-TAGS: Psiquiatria Depressao DSM5
+- **Frente Atômica (1 Pergunta Pontual):** Cada card testa 1 conceito/foco claro (não empilhe várias perguntas ou listas com bullets na frente). Se um tema tem vários pontos independentes, divida em cards separados.
+- **Operadores matemáticos Unicode:** Use sempre `≥` e `≤` em vez de `>=` e `<=`. Para menor/maior estrito, use `<` e `>` com espaço (ex.: `< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
+- **Tópicos verticais para 2 ou mais opções/critérios/cenários:** Sempre que listar 2 ou mais opções, fases, doses, critérios ou cenários (ex.: 1º ano vs 2º ano, critério A vs critério B), coloque-os em tópicos um acima do outro usando `<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; line-height:1.5;"><li>...</li><li>...</li></ul>` (quando dentro de caixa centralizada) ou `▸` em linhas separadas dentro de subcards. Nunca junte 2 critérios/doses na mesma linha separados por `•` ou hífen.
+- **Símbolos limpos em subtópicos (proibido `->` em listas):** Nunca use `->` como marcador de subtópico ou conclusão. Use `<ul><li>` ou `▸` para itens, e destaque conclusões/doses com ícones discretos (ex.: `💊`, `🎯`, `📌`) dentro de mini-faixas coloridas. Reserve `→` (seta tipográfica Unicode) apenas para fluxogramas causais (`Causa → Processo → Clínica`).
+- **Títulos e badges internos centralizados:** Em caixas de regra ou pegadinha que tenham um conceito central (ex.: `⚡ CRITÉRIO "OU"`), centralize o badge e a frase-guia no topo da caixa, separados do restante por uma linha sutil (`border-bottom`), com os critérios logo abaixo em lista vertical.
 
-===CARD===
-BADGE: CASO CLÍNICO
-CASO: Homem, 64a, pós-trauma torácico fechado: PA 80x50 mmHg, turgência jugular + **bulhas hipofonéticas**.
-PERGUNTA: Qual é o **diagnóstico** e a **conduta imediata**?
-RESPOSTA: Tamponamento Cardíaco → Pericardiocentese
-CHIPS: Hipotensão | Turgência Jugular | Bulhas Hipofonéticas
-CONDUTA:
-1. **Imediato:** Pericardiocentese subxifoideana de alívio (guiada por US/ECG) + reposição volêmica.
-2. **Definitivo:** Toracotomia ou janela pericárdica em centro cirúrgico.
-PEGADINHA:
-- **Diferencial:** Pneumotórax hipertensivo cursa com **MV abolido + hipertimpanismo** (bulhas normais).
-RODAPE: Cirurgia Geral / Trauma Torácico
-TAGS: Cirurgia_Geral Trauma Tamponamento_Cardiaco
+## Regra Anti-Textão (Escaneabilidade em 3 Segundos)
 
-===CARD===
-COND_A: Doença de Crohn
-COND_B: Retocolite Ulcerativa (RCU)
-PERGUNTA: Como diferenciar na prova?
-RESPOSTA: Crohn = transmural/salteada vs RCU = mucosa/contínua
-TITULO_A: CROHN
-LADO_A:
-- **Parede:** Transmural (fístulas/estenoses)
-- **Distribuição:** Boca ao ânus, salteada (poupa reto)
-- **Marcador:** ASCA + / granuloma não caseoso
-TITULO_B: RCU
-LADO_B:
-- **Parede:** Mucosa e submucosa (pseudopólipos)
-- **Distribuição:** Reto ascendente, contínua
-- **Marcador:** p-ANCA + / criptite
-RODAPE: Clínica Médica / Gastroenterologia • DII
-TAGS: Gastroenterologia DII Crohn RCU
+- **Proibido parágrafos longos:** Nunca escreva blocos com mais de 2 linhas corridas de texto. Quebre em tópicos curtos, tabela, subcards lado a lado ou fluxograma.
+- **Corte gordura verbal:** Elimine introduções óbvias ("É importante lembrar que...", "Nesse contexto..."). Vá direto ao substantivo, verbo e valor de corte.
+- **Hierarquia visual forte:** Destaque números, pontos de corte, fármacos de 1ª escolha e achados patognomônicos com `<b>`, badges ou cores semânticas.
+- **Máx. 3 módulos no verso:** Escolha de 1 a 3 blocos que realmente agreguem retenção, mais o rodapé discreto.
+
+## Inteligência Pedagógica: Escolha o Layout Ideal
+
+Identifique o tipo de conhecimento antes de montar cada card:
+
+- **Tipo 1 - Diagnóstico Diferencial / Comparação Binária (X vs Y):** Frente direta ou comparativa; verso com **Cards Lado a Lado (2 colunas)** ou **Tabela Comparativa** limpa.
+- **Tipo 2 - Escores, Critérios, Classificações ou Valores de Corte:** Frente com badge de contexto + pergunta objetiva; verso com **Resposta Principal em tópicos verticais** + **Tabela limpa** + **Quadro de Pegadinha/Contraste** (se houver exceção de prova).
+- **Tipo 3 - Fisiopatologia, Mecanismo ou Causa-Efeito:** Frente de "por que/como"; verso com resposta central + **Fluxograma Causal** (`A → B → C`).
+- **Tipo 4 - Conduta, Emergência ou Algoritmo:** Frente com **Vinheta Clínica curta** destacando gatilhos; verso com **Conduta Imediata** + **Escada de Passos (1, 2, 3)** + alerta do que não fazer.
+- **Tipo 5 - Tríades, Tétrades ou Sinais Patognomônicos:** Frente direta; verso com **Grade de Chips/Pílulas** + **Mnemônico** se ajudar.
+- **Tipo 6 - Pegadinha ou Exceção Clássica:** Frente no ponto exato de erro; verso com **Contraste Visual** (quem entra vs quem fica fora, ou erro vs correto).
+
+## Arsenal de Componentes Visuais (HTML Inline Modular)
+
+Todo CSS usa `rgba` translúcido para funcionar no Modo Claro e no Modo Escuro do AnkiDroid (nunca fixe texto em preto puro `#000`).
+
+### Variações de Frente
+
+- **Frente Direta:** `<div style="text-align:center; font-size:17px;">Pergunta direta com <b>termo-chave</b> em destaque?</div>`
+- **Frente com Badge de Categoria (CONDUTA, DIAGNÓSTICO, ESCORE, PEGADINHA, FISIOPATOLOGIA):** `<div style="text-align:center;"><span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">CONDUTA</span><div style="font-size:17px;">Pergunta objetiva com <span style="background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;">valor-chave</span>?</div></div>`
+- **Frente Vinheta Clínica:** `<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> Homem, 64a, PA 80x50, turgência jugular + <b>bulhas hipofonéticas</b>.</div><div style="text-align:center; font-size:16px;"><b>Qual o diagnóstico e a conduta imediata?</b></div>`
+- **Frente Comparativa (X vs Y):** `<div style="text-align:center; font-size:17px;"><span style="background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição A</span> <span style="font-size:13px; opacity:0.7;">vs</span> <span style="background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição B</span><div style="margin-top:8px; font-size:15px;">Como diferenciar na prova?</div></div>`
+
+### Variações de Verso (Use sob demanda — combine livremente de 1 a 3 módulos)
+
+- **1. Resposta Principal com Tópicos Verticais (Azul):** `<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;"><div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">Resposta central curta</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;"><li><b>Opção 1:</b> Detalhe 1</li><li><b>Opção 2:</b> Detalhe 2</li></ul></div>`
+- **2. Tabela Limpa (Escores, Doses, Classificações):** `<table style="width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;"><tr style="background:rgba(30,136,229,0.18);"><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Critério</b></th><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Conduta A</b></th><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Conduta B</b></th></tr><tr style="background:rgba(255,193,7,0.15);"><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Caso destacado</b></td><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Valor 1</b></td><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);">Valor 2</td></tr></table>`
+- **3. Quadro de Pegadinha Estruturado (Regra Centralizada + Contraste em 2 Subcards):** `<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA - QUEM ENTRA E QUEM FICA FORA</div><div style="background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:10px 8px; margin-bottom:10px; font-size:12.5px;"><div style="text-align:center; margin-bottom:9px; padding-bottom:8px; border-bottom:1px solid rgba(229,57,53,0.22);"><span style="display:inline-block; background:rgba(229,57,53,0.20); color:#e53935; padding:2px 10px; border-radius:10px; font-weight:bold; font-size:11px; letter-spacing:0.8px; margin-bottom:5px;">⚡ REGRA-CHAVE</span><div style="font-size:12.5px; margin-bottom:4px;">Frase curta de resumo:</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:12.5px; line-height:1.5;"><li><b>Critério 1:</b> Valor 1</li><li><b>Critério 2:</b> Valor 2</li></ul></div><table style="width:100%; border-collapse:separate; border-spacing:6px 0; font-size:12px;"><tr><td style="width:50%; vertical-align:top; background:rgba(67,160,71,0.11); border-top:3px solid #43a047; border-radius:6px; padding:7px; text-align:left;"><div style="color:#43a047; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(67,160,71,0.25);">✅ ENTRA NA REGRA</div><div style="line-height:1.5; margin-bottom:7px;">▸ Cenário A<br>▸ Cenário B</div><div style="background:rgba(67,160,71,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">💊 <b>Conduta:</b> Resumo</div></td><td style="width:50%; vertical-align:top; background:rgba(128,128,128,0.11); border-top:3px solid #78909c; border-radius:6px; padding:7px; text-align:left;"><div style="color:#90a4ae; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(120,144,156,0.25);">⛔ CASO DIFERENTE</div><div style="line-height:1.5; margin-bottom:7px;">▸ <b>Com FR:</b> Conduta X<br>▸ <b>Sem FR:</b> Conduta Y</div><div style="background:rgba(128,128,128,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">💊 <b>Fixa:</b> Resumo</div></td></tr></table></div>`
+- **4. Cards Lado a Lado (Comparação Binária 2 Colunas):** `<table style="width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px;"><tr><td style="width:50%; vertical-align:top; background:rgba(30,136,229,0.12); border-top:3px solid #1e88e5; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#1e88e5; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO A</div>▸ Ponto 1<br>▸ Ponto 2</td><td style="width:50%; vertical-align:top; background:rgba(142,36,170,0.12); border-top:3px solid #ab47bc; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#ab47bc; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>`
+- **5. Fluxograma Causal (Fisiopatologia - Laranja):** `<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;">🔬 MECANISMO</div><div style="background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;"><span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Causa</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Processo</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Clínica</b></span></div>`
+- **6. Grade de Chips / Tríades (Ciano/Teal):** `<div style="text-align:center; margin-bottom:10px;"><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>1.</b> Item A</span><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>2.</b> Item B</span><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>3.</b> Item C</span></div>`
+- **7. Conduta em Passos (Verde):** `<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">✅ CONDUTA</div><div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><ol style="margin:0; padding-left:18px; line-height:1.5;"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>`
+- **8. Mnemônico / Dica de Ouro (Roxo):** `<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">💡 MNEMÔNICO</div><div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><b>SIGLA:</b> Destaque curto.</div>`
+- **9. Rodapé Discreto (Obrigatório):** `<div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">Especialidade / Subtema</div>`
+
+## Armadilhas Comuns a Evitar
+
+- **Usar `>=` ou `<=`:** Substitua sempre por `≥` e `≤`.
+- **Usar `->` em listas ou subtópicos:** Use `▸`, `<ul><li>` ou mini-faixas com emoji (`💊`, `🎯`).
+- **Agrupar 2 opções na mesma linha:** Sempre empilhe em tópicos verticais.
+- **Quebra de importação:** Nunca deixe quebras de linha reais dentro do HTML de um card, nunca use `|` fora do separador central ` | ` e nunca coloque `;` fora de `style="..."`.
 """.strip()
 
 # Alias retrocompatível
@@ -1310,84 +1290,134 @@ def _parsear_bloco_semantico_v6(bloco: str, tag_padrao: str, origem: str) -> dic
     }
 
 
+def _extrair_tags_do_rodape(verso_html: str, tag_padrao: str) -> list[str]:
+    """Deriva 1–3 tags limpas do rodapé discreto do card V4 quando não houver coluna explícita de tags."""
+    tags: list[str] = []
+    if tag_padrao and tag_padrao.strip():
+        for t in re.split(r"[\s,]+", tag_padrao.strip()):
+            t_c = re.sub(r"[^\wÀ-ÿ_]", "", t.strip("#"))
+            if t_c and t_c not in tags:
+                tags.append(t_c)
+    # Tenta capturar o último <div> discreto (Especialidade / Subtema)
+    m_rod = re.findall(r"<div[^>]*opacity:\s*0\.[567][^>]*>(.*?)</div>", verso_html, flags=re.IGNORECASE)
+    if m_rod:
+        txt_rod = re.sub(r"<[^>]+>", "", m_rod[-1]).strip()
+        for parte in re.split(r"[/•\-]", txt_rod):
+            tok = re.sub(r"\s+", "_", parte.strip())
+            tok = re.sub(r"[^\wÀ-ÿ_]", "", tok)
+            if tok and len(tok) >= 3 and tok not in tags:
+                tags.append(tok)
+                if len(tags) >= 4:
+                    break
+    return tags or ["Residencia_OS"]
+
+
+def _sanitizar_v4_html(s: str) -> str:
+    """Sanitiza HTML inline V4 garantindo zero entidades com ';', zero `>=`/`<=`, zero `<img>` e linha única."""
+    txt = _limpar_bloco_html_unico(s)
+    txt = txt.replace("&ge;", "≥").replace("&le;", "≤").replace("&gt;", ">").replace("&lt;", "<")
+    txt = re.sub(r"\[\d+\]", "", txt)
+    return txt.strip()
+
+
 def _parsear_card_unico_v5(texto: str, tag_padrao: str, origem: str) -> dict | None:
-    """Parser híbrido blindado: aceita formato Semântico V6 (preferencial) OU formato legado `FRENTE ||| VERSO ||| TAGS`."""
+    """
+    Parser híbrido blindado:
+    1. Preferencial: Skill Flashcard V4 HTML inline (`FRENTE_HTML | VERSO_HTML`, 1 linha)
+    2. Retrocompatível: `FRENTE ||| VERSO ||| TAGS`
+    3. Fallback: bloco Semântico `===CARD===`
+    """
     bruto = (texto or "").strip()
     bruto = re.sub(r"^```[a-zA-Z]*\s*", "", bruto)
-    bruto = re.sub(r"\s*```$", "", bruto)
+    bruto = re.sub(r"\s*```$", "", bruto).strip()
+    if not bruto:
+        return None
 
-    # Tenta primeiro o compilador semântico V6
+    # 1. Formato direto `FRENTE ||| VERSO ||| TAGS`
+    if "|||" in bruto:
+        limpo = bruto.replace("===CARD===", "").strip()
+        partes = limpo.split("|||")
+        if len(partes) >= 2:
+            frente = _sanitizar_v4_html(partes[0])
+            frente = re.sub(r"^(?:card\s*\d+\s*[:\-]\s*|\d+\.\s+)(?=<)", "", frente, flags=re.IGNORECASE).strip()
+            verso = _sanitizar_v4_html(partes[1])
+            if frente and verso:
+                tags_raw = _limpar_bloco_html_unico(partes[2]) if len(partes) >= 3 else tag_padrao
+                tags = [t.strip("#").strip() for t in re.split(r"[\s,]+", tags_raw) if t.strip() and "<" not in t and ">" not in t]
+                return {"frente": frente, "verso": verso, "tags": tags or _extrair_tags_do_rodape(verso, tag_padrao), "origem": origem}
+
+    # 2. Formato OFICIAL Skill Flashcard V4: `FRENTE_HTML | VERSO_HTML` (1 linha, separador ` | `)
+    if " | " in bruto and ("<div" in bruto or "<table" in bruto or "<span" in bruto or "<b" in bruto):
+        partes_pipe = bruto.split(" | ")
+        if len(partes_pipe) >= 2:
+            frente_raw = partes_pipe[0]
+            # Se houver um 3º segmento sem HTML (tags), separa; caso contrário junta tudo no verso
+            if len(partes_pipe) >= 3 and "<" not in partes_pipe[-1] and len(partes_pipe[-1].strip()) <= 80:
+                verso_raw = " ".join(partes_pipe[1:-1])
+                tags_extra = partes_pipe[-1]
+            else:
+                verso_raw = " ".join(partes_pipe[1:])
+                tags_extra = ""
+            frente = _sanitizar_v4_html(frente_raw)
+            frente = re.sub(r"^(?:card\s*\d+\s*[:\-]\s*|\d+\.\s+)(?=<)", "", frente, flags=re.IGNORECASE).strip()
+            verso = _sanitizar_v4_html(verso_raw)
+            if frente and verso:
+                tags = (
+                    [t.strip("#").strip() for t in re.split(r"[\s,]+", tags_extra) if t.strip()]
+                    if tags_extra.strip()
+                    else _extrair_tags_do_rodape(verso, tag_padrao)
+                )
+                return {"frente": frente, "verso": verso, "tags": tags or [tag_padrao], "origem": origem}
+
+    # 3. Fallback: formato Semântico (PERGUNTA: / RESPOSTA:)
     if "PERGUNTA:" in bruto.upper() and "RESPOSTA:" in bruto.upper():
         card_v6 = _parsear_bloco_semantico_v6(bruto, tag_padrao, origem)
         if card_v6:
             return card_v6
 
-    # Fallback retrocompatível para FRENTE ||| VERSO ||| TAGS
-    if "|||" not in bruto:
-        return None
-    bruto = bruto.replace("===CARD===", "").strip()
-    partes = bruto.split("|||")
-    if len(partes) < 2:
-        return None
-    frente = _limpar_bloco_html_unico(partes[0])
-    frente = re.sub(r"^(?:card\s*\d+\s*[:\-]\s*|\d+\.\s+)(?=<)", "", frente, flags=re.IGNORECASE).strip()
-    verso = _limpar_bloco_html_unico(partes[1])
-    if not frente or not verso:
-        return None
-    tags_raw = _limpar_bloco_html_unico(partes[2]) if len(partes) >= 3 else tag_padrao
-    tags = [t.strip("#").strip() for t in re.split(r"[\s,]+", tags_raw) if t.strip() and "<" not in t and ">" not in t]
-    if not tags:
-        tags = [tag_padrao]
-    return {
-        "frente": frente,
-        "verso": verso,
-        "tags": tags,
-        "origem": origem,
-    }
+    return None
 
 
 def _parsear_cards_v5(texto: str, tag_padrao: str, origem: str) -> list[dict]:
-    """Extrai múltiplos cards (formato Semântico V6 separado por `===CARD===` ou legado `|||`)."""
+    """Extrai múltiplos cards no formato oficial Skill V4 (`FRENTE | VERSO`, 1 por linha), `|||`, ou fallback `===CARD===`."""
     bruto = (texto or "").strip()
-    bruto = re.sub(r"^```[a-zA-Z]*\s*", "", bruto)
-    bruto = re.sub(r"\s*```$", "", bruto)
+    # Remove eventuais cercas de código ``` (mesmo se houver texto antes/depois)
+    m_code = re.search(r"```[a-zA-Z]*\s*\n(.*?)```", bruto, flags=re.DOTALL)
+    if m_code and (" | " in m_code.group(1) or "|||" in m_code.group(1)):
+        bruto = m_code.group(1).strip()
+    else:
+        bruto = re.sub(r"^```[a-zA-Z]*\s*", "", bruto)
+        bruto = re.sub(r"\s*```$", "", bruto).strip()
 
+    # 1. Formato oficial Skill V4: 1 card por linha com ` | ` ou `|||`
+    cards_linhas: list[dict] = []
+    for linha in bruto.splitlines():
+        ls = linha.strip()
+        if not ls or ls.startswith("```"):
+            continue
+        if "|||" in ls or (" | " in ls and ("<" in ls)):
+            c = _parsear_card_unico_v5(ls, tag_padrao, origem)
+            if c:
+                cards_linhas.append(c)
+    if cards_linhas:
+        return cards_linhas
+
+    # 2. Fallback: blocos ===CARD===
     if "===CARD===" in bruto:
         blocos = [b.strip() for b in bruto.split("===CARD===") if b.strip()]
-        cards = []
-        for b in blocos:
-            c = _parsear_card_unico_v5(b, tag_padrao, origem)
-            if c:
-                cards.append(c)
+        cards = [c for b in blocos if (c := _parsear_card_unico_v5(b, tag_padrao, origem))]
         if cards:
             return cards
 
-    # Tenta dividir por múltiplos blocos iniciados por BADGE: / PERGUNTA: se o modelo esqueceu ===CARD===
+    # 3. Fallback: múltiplos blocos PERGUNTA:/RESPOSTA:
     if bruto.upper().count("RESPOSTA:") > 1:
         blocos = re.split(r"(?im)(?=^\*{0,2}(?:BADGE|TIPO)\*{0,2}\s*:)", bruto)
-        cards = []
-        for b in blocos:
-            if b.strip():
-                c = _parsear_card_unico_v5(b, tag_padrao, origem)
-                if c:
-                    cards.append(c)
+        cards = [c for b in blocos if b.strip() and (c := _parsear_card_unico_v5(b, tag_padrao, origem))]
         if cards:
             return cards
 
-    cards = []
-    for linha in bruto.splitlines():
-        linha = linha.strip()
-        if "|||" not in linha:
-            continue
-        c = _parsear_card_unico_v5(linha, tag_padrao, origem)
-        if c:
-            cards.append(c)
-
-    if not cards:
-        c = _parsear_card_unico_v5(bruto, tag_padrao, origem)
-        if c:
-            cards.append(c)
-    return cards
+    c_unico = _parsear_card_unico_v5(bruto, tag_padrao, origem)
+    return [c_unico] if c_unico else []
 
 
 # ========================
@@ -1528,15 +1558,13 @@ def gerar_flashcards_stream_ia(
 
     if "Completo" in profundidade:
         instrucao_prof = (
-            "Modo V4 Estratégico (até 3 módulos visuais sob medida): Frente com 1 ÚNICA pergunta pontual (sem bullets) + "
-            "RESPOSTA curta (título limpo) + PONTOS verticais + até 2 módulos visuais V4 que realmente agreguem retenção "
-            "(TABELA limpa, LADO_A/LADO_B, MECANISMO, CONDUTA, CHIPS para tríades 3+, ou Quadro de PEGADINHA/Contraste) + RODAPE."
+            "Escolha LIVREMENTE de 2 a 3 módulos do Arsenal Visual V4 que melhor ensinem cada card "
+            "(ex.: Resposta Azul com tópicos verticais + Tabela/Lado-a-Lado/Fluxograma/Conduta em Passos/Quadro de Pegadinha Estruturado) + Rodapé discreto."
         )
     else:
         instrucao_prof = (
-            "Modo V4 Atômico Direto (escaneável em 3s): Frente com 1 ÚNICA pergunta pontual (sem bullets) + "
-            "RESPOSTA curta (título limpo) + PONTOS verticais (1 critério por linha) + 1 módulo visual V4 sob medida "
-            "(PEGADINHA, MECANISMO, CONDUTA, LADO_A/B ou TABELA curta quando útil) + RODAPE."
+            "Modo V4 Atômico Direto (escaneável em 3 segundos): Frente com 1 pergunta pontual + "
+            "escolha LIVREMENTE 1 a 2 módulos visuais V4 sob medida (ex.: Resposta Azul + Fluxograma, ou Cards Lado a Lado, ou Conduta em Passos, ou Pegadinha Estruturada) + Rodapé discreto."
         )
 
     bloco_plano = (
@@ -1545,16 +1573,15 @@ def gerar_flashcards_stream_ia(
         else ""
     )
 
-    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos seguindo a **Skill Flashcard V4** (1 conceito pontual = 1 pergunta única na frente = verso visual limpo em 3 segundos).
+    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos seguindo RIGOROSAMENTE a **Skill Flashcard V4** em HTML inline (1 card por linha no formato `FRENTE_HTML | VERSO_HTML`).
 ESPECIALIDADE / SUBTEMA: {area} / {subtema or 'Identificar pelo conteúdo'}
 FOCO DA FRENTE: {foco_frente}
-PROFUNDIDADE: {instrucao_prof}
+ESTILO DO VERSO: {instrucao_prof}
 {contexto_duplicatas}{bloco_plano}
-REGRAS RÍGIDAS DE ENTREGA (SKILL V4):
-- PROIBIDO colocar lista com bullets ou 2+ perguntas juntas na mesma frente! Cada card testa 1 foco claro.
-- RESPOSTA deve ser 1 título curto e limpo (NUNCA coloque `- item 1 - item 2` na RESPOSTA; liste critérios verticais em PONTOS).
-- Zero textão: máx. 2 linhas corridas por bloco, de 1 a 3 módulos visuais no verso + RODAPE.
-- Inicie CADA card com a linha `===CARD===` e zero texto fora dos cards.
+REGRAS CRÍTICAS:
+- NÃO repita o mesmo layout fixo em todos os cards: varie os componentes do Arsenal V4 conforme o tipo pedagógico de cada conceito!
+- Frente atômica (1 pergunta clara, sem lista com bullets).
+- Entregue EXATAMENTE {qtd} linhas `FRENTE_HTML | VERSO_HTML` (1 card por linha, zero quebras de linha dentro do card, zero texto fora dos cards).
 
 MATERIAL-BASE DO ALUNO:
 {conteudo[:22000]}"""
@@ -1574,15 +1601,14 @@ MATERIAL-BASE DO ALUNO:
         modelo_override=modelo or None,
     ):
         buffer += chunk
-        partes = buffer.split("===CARD===")
-        if len(partes) > 2:
-            completos_txt = "===CARD===".join(partes[:-1])
-            prontos = _parsear_cards_v5(completos_txt, tag_pad, "IA V6 Atômico")
+        if "\n" in buffer:
+            completos_txt = buffer.rsplit("\n", 1)[0]
+            prontos = _parsear_cards_v5(completos_txt, tag_pad, "Flashcard V4 IA")
             if len(prontos) > ultimo_count:
                 ultimo_count = len(prontos)
                 yield prontos, False
 
-    finais = _parsear_cards_v5(buffer, tag_pad, "IA V6 Atômico")
+    finais = _parsear_cards_v5(buffer, tag_pad, "Flashcard V4 IA")
     yield finais, True
 
 
@@ -1726,24 +1752,24 @@ def otimizar_card_unico_ia(
     foco_extra: str = "",
     modelo: str = "",
 ) -> dict | None:
-    """Recicla/otimiza 1 card no Formato Semântico V6 (ultra-rápido, fiel a doses e `Ref:` originais)."""
+    """Recicla/otimiza 1 card usando livremente o Arsenal Visual da Skill Flashcard V4 (HTML inline direto)."""
     frente_plana = texto_plano_card(card_original.get("frente", ""))
     verso_plano = texto_plano_card(card_original.get("verso", ""))
     tem_tabela_orig = "<table" in (card_original.get("verso", "") or "").lower()
 
     if "Cloze" in modo:
-        instrucao_modo = "MODO CONVERSÃO CLOZE → BÁSICO V6: Converta o Cloze em pergunta clínica ativa na Frente e Verso V6 limpo."
+        instrucao_modo = "MODO CONVERSÃO CLOZE → BÁSICO V4: Converta o Cloze em pergunta clínica ativa na Frente e Verso V4 limpo em HTML inline."
     elif "Compactar" in modo:
-        instrucao_modo = "MODO COMPACTAÇÃO ESTRATÉGICA: Elimine textão preservando 100% da precisão clínica em RESPOSTA + PONTOS curtos + 1 bloco complementar objetivo (TABELA só se já houver classificação/comparação)."
+        instrucao_modo = "MODO COMPACTAÇÃO ESTRATÉGICA V4: Elimine textão mantendo 100% da precisão clínica em 1 a 3 módulos visuais adaptativos do Arsenal V4."
     elif "Enriquecer" in modo and "Compactar" not in modo:
-        instrucao_modo = "MODO ENRIQUECIMENTO ESTRATÉGICO: Enriqueça o verso raso com RESPOSTA + PONTOS + MECANISMO/CONDUTA ou PEGADINHA de banca (TABELA apenas para classificação/diferencial)."
+        instrucao_modo = "MODO ENRIQUECIMENTO ESTRATÉGICO V4: Enriqueça o verso raso escolhendo os melhores módulos do Arsenal Visual V4 (ex.: Fluxograma Causal, Conduta em Passos, Cards Lado a Lado, Tabela ou Pegadinha Estruturada)."
     else:
-        instrucao_modo = "MODO AUTOMÁTICO DINÂMICO: Deixe o card limpo, memorável e sob medida com RESPOSTA + PONTOS + o melhor bloco complementar (MECANISMO, CONDUTA, PEGADINHA ou TABELA apenas se houver comparação real)."
+        instrucao_modo = "MODO ADAPTATIVO V4: Identifique o tipo pedagógico deste card (1 a 6) e monte o layout visual V4 mais didático e escaneável em 3s — NÃO use um template engessado!"
 
     deck_orig = str(card_original.get("deck") or card_original.get("origem") or "").strip()
     tags_orig = ", ".join(card_original.get("tags") or []) if isinstance(card_original.get("tags"), list) else ""
     nota_tabela = (
-        "\n⚠️ O card original JÁ POSSUI tabela comparativa: preserve os cenários irmãos no campo `TABELA:`.\n"
+        "\n⚠️ O card original JÁ POSSUI tabela comparativa: preserve os cenários irmãos em uma Tabela Limpa V4 ou Cards Lado a Lado.\n"
         if tem_tabela_orig
         else ""
     )
@@ -1753,16 +1779,16 @@ def otimizar_card_unico_ia(
 {f'BARALHO / ÁREA DO CARD: {deck_orig}' if deck_orig else ''}
 {f'TAGS DO CARD: {tags_orig}' if tags_orig else ''}
 
-REGRAS CRÍTICAS DESTA RECICLAGEM:
+REGRAS CRÍTICAS DESTA RECICLAGEM (SKILL FLASHCARD V4):
 1. Preserve 100% dos critérios numéricos, doses, fármacos, classificações e referências citadas (`Ref:`, diretriz, manual) do card original.
-2. NÃO invente referências falsas, NÃO use LaTeX e NÃO generalize a resposta.
-3. NÃO force tabela comparativa em conceitos simples isolados.
+2. Escolha LIVREMENTE de 1 a 3 módulos visuais do Arsenal V4 que melhor ensinem este conteúdo (ex.: Cards Lado a Lado, Fluxograma Laranja, Conduta Verde, Tabela Limpa, Quadro de Pegadinha Estruturado com 2 subcards, Chips numerados para tríades, Mnemônico Roxo) + Rodapé discreto.
+3. NÃO invente referências falsas, NÃO use Cloze, NÃO use Markdown (`**`) e NÃO use `;` fora de `style="..."`.
 
 CARD ORIGINAL A OTIMIZAR:
 - FRENTE ({len(frente_plana)} chars): {frente_plana[:1000]}
 - VERSO COMPLETO ({len(verso_plano)} chars): {verso_plano[:3500]}
 
-Retorne EXATAMENTE 1 card iniciando com `===CARD===` no Formato Semântico V6."""
+Retorne EXATAMENTE 1 linha no formato oficial da Skill V4: `FRENTE_HTML | VERSO_HTML` (sem texto fora do card e sem quebras de linha)."""
 
     resp = executar_chamada_ia(
         contents=prompt,
@@ -1773,7 +1799,7 @@ Retorne EXATAMENTE 1 card iniciando com `===CARD===` no Formato Semântico V6.""
         api_key=api_key,
         modelo_override=modelo or None,
     )
-    gc = _parsear_card_unico_v5(resp.text if resp else "", "Otimizado_V6", "Otimizador V6 IA")
+    gc = _parsear_card_unico_v5(resp.text if resp else "", "Otimizado_V4", "Flashcard V4 IA")
     if not gc:
         return None
 
@@ -1887,7 +1913,7 @@ PARTE 1 (Markdown objetivo e cirúrgico, sem LaTeX):
 
 ===CARDS_V6===
 
-PARTE 2 (EXATAMENTE 5 flashcards **ATÔMICOS** no Formato Semântico V4/V6 cobrindo APENAS as lacunas críticas acima, cada um iniciado por `===CARD===`. REGRA RÍGIDA: 1 única pergunta pontual na frente + verso curto legível em 3 segundos, proibido empilhar várias perguntas no mesmo card!):"""
+PARTE 2 (EXATAMENTE 5 flashcards médicos seguindo a **Skill Flashcard V4** em HTML inline cobrindo APENAS as lacunas críticas acima, 1 card por linha no formato `FRENTE_HTML | VERSO_HTML`. Varie os componentes visuais do Arsenal V4 conforme o tipo de cada card, frente atômica com 1 pergunta clara e verso legível em 3 segundos):"""
 
     resp = executar_chamada_ia(
         contents=prompt,
