@@ -311,10 +311,11 @@ def chave_ordenacao_natural(texto: str) -> list:
     return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", str(texto or ""))]
 
 
-def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resolver_databases: bool = True, forcar_reload: bool = False) -> list[dict]:
+def listar_paginas_notion(token: str, busca: str = "", limite: int = 2000, resolver_databases: bool = True, forcar_reload: bool = False) -> list[dict]:
     """
-    Lista TODAS as páginas compartilhadas com a integração no Notion (paginação até 1000 páginas),
-    resolvendo o nome da pasta-mãe ou database e o pai efetivo (para hierarquia MEDGRUPO → Área → Aula).
+    Lista TODAS as páginas compartilhadas com a integração no Notion (paginação até `limite` páginas),
+    resolvendo o nome da pasta-mãe, databases em lote e pais `block_id` (colunas/toggles/callouts)
+    para garantir 100% da hierarquia MEDGRUPO → Área → Aula.
     """
     cache_key = (token[-12:] if token else "", busca.strip().lower(), int(limite), bool(resolver_databases))
     if not forcar_reload:
@@ -324,6 +325,7 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resol
                 return list(hit_l[1])
 
     paginas: list[dict] = []
+    vistos_ids: set[str] = set()
     cursor = None
     while len(paginas) < limite:
         restante = min(100, limite - len(paginas))
@@ -341,12 +343,16 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resol
         for item in res.get("results", []):
             if item.get("archived") or item.get("in_trash"):
                 continue
+            pid_item = item.get("id", "")
+            if not pid_item or pid_item in vistos_ids:
+                continue
+            vistos_ids.add(pid_item)
             titulo, title_prop = _extrair_titulo_e_prop_pagina(item)
             parent = item.get("parent", {}) or {}
             parent_type = parent.get("type", "")
-            parent_id = parent.get(parent_type, "") if parent_type in ("page_id", "database_id") else ""
+            parent_id = parent.get(parent_type, "") if parent_type in ("page_id", "database_id", "block_id") else ""
             paginas.append({
-                "id": item.get("id", ""),
+                "id": pid_item,
                 "titulo": titulo,
                 "title_prop": title_prop,
                 "icone": _extrair_icone_pagina(item),
@@ -361,25 +367,99 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resol
             break
         cursor = res["next_cursor"]
 
-    # Resolve metadados das databases (título + qual página hospeda a database!)
+    # Resolve metadados de TODAS as databases em lote via /search (1 chamada para até 100 databases)
     id_para_titulo = {p["id"]: p["titulo"] for p in paginas}
     db_ids = list({p["parent_id"] for p in paginas if p["parent_type"] == "database_id" and p["parent_id"]})
     db_info: dict[str, dict] = {}
     if db_ids and resolver_databases:
-        def _fetch_db(did: str) -> tuple[str, dict]:
+        db_cursor = None
+        for _ in range(10):
+            db_body: dict[str, Any] = {
+                "filter": {"value": "database", "property": "object"},
+                "page_size": 100,
+            }
+            if db_cursor:
+                db_body["start_cursor"] = db_cursor
             try:
-                db = _notion_request("GET", f"/databases/{did}", token, timeout=8)
+                db_res = _notion_request("POST", "/search", token, body=db_body, timeout=15)
+            except Exception:
+                break
+            for db in db_res.get("results", []):
+                did = db.get("id", "")
+                if not did:
+                    continue
                 tit = "".join(t.get("plain_text", "") for t in (db.get("title") or [])).strip()
                 par = db.get("parent") or {}
                 pt = par.get("type", "")
-                pid_owner = par.get(pt, "") if pt == "page_id" else ""
-                return did, {"titulo": tit or "Database", "owner_page_id": pid_owner}
-            except Exception:
-                return did, {"titulo": "Database", "owner_page_id": ""}
+                pid_owner = par.get(pt, "") if pt in ("page_id", "block_id") else ""
+                db_info[did] = {
+                    "titulo": tit or "Database",
+                    "owner_page_id": pid_owner if pt == "page_id" else "",
+                    "owner_block_id": pid_owner if pt == "block_id" else "",
+                }
+            if not db_res.get("has_more") or not db_res.get("next_cursor"):
+                break
+            db_cursor = db_res["next_cursor"]
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(db_ids))) as ex:
-            for did, info in ex.map(_fetch_db, db_ids[:8]):
-                db_info[did] = info
+        # Fallback individual apenas para databases que não vieram no search em lote
+        faltantes = [did for did in db_ids if did not in db_info]
+        if faltantes:
+            def _fetch_db(did: str) -> tuple[str, dict]:
+                try:
+                    db = _notion_request("GET", f"/databases/{did}", token, timeout=10)
+                    tit = "".join(t.get("plain_text", "") for t in (db.get("title") or [])).strip()
+                    par = db.get("parent") or {}
+                    pt = par.get("type", "")
+                    pid_owner = par.get(pt, "") if pt in ("page_id", "block_id") else ""
+                    return did, {
+                        "titulo": tit or "Database",
+                        "owner_page_id": pid_owner if pt == "page_id" else "",
+                        "owner_block_id": pid_owner if pt == "block_id" else "",
+                    }
+                except Exception:
+                    return did, {"titulo": "Database", "owner_page_id": "", "owner_block_id": ""}
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(faltantes))) as ex:
+                for did, info in ex.map(_fetch_db, faltantes[:40]):
+                    db_info[did] = info
+
+    # Resolve pais `block_id` (ex.: páginas ou databases dentro de colunas, toggles ou callouts)
+    block_ids_para_resolver: set[str] = {
+        p["parent_id"] for p in paginas if p["parent_type"] == "block_id" and p["parent_id"]
+    }
+    for info in db_info.values():
+        obid = info.get("owner_block_id", "")
+        if obid:
+            block_ids_para_resolver.add(obid)
+
+    block_to_page: dict[str, str] = {}
+    if block_ids_para_resolver and resolver_databases:
+        for bid_init in list(block_ids_para_resolver)[:40]:
+            if bid_init in block_to_page:
+                continue
+            caminho: list[str] = []
+            atual_bid = bid_init
+            owner_page = ""
+            for _ in range(4):
+                if atual_bid in block_to_page:
+                    owner_page = block_to_page[atual_bid]
+                    break
+                caminho.append(atual_bid)
+                try:
+                    blk = _notion_request("GET", f"/blocks/{formatar_id_notion(atual_bid)}", token, timeout=8)
+                except Exception:
+                    break
+                par = blk.get("parent") or {}
+                pt = par.get("type", "")
+                if pt == "page_id":
+                    owner_page = par.get("page_id", "")
+                    break
+                elif pt == "block_id" and par.get("block_id"):
+                    atual_bid = par["block_id"]
+                else:
+                    break
+            for cb in caminho:
+                block_to_page[cb] = owner_page
 
     for p in paginas:
         pt = p["parent_type"]
@@ -389,9 +469,13 @@ def listar_paginas_notion(token: str, busca: str = "", limite: int = 1000, resol
             p["parent_page_efetivo"] = pid
         elif pt == "database_id" and pid in db_info:
             info = db_info[pid]
-            owner = info.get("owner_page_id", "")
+            owner = info.get("owner_page_id") or block_to_page.get(info.get("owner_block_id", ""), "")
             p["parent_page_efetivo"] = owner or pid
             p["pasta"] = id_para_titulo.get(owner) or info.get("titulo") or "Database"
+        elif pt == "block_id" and pid in block_to_page and block_to_page[pid]:
+            owner = block_to_page[pid]
+            p["parent_page_efetivo"] = owner
+            p["pasta"] = id_para_titulo.get(owner) or "Outras Páginas"
         elif pt == "workspace":
             p["pasta"] = "Raiz do Workspace"
         else:
@@ -466,8 +550,8 @@ def construir_navegacao_medgrupo(paginas: list[dict], apenas_medgrupo: bool = Tr
 def listar_aulas_da_area_notion(token: str, area_id: str, filhos_por_id: dict[str, list[dict]]) -> list[dict]:
     """
     Retorna as aulas específicas dentro de uma Área (ex.: CARDIOLOGIA -> CAR 1, CAR 2, CAR 3...).
-    Usa primeiro a árvore já em memória (0 ms); se vazia, consulta diretamente os blocos filhos e
-    eventuais databases embutidas dentro da página da Área para garantir 100% de cobertura.
+    Usa primeiro a árvore já em memória (0 ms); se vazia, consulta diretamente os blocos filhos
+    (com paginação e suporte a colunas/toggles) e eventuais databases embutidas dentro da página da Área.
     """
     em_memoria = filhos_por_id.get(area_id, [])
     if em_memoria:
@@ -475,37 +559,66 @@ def listar_aulas_da_area_notion(token: str, area_id: str, filhos_por_id: dict[st
 
     # Fallback direto via API (para child_page ou child_database que não vieram no search)
     encontradas: list[dict] = []
-    try:
-        pid = formatar_id_notion(area_id)
-        res = _notion_request("GET", f"/blocks/{pid}/children?page_size=100", token, timeout=12)
-        for blk in res.get("results", []):
-            bt = blk.get("type", "")
-            if bt == "child_page":
-                encontradas.append({
-                    "id": blk["id"],
-                    "titulo": (blk.get("child_page") or {}).get("title", "Aula"),
-                    "icone": "📄",
-                    "url": "",
-                    "last_edited_time": (blk.get("last_edited_time") or "")[:10],
-                    "pasta": "",
-                })
-            elif bt == "child_database":
-                try:
-                    qres = _notion_request("POST", f"/databases/{blk['id']}/query", token, body={"page_size": 100}, timeout=12)
-                    for item in qres.get("results", []):
-                        if item.get("archived"):
-                            continue
-                        tit, _ = _extrair_titulo_e_prop_pagina(item)
+    vistos: set[str] = set()
+
+    def _coletar_blocos(block_id: str, prof: int = 0) -> None:
+        if prof > 2:
+            return
+        pid = formatar_id_notion(block_id)
+        cursor = None
+        while True:
+            qs = f"?page_size=100{f'&start_cursor={cursor}' if cursor else ''}"
+            res = _notion_request("GET", f"/blocks/{pid}/children{qs}", token, timeout=12)
+            for blk in res.get("results", []):
+                bt = blk.get("type", "")
+                if bt == "child_page":
+                    bid_c = blk.get("id", "")
+                    if bid_c and bid_c not in vistos:
+                        vistos.add(bid_c)
                         encontradas.append({
-                            "id": item["id"],
-                            "titulo": tit,
-                            "icone": _extrair_icone_pagina(item),
-                            "url": item.get("url", ""),
-                            "last_edited_time": (item.get("last_edited_time") or "")[:10],
+                            "id": bid_c,
+                            "titulo": (blk.get("child_page") or {}).get("title", "Aula"),
+                            "icone": "📄",
+                            "url": "",
+                            "last_edited_time": (blk.get("last_edited_time") or "")[:10],
                             "pasta": "",
                         })
-                except Exception:
-                    pass
+                elif bt == "child_database":
+                    try:
+                        q_cursor = None
+                        while True:
+                            qbody: dict[str, Any] = {"page_size": 100}
+                            if q_cursor:
+                                qbody["start_cursor"] = q_cursor
+                            qres = _notion_request("POST", f"/databases/{blk['id']}/query", token, body=qbody, timeout=12)
+                            for item in qres.get("results", []):
+                                if item.get("archived") or item.get("in_trash"):
+                                    continue
+                                iid = item.get("id", "")
+                                if iid and iid not in vistos:
+                                    vistos.add(iid)
+                                    tit, _ = _extrair_titulo_e_prop_pagina(item)
+                                    encontradas.append({
+                                        "id": iid,
+                                        "titulo": tit,
+                                        "icone": _extrair_icone_pagina(item),
+                                        "url": item.get("url", ""),
+                                        "last_edited_time": (item.get("last_edited_time") or "")[:10],
+                                        "pasta": "",
+                                    })
+                            if not qres.get("has_more") or not qres.get("next_cursor"):
+                                break
+                            q_cursor = qres["next_cursor"]
+                    except Exception:
+                        pass
+                elif blk.get("has_children") and bt in ("column_list", "column", "toggle", "callout", "synced_block"):
+                    _coletar_blocos(blk["id"], prof + 1)
+            if not res.get("has_more") or not res.get("next_cursor"):
+                break
+            cursor = res["next_cursor"]
+
+    try:
+        _coletar_blocos(area_id, 0)
     except Exception:
         pass
     return sorted(encontradas, key=lambda x: chave_ordenacao_natural(x["titulo"]))

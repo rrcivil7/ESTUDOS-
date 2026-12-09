@@ -3646,8 +3646,7 @@ elif pagina == "📓 Notion Studio":
             st.session_state.notion_vista = "🎨 Editor Ativo"
 
     @st.cache_data(ttl=600, show_spinner=False)
-    def _listar_paginas_notion_cached(token_val: str, limite: int = 300, forcar: bool = False) -> list[dict]:
-        _ = forcar
+    def _listar_paginas_notion_cached(token_val: str, limite: int = 2000) -> list[dict]:
         return notion_engine.listar_paginas_notion(token_val, limite=limite, resolver_databases=True, forcar_reload=True)
 
     def _abrir_pagina_notion(page_id: str, titulo_hint: str = "", pasta_hint: str = "", forcar_reload: bool = False):
@@ -3792,7 +3791,7 @@ elif pagina == "📓 Notion Studio":
             if notion_token and not st.session_state.notion_paginas_cache:
                 try:
                     with st.spinner("Indexando suas aulas do Notion..."):
-                        st.session_state.notion_paginas_cache = _listar_paginas_notion_cached(notion_token, limite=300)
+                        st.session_state.notion_paginas_cache = _listar_paginas_notion_cached(notion_token, limite=2000)
                 except Exception as e:
                     st.error(f"Erro ao listar páginas: {e}")
 
@@ -3818,9 +3817,10 @@ elif pagina == "📓 Notion Studio":
                     if tb4.button("🔄", help="Recarregar árvore", use_container_width=True):
                         with st.spinner("Sincronizando Notion..."):
                             notion_engine.limpar_cache_notion()
-                            st.session_state.notion_paginas_cache = _listar_paginas_notion_cached(notion_token, limite=300, forcar=True)
-                            _listar_paginas_notion_cached.clear(); st.session_state.notion_content_cache = {}
+                            _listar_paginas_notion_cached.clear()
+                            st.session_state.notion_content_cache = {}
                             st.session_state.notion_aulas_cache = {}
+                            st.session_state.notion_paginas_cache = _listar_paginas_notion_cached(notion_token, limite=2000)
                         st.rerun()
 
                 col_area, col_aula = st.columns([1.05, 1.35], gap="large")
@@ -3867,7 +3867,7 @@ elif pagina == "📓 Notion Studio":
                                 key=lambda x: notion_engine.chave_ordenacao_natural(x["titulo"]),
                             )
                             st.markdown(f"**🔎 Resultados ({len(res_glob)})**")
-                            for p in res_glob[:20]:
+                            for p in res_glob[:60]:
                                 if st.button(f"{p['icone']} {p['titulo']} • {p.get('pasta', '')}", key=f"glob_aula_{p['id']}", use_container_width=True):
                                     _abrir_pagina_notion(p["id"], p["titulo"], p.get("pasta", ""))
                                     st.rerun()
