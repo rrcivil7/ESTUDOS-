@@ -175,26 +175,75 @@ site_escuro = tema_resolvido["escuro"]
 cor_accent = tema_resolvido["accent_btn_1"]
 
 # ========================
-# PROTEÇÃO POR SENHA PRIVADA (APP_SENHA nos Secrets/.env)
+# PROTEÇÃO POR SENHA PRIVADA COM SESSÃO PERSISTENTE NO DISPOSITIVO
 # ========================
 senha_mestra = _obter_segredo("APP_SENHA")
-if senha_mestra and not st.session_state.get("autenticado_estudos"):
-    col_l, col_m, col_r = st.columns([1, 1.4, 1])
-    with col_m:
-        st.markdown("<div style='height:45px'></div>", unsafe_allow_html=True)
-        with st.container(border=True):
-            st.markdown("## 🔒 Residência OS • Acesso Privado")
-            st.caption("Ambiente exclusivo de estudos para Residência Médica.")
-            with st.form("login_privado"):
-                senha_dig = st.text_input("Senha de acesso", type="password", placeholder="Digite sua senha...")
-                entrar = st.form_submit_button("🔓 Entrar", type="primary", use_container_width=True)
-                if entrar:
-                    if hmac.compare_digest(senha_dig.strip(), senha_mestra):
-                        st.session_state["autenticado_estudos"] = True
-                        st.rerun()
-                    else:
-                        st.error("Senha incorreta.")
-    st.stop()
+if senha_mestra:
+    _auth_token = hmac.new(
+        senha_mestra.encode("utf-8"),
+        b"res_os_device_auth_v1",
+        "sha256",
+    ).hexdigest()[:32]
+
+    # 1. Verifica se acabou de clicar em Sair/Bloquear (limpa localStorage do navegador)
+    if st.session_state.pop("_do_logout_clear", False):
+        st.components.v1.html(
+            "<script>try{window.parent.localStorage.removeItem('res_os_auth_token');}catch(e){}</script>",
+            height=0,
+            width=0,
+        )
+
+    # 2. Restaura sessão via query_param ?auth=... (instantâneo no F5 / retorno ao app)
+    if not st.session_state.get("autenticado_estudos"):
+        _q_auth = str(st.query_params.get("auth", "") or "").strip()
+        if _q_auth and hmac.compare_digest(_q_auth, _auth_token):
+            st.session_state["autenticado_estudos"] = True
+            st.session_state["_sync_auth_ls"] = True
+
+    # 3. Se ainda não autenticado, tenta recuperar token salvo no localStorage do dispositivo
+    if not st.session_state.get("autenticado_estudos"):
+        st.components.v1.html(
+            """<script>
+            try {
+                const tok = window.parent.localStorage.getItem('res_os_auth_token');
+                if (tok && !window.parent.location.search.includes('auth=')) {
+                    const url = new URL(window.parent.location.href);
+                    url.searchParams.set('auth', tok);
+                    window.parent.location.replace(url.toString());
+                }
+            } catch(e) {}
+            </script>""",
+            height=0,
+            width=0,
+        )
+        col_l, col_m, col_r = st.columns([1, 1.4, 1])
+        with col_m:
+            st.markdown("<div style='height:45px'></div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown("## 🔒 Residência OS • Acesso Privado")
+                st.caption("Ambiente exclusivo de estudos para Residência Médica.")
+                with st.form("login_privado"):
+                    senha_dig = st.text_input("Senha de acesso", type="password", placeholder="Digite sua senha...")
+                    lembrar_disp = st.checkbox("Manter conectado neste dispositivo", value=True)
+                    entrar = st.form_submit_button("🔓 Entrar", type="primary", use_container_width=True)
+                    if entrar:
+                        if hmac.compare_digest(senha_dig.strip(), senha_mestra):
+                            st.session_state["autenticado_estudos"] = True
+                            if lembrar_disp:
+                                st.query_params["auth"] = _auth_token
+                                st.session_state["_sync_auth_ls"] = True
+                            st.rerun()
+                        else:
+                            st.error("Senha incorreta.")
+        st.stop()
+
+    # Garante que o token esteja salvo no localStorage do dispositivo quando autenticado
+    if st.session_state.pop("_sync_auth_ls", False):
+        st.components.v1.html(
+            f"<script>try{{window.parent.localStorage.setItem('res_os_auth_token', {json.dumps(_auth_token)});}}catch(e){{}}</script>",
+            height=0,
+            width=0,
+        )
 
 anki_bridge.ativar_cola_print()
 
@@ -463,6 +512,8 @@ with st.sidebar:
         st.markdown("---")
         if st.button("🔒 Bloquear / Sair", use_container_width=True):
             st.session_state["autenticado_estudos"] = False
+            st.session_state["_do_logout_clear"] = True
+            st.query_params.pop("auth", None)
             st.rerun()
 
 
