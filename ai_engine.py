@@ -1408,6 +1408,25 @@ def gerar_flashcards_ia(
     return finais
 
 
+SYSTEM_REFINAMENTO_CIRURGICO_CARD = """
+Você é um editor cirúrgico de flashcards médicos HTML para Anki.
+
+REGRA ABSOLUTA E INEGOCIÁVEL — EDIÇÃO CIRÚRGICA ESTRITA:
+1. Altere EXCLUSIVAMENTE o ponto específico que o aluno pediu na instrução.
+2. MANTENHA TODO O RESTO DO CARD 100% IDÊNTICO ao original (mesmas palavras, mesmos valores, mesmas doses, mesmas referências `Ref:`, mesmos blocos HTML, mesmos estilos `style="..."` e mesmas cores `rgba(...)`).
+3. No máximo, faça ajustes mínimos de gramática, pontuação ou coesão estritamente necessários para a alteração pedida encaixar naturalmente na frase.
+4. Se o aluno pedir alteração apenas na Frente, devolva o Verso EXATAMENTE igual caractere por caractere (e vice-versa).
+5. NUNCA reescreva, resuma, reformule ou "melhore" trechos que o aluno não pediu para mexer. NUNCA troque o layout de um bloco que não foi mencionado.
+6. Regras técnicas: ZERO Cloze (`{{c1::...}}`), ZERO LaTeX (`$...$`, `\\le`, `\\ge` — use Unicode `≤`, `≥`, `→`), ZERO `<script>`/`<iframe>`. Use apenas HTML inline compatível com Modo Claro e Escuro (`rgba(...)`).
+
+FORMATO OBRIGATÓRIO DE SAÍDA (sem cercas ```html e sem texto extra):
+===FRENTE===
+<HTML exato da frente com apenas a alteração pedida>
+===VERSO===
+<HTML exato do verso com apenas a alteração pedida>
+""".strip()
+
+
 def refinar_card_individual_ia(
     api_key: str,
     frente: str,
@@ -1415,27 +1434,45 @@ def refinar_card_individual_ia(
     instrucao: str,
     modelo: str = "",
 ) -> tuple[str, str]:
-    """Refinamento cirúrgico em 2–4s usando o Compilador Semântico V6."""
-    f_plana = texto_plano_card(frente)
-    v_plano = texto_plano_card(verso)
-    prompt = f"""Aplique EXATAMENTE a melhoria solicitada abaixo retornando 1 único card no **Formato Semântico V6** (iniciando com `===CARD===`, zero Cloze, zero LaTeX, preserve referências `Ref:` e doses exatas).
+    """
+    Edição cirúrgica estrita: altera APENAS o ponto solicitado pelo aluno,
+    preservando 100% do restante do HTML e texto originais (no máximo ajustando gramática/coesão local).
+    """
+    prompt = f"""INSTRUÇÃO CIRÚRGICA DO ALUNO (ALTERE APENAS ISTO):
+{instrucao}
 
-INSTRUÇÃO DO ALUNO: {instrucao}
-FRENTE ATUAL: {f_plana[:1200]}
-VERSO ATUAL: {v_plano[:3000]}"""
+FRENTE ATUAL (PRESERVE TUDO QUE NÃO FOR AFETADO PELA INSTRUÇÃO):
+{frente}
+
+VERSO ATUAL (PRESERVE TUDO QUE NÃO FOR AFETADO PELA INSTRUÇÃO):
+{verso}"""
 
     resp = executar_chamada_ia(
         contents=prompt,
         task_tier=TIER_CAMADA_2_FLASH,
-        system_instruction=PROMPT_SISTEMA_FLASHCARD_V6,
+        system_instruction=SYSTEM_REFINAMENTO_CIRURGICO_CARD,
         zero_thinking=True,
         timeout_ms=30_000,
         api_key=api_key,
         modelo_override=modelo or None,
     )
-    card = _parsear_card_unico_v5(resp.text if resp else "", "Refinado", "IA Refinado V6")
-    if card:
-        return card["frente"], card["verso"]
+    bruto = (resp.text or "").strip() if resp else ""
+    bruto = re.sub(r"^```[a-zA-Z]*\s*", "", bruto)
+    bruto = re.sub(r"\s*```$", "", bruto)
+
+    if "===FRENTE===" in bruto and "===VERSO===" in bruto:
+        _, resto = bruto.split("===FRENTE===", 1)
+        f_raw, v_raw = resto.split("===VERSO===", 1)
+        nf = _limpar_bloco_html_unico(f_raw)
+        nv = _limpar_bloco_html_unico(v_raw)
+        if nf and nv:
+            return nf, nv
+
+    if "|||" in bruto:
+        card = _parsear_card_unico_v5(bruto, "Refinado", "IA Refinado")
+        if card:
+            return card["frente"], card["verso"]
+
     return frente, verso
 
 
