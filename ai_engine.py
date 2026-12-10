@@ -863,6 +863,23 @@ def executar_chamada_ia_stream(
                     _THREAD_TELEMETRY.total_s = total_s
                     with _STATE_LOCK:
                         _ULTIMA_LATENCIA_S = total_s
+                    resp_fb = executar_chamada_ia(
+                        contents=contents,
+                        task_tier=task_tier,
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                        response_mime_type=response_mime_type,
+                        zero_thinking=zero_thinking,
+                        thinking_level=thinking_level,
+                        timeout_ms=timeout_ms,
+                        max_output_tokens=max_output_tokens,
+                        api_key=api_key,
+                        modelo_override=modelo_override,
+                    )
+                    txt_fb = (resp_fb.text or "") if resp_fb else ""
+                    if txt_fb:
+                        yield "\n\n__RESET_STREAM__\n" + txt_fb
+                        return
                     raise RuntimeError(f"Geração interrompida antes do fim ({err}). Sua versão anterior foi preservada.")
                 msg = str(err)
                 eh_404, eh_503, eh_quota, eh_thinking_400 = _classificar_erro_api(msg)

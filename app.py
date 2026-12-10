@@ -3685,27 +3685,33 @@ elif pagina == "📓 Notion Studio":
         )
         doc_final: dict = {}
         ultimo_render_t = -1.0
-        for doc_parc, concluido in iterador_docs:
-            doc_final = doc_parc
-            dt_n = time.perf_counter() - t0_n
-            n_blks = len(doc_parc.get("blocos") or [])
-            mod_u, _ = ai_engine.obter_info_ultima_chamada()
-            if not concluido and (dt_n - ultimo_render_t) >= 0.35:
-                ultimo_render_t = dt_n
-                status_n.markdown(
-                    f'<div class="live-stream-bar">'
-                    f'<span><span class="live-dot"></span>✍️ Montando página ({n_blks} blocos)...</span>'
-                    f'<span>{dt_n:.1f}s • {mod_u or _label_motor_ativo}</span></div>',
-                    unsafe_allow_html=True,
-                )
-                preview_n.markdown(
-                    notion_engine.notion_doc_para_html(
-                        doc_parc,
-                        modo_escuro=site_escuro,
-                        imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
-                    ),
-                    unsafe_allow_html=True,
-                )
+        try:
+            for doc_parc, concluido in iterador_docs:
+                doc_final = doc_parc
+                dt_n = time.perf_counter() - t0_n
+                n_blks = len(doc_parc.get("blocos") or [])
+                mod_u, _ = ai_engine.obter_info_ultima_chamada()
+                if not concluido and (dt_n - ultimo_render_t) >= 0.35:
+                    ultimo_render_t = dt_n
+                    status_n.markdown(
+                        f'<div class="live-stream-bar">'
+                        f'<span><span class="live-dot"></span>✍️ Montando página ({n_blks} blocos)...</span>'
+                        f'<span>{dt_n:.1f}s • {mod_u or _label_motor_ativo}</span></div>',
+                        unsafe_allow_html=True,
+                    )
+                    preview_n.markdown(
+                        notion_engine.notion_doc_para_html(
+                            doc_parc,
+                            modo_escuro=site_escuro,
+                            imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
+                        ),
+                        unsafe_allow_html=True,
+                    )
+        except Exception as e:
+            status_n.empty()
+            preview_n.empty()
+            st.error(f"A IA oscilou durante a geração ({e}). Tente novamente em alguns segundos.")
+            return st.session_state.get("notion_doc_ativo") or {}
         status_n.empty()
         preview_n.empty()
         dt_tot = time.perf_counter() - t0_n
