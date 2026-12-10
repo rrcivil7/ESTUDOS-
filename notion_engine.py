@@ -1635,7 +1635,7 @@ def notion_doc_para_markdown(doc: dict) -> str:
         _emit_bloco(b)
 
     md = "\n".join(linhas)
-    md = re.sub(r"!!(.+?)!!", lambda m: f"**{m.group(1).strip('* ')}**", md)
+    md = re.sub(r"!!(.*?)!!", lambda m: f"**{m.group(1).replace('**', '').strip()}**", md)
     md = re.sub(r"\*{3,}", "**", md)
     md = re.sub(r"@@(?:verde|azul):(.+?)@@", r"**\1**", md)
     return md.strip()
@@ -1662,7 +1662,7 @@ def _rich_text_chunks(texto: str, default_color: str = "default") -> list[dict]:
 
         content = p
         if p.startswith("!!") and p.endswith("!!") and len(p) > 4:
-            content = p[2:-2]
+            content = p[2:-2].replace("**", "").strip()
             ann["bold"] = True
             ann["color"] = "red"
         elif p.startswith("@@verde:") and p.endswith("@@") and len(p) > 10:
@@ -3838,7 +3838,7 @@ def aprofundar_aula_paralelo_ia(
     titulo_pag = meta.get("titulo") or "Resumo"
     icone_pag = meta.get("icone") or "🩺"
     secoes = pag_lida.get("secoes") or []
-    secoes = _subdividir_secoes_grandes(secoes, max_chars=2400)
+    secoes = _subdividir_secoes_grandes(secoes, max_chars=2000)
     imgs_orig = pag_lida.get("imagens") or []
     imagens_mapa = dict(pag_lida.get("imagens_mapa") or {})
 
@@ -3850,15 +3850,15 @@ def aprofundar_aula_paralelo_ia(
 
     mapa_nomes = [s["titulo"] for s in secoes]
     instrucao_medica = (
-        "REGRA MÁXIMA — FIDELIDADE 100% (PROIBIDO RESUMIR OU APAGAR CONTEÚDO DO ALUNO): "
-        "1) TRANSCREVA E REORGANIZE 100% de TODOS os subtópicos, regras de pontuação, exceções, porcentagens, "
-        "mnemônicos (ex.: siglas/frases), epônimos, síndromes associadas e observações presentes no texto original. "
-        "NÃO omita nenhum detalhe que o aluno anotou — seu papel é ESTRUTURAR visualmente (tabelas, callouts, colunas) "
-        "e ENRIQUECER onde faltar clareza, NUNCA cortar ou resumir o que já está lá. "
-        "2) Aprofunde critérios diagnósticos, doses/posologias de 1ª e 2ª linha, contraindicações absolutas (!!...!!) "
-        "e pegadinhas 🎯. Sinalize qualquer correção médica com ⚠️ (antes: ...). "
-        "3) NÃO repita o título geral da aula dentro do tópico. "
-        "4) Sempre use a sintaxe exata `icon=<emoji> color=<cor_background> title=\"...\"` — NUNCA coloque nome de cor no campo `icon`."
+        "MODO ENRIQUECIMENTO DE ALTO RENDIMENTO (LIMPO E SEM TEXTÃO): "
+        "1) PRESERVE 100% dos fatos, regras, exceções, porcentagens, mnemônicos e síndromes do original. "
+        "2) TRATAMENTO OBRIGATÓRIO: se o tópico envolver doença/condição clínica, SEMPRE entregue ao final um bloco dedicado de "
+        "`✅ Tratamento & Conduta` (1ª linha, doses-chave, manutenção e contraindicações absolutas em !!...!!) — NUNCA comprima ou omita o tratamento no final. "
+        "3) ENRIQUECER SEM CARREGAR: adicione apenas o que realmente cai em prova (doses essenciais, pegadinhas 🎯, diferenciais objetivos). "
+        "Use frases telegráficas (máximo 1 a 2 linhas por bullet), ZERO enrolação e ZERO parágrafos longos. "
+        "4) FORMATAÇÃO LIMPA: NUNCA use `**` dentro de `!!...!!` (escreva `!!texto crítico!!`, nunca `!!**texto**!!`). "
+        "Use emoji temático variado no H1 de cada doença (NÃO repita `🚨` em todos os H1). "
+        "Use sempre `icon=<emoji> color=<cor_background> title=\"...\"`. Sinalize correções médicas com ⚠️ (antes: ...)."
         + (f"\nPEDIDO EXTRA DO ALUNO: {foco_extra.strip()}" if foco_extra.strip() else "")
     )
 
