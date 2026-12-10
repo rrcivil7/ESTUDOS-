@@ -2218,6 +2218,12 @@ PROMPT_SISTEMA_NOTION_OURO = """Você é um preceptor sênior de Residência Mé
   * `orange_background`: Gravidade / Conduta intermediária (⚠️).
   * `pink_background`: Diagnóstico diferencial marcante (💔).
   * `gray_background`: Conduta secundária / Fact-check (⚠️).
+- **PADRÃO OURO DE TRATAMENTO & MANUTENÇÃO (OBRIGATÓRIO EM TODA DOENÇA):**
+  Nunca liste apenas complicações soltas! Toda seção de tratamento deve explicar a lógica clínica completa para provas de Residência em 4 camadas claras (usando callouts, colunas ou tabela):
+  1. **Terapia Base & Manutenção Contínua:** o que todo paciente recebe, metas terapêuticas (ex.: INR, alvos), tempo de uso e monitorização obrigatória (ex.: fundo de olho anual na hidroxicloroquina).
+  2. **Estratificação por Gravidade ou Órgão-Alvo:** diferenciar claramente conduta em formas leves, moderadas e graves (ou por órgão acometido: pele, rim, pulmão, SNC, TGI, vascular).
+  3. **Indução vs. Manutenção & Esquemas de 1ª/2ª Linha:** especificar o que é usado na fase aguda/ataque (ex.: pulsoterapia, ciclofosfamida, HNF+varfarina) vs. o que fica na manutenção crônica (ex.: micofenolato, azatioprina, varfarina isolada, metotrexato), incluindo principais toxicidades cobradas em prova.
+  4. **Proibições Absolutas & Raciocínio Fisiopatológico (`!!...!!` + `🎯`):** explicar o PORQUÊ clínico das contraindicações e armadilhas (ex.: por que manter IECA na crise renal esclerodérmica mesmo com leve subida de creatinina; por que corticoide é proscrito na crise renal; por que evitar DOACs na SAAF de alto risco).
 
 3. FORMATO DE SAÍDA OBRIGATÓRIO — NOTION-MARKDOWN PRO (RÁPIDO, LIMPO, ZERO JSON):
 Responda EXCLUSIVAMENTE no formato abaixo (sem blocos ```markdown ao redor, sem texto conversacional antes ou depois):
@@ -3745,7 +3751,7 @@ def refinar_parte_notion_stream_ia(
 def _subdividir_secoes_grandes(secoes: list[dict], max_chars: int = 2400) -> list[dict]:
     """Quebra seções muito longas em sub-blocos equilibrados pelos subtítulos internos (ex.: Diagnóstico:, Tratamento:)."""
     sub_pat = re.compile(
-        r"^(?:[A-ZÀ-Ú0-9][^\n]{2,70}:|(?:Diagnóstico|Tratamento|Clínica|Fisiopatologia|Epidemiologia|Manifestações|Formas clínicas|Classificação|Complicações|Exames|Conduta|TTO|DX)\b[^\n]{0,60})$",
+        r"^(?:\*{0,2}[A-ZÀ-Ú0-9][^\n]{2,70}:\*{0,2}|\*{0,2}(?:Diagnóstico|Tratamento|Clínica|Fisiopatologia|Epidemiologia|Manifestações|Formas clínicas|Classificação|Complicações|Exames|Conduta|TTO|DX)\b[^\n]{0,60}\*{0,2})$",
         re.IGNORECASE,
     )
     saida: list[dict] = []
@@ -3880,10 +3886,23 @@ def aprofundar_aula_paralelo_ia(
             if not eh_novo_topico
             else f"ESTE É UM TÓPICO NOVO ADICIONADO PELO ALUNO AO CAPÍTULO '{titulo_pag}': crie o conteúdo completo do zero com altíssimo rendimento para {banca}."
         )
+        eh_bloco_tto = bool(re.search(r"tratam|condut|manej|terap|\btto\b", sec.get("titulo", ""), re.I))
+        if eh_bloco_tto or " — " not in sec.get("titulo", ""):
+            diretriz_subbloco = (
+                "ESTE BLOCO CONTÉM O TRATAMENTO: entregue o Protocolo Completo de Terapêutica & Manutenção nas 4 camadas obrigatórias "
+                "(1. Base & Manutenção Contínua + Monitorização; 2. Estratificação por Gravidade/Órgão-Alvo; 3. Indução vs. Manutenção com 1ª/2ª linha; "
+                "4. Contraindicações Absolutas em !!...!! com o raciocínio fisiopatológico do PORQUÊ). Preserve 100% das observações do aluno!"
+            )
+        else:
+            diretriz_subbloco = (
+                "ESTE SUB-BLOCO É DE BASE/DIAGNÓSTICO (O tratamento desta doença está sendo gerado em outro sub-bloco dedicado): "
+                "foque 100% em aprofundar fisiopatologia, critérios, escores, classificações, anticorpos e pegadinhas 🎯 sem repetir o tratamento aqui."
+            )
         prompt = (
             f"TAREFA MODULAR DE ALTA QUALIDADE: Construir a **Seção {sec['idx']} de {len(secoes)}** da aula **{titulo_pag}** em **Notion-Markdown Pro**.\n"
             f"- Banca Foco: {banca}\n"
-            f"- Objetivo / Instrução do aluno: {instrucao_medica}\n\n"
+            f"- Objetivo / Instrução do aluno: {instrucao_medica}\n"
+            f"- Diretriz deste sub-bloco: {diretriz_subbloco}\n\n"
             f"MAPA COMPLETO DOS TÓPICOS DESTA AULA (para continuidade narrativa e diferenciais cruzados):\n"
             f"{bloco_mapa}\n\n"
             f"REGRAS DE QUALIDADE MÁXIMA E ENCAIXE CONTÍNUO:\n"
