@@ -4153,70 +4153,70 @@ elif pagina == "📓 Notion Studio":
                                 st.rerun()
 
                         elif modo_trabalho_ia.startswith("🧩"):
-                        opcoes_sel = list(todos_topicos_mod) + [
-                            {"id": "__novo__", "idx": len(todos_topicos_mod) + 1, "nivel": 1, "titulo": "➕ Novo tópico...", "markdown": "", "imagens_ids": [], "custom": True}
-                        ]
-                        idx_padrao_sel = next((_i for _i, _o in enumerate(todos_topicos_mod) if _o["id"] not in prontos_map), 0)
-                        top_sel = st.selectbox(
-                            "Tópico",
-                            opcoes_sel,
-                            index=idx_padrao_sel,
-                            format_func=lambda t: t["titulo"]
-                            if t["id"] == "__novo__"
-                            else (
-                                f"✅ {t['idx']}. {t['titulo']}"
-                                if t["id"] in prontos_map
-                                else f"⬜ {t['idx']}. {t['titulo']}" + (f" • 🖼️{len(t.get('imagens_ids') or [])}" if t.get("imagens_ids") else "")
-                            ),
-                            key=f"not_sel_top_{chave_pag_mod[:16]}",
-                        )
-                        novo_top_tit = st.text_input("Nome do novo tópico", key=f"not_new_top_t_{chave_pag_mod[:16]}") if top_sel["id"] == "__novo__" else ""
-                        novo_top_notas = st.text_area("Anotações (opcional)", height=68, key=f"not_new_top_n_{chave_pag_mod[:16]}") if top_sel["id"] == "__novo__" else ""
-                        if st.button("⚡ Gerar Tópico", type="primary", use_container_width=True, key=f"btn_gen_top_{chave_pag_mod[:16]}"):
-                            if not api_key:
-                                st.error("Configure a Gemini API.")
-                            elif top_sel["id"] == "__novo__" and not novo_top_tit.strip():
-                                st.warning("Digite o nome do novo tópico.")
-                            else:
-                                if top_sel["id"] == "__novo__":
-                                    tid_alvo = f"custom_{len(extras_list) + 1}_{abs(hash(novo_top_tit.strip())) % 9999}"
-                                    tit_sec_alvo = novo_top_tit.strip()
-                                    md_sec_alvo = novo_top_notas.strip()
-                                    idx_sec_alvo = len(todos_topicos_mod) + 1
-                                    mapa_exec = mapa_nomes_topicos + [tit_sec_alvo]
-                                    imgs_sec = []
-                                    extras_list.append({"id": tid_alvo, "titulo": tit_sec_alvo, "markdown": md_sec_alvo})
+                            opcoes_sel = list(todos_topicos_mod) + [
+                                {"id": "__novo__", "idx": len(todos_topicos_mod) + 1, "nivel": 1, "titulo": "➕ Novo tópico...", "markdown": "", "imagens_ids": [], "custom": True}
+                            ]
+                            idx_padrao_sel = next((_i for _i, _o in enumerate(todos_topicos_mod) if _o["id"] not in prontos_map), 0)
+                            top_sel = st.selectbox(
+                                "Tópico",
+                                opcoes_sel,
+                                index=idx_padrao_sel,
+                                format_func=lambda t: t["titulo"]
+                                if t["id"] == "__novo__"
+                                else (
+                                    f"✅ {t['idx']}. {t['titulo']}"
+                                    if t["id"] in prontos_map
+                                    else f"⬜ {t['idx']}. {t['titulo']}" + (f" • 🖼️{len(t.get('imagens_ids') or [])}" if t.get("imagens_ids") else "")
+                                ),
+                                key=f"not_sel_top_{chave_pag_mod[:16]}",
+                            )
+                            novo_top_tit = st.text_input("Nome do novo tópico", key=f"not_new_top_t_{chave_pag_mod[:16]}") if top_sel["id"] == "__novo__" else ""
+                            novo_top_notas = st.text_area("Anotações (opcional)", height=68, key=f"not_new_top_n_{chave_pag_mod[:16]}") if top_sel["id"] == "__novo__" else ""
+                            if st.button("⚡ Gerar Tópico", type="primary", use_container_width=True, key=f"btn_gen_top_{chave_pag_mod[:16]}"):
+                                if not api_key:
+                                    st.error("Configure a Gemini API.")
+                                elif top_sel["id"] == "__novo__" and not novo_top_tit.strip():
+                                    st.warning("Digite o nome do novo tópico.")
                                 else:
-                                    tid_alvo = top_sel["id"]
-                                    tit_sec_alvo = top_sel["titulo"]
-                                    md_sec_alvo = top_sel.get("markdown", "")
-                                    idx_sec_alvo = top_sel["idx"]
-                                    mapa_exec = mapa_nomes_topicos
-                                    imgs_sec = [im for im in imgs_para_ia if im["id"] in set(top_sel.get("imagens_ids") or [])]
-                                rel_cards = buscar_relacionados(f"{meta_p.get('titulo', '')} {tit_sec_alvo}", limite=15) if cruzar_anki_mel else []
-                                doc_sec = _executar_stream_notion(
-                                    notion_engine.melhorar_secao_modular_stream_ia(
-                                        api_key=api_key,
-                                        titulo_pagina=meta_p.get("titulo", "Resumo"),
-                                        titulo_secao=tit_sec_alvo,
-                                        conteudo_secao=md_sec_alvo,
-                                        indice_secao=idx_sec_alvo,
-                                        total_secoes=len(mapa_exec),
-                                        mapa_topicos=mapa_exec,
-                                        instrucao=instrucao_final_mod,
-                                        banca=cfg.get("prova_alvo", "USP / ENARE"),
-                                        icone_pagina=meta_p.get("icone", "🩺"),
-                                        cards_relacionados=rel_cards,
-                                        modelo=modelo_ia,
-                                        imagens_disponiveis=imgs_sec,
-                                        modo_imagens=modo_imgs_efetivo if imgs_sec else "nenhuma",
-                                        imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
-                                    ),
-                                    titulo_acao=f"Tópico {idx_sec_alvo}/{len(mapa_exec)}: '{tit_sec_alvo}'...",
-                                )
-                                prontos_map[tid_alvo] = {"id": tid_alvo, "titulo": tit_sec_alvo, "doc": doc_sec, "ordem": idx_sec_alvo}
-                                rascunho_pag["ultimo_editado"] = tid_alvo
-                                st.rerun()
+                                    if top_sel["id"] == "__novo__":
+                                        tid_alvo = f"custom_{len(extras_list) + 1}_{abs(hash(novo_top_tit.strip())) % 9999}"
+                                        tit_sec_alvo = novo_top_tit.strip()
+                                        md_sec_alvo = novo_top_notas.strip()
+                                        idx_sec_alvo = len(todos_topicos_mod) + 1
+                                        mapa_exec = mapa_nomes_topicos + [tit_sec_alvo]
+                                        imgs_sec = []
+                                        extras_list.append({"id": tid_alvo, "titulo": tit_sec_alvo, "markdown": md_sec_alvo})
+                                    else:
+                                        tid_alvo = top_sel["id"]
+                                        tit_sec_alvo = top_sel["titulo"]
+                                        md_sec_alvo = top_sel.get("markdown", "")
+                                        idx_sec_alvo = top_sel["idx"]
+                                        mapa_exec = mapa_nomes_topicos
+                                        imgs_sec = [im for im in imgs_para_ia if im["id"] in set(top_sel.get("imagens_ids") or [])]
+                                    rel_cards = buscar_relacionados(f"{meta_p.get('titulo', '')} {tit_sec_alvo}", limite=15) if cruzar_anki_mel else []
+                                    doc_sec = _executar_stream_notion(
+                                        notion_engine.melhorar_secao_modular_stream_ia(
+                                            api_key=api_key,
+                                            titulo_pagina=meta_p.get("titulo", "Resumo"),
+                                            titulo_secao=tit_sec_alvo,
+                                            conteudo_secao=md_sec_alvo,
+                                            indice_secao=idx_sec_alvo,
+                                            total_secoes=len(mapa_exec),
+                                            mapa_topicos=mapa_exec,
+                                            instrucao=instrucao_final_mod,
+                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                            icone_pagina=meta_p.get("icone", "🩺"),
+                                            cards_relacionados=rel_cards,
+                                            modelo=modelo_ia,
+                                            imagens_disponiveis=imgs_sec,
+                                            modo_imagens=modo_imgs_efetivo if imgs_sec else "nenhuma",
+                                            imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
+                                        ),
+                                        titulo_acao=f"Tópico {idx_sec_alvo}/{len(mapa_exec)}: '{tit_sec_alvo}'...",
+                                    )
+                                    prontos_map[tid_alvo] = {"id": tid_alvo, "titulo": tit_sec_alvo, "doc": doc_sec, "ordem": idx_sec_alvo}
+                                    rascunho_pag["ultimo_editado"] = tid_alvo
+                                    st.rerun()
 
                     else:
                         c_a1, c_a2 = st.columns(2)
