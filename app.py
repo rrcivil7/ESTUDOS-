@@ -4218,62 +4218,62 @@ elif pagina == "📓 Notion Studio":
                                     rascunho_pag["ultimo_editado"] = tid_alvo
                                     st.rerun()
 
-                    else:
-                        c_a1, c_a2 = st.columns(2)
-                        pular_prontos = c_a1.checkbox("Pular prontos", value=True, key=f"not_skip_done_{chave_pag_mod[:16]}")
-                        unif_coesa_auto = c_a2.checkbox("Tabela Macro + Checklist", value=True, key=f"not_coesa_auto_{chave_pag_mod[:16]}")
-                        pendentes_lista = [t for t in todos_topicos_mod if (not pular_prontos or t["id"] not in prontos_map)]
-                        if st.button(f"🚀 Construir {len(pendentes_lista)} Tópico(s) & Abrir no Editor", type="primary", use_container_width=True, key=f"btn_auto_mod_{chave_pag_mod[:16]}"):
-                            if not api_key:
-                                st.error("Configure a Gemini API.")
-                            else:
-                                prog_all = st.progress(0.0, text="Iniciando...")
-                                tot_p = max(1, len(pendentes_lista) + (1 if unif_coesa_auto else 0))
-                                for step_i, t_item in enumerate(pendentes_lista, 1):
-                                    prog_all.progress((step_i - 1) / tot_p, text=f"Tópico {step_i}/{len(pendentes_lista)}: {t_item['titulo']}")
-                                    rel_t = buscar_relacionados(f"{meta_p.get('titulo', '')} {t_item['titulo']}", limite=12) if cruzar_anki_mel else []
-                                    imgs_t = [im for im in imgs_para_ia if im["id"] in set(t_item.get("imagens_ids") or [])]
-                                    doc_t = _executar_stream_notion(
-                                        notion_engine.melhorar_secao_modular_stream_ia(
+                        else:
+                            c_a1, c_a2 = st.columns(2)
+                            pular_prontos = c_a1.checkbox("Pular prontos", value=True, key=f"not_skip_done_{chave_pag_mod[:16]}")
+                            unif_coesa_auto = c_a2.checkbox("Tabela Macro + Checklist", value=True, key=f"not_coesa_auto_{chave_pag_mod[:16]}")
+                            pendentes_lista = [t for t in todos_topicos_mod if (not pular_prontos or t["id"] not in prontos_map)]
+                            if st.button(f"🚀 Construir {len(pendentes_lista)} Tópico(s) & Abrir no Editor", type="primary", use_container_width=True, key=f"btn_auto_mod_{chave_pag_mod[:16]}"):
+                                if not api_key:
+                                    st.error("Configure a Gemini API.")
+                                else:
+                                    prog_all = st.progress(0.0, text="Iniciando...")
+                                    tot_p = max(1, len(pendentes_lista) + (1 if unif_coesa_auto else 0))
+                                    for step_i, t_item in enumerate(pendentes_lista, 1):
+                                        prog_all.progress((step_i - 1) / tot_p, text=f"Tópico {step_i}/{len(pendentes_lista)}: {t_item['titulo']}")
+                                        rel_t = buscar_relacionados(f"{meta_p.get('titulo', '')} {t_item['titulo']}", limite=12) if cruzar_anki_mel else []
+                                        imgs_t = [im for im in imgs_para_ia if im["id"] in set(t_item.get("imagens_ids") or [])]
+                                        doc_t = _executar_stream_notion(
+                                            notion_engine.melhorar_secao_modular_stream_ia(
+                                                api_key=api_key,
+                                                titulo_pagina=meta_p.get("titulo", "Resumo"),
+                                                titulo_secao=t_item["titulo"],
+                                                conteudo_secao=t_item.get("markdown", ""),
+                                                indice_secao=t_item["idx"],
+                                                total_secoes=len(todos_topicos_mod),
+                                                mapa_topicos=mapa_nomes_topicos,
+                                                instrucao=instrucao_final_mod,
+                                                banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                                icone_pagina=meta_p.get("icone", "🩺"),
+                                                cards_relacionados=rel_t,
+                                                modelo=modelo_ia,
+                                                imagens_disponiveis=imgs_t,
+                                                modo_imagens=modo_imgs_efetivo if imgs_t else "nenhuma",
+                                                imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
+                                            ),
+                                            titulo_acao=f"Tópico {step_i}/{len(pendentes_lista)}: {t_item['titulo']}",
+                                        )
+                                        prontos_map[t_item["id"]] = {"id": t_item["id"], "titulo": t_item["titulo"], "doc": doc_t, "ordem": t_item["idx"]}
+                                    secoes_ord_unif = [prontos_map[t["id"]] for t in todos_topicos_mod if t["id"] in prontos_map]
+                                    doc_unif_final = (
+                                        notion_engine.unificar_secoes_com_coesao_ia(
                                             api_key=api_key,
                                             titulo_pagina=meta_p.get("titulo", "Resumo"),
-                                            titulo_secao=t_item["titulo"],
-                                            conteudo_secao=t_item.get("markdown", ""),
-                                            indice_secao=t_item["idx"],
-                                            total_secoes=len(todos_topicos_mod),
-                                            mapa_topicos=mapa_nomes_topicos,
-                                            instrucao=instrucao_final_mod,
-                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
                                             icone_pagina=meta_p.get("icone", "🩺"),
-                                            cards_relacionados=rel_t,
+                                            secoes_prontas=secoes_ord_unif,
+                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                            instrucao_geral=inst_extra_mel,
                                             modelo=modelo_ia,
-                                            imagens_disponiveis=imgs_t,
-                                            modo_imagens=modo_imgs_efetivo if imgs_t else "nenhuma",
-                                            imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
-                                        ),
-                                        titulo_acao=f"Tópico {step_i}/{len(pendentes_lista)}: {t_item['titulo']}",
+                                        )
+                                        if (unif_coesa_auto and len(secoes_ord_unif) >= 2)
+                                        else notion_engine.montar_doc_unificado_secoes(
+                                            meta_p.get("titulo", "Resumo"), meta_p.get("icone", "🩺"), secoes_ord_unif
+                                        )
                                     )
-                                    prontos_map[t_item["id"]] = {"id": t_item["id"], "titulo": t_item["titulo"], "doc": doc_t, "ordem": t_item["idx"]}
-                                secoes_ord_unif = [prontos_map[t["id"]] for t in todos_topicos_mod if t["id"] in prontos_map]
-                                doc_unif_final = (
-                                    notion_engine.unificar_secoes_com_coesao_ia(
-                                        api_key=api_key,
-                                        titulo_pagina=meta_p.get("titulo", "Resumo"),
-                                        icone_pagina=meta_p.get("icone", "🩺"),
-                                        secoes_prontas=secoes_ord_unif,
-                                        banca=cfg.get("prova_alvo", "USP / ENARE"),
-                                        instrucao_geral=inst_extra_mel,
-                                        modelo=modelo_ia,
-                                    )
-                                    if (unif_coesa_auto and len(secoes_ord_unif) >= 2)
-                                    else notion_engine.montar_doc_unificado_secoes(
-                                        meta_p.get("titulo", "Resumo"), meta_p.get("icone", "🩺"), secoes_ord_unif
-                                    )
-                                )
-                                if pag_lida.get("imagens_mapa"):
-                                    doc_unif_final["imagens_mapa"] = {**(pag_lida["imagens_mapa"]), **(doc_unif_final.get("imagens_mapa") or {})}
-                                _definir_doc_notion_ativo(doc_unif_final, salvar_undo=True, abrir_editor=True)
-                                st.rerun()
+                                    if pag_lida.get("imagens_mapa"):
+                                        doc_unif_final["imagens_mapa"] = {**(pag_lida["imagens_mapa"]), **(doc_unif_final.get("imagens_mapa") or {})}
+                                    _definir_doc_notion_ativo(doc_unif_final, salvar_undo=True, abrir_editor=True)
+                                    st.rerun()
 
                 if prontos_map:
                     secoes_prontas_ord = sorted(prontos_map.values(), key=lambda x: (int(x.get("ordem", 999)), str(x.get("titulo", ""))))
