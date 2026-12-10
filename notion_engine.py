@@ -103,6 +103,26 @@ CORES_NOTION_VALIDAS = {
     "red_background",
 }
 
+EMOJIS_NOTION_SEGUROS = {
+    "💡", "📌", "🔬", "🧱", "💥", "🧪", "✅", "🚨", "🚫", "💔", "⚠️",
+    "🎯", "🩺", "💊", "🫀", "🧠", "🫁", "🩸", "🦴", "🤰", "👶", "🦠",
+    "📋", "📊", "📈", "📝", "📚", "📖", "📄", "📁", "🔍", "🔎", "⚡",
+    "🔥", "💧", "⏱️", "🔪", "💉", "🛡️", "🧭", "🔀", "🔴", "🟠", "🟡",
+    "🟢", "🔵", "🟣", "👉", "⭐", "❗", "❓", "💬", "🖼️", "📑", "🗂️",
+}
+
+
+def _sanitizar_emoji_notion(icone: Any, padrao: str = "💡") -> str:
+    s = str(icone or "").strip()
+    if not s:
+        return padrao
+    if s in EMOJIS_NOTION_SEGUROS:
+        return s
+    primeiro = s[0]
+    if primeiro in EMOJIS_NOTION_SEGUROS:
+        return primeiro
+    return padrao
+
 # Paleta fiel à exportação visual do Notion (Claro e Escuro)
 NOTION_CSS_COLORS_LIGHT = {
     "default": ("#37352F", "transparent"),
@@ -1707,9 +1727,7 @@ def _itens_para_blocos_api(itens: list, ordenada: bool = False) -> list[dict]:
 
 
 def _callout_para_bloco_api(blk: dict, inline_children: bool = True) -> tuple[dict, list[dict]]:
-    icone = str(blk.get("icone") or "💡").strip()
-    if len(icone) > 4:
-        icone = icone[0]
+    icone = _sanitizar_emoji_notion(blk.get("icone"), "💡")
     cor = _normalizar_cor_notion(blk.get("cor"), "gray_background")
     if not cor.endswith("_background") and cor != "default":
         cor = f"{cor}_background"
@@ -2004,9 +2022,7 @@ def publicar_notion_doc_nova_pagina(
     """Cria uma página nova no padrão ouro dentro da página-mãe ou database escolhido no Notion."""
     pid = formatar_id_notion(parent_page_id)
     titulo = str(doc.get("titulo") or "Resumo Residência OS")[:180]
-    icone = str(doc.get("icone") or "🩺").strip()
-    if len(icone) > 4:
-        icone = icone[0]
+    icone = _sanitizar_emoji_notion(doc.get("icone"), "🩺")
 
     parent_obj = {"database_id": pid} if parent_type == "database_id" else {"page_id": pid}
     prop_key = title_prop_name if (parent_type == "database_id" and title_prop_name) else "title"
