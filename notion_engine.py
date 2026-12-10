@@ -1635,7 +1635,8 @@ def notion_doc_para_markdown(doc: dict) -> str:
         _emit_bloco(b)
 
     md = "\n".join(linhas)
-    md = re.sub(r"!!(.+?)!!", r"**\1**", md)
+    md = re.sub(r"!!(.+?)!!", lambda m: f"**{m.group(1).strip('* ')}**", md)
+    md = re.sub(r"\*{3,}", "**", md)
     md = re.sub(r"@@(?:verde|azul):(.+?)@@", r"**\1**", md)
     return md.strip()
 
@@ -3741,6 +3742,84 @@ def refinar_parte_notion_stream_ia(
     yield (doc_f.get("blocos") or list(blocos_parte)), True
 
 
+def _subdividir_secoes_grandes(secoes: list[dict], max_chars: int = 2400) -> list[dict]:
+    """Quebra seções muito longas em sub-blocos equilibrados pelos subtítulos internos (ex.: Diagnóstico:, Tratamento:)."""
+    sub_pat = re.compile(
+        r"^(?:[A-ZÀ-Ú0-9][^\n]{2,70}:|(?:Diagnóstico|Tratamento|Clínica|Fisiopatologia|Epidemiologia|Manifestações|Formas clínicas|Classificação|Complicações|Exames|Conduta|TTO|DX)\b[^\n]{0,60})$",
+        re.IGNORECASE,
+    )
+    saida: list[dict] = []
+    for sec in secoes or []:
+        md = (sec.get("markdown") or "").strip()
+        if len(md) <= max_chars:
+            saida.append(dict(sec))
+            continue
+        blocos_txt: list[tuple[str, list[str]]] = []
+        tit_cur = sec.get("titulo", "Tópico")
+        buf: list[str] = []
+        for ln in md.splitlines():
+            s = ln.strip()
+            eh_sub = bool(s and not s.startswith(("-", "*", "•", "|", ">")) and not re.match(r"^\d+\.", s) and sub_pat.match(s))
+            if eh_sub and sum(len(x) for x in buf) >= 900:
+                blocos_txt.append((tit_cur, buf))
+                tit_cur = f"{sec.get('titulo', 'Tópico')} — {s.rstrip(':').strip()[:48]}"
+                buf = [ln]
+            else:
+                buf.append(ln)
+        if buf:
+            blocos_txt.append((tit_cur, buf))
+        if len(blocos_txt) <= 1:
+            saida.append(dict(sec))
+            continue
+        for sub_i, (sub_tit, sub_lns) in enumerate(blocos_txt, 1):
+            sub_md = "\n".join(sub_lns).strip()
+            imgs_sub = [im_id for im_id in (sec.get("imagens_ids") or []) if im_id in sub_md]
+            saida.append({
+                "idx": len(saida) + 1,
+                "nivel": sec.get("nivel", 1),
+                "titulo": sub_tit,
+                "markdown": sub_md,
+                "imagens_ids": imgs_sub if imgs_sub else (sec.get("imagens_ids") or [] if sub_i == 1 else []),
+            })
+    for i_f, item_f in enumerate(saida, 1):
+        item_f["idx"] = i_f
+    return saida
+
+
+def auditar_perdas_resumo(md_original: str, doc_gerado: dict) -> list[str]:
+    """Compara em <5ms (Python puro) termos-chave do original (negritos e siglas) contra o resumo gerado."""
+    if not (md_original or "").strip() or not isinstance(doc_gerado, dict):
+        return []
+    md_novo_norm = srs_engine.normalizar_sem_acento(notion_doc_para_markdown(doc_gerado))
+    candidatos: list[str] = []
+    # 1) Termos em negrito no original (2 a 45 chars)
+    for m in re.findall(r"\*\*([^*]{3,45})\*\*", md_original):
+        limpo = re.sub(r"[^\wÀ-ÿ\s/-]", "", m).strip()
+        if len(limpo) >= 4 and len(limpo.split()) <= 4:
+            candidatos.append(limpo)
+    # 2) Siglas médicas em maiúscula (3 a 10 chars)
+    stop_sig = {"NAO", "COM", "POR", "QUE", "MAS", "DOS", "DAS", "PARA", "MAIS", "COMO", "TIPO", "TODO", "TODOS", "SEMPRE", "NUNCA", "PODE", "APENAS", "ENTRETANTO", "OBS", "NOTA"}
+    for sig in re.findall(r"\b[A-Z]{3,10}\b", md_original):
+        if sig not in stop_sig:
+            candidatos.append(sig)
+
+    faltando: list[str] = []
+    vistos: set[str] = set()
+    for termo in candidatos:
+        tn = srs_engine.normalizar_sem_acento(termo)
+        if not tn or len(tn) < 3 or tn in vistos:
+            continue
+        vistos.add(tn)
+        # Considera presente se o termo inteiro ou a palavra principal (>=5 chars) aparecer no gerado
+        palavras = [p for p in tn.split() if len(p) >= 4]
+        presente = (tn in md_novo_norm) or (bool(palavras) and all(p in md_novo_norm for p in palavras))
+        if not presente:
+            faltando.append(termo)
+            if len(faltando) >= 15:
+                break
+    return faltando
+
+
 def aprofundar_aula_paralelo_ia(
     api_key: str,
     pag_lida: dict,
@@ -3759,6 +3838,7 @@ def aprofundar_aula_paralelo_ia(
     titulo_pag = meta.get("titulo") or "Resumo"
     icone_pag = meta.get("icone") or "🩺"
     secoes = pag_lida.get("secoes") or []
+    secoes = _subdividir_secoes_grandes(secoes, max_chars=2400)
     imgs_orig = pag_lida.get("imagens") or []
     imagens_mapa = dict(pag_lida.get("imagens_mapa") or {})
 
@@ -3858,4 +3938,6 @@ def aprofundar_aula_paralelo_ia(
         doc_unif, _ = enriquecer_resumo_por_fora_ia(api_key, doc_unif, banca=banca, instrucao_extra=foco_extra, modelo=modelo)
     except Exception:
         pass
-    return formatar_notion_doc_deterministico(doc_unif)
+    doc_final = formatar_notion_doc_deterministico(doc_unif)
+    doc_final["_auditoria_perdas"] = auditar_perdas_resumo(pag_lida.get("markdown", ""), doc_final)
+    return doc_final

@@ -4419,6 +4419,13 @@ elif pagina == "📓 Notion Studio":
             if st.session_state.notion_ultima_telemetria:
                 st.markdown(f'<div class="telemetry-bar">{st.session_state.notion_ultima_telemetria}</div>', unsafe_allow_html=True)
 
+            perdas_aud = doc_ativo.get("_auditoria_perdas") or []
+            if perdas_aud:
+                st.warning(
+                    f"⚠️ **Auditor Python detectou {len(perdas_aud)} termo(s) do seu original que podem ter ficado de fora:** "
+                    + ", ".join(f"`{t}`" for t in perdas_aud)
+                )
+
             with st.container(border=True):
                 pub1, pub2, pub3 = st.columns([1.8, 0.5, 1.7])
                 doc_ativo["titulo"] = pub1.text_input("Título", value=doc_ativo.get("titulo", "Resumo"), key="ed_not_tit")
