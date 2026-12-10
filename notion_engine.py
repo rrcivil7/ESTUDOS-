@@ -2290,6 +2290,11 @@ def _extrair_atributos_diretiva(header: str) -> dict[str, str]:
         k = m.group(1).lower()
         v = m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else (m.group(4) or ""))
         attrs[k] = v.strip()
+    for m_cor in re.finditer(
+        r"(?<!=)\b(blue_background|orange_background|red_background|green_background|yellow_background|purple_background|pink_background|gray_background)\b",
+        header or "",
+    ):
+        attrs.setdefault("color", m_cor.group(1))
     return attrs
 
 
@@ -2367,10 +2372,16 @@ def parsear_notion_dsl_para_doc(
 
     def _montar_callout(attrs: dict[str, str], corpo: list[str]) -> dict:
         itens_c, texto_c = _parsear_lista_com_subitens(corpo)
+        icone_raw = (attrs.get("icon") or attrs.get("icone") or "").strip()
+        cor_raw = (attrs.get("color") or attrs.get("cor") or "").strip()
+        if icone_raw.lower() in CORES_NOTION_VALIDAS:
+            if not cor_raw:
+                cor_raw = icone_raw
+            icone_raw = ""
         blk: dict[str, Any] = {
             "tipo": "callout",
-            "icone": (attrs.get("icon") or attrs.get("icone") or "💡").strip() or "💡",
-            "cor": _normalizar_cor_notion(attrs.get("color") or attrs.get("cor"), "gray_background"),
+            "icone": _sanitizar_emoji_notion(icone_raw, "💡"),
+            "cor": _normalizar_cor_notion(cor_raw, "gray_background"),
             "titulo": ai_engine._normalizar_unicode_clinico(attrs.get("title") or attrs.get("titulo") or ""),
         }
         if texto_c:
@@ -3759,10 +3770,15 @@ def aprofundar_aula_paralelo_ia(
 
     mapa_nomes = [s["titulo"] for s in secoes]
     instrucao_medica = (
-        "FOCO 100% EM QUALIDADE MÉDICA E RIGOR DE PROVA: aprofunde critérios diagnósticos, escores, "
-        "doses/posologias de 1ª e 2ª linha, contraindicações absolutas (!!...!!), diagnósticos diferenciais e pegadinhas 🎯. "
-        "Preserve 100% das informações corretas do aluno e sinalize qualquer correção com ⚠️ (antes: ...). "
-        "NÃO repita o título geral da aula dentro do tópico."
+        "REGRA MÁXIMA — FIDELIDADE 100% (PROIBIDO RESUMIR OU APAGAR CONTEÚDO DO ALUNO): "
+        "1) TRANSCREVA E REORGANIZE 100% de TODOS os subtópicos, regras de pontuação, exceções, porcentagens, "
+        "mnemônicos (ex.: siglas/frases), epônimos, síndromes associadas e observações presentes no texto original. "
+        "NÃO omita nenhum detalhe que o aluno anotou — seu papel é ESTRUTURAR visualmente (tabelas, callouts, colunas) "
+        "e ENRIQUECER onde faltar clareza, NUNCA cortar ou resumir o que já está lá. "
+        "2) Aprofunde critérios diagnósticos, doses/posologias de 1ª e 2ª linha, contraindicações absolutas (!!...!!) "
+        "e pegadinhas 🎯. Sinalize qualquer correção médica com ⚠️ (antes: ...). "
+        "3) NÃO repita o título geral da aula dentro do tópico. "
+        "4) Sempre use a sintaxe exata `icon=<emoji> color=<cor_background> title=\"...\"` — NUNCA coloque nome de cor no campo `icon`."
         + (f"\nPEDIDO EXTRA DO ALUNO: {foco_extra.strip()}" if foco_extra.strip() else "")
     )
 
@@ -3805,6 +3821,7 @@ def aprofundar_aula_paralelo_ia(
                 task_tier=ai_engine.TIER_CAMADA_2_FLASH,
                 system_instruction=PROMPT_SISTEMA_NOTION_OURO,
                 zero_thinking=True,
+                max_output_tokens=8192,
                 timeout_ms=75_000,
                 api_key=api_key,
                 modelo_override=modelo or None,
