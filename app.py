@@ -4090,6 +4090,7 @@ elif pagina == "📓 Notion Studio":
                             st.rerun()
 
                     with st.expander("⚙️ Opções Avançadas (Manual por Tópico / Reescrita Antiga)", expanded=False):
+                        st.caption("⚠️ Fluxo legado — prefira o botão roxo acima.")
                         if qtd_prontos_mod > 0:
                             st.progress(
                                 min(1.0, qtd_prontos_mod / max(1, len(todos_topicos_mod))),
@@ -4101,55 +4102,55 @@ elif pagina == "📓 Notion Studio":
                             horizontal=True,
                             key=f"not_modo_trab_{chave_pag_mod[:16]}",
                         )
-                    m_col1, m_col2 = st.columns([2.2, 1])
-                    modo_mel = m_col1.selectbox(
-                        "Objetivo",
-                        [
-                            "🎨 Padrão Ouro (Callouts + Colunas + Tabelas + ⚠️ Fact-Check)",
-                            "🩺 Fact-Check & Atualização Médica (sinalizar com ⚠️)",
-                            "⚡ Condensar em Ficha Express de Véspera",
-                            "➕ Aprofundar com Doses, Diferenciais e Pegadinhas",
-                            "✏️ Instrução Personalizada",
-                        ],
-                        key=f"not_modo_mel_{chave_pag_mod[:16]}",
-                    )
-                    cruzar_anki_mel = m_col2.checkbox("Cruzar com meu Anki", value=False, key=f"not_mel_anki_{chave_pag_mod[:16]}")
-                    inst_extra_mel = st.text_area("Instruções extras (opcional)", height=68, key=f"not_inst_ext_{chave_pag_mod[:16]}")
-                    instrucao_final_mod = f"{modo_mel}\n{inst_extra_mel}".strip()
+                        m_col1, m_col2 = st.columns([2.2, 1])
+                        modo_mel = m_col1.selectbox(
+                            "Objetivo",
+                            [
+                                "🎨 Padrão Ouro (Callouts + Colunas + Tabelas + ⚠️ Fact-Check)",
+                                "🩺 Fact-Check & Atualização Médica (sinalizar com ⚠️)",
+                                "⚡ Condensar em Ficha Express de Véspera",
+                                "➕ Aprofundar com Doses, Diferenciais e Pegadinhas",
+                                "✏️ Instrução Personalizada",
+                            ],
+                            key=f"not_modo_mel_{chave_pag_mod[:16]}",
+                        )
+                        cruzar_anki_mel = m_col2.checkbox("Cruzar com meu Anki", value=False, key=f"not_mel_anki_{chave_pag_mod[:16]}")
+                        inst_extra_mel = st.text_area("Instruções extras (opcional)", height=68, key=f"not_inst_ext_{chave_pag_mod[:16]}")
+                        instrucao_final_mod = f"{modo_mel}\n{inst_extra_mel}".strip()
 
-                    if modo_trabalho_ia.startswith("📄"):
-                        b_go1, b_go2 = st.columns([2.0, 1.0])
-                        if b_go1.button("⚡ Melhorar & Abrir no Editor", type="primary", use_container_width=True, key=f"btn_dir_pag_{chave_pag_mod[:16]}"):
-                            if not api_key:
-                                st.error("Configure a Gemini API na barra lateral.")
-                            elif not md_pag.strip():
-                                st.warning("Página sem texto.")
-                            else:
-                                rel_cards = buscar_relacionados(f"{meta_p.get('titulo', '')} {md_pag[:500]}", limite=25) if cruzar_anki_mel else []
-                                doc_novo = _executar_stream_notion(
-                                    notion_engine.melhorar_resumo_notion_stream_ia(
-                                        api_key=api_key,
-                                        titulo_atual=meta_p.get("titulo", "Resumo"),
-                                        conteudo_atual=md_pag,
-                                        instrucao=instrucao_final_mod,
-                                        banca=cfg.get("prova_alvo", "USP / ENARE"),
-                                        icone_atual=meta_p.get("icone", "🩺"),
-                                        cards_relacionados=rel_cards,
-                                        modelo=modelo_ia,
-                                        imagens_disponiveis=imgs_para_ia,
-                                        modo_imagens=modo_imgs_efetivo,
-                                        imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
-                                    ),
-                                    titulo_acao=f"Melhorando '{meta_p.get('titulo', 'Resumo')}'...",
-                                )
-                                if pag_lida.get("imagens_mapa"):
-                                    doc_novo["imagens_mapa"] = dict(pag_lida["imagens_mapa"])
-                                _definir_doc_notion_ativo(doc_novo, salvar_undo=True, abrir_editor=True)
+                        if modo_trabalho_ia.startswith("📄"):
+                            b_go1, b_go2 = st.columns([2.0, 1.0])
+                            if b_go1.button("⚡ Melhorar & Abrir no Editor", type="primary", use_container_width=True, key=f"btn_dir_pag_{chave_pag_mod[:16]}"):
+                                if not api_key:
+                                    st.error("Configure a Gemini API na barra lateral.")
+                                elif not md_pag.strip():
+                                    st.warning("Página sem texto.")
+                                else:
+                                    rel_cards = buscar_relacionados(f"{meta_p.get('titulo', '')} {md_pag[:500]}", limite=25) if cruzar_anki_mel else []
+                                    doc_novo = _executar_stream_notion(
+                                        notion_engine.melhorar_resumo_notion_stream_ia(
+                                            api_key=api_key,
+                                            titulo_atual=meta_p.get("titulo", "Resumo"),
+                                            conteudo_atual=md_pag,
+                                            instrucao=instrucao_final_mod,
+                                            banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                            icone_atual=meta_p.get("icone", "🩺"),
+                                            cards_relacionados=rel_cards,
+                                            modelo=modelo_ia,
+                                            imagens_disponiveis=imgs_para_ia,
+                                            modo_imagens=modo_imgs_efetivo,
+                                            imagens_bytes_cache=st.session_state.notion_img_bytes_cache,
+                                        ),
+                                        titulo_acao=f"Melhorando '{meta_p.get('titulo', 'Resumo')}'...",
+                                    )
+                                    if pag_lida.get("imagens_mapa"):
+                                        doc_novo["imagens_mapa"] = dict(pag_lida["imagens_mapa"])
+                                    _definir_doc_notion_ativo(doc_novo, salvar_undo=True, abrir_editor=True)
+                                    st.rerun()
+                            if b_go2.button("🎯 Abrir por Partes (0s)", use_container_width=True, key=f"btn_man_ed_{chave_pag_mod[:16]}"):
+                                doc_man = notion_engine.blocos_api_para_notion_doc(pag_lida)
+                                _definir_doc_notion_ativo(doc_man, salvar_undo=True, abrir_editor=True)
                                 st.rerun()
-                        if b_go2.button("🎯 Abrir por Partes (0s)", use_container_width=True, key=f"btn_man_ed_{chave_pag_mod[:16]}"):
-                            doc_man = notion_engine.blocos_api_para_notion_doc(pag_lida)
-                            _definir_doc_notion_ativo(doc_man, salvar_undo=True, abrir_editor=True)
-                            st.rerun()
 
                     elif modo_trabalho_ia.startswith("🧩"):
                         opcoes_sel = list(todos_topicos_mod) + [
