@@ -4048,17 +4048,20 @@ elif pagina == "📓 Notion Studio":
                         if not api_key:
                             st.error("Configure a Gemini API na barra lateral.")
                         else:
-                            with st.spinner("Aprofundando cada tópico em paralelo (doses, critérios e pegadinhas)..."):
-                                foco_ex_hb = st.session_state.get(f"not_inst_ext_{chave_pag_mod[:16]}", "")
-                                doc_par = notion_engine.aprofundar_aula_paralelo_ia(
-                                    api_key=api_key,
-                                    pag_lida=pag_lida,
-                                    banca=cfg.get("prova_alvo", "USP / ENARE"),
-                                    foco_extra=foco_ex_hb,
-                                    modelo=modelo_ia,
-                                )
-                            _definir_doc_notion_ativo(doc_par, salvar_undo=True, abrir_editor=True)
-                            st.rerun()
+                            try:
+                                with st.spinner("Aprofundando cada tópico em paralelo (doses, critérios e pegadinhas)..."):
+                                    foco_ex_hb = st.session_state.get(f"not_inst_ext_{chave_pag_mod[:16]}", "")
+                                    doc_par = notion_engine.aprofundar_aula_paralelo_ia(
+                                        api_key=api_key,
+                                        pag_lida=pag_lida,
+                                        banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                        foco_extra=foco_ex_hb,
+                                        modelo=modelo_ia,
+                                    )
+                                _definir_doc_notion_ativo(doc_par, salvar_undo=True, abrir_editor=True)
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Não foi possível aprofundar agora: {e}")
                     if hb2.button("⚡ Só Formatar Visual (Python • 0s)", use_container_width=True, key=f"btn_hb2_{chave_pag_mod[:16]}"):
                         doc_fmt = notion_engine.formatar_notion_doc_deterministico(notion_engine.blocos_api_para_notion_doc(pag_lida))
                         _definir_doc_notion_ativo(doc_fmt, salvar_undo=True, abrir_editor=True)

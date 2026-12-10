@@ -3768,23 +3768,60 @@ def aprofundar_aula_paralelo_ia(
 
     def _processar_secao(sec: dict) -> tuple[int, dict]:
         imgs_sec = [im for im in imgs_orig if im["id"] in set(sec.get("imagens_ids") or [])]
-        doc_sec: dict = {}
-        for doc_p, _ in melhorar_secao_modular_stream_ia(
-            api_key=api_key,
-            titulo_pagina=titulo_pag,
-            titulo_secao=sec["titulo"],
-            conteudo_secao=sec.get("markdown", ""),
-            indice_secao=sec["idx"],
-            total_secoes=len(secoes),
-            mapa_topicos=mapa_nomes,
-            instrucao=instrucao_medica,
-            banca=banca,
-            icone_pagina=icone_pag,
-            modelo=modelo,
-            imagens_disponiveis=imgs_sec,
-            modo_imagens="todas" if imgs_sec else "nenhuma",
-        ):
-            doc_sec = doc_p
+        cor_h1 = CORES_H1_MODULAR[(max(1, sec["idx"]) - 1) % len(CORES_H1_MODULAR)]
+        mapa_linhas = [
+            f"{i_m}. {t_m}{'  👈 [TÓPICO ATUAL QUE VOCÊ ESTÁ ESCREVENDO]' if i_m == sec['idx'] else ''}"
+            for i_m, t_m in enumerate(mapa_nomes, 1)
+        ]
+        bloco_mapa = "\n".join(mapa_linhas) if mapa_linhas else f"1. {sec['titulo']} 👈 [TÓPICO ATUAL]"
+        bloco_imgs, partes_visuais, _ = _montar_contexto_imagens_ia(
+            imgs_sec, modo_imagens="todas" if imgs_sec else "nenhuma"
+        )
+        conteudo_sec = sec.get("markdown", "")
+        eh_novo_topico = not (conteudo_sec or "").strip()
+        bloco_base = (
+            f"CONTEÚDO ORIGINAL DESTE TÓPICO (preserve 100% dos acertos, doses e mnemônicos; sinalize correções com ⚠️):\n{conteudo_sec[:22000]}"
+            if not eh_novo_topico
+            else f"ESTE É UM TÓPICO NOVO ADICIONADO PELO ALUNO AO CAPÍTULO '{titulo_pag}': crie o conteúdo completo do zero com altíssimo rendimento para {banca}."
+        )
+        prompt = (
+            f"TAREFA MODULAR DE ALTA QUALIDADE: Construir a **Seção {sec['idx']} de {len(secoes)}** da aula **{titulo_pag}** em **Notion-Markdown Pro**.\n"
+            f"- Banca Foco: {banca}\n"
+            f"- Objetivo / Instrução do aluno: {instrucao_medica}\n\n"
+            f"MAPA COMPLETO DOS TÓPICOS DESTA AULA (para continuidade narrativa e diferenciais cruzados):\n"
+            f"{bloco_mapa}\n\n"
+            f"REGRAS DE QUALIDADE MÁXIMA E ENCAIXE CONTÍNUO:\n"
+            f"1. Dedique 100% da sua criatividade e didática APENAS ao tópico **{sec['titulo']}** — seja completo, visualmente agradável, escaneável e memorável (use callouts semânticos variados, `:::colunas` lado a lado quando houver pares/diferenciais, tabelas coloridas para critérios/doses/classificações e pegadinhas 🎯).\n"
+            f"2. Comece DIRETAMENTE com `# [{cor_h1}] <Emoji temático> {sec['titulo']}` (NÃO inclua `@LEGENDA`, NÃO crie introdução genérica da aula inteira e NÃO crie checklist final da página — esses elementos serão unificados automaticamente ao juntar os tópicos!).\n"
+            f"3. Quando relevante para prova, faça pontes breves e naturais com os tópicos irmãos listados no mapa acima (ex.: diferenciando de outro tópico da mesma aula).\n"
+            f"4. PROIBIDO texto superficial ou resumido demais: entregue um material de estudo realmente rico, didático e gostoso de revisar.\n"
+            f"{bloco_imgs}\n"
+            f"{bloco_base}"
+        )
+        contents: Any = [prompt] + partes_visuais if partes_visuais else prompt
+        try:
+            resp = ai_engine.executar_chamada_ia(
+                contents=contents,
+                task_tier=ai_engine.TIER_CAMADA_2_FLASH,
+                system_instruction=PROMPT_SISTEMA_NOTION_OURO,
+                zero_thinking=True,
+                timeout_ms=75_000,
+                api_key=api_key,
+                modelo_override=modelo or None,
+            )
+            doc_sec = parsear_notion_dsl_para_doc(
+                resp.text or "",
+                titulo_fallback=sec["titulo"],
+                icone_fallback=icone_pag,
+                imagens_mapa=imagens_mapa,
+            )
+        except Exception:
+            doc_sec = parsear_notion_dsl_para_doc(
+                sec.get("markdown", ""),
+                titulo_fallback=sec["titulo"],
+                icone_fallback=icone_pag,
+                imagens_mapa=imagens_mapa,
+            )
         return sec["idx"], {"titulo": sec["titulo"], "doc": formatar_notion_doc_deterministico(doc_sec)}
 
     resultados: dict[int, dict] = {}
