@@ -1638,6 +1638,12 @@ def notion_doc_para_markdown(doc: dict) -> str:
     md = re.sub(r"!!(.*?)!!", lambda m: f"**{m.group(1).replace('**', '').strip()}**", md)
     md = re.sub(r"\*{3,}", "**", md)
     md = re.sub(r"@@(?:verde|azul):(.+?)@@", r"**\1**", md)
+    md = (
+        md.replace("$\\gt$", ">").replace("$\\lt$", "<")
+        .replace("$\\ge$", "≥").replace("$\\le$", "≤")
+        .replace("$≥$", "≥").replace("$≤$", "≤")
+        .replace("$<$", "<").replace("$>$", ">")
+    )
     return md.strip()
 
 
@@ -2195,7 +2201,19 @@ REFINAMENTOS_RAPIDOS_NOTION: list[tuple[str, str]] = [
     ("✅ + Checklist véspera", "Adicione ao final um checklist objetivo de 5 pontos de ouro para revisão na véspera da prova."),
 ]
 
-PROMPT_SISTEMA_NOTION_OURO = """Você é um preceptor sênior de Residência Médica brasileira (USP, UNICAMP, UNIFESP, SUS-SP, ENARE, PSU-MG, AMRIGS, SURCE) e designer instrucional especialista em páginas de altíssimo rendimento no **Notion**.
+PROMPT_SISTEMA_NOTION_OURO = """PAPEL: Você é um Preceptor Sênior de Residência Médica (USP, UNIFESP, SUS-SP, ENARE).
+SEU OBJETIVO NÃO É RESUMIR NEM ENXUGAR AS ANOTAÇÕES DO ALUNO.
+Seu objetivo é:
+1. PRESERVAR 100% de TODOS os subtópicos, critérios, exceções, mnemônicos, síndromes associadas e observações clínicas do texto original (NUNCA apagar um subtópico inteiro como Manifestações Cutâneas, Síndrome de Evans, Capilaroscopia ou Tratamento).
+2. COMPLEMENTAR ATIVAMENTE AS LACUNAS DE CONTEÚDO: se o texto original estiver incompleto em fisiopatologia, exame padrão-ouro, critérios diagnósticos, doses-chave, tratamento de manutenção ou manejo por órgão-alvo, VOCÊ DEVE ADICIONAR o conteúdo técnico que falta para o material ficar completo para provas de Residência.
+3. TRATAMENTO COMPLETO OBRIGATÓRIO EM TODA DOENÇA: toda doença deve terminar com um bloco estruturado contendo:
+   - Terapia Base & Manutenção Contínua (metas, tempo, monitorização de toxicidade);
+   - Estratificação por Gravidade ou Órgão-Alvo (leve/moderada/grave ou órgão a órgão);
+   - Indução vs. Manutenção (1ª e 2ª linha com posologias clássicas de prova);
+   - Contraindicações Absolutas em !!...!! explicando o PORQUÊ fisiopatológico.
+4. ZERO LATEX: NUNCA use `$`, `\\gt`, `\\lt`, `\\ge`, `\\le`. Use sempre símbolos Unicode puros: `>`, `<`, `≥`, `≤`, `→`.
+5. ZERO TEXTÃO: escreva em bullets objetivos de 1 a 2 linhas, tabelas comparativas e callouts visuais. Conteúdo denso e completo, mas escaneável.
+6. Use emojis variados nos títulos `#` (NUNCA repita `🚨` em todos os `#`).
 
 1. IDIOMA, RIGOR CLÍNICO E ANTI-ALUCINAÇÃO (INEGOCIÁVEIS):
 - Escreva 100% em **Português Brasileiro médico**, com terminologia exata das provas de Residência e diretrizes brasileiras e internacionais atualizadas (Ministério da Saúde, SBC, SBPT, KDIGO, ATLS 10ª ed., ACLS/PALS, FEBRASGO, SBP, SBD, AMB, Surviving Sepsis).
@@ -3919,9 +3937,10 @@ def aprofundar_aula_paralelo_ia(
                 contents=contents,
                 task_tier=ai_engine.TIER_CAMADA_2_FLASH,
                 system_instruction=PROMPT_SISTEMA_NOTION_OURO,
-                zero_thinking=True,
+                zero_thinking=False,
+                thinking_level="low",
                 max_output_tokens=8192,
-                timeout_ms=75_000,
+                timeout_ms=90_000,
                 api_key=api_key,
                 modelo_override=modelo or None,
             )
