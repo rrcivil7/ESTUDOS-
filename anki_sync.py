@@ -15,10 +15,11 @@ from typing import Any
 
 import streamlit as st
 
-from srs_engine import indexar_acervo, limpar_html_card, normalizar_tags, texto_plano_card
+from srs_engine import indexar_acervo, limpar_html_card, normalizar_sem_acento, normalizar_tags, texto_plano_card
 
 ACERVO_LOCAL = Path("acervo_anki.json")
 DADOS_LOCAL = Path("dados_estudos.json")
+AGENDA_LOCAL = Path("agenda_hoje.json")
 BACKUP_LOCAL = Path("backup_acervo_anterior.json")
 ANKI_URL_PADRAO = "http://127.0.0.1:8765"
 
@@ -619,6 +620,64 @@ def salvar_acervo_nuvem(acervo: list[dict]) -> bool:
     return True
 
 
+def carregar_agenda_nuvem() -> dict:
+    """Carrega a agenda de revisão diária (`agenda_hoje.json`) do GitHub com fallback local."""
+    padrao_agenda = {"agenda_hoje": [], "agenda_data": "", "agenda_idx": 0}
+    remoto = _github_ler_json("agenda_hoje.json")
+    if isinstance(remoto, dict):
+        for k, v in padrao_agenda.items():
+            if k not in remoto:
+                remoto[k] = v
+        try:
+            AGENDA_LOCAL.write_text(json.dumps(remoto, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        except Exception:
+            pass
+        return remoto
+    if AGENDA_LOCAL.exists():
+        try:
+            d = json.loads(AGENDA_LOCAL.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                for k, v in padrao_agenda.items():
+                    if k not in d:
+                        d[k] = v
+                return d
+        except Exception:
+            pass
+    return dict(padrao_agenda)
+
+
+def salvar_agenda_nuvem(agenda_dict: dict) -> bool:
+    """Salva `agenda_hoje.json` localmente (compacto) e agenda push assíncrono no GitHub."""
+    payload = {
+        "agenda_hoje": agenda_dict.get("agenda_hoje", []),
+        "agenda_data": agenda_dict.get("agenda_data", ""),
+        "agenda_idx": agenda_dict.get("agenda_idx", 0),
+    }
+    conteudo_str = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    AGENDA_LOCAL.write_text(conteudo_str, encoding="utf-8")
+    _github_salvar_async("agenda_hoje.json", conteudo_str, "Sync agenda Anki (Residência OS)", debounce_s=2.0)
+    return True
+
+
+def _migrar_agenda_legada_se_necessario(dados: dict) -> None:
+    """Migra `anki_cloud.agenda_hoje` legado para `agenda_hoje.json` na primeira leitura."""
+    ac = dados.get("anki_cloud")
+    if not isinstance(ac, dict):
+        return
+    legado = ac.get("agenda_hoje")
+    if not isinstance(legado, list) or not legado:
+        return
+    atual = carregar_agenda_nuvem()
+    if not atual.get("agenda_hoje"):
+        salvar_agenda_nuvem(
+            {
+                "agenda_hoje": legado,
+                "agenda_data": ac.get("agenda_data", ""),
+                "agenda_idx": ac.get("agenda_idx", 0),
+            }
+        )
+
+
 def carregar_dados_nuvem(padrao: dict) -> dict:
     """Carrega dados de estudo (simulados, erros, SRS, resumos Notion) da nuvem ou disco local."""
     remoto = _github_ler_json("dados_estudos.json")
@@ -630,6 +689,7 @@ def carregar_dados_nuvem(padrao: dict) -> dict:
             DADOS_LOCAL.write_text(json.dumps(remoto, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         except Exception:
             pass
+        _migrar_agenda_legada_se_necessario(remoto)
         return remoto
     if DADOS_LOCAL.exists():
         try:
@@ -637,6 +697,7 @@ def carregar_dados_nuvem(padrao: dict) -> dict:
             for k, v in padrao.items():
                 if k not in d:
                     d[k] = v
+            _migrar_agenda_legada_se_necessario(d)
             return d
         except Exception:
             pass
@@ -645,7 +706,28 @@ def carregar_dados_nuvem(padrao: dict) -> dict:
 
 def salvar_dados_nuvem(dados: dict) -> bool:
     """Salva instantaneamente localmente (compacto) e agrupa o push para a branch de dados no GitHub."""
-    conteudo_str = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
+    dados_enxutos = dict(dados)
+    ac = dados_enxutos.get("anki_cloud")
+    if isinstance(ac, dict):
+        dados_enxutos["anki_cloud"] = {
+            "respostas_pendentes": ac.get("respostas_pendentes", []),
+            "edicoes_pendentes": ac.get("edicoes_pendentes", []),
+            "novos_pendentes": ac.get("novos_pendentes", []),
+            "agenda_data": ac.get("agenda_data", ""),
+            "agenda_idx": ac.get("agenda_idx", 0),
+        }
+    resumos = dados_enxutos.get("resumos_notion")
+    if isinstance(resumos, list):
+        resumos_enxutos = []
+        for r in resumos:
+            if isinstance(r, dict) and isinstance(r.get("doc"), dict) and r["doc"].get("blocos"):
+                r_copia = {k: v for k, v in r.items() if k != "markdown"}
+                resumos_enxutos.append(r_copia)
+            else:
+                resumos_enxutos.append(r)
+        dados_enxutos["resumos_notion"] = resumos_enxutos
+
+    conteudo_str = json.dumps(dados_enxutos, ensure_ascii=False, separators=(",", ":"))
     DADOS_LOCAL.write_text(conteudo_str, encoding="utf-8")
     _github_salvar_async("dados_estudos.json", conteudo_str, "Sync progresso de estudos (Residência OS)", debounce_s=2.5)
     return True
@@ -689,7 +771,7 @@ def buscar_cards_relacionados(
     indice: list[dict] | None = None,
 ) -> list[dict]:
     """Busca ultrarrápida (<3 ms com índice) de cards existentes para Alça Fechada e RAG."""
-    palavras = [p.lower() for p in re.findall(r"\w{3,}", consulta)]
+    palavras = re.findall(r"[a-z0-9]{3,}", normalizar_sem_acento(consulta))
     stop = {"para", "com", "que", "uma", "sobre", "qual", "quais", "como", "mais", "dos", "das", "por", "nao", "não"}
     palavras = list(dict.fromkeys(p for p in palavras if p not in stop))[:12]
     if not palavras:
@@ -697,8 +779,8 @@ def buscar_cards_relacionados(
     itens = indice if indice is not None else indexar_acervo(acervo)
     resultados = []
     for item in itens:
-        texto = item["search"]
-        fp_low = item["fp_low"]
+        texto = item.get("search_norm", item["search"])
+        fp_low = item.get("fp_norm", item["fp_low"])
         score = sum(2 if p in fp_low else 1 for p in palavras if p in texto)
         if score > 0:
             resultados.append((score, item["card"]))

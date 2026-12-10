@@ -12,6 +12,7 @@ from google import genai
 from google.genai import types
 
 from srs_engine import texto_plano_card
+import srs_engine
 
 # ========================
 # ARQUITETURA IA V6 — ALTA VELOCIDADE + MÁXIMA QUALIDADE CLÍNICA
@@ -78,6 +79,7 @@ _ULTIMO_MODELO_USADO: str = ""
 _ULTIMA_CHAVE_IDX: int = 1
 _ULTIMA_LATENCIA_S: float = 0.0
 _ULTIMO_TTFT_S: float = 0.0
+_THREAD_TELEMETRY = threading.local()
 _PREFERENCIAS_DINAMICAS_ATIVAS: str = ""
 _MODO_VELOCIDADE_ATIVO: str = MODO_IA_TURBO
 
@@ -227,6 +229,38 @@ Todo CSS usa `rgba` translúcido para funcionar no Modo Claro e no Modo Escuro d
 # Alias retrocompatível
 PROMPT_SISTEMA_FLASHCARD_V5 = PROMPT_SISTEMA_FLASHCARD_V6
 
+PROMPT_SISTEMA_FLASHCARD_JSON_V6 = """Você é um tutor médico de Residência Médica brasileira (USP, UNICAMP, UNIFESP, SUS-SP, ENARE).
+Retorne EXCLUSIVAMENTE objetos JSON válidos (1 objeto JSON completo por linha — NDJSON — sem cercas markdown, sem texto extra, zero HTML/CSS, zero Cloze, zero LaTeX; use Unicode ≥, ≤, →).
+Schema de cada linha JSON:
+{"badge":"CONDUTA","caso":"","cond_a":"","cond_b":"","frente":"1 pergunta atômica?","resposta_central":"Resposta curta","pontos":["**Item 1:** detalhe","**Item 2:** detalhe"],"modulos":[{"tipo":"pegadinha|pegadinha_contraste|tabela|lado_a_lado|fluxograma|conduta|chips|mnemonico",...}],"rodape":"Especialidade / Subtema","tags":["Tag1","Tag2"]}
+Escolha 0 a 2 módulos que melhor ensinem cada conceito (varie o layout):
+- tabela: {"tipo":"tabela","colunas":["A","B"],"linhas":[["x","y"]],"linha_destaque":0}
+- lado_a_lado: {"tipo":"lado_a_lado","titulo_a":"X","itens_a":["..."],"titulo_b":"Y","itens_b":["..."]}
+- fluxograma: {"tipo":"fluxograma","etapas":["Causa","Processo","Clínica"]}
+- conduta: {"tipo":"conduta","passos":["**1.** ...","**2.** ..."]}
+- chips: {"tipo":"chips","itens":["Item 1","Item 2","Item 3"]}
+- pegadinha_contraste: {"tipo":"pegadinha_contraste","regra":"...","entra_titulo":"✅ ENTRA","entra":["..."],"fora_titulo":"⛔ FORA","fora":["..."]}
+- pegadinha: {"tipo":"pegadinha","itens":["..."]}
+- mnemonico: {"tipo":"mnemonico","texto":"**SIGLA:** ..."}
+""".strip()
+
+
+def _parsear_ndjson_cards_v6(texto: str, tag_padrao: str, origem: str) -> list[dict]:
+    cards: list[dict] = []
+    for raw in (texto or "").splitlines():
+        s = raw.strip()
+        if not s or not s.startswith("{"):
+            continue
+        try:
+            obj = json.loads(s)
+            if isinstance(obj, dict) and obj.get("frente") and (obj.get("resposta_central") or obj.get("pontos")):
+                c = srs_engine.compilar_card_v6(obj, tag_padrao=tag_padrao, origem=origem)
+                if c.get("frente") and c.get("verso"):
+                    cards.append(c)
+        except Exception:
+            continue
+    return cards
+
 
 SYSTEM_QUESTAO_CLINICA_RESIDENCIA = """
 Você é um elaborador sênior de questões inéditas de Residência Médica brasileira (padrão USP, UNICAMP, UNIFESP, SUS-SP, ENARE e PSU-MG).
@@ -321,19 +355,46 @@ def obter_pool_chaves_gemini(chave_manual: str = "") -> list[str]:
     return list(dict.fromkeys(brutas))
 
 
+def _registrar_telemetria(modelo: str, chave_idx: int, ttft_s: float, total_s: float) -> None:
+    global _ULTIMO_MODELO_USADO, _ULTIMA_CHAVE_IDX, _ULTIMA_LATENCIA_S, _ULTIMO_TTFT_S
+    _THREAD_TELEMETRY.modelo = modelo
+    _THREAD_TELEMETRY.chave_idx = chave_idx
+    _THREAD_TELEMETRY.ttft_s = ttft_s
+    _THREAD_TELEMETRY.total_s = total_s
+    with _STATE_LOCK:
+        _ULTIMO_MODELO_USADO = modelo
+        _ULTIMA_CHAVE_IDX = chave_idx
+        _ULTIMA_LATENCIA_S = total_s
+        _ULTIMO_TTFT_S = ttft_s
+
+
 def obter_info_ultima_chamada() -> tuple[str, int]:
     """Retorna (modelo_usado, indice_chave_1based) da última chamada Gemini bem-sucedida."""
-    return _ULTIMO_MODELO_USADO, _ULTIMA_CHAVE_IDX
+    mod_t = getattr(_THREAD_TELEMETRY, "modelo", None)
+    idx_t = getattr(_THREAD_TELEMETRY, "chave_idx", None)
+    if mod_t:
+        return mod_t, int(idx_t or 1)
+    with _STATE_LOCK:
+        return _ULTIMO_MODELO_USADO, _ULTIMA_CHAVE_IDX
 
 
 def obter_metricas_ultima_chamada() -> dict[str, Any]:
     """Retorna telemetria completa da última chamada (modelo, chave, ttft_s, total_s)."""
-    return {
-        "modelo": _ULTIMO_MODELO_USADO,
-        "chave_idx": _ULTIMA_CHAVE_IDX,
-        "ttft_s": _ULTIMO_TTFT_S,
-        "total_s": _ULTIMA_LATENCIA_S,
-    }
+    mod_t = getattr(_THREAD_TELEMETRY, "modelo", None)
+    if mod_t:
+        return {
+            "modelo": mod_t,
+            "chave_idx": int(getattr(_THREAD_TELEMETRY, "chave_idx", 1) or 1),
+            "ttft_s": float(getattr(_THREAD_TELEMETRY, "ttft_s", 0.0) or 0.0),
+            "total_s": float(getattr(_THREAD_TELEMETRY, "total_s", 0.0) or 0.0),
+        }
+    with _STATE_LOCK:
+        return {
+            "modelo": _ULTIMO_MODELO_USADO,
+            "chave_idx": _ULTIMA_CHAVE_IDX,
+            "ttft_s": _ULTIMO_TTFT_S,
+            "total_s": _ULTIMA_LATENCIA_S,
+        }
 
 
 def _ordenar_chaves_saudaveis(chaves: list[str]) -> list[tuple[int, str]]:
@@ -383,7 +444,7 @@ def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -
     chave_ref = chaves[0]
     agora = time.time()
     cached = _MODELOS_VIVOS_CACHE.get(chave_ref)
-    if not forcar and cached and (agora - cached[0]) < 600:
+    if not forcar and cached and (agora - cached[0]) < 3600:
         return cached[1]
 
     encontrados: list[str] = []
@@ -405,7 +466,7 @@ def listar_modelos_gemini_disponiveis(api_key: str = "", forcar: bool = False) -
         "cyber",
     )
     try:
-        cli = _get_client(chave_ref, timeout_ms=12_000)
+        cli = _get_client(chave_ref, timeout_ms=4_000)
         for m in cli.models.list():
             nome_raw = getattr(m, "name", "") or ""
             nome = nome_raw.replace("models/", "").strip()
@@ -464,7 +525,7 @@ def _resolver_thinking_level(modelo: str, thinking_level: str | None, zero_think
     if thinking_level:
         desejado = thinking_level.strip().upper()
     elif zero_thinking or task_tier == TIER_CAMADA_1_LITE:
-        desejado = "MINIMAL" if task_tier == TIER_CAMADA_1_LITE else ("MEDIUM" if modo == MODO_IA_PROFUNDO else "LOW")
+        desejado = "MINIMAL"
     else:
         if modo == MODO_IA_PROFUNDO:
             desejado = "MEDIUM"
@@ -552,12 +613,13 @@ def _montar_cadeia_modelos(task_tier: str, modelo_override: str | None) -> list[
         modelos_brutos = cadeia
 
     agora = time.time()
-    modelos_ativos = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS][:3]
-    if not modelos_ativos:
-        modelos_ativos = list(cadeia)[:3]
+    with _STATE_LOCK:
+        modelos_ativos = [m for m in modelos_brutos if m and m not in _MODELOS_404_CONHECIDOS][:3]
+        if not modelos_ativos:
+            modelos_ativos = list(cadeia)[:3]
 
-    modelos_saudaveis = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) <= agora]
-    modelos_em_cooldown = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) > agora]
+        modelos_saudaveis = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) <= agora]
+        modelos_em_cooldown = [m for m in modelos_ativos if _MODELO_COOLDOWN_503.get(m, 0.0) > agora]
     return modelos_saudaveis + modelos_em_cooldown
 
 
@@ -658,10 +720,7 @@ def executar_chamada_ia(
             try:
                 resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_atual)
                 dt = time.perf_counter() - t0
-                _ULTIMO_MODELO_USADO = mod
-                _ULTIMA_CHAVE_IDX = idx_k
-                _ULTIMA_LATENCIA_S = dt
-                _ULTIMO_TTFT_S = dt
+                _registrar_telemetria(mod, idx_k, dt, dt)
                 with _STATE_LOCK:
                     _MODELO_COOLDOWN_503.pop(mod, None)
                     if chave_k:
@@ -687,10 +746,7 @@ def executar_chamada_ia(
                         )
                         resp = cli.models.generate_content(model=mod, contents=contents_exec, config=cfg_limpo)
                         dt = time.perf_counter() - t0
-                        _ULTIMO_MODELO_USADO = mod
-                        _ULTIMA_CHAVE_IDX = idx_k
-                        _ULTIMA_LATENCIA_S = dt
-                        _ULTIMO_TTFT_S = dt
+                        _registrar_telemetria(mod, idx_k, dt, dt)
                         with _STATE_LOCK:
                             _MODELO_COOLDOWN_503.pop(mod, None)
                             if chave_k:
@@ -721,7 +777,8 @@ def executar_chamada_ia(
         if modelo_404:
             continue
         if erros_503_mod > 0:
-            _MODELO_COOLDOWN_503[mod] = time.time() + 120.0
+            with _STATE_LOCK:
+                _MODELO_COOLDOWN_503[mod] = time.time() + 120.0
 
     if ultimo_erro:
         raise ultimo_erro
@@ -785,15 +842,17 @@ def executar_chamada_ia_stream(
                     if txt:
                         if not emitiu_algo:
                             emitiu_algo = True
-                            _ULTIMO_MODELO_USADO = mod
-                            _ULTIMA_CHAVE_IDX = idx_k
-                            _ULTIMO_TTFT_S = time.perf_counter() - t0
+                            ttft_s = time.perf_counter() - t0
+                            _registrar_telemetria(mod, idx_k, ttft_s, ttft_s)
                             with _STATE_LOCK:
                                 _MODELO_COOLDOWN_503.pop(mod, None)
                                 _CHAVE_COOLDOWN_429.pop(chave_k, None)
                         yield txt
                 if emitiu_algo:
-                    _ULTIMA_LATENCIA_S = time.perf_counter() - t0
+                    total_s = time.perf_counter() - t0
+                    _THREAD_TELEMETRY.total_s = total_s
+                    with _STATE_LOCK:
+                        _ULTIMA_LATENCIA_S = total_s
                     return
                 # Stream terminou vazio sem erro: tenta próxima opção
                 ultimo_erro = RuntimeError(f"Resposta vazia de {mod}.")
@@ -801,7 +860,10 @@ def executar_chamada_ia_stream(
             except Exception as err:
                 if emitiu_algo:
                     # Já entregou parte da resposta ao usuário: encerra preservando o que foi gerado
-                    _ULTIMA_LATENCIA_S = time.perf_counter() - t0
+                    total_s = time.perf_counter() - t0
+                    _THREAD_TELEMETRY.total_s = total_s
+                    with _STATE_LOCK:
+                        _ULTIMA_LATENCIA_S = total_s
                     return
                 msg = str(err)
                 eh_404, eh_503, eh_quota, eh_thinking_400 = _classificar_erro_api(msg)
@@ -828,15 +890,17 @@ def executar_chamada_ia_stream(
                             if txt:
                                 if not emitiu_algo:
                                     emitiu_algo = True
-                                    _ULTIMO_MODELO_USADO = mod
-                                    _ULTIMA_CHAVE_IDX = idx_k
-                                    _ULTIMO_TTFT_S = time.perf_counter() - t0
+                                    ttft_s = time.perf_counter() - t0
+                                    _registrar_telemetria(mod, idx_k, ttft_s, ttft_s)
                                     with _STATE_LOCK:
                                         _MODELO_COOLDOWN_503.pop(mod, None)
                                         _CHAVE_COOLDOWN_429.pop(chave_k, None)
                                 yield txt
                         if emitiu_algo:
-                            _ULTIMA_LATENCIA_S = time.perf_counter() - t0
+                            total_s = time.perf_counter() - t0
+                            _THREAD_TELEMETRY.total_s = total_s
+                            with _STATE_LOCK:
+                                _ULTIMA_LATENCIA_S = total_s
                             return
                     except Exception as err2:
                         err = err2
@@ -862,7 +926,8 @@ def executar_chamada_ia_stream(
         if modelo_404:
             continue
         if erros_503_mod > 0:
-            _MODELO_COOLDOWN_503[mod] = time.time() + 120.0
+            with _STATE_LOCK:
+                _MODELO_COOLDOWN_503[mod] = time.time() + 120.0
 
     if ultimo_erro:
         raise ultimo_erro
@@ -1610,15 +1675,15 @@ def gerar_flashcards_stream_ia(
         else ""
     )
 
-    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos seguindo RIGOROSAMENTE a **Skill Flashcard V4** em HTML inline (1 card por linha no formato `FRENTE_HTML | VERSO_HTML`).
+    prompt = f"""Crie EXATAMENTE {qtd} flashcards médicos em EXATAMENTE {qtd} linhas JSON (NDJSON, 1 objeto JSON por linha conforme o schema das instruções do sistema, SEM HTML/CSS).
 ESPECIALIDADE / SUBTEMA: {area} / {subtema or 'Identificar pelo conteúdo'}
 FOCO DA FRENTE: {foco_frente}
 ESTILO DO VERSO: {instrucao_prof}
 {contexto_duplicatas}{bloco_plano}
 REGRAS CRÍTICAS:
-- NÃO repita o mesmo layout fixo em todos os cards: varie os componentes do Arsenal V4 conforme o tipo pedagógico de cada conceito!
+- NÃO repita o mesmo layout fixo em todos os cards: varie os módulos conforme o tipo pedagógico de cada conceito!
 - Frente atômica (1 pergunta clara, sem lista com bullets).
-- Entregue EXATAMENTE {qtd} linhas `FRENTE_HTML | VERSO_HTML` (1 card por linha, zero quebras de linha dentro do card, zero texto fora dos cards).
+- Entregue EXATAMENTE {qtd} linhas JSON (NDJSON, 1 objeto JSON por linha conforme o schema das instruções do sistema, SEM HTML/CSS, zero texto fora dos objetos JSON).
 
 MATERIAL-BASE DO ALUNO:
 {conteudo[:22000]}"""
@@ -1631,7 +1696,7 @@ MATERIAL-BASE DO ALUNO:
     for chunk in executar_chamada_ia_stream(
         contents=contents,
         task_tier=TIER_CAMADA_2_FLASH,
-        system_instruction=PROMPT_SISTEMA_FLASHCARD_V6,
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_JSON_V6,
         zero_thinking=True,
         timeout_ms=70_000,
         api_key=api_key,
@@ -1640,12 +1705,16 @@ MATERIAL-BASE DO ALUNO:
         buffer += chunk
         if "\n" in buffer:
             completos_txt = buffer.rsplit("\n", 1)[0]
-            prontos = _parsear_cards_v5(completos_txt, tag_pad, "Flashcard V4 IA")
+            prontos = _parsear_ndjson_cards_v6(completos_txt, tag_pad, "Flashcard V6")
+            if not prontos:
+                prontos = _parsear_cards_v5(completos_txt, tag_pad, "Flashcard V4 IA")
             if len(prontos) > ultimo_count:
                 ultimo_count = len(prontos)
                 yield prontos, False
 
-    finais = _parsear_cards_v5(buffer, tag_pad, "Flashcard V4 IA")
+    finais = _parsear_ndjson_cards_v6(buffer, tag_pad, "Flashcard V6")
+    if not finais:
+        finais = _parsear_cards_v5(buffer, tag_pad, "Flashcard V4 IA")
     yield finais, True
 
 
@@ -1740,11 +1809,39 @@ def refinar_card_individual_ia(
     instrucao: str,
     modelo: str = "",
     trecho_alvo: str = "",
+    card_schema: dict | None = None,
 ) -> tuple[str, str]:
     """
     Edição cirúrgica estrita: altera APENAS o ponto solicitado pelo aluno (ou o `trecho_alvo`
     selecionado com o mouse), preservando 100% do restante do HTML e texto originais.
     """
+    if isinstance(card_schema, dict) and card_schema:
+        try:
+            alvo_txt = f"\nTRECHO ALVO: {trecho_alvo.strip()}" if (trecho_alvo or "").strip() else ""
+            prompt_schema = (
+                f"Aplique a instrução cirúrgica abaixo no schema JSON do flashcard, retornando APENAS os campos alterados.\n"
+                f"INSTRUÇÃO: {instrucao}{alvo_txt}\n"
+                f"SCHEMA ATUAL: {json.dumps(card_schema, ensure_ascii=False)}\n"
+                f'Retorne EXCLUSIVAMENTE JSON: {{"schema_updates": {{...}}}}'
+            )
+            resp_schema = executar_chamada_ia(
+                contents=prompt_schema,
+                task_tier=TIER_CAMADA_2_FLASH,
+                system_instruction=PROMPT_SISTEMA_FLASHCARD_JSON_V6,
+                response_mime_type="application/json",
+                zero_thinking=True,
+                timeout_ms=25_000,
+                api_key=api_key,
+                modelo_override=modelo or None,
+            )
+            raw_schema = re.sub(r"^```(?:json)?\s*|\s*```$", "", (resp_schema.text or "{}").strip(), flags=re.I)
+            obj = json.loads(raw_schema)
+            if isinstance(obj, dict) and isinstance(obj.get("schema_updates"), dict):
+                res = srs_engine.aplicar_patch_card({"frente": frente, "verso": verso, "_schema": card_schema}, obj)
+                if res.get("frente") and res.get("verso"):
+                    return (res["frente"], res["verso"])
+        except Exception:
+            pass
     bloco_alvo = (
         f"TRECHO EXATO SELECIONADO PELO ALUNO COM O MOUSE (O ERRO / PONTO A ALTERAR ESTÁ EXCLUSIVAMENTE AQUI):\n"
         f">>> {trecho_alvo.strip()} <<<\n\n"
@@ -1857,6 +1954,45 @@ Retorne EXATAMENTE 1 linha no formato oficial da Skill V4: `FRENTE_HTML | VERSO_
         orig_tags = card_original["tags"] if isinstance(card_original["tags"], list) else []
         gc["tags"] = list(dict.fromkeys(orig_tags + gc.get("tags", [])))
     return gc
+
+
+def enriquecer_card_cirurgico_ia(
+    api_key: str,
+    card_original: dict,
+    objetivo: str = "pegadinha",
+    foco_extra: str = "",
+    modelo: str = "",
+) -> dict | None:
+    """Formata em Python (0ms) e usa IA apenas para anexar 1 módulo extra (pegadinha/tabela/fluxograma)."""
+    base = srs_engine.reciclar_card_deterministico(card_original)
+    f_plana = texto_plano_card(base.get("frente", ""))
+    v_plano = texto_plano_card(base.get("verso", ""))
+    prompt = (
+        f"Crie APENAS 1 módulo visual complementar de alto rendimento (tipo: pegadinha, pegadinha_contraste, fluxograma, tabela ou conduta) "
+        f"para enriquecer o flashcard abaixo sem repetir o que já está escrito.\n"
+        f"OBJETIVO: {objetivo} {f'| EXTRA: {foco_extra}' if foco_extra.strip() else ''}\n"
+        f"FRENTE: {f_plana[:600]}\nVERSO ATUAL: {v_plano[:1500]}\n"
+        f'Retorne EXCLUSIVAMENTE JSON: {{"modulo": {{"tipo": "...", ...}}}}'
+    )
+    resp = executar_chamada_ia(
+        contents=prompt,
+        task_tier=TIER_CAMADA_2_FLASH,
+        system_instruction=PROMPT_SISTEMA_FLASHCARD_JSON_V6,
+        response_mime_type="application/json",
+        zero_thinking=True,
+        timeout_ms=25_000,
+        api_key=api_key,
+        modelo_override=modelo or None,
+    )
+    try:
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (resp.text or "{}").strip(), flags=re.I)
+        obj = json.loads(raw)
+        mod = obj.get("modulo") if isinstance(obj, dict) else None
+        if isinstance(mod, dict) and mod.get("tipo"):
+            return srs_engine.aplicar_patch_card(base, {"add_modulo": mod})
+    except Exception:
+        pass
+    return base
 
 
 def otimizar_cards_paralelo_ia(

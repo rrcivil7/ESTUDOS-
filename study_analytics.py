@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from google.genai import types
+import streamlit as st
 
 import ai_engine
 
@@ -857,6 +858,13 @@ def salvar_apostila_biblioteca(nome_arquivo: str, dados_bin: bytes, area: str, c
     destino.write_bytes(dados_bin)
 
     info = extrair_metadados_e_texto_apostila(nome_arquivo, dados_bin)
+    try:
+        destino.with_suffix(".pages.json").write_text(
+            json.dumps(info["paginas_texto"], ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
     # Cria preview das primeiras páginas para indexação rápida na nuvem (sem enviar o PDF pesado ao GitHub)
     amostra_inicio = "\n\n".join(info["paginas_texto"][:4])[:4500]
     return {
@@ -876,12 +884,31 @@ def salvar_apostila_biblioteca(nome_arquivo: str, dados_bin: bytes, area: str, c
     }
 
 
+@st.cache_data(show_spinner=False)
+def _ler_paginas_cached(caminho_str: str, mtime: float) -> list[str]:
+    caminho = Path(caminho_str)
+    sidecar = caminho.with_suffix(".pages.json")
+    if sidecar.exists():
+        try:
+            dados = json.loads(sidecar.read_text(encoding="utf-8"))
+            if isinstance(dados, list):
+                return dados
+        except Exception:
+            pass
+    info = extrair_metadados_e_texto_apostila(caminho.name, caminho.read_bytes())
+    paginas = info["paginas_texto"]
+    try:
+        sidecar.write_text(json.dumps(paginas, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    except Exception:
+        pass
+    return paginas
+
+
 def ler_paginas_apostila_salva(registro: dict) -> list[str]:
     """Lê o texto página a página de uma apostila salva em disco (ou usa a amostra salva na nuvem)."""
     caminho = Path(registro.get("caminho") or (APOSTILAS_DIR / registro.get("arquivo", "")))
     if caminho.exists():
-        info = extrair_metadados_e_texto_apostila(caminho.name, caminho.read_bytes())
-        return info["paginas_texto"]
+        return _ler_paginas_cached(str(caminho), caminho.stat().st_mtime)
     amostra = registro.get("amostra_texto", "")
     return [amostra] if amostra else []
 
@@ -962,8 +989,9 @@ def mapear_conteudos_apostila_ia(
 def excluir_apostila_biblioteca(registro: dict):
     """Remove o arquivo local da apostila (se existir)."""
     caminho = Path(registro.get("caminho") or (APOSTILAS_DIR / registro.get("arquivo", "")))
-    if caminho.exists():
-        try:
-            caminho.unlink()
-        except Exception:
-            pass
+    for p in (caminho, caminho.with_suffix(".pages.json")):
+        if p.exists():
+            try:
+                p.unlink()
+            except Exception:
+                pass

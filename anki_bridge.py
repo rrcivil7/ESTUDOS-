@@ -416,8 +416,14 @@ def render_anki_send_widget(
     components.html(html_code, height=widget_height)
 
 
-def render_anki_hub_widget(modo_escuro: bool = False, cor_destaque: str = "#0284C7"):
+def render_anki_hub_widget(
+    modo_escuro: bool = False,
+    cor_destaque: str = "#0284C7",
+    anki_url: str = "http://127.0.0.1:8765",
+):
     """Painel completo de conexão direta Navegador -> Anki Desktop na Central Anki."""
+    anki_url_clean = (anki_url or "http://127.0.0.1:8765").strip().rstrip("/")
+    anki_url_js = json.dumps(anki_url_clean)
     pal = _widget_palette(modo_escuro, cor_destaque)
     help_bg = "rgba(245, 158, 11, 0.12)" if modo_escuro else "#FFFBEB"
     help_border = "rgba(245, 158, 11, 0.35)" if modo_escuro else "#FDE68A"
@@ -431,7 +437,7 @@ def render_anki_hub_widget(modo_escuro: bool = False, cor_destaque: str = "#0284
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
           <div style="font-size:17px; font-weight:800; color:{pal['text']};">🔌 Ponte Direta Navegador ↔ Anki Desktop</div>
-          <div id="hub-status" style="font-size:13px; color:{pal['muted']}; margin-top:4px;">Testando conexão com http://127.0.0.1:8765...</div>
+          <div id="hub-status" style="font-size:13px; color:{pal['muted']}; margin-top:4px;">Testando conexão com {html.escape(anki_url_clean)}...</div>
         </div>
         <button id="hub-retry" style="
             background: {pal['accent']}; color: #FFFFFF; border: none; border-radius: 9px;
@@ -467,7 +473,7 @@ def render_anki_hub_widget(modo_escuro: bool = False, cor_destaque: str = "#0284
     </div>
 
     <script>
-      const ANKI_API_URL = 'http://127.0.0.1:8765';
+      const ANKI_API_URL = {anki_url_js};
       const SAFE_HUB_ACTIONS = new Set(['version', 'deckNames', 'getNumCardsReviewedToday', 'findNotes', 'notesInfo', 'sync']);
       const statusEl = document.getElementById('hub-status');
       const connPanel = document.getElementById('hub-connected-panel');
@@ -486,7 +492,7 @@ def render_anki_hub_widget(modo_escuro: bool = False, cor_destaque: str = "#0284
       }}
 
       async function testConnection() {{
-        statusEl.textContent = 'Testando conexão com http://127.0.0.1:8765...';
+        statusEl.textContent = 'Testando conexão com ' + ANKI_API_URL + '...';
         try {{
           const ver = await callAnki('version');
           const decks = await callAnki('deckNames');
@@ -627,12 +633,15 @@ def render_anki_recycle_widget(
     widget_id: str = "anki_recycler",
     modo_escuro: bool = False,
     cor_destaque: str = "#0284C7",
+    anki_url: str = "http://127.0.0.1:8765",
 ):
     """
     Widget dedicado à RECICLAGEM NO LUGAR (ZERO DUPLICATAS NO ANKI).
     Localiza automaticamente a nota original no Anki (por note_id ou busca inteligente sem HTML),
     atualiza Frente/Verso mantendo 100% do histórico de revisões (SM-2/FSRS) e nunca cria card repetido.
     """
+    anki_url_clean = (anki_url or "http://127.0.0.1:8765").strip().rstrip("/")
+    anki_url_js = json.dumps(anki_url_clean)
     pal = _widget_palette(modo_escuro, cor_destaque)
     payload_cards = [
         {
@@ -679,7 +688,7 @@ def render_anki_recycle_widget(
 
     <script>
       const REC_CARDS = {cards_json};
-      const ANKI_API_URL = 'http://127.0.0.1:8765';
+      const ANKI_API_URL = {anki_url_js};
       const SAFE_REC_ACTIONS = new Set(['version', 'deckNames', 'createDeck', 'modelNames', 'findNotes', 'notesInfo', 'updateNoteFields', 'addTags', 'addNotes', 'sync']);
       const statusEl = document.getElementById('rec-status-{widget_id}');
       const listEl = document.getElementById('rec-list-{widget_id}');
