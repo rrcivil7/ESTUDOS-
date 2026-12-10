@@ -598,6 +598,8 @@ for _k, _v in {
 }.items():
     if _k not in st.session_state:
         st.session_state[_k] = _v
+if st.session_state.notion_doc_ativo is None and isinstance(dados.get("notion_rascunho_auto"), dict) and dados["notion_rascunho_auto"].get("blocos"):
+    st.session_state.notion_doc_ativo = dados["notion_rascunho_auto"]
 
 acervo = st.session_state.acervo
 indice_acervo = obter_indice_acervo()
@@ -3641,6 +3643,8 @@ elif pagina == "📓 Notion Studio":
             mapa_comb.update(novo_doc.get("imagens_mapa") or {})
             novo_doc["imagens_mapa"] = mapa_comb
         st.session_state.notion_doc_ativo = novo_doc
+        dados["notion_rascunho_auto"] = novo_doc
+        salvar_dados(dados)
         st.session_state.notion_cards_v5 = []
         if abrir_editor:
             st.session_state.notion_vista = "🎨 Editor Ativo"
@@ -3713,25 +3717,26 @@ elif pagina == "📓 Notion Studio":
         )
         return doc_final
 
-    with st.expander(
-        f"🔌 Notion API — {'✅ Conectada' if notion_token else '⚠️ Configurar Token'}",
-        expanded=not bool(notion_token),
-    ):
-        cn1, cn2, cn3 = st.columns([1.4, 1.4, 0.8])
-        tok_in = cn1.text_input("NOTION_TOKEN", value=notion_token, type="password", key="nt_tok_in")
-        par_in = cn2.text_input("NOTION_PARENT_PAGE_ID (ID ou URL)", value=notion_parent, key="nt_par_in")
-        if cn3.button("🔌 Testar", use_container_width=True):
-            st.session_state.notion_token_sessao = tok_in.strip()
-            st.session_state.notion_parent_sessao = notion_engine.formatar_id_notion(par_in)
-            notion_token = st.session_state.notion_token_sessao
-            notion_parent = st.session_state.notion_parent_sessao
-            ok_n, msg_n = notion_engine.testar_notion_api(notion_token)
-            if ok_n:
-                st.success(f"✅ {msg_n}")
-                st.session_state.notion_paginas_cache = []
-                _listar_paginas_notion_cached.clear(); st.session_state.notion_content_cache = {}
-            else:
-                st.error(msg_n)
+    if not notion_token:
+        with st.expander(
+            "🔌 Notion API — ⚠️ Configurar Token",
+            expanded=True,
+        ):
+            cn1, cn2, cn3 = st.columns([1.4, 1.4, 0.8])
+            tok_in = cn1.text_input("NOTION_TOKEN", value=notion_token, type="password", key="nt_tok_in")
+            par_in = cn2.text_input("NOTION_PARENT_PAGE_ID (ID ou URL)", value=notion_parent, key="nt_par_in")
+            if cn3.button("🔌 Testar", use_container_width=True):
+                st.session_state.notion_token_sessao = tok_in.strip()
+                st.session_state.notion_parent_sessao = notion_engine.formatar_id_notion(par_in)
+                notion_token = st.session_state.notion_token_sessao
+                notion_parent = st.session_state.notion_parent_sessao
+                ok_n, msg_n = notion_engine.testar_notion_api(notion_token)
+                if ok_n:
+                    st.success(f"✅ {msg_n}")
+                    st.session_state.notion_paginas_cache = []
+                    _listar_paginas_notion_cached.clear(); st.session_state.notion_content_cache = {}
+                else:
+                    st.error(msg_n)
 
     vistas_opts = ["📖 Minhas Aulas", "✨ Criar do Zero", "🎨 Editor Ativo", "📚 Biblioteca"]
     if st.session_state.notion_vista not in vistas_opts:
@@ -4038,17 +4043,55 @@ elif pagina == "📓 Notion Studio":
                 qtd_prontos_mod = sum(1 for t in todos_topicos_mod if t["id"] in prontos_map)
 
                 with st.container(border=True):
-                    if qtd_prontos_mod > 0:
-                        st.progress(
-                            min(1.0, qtd_prontos_mod / max(1, len(todos_topicos_mod))),
-                            text=f"Montagem: {qtd_prontos_mod}/{len(todos_topicos_mod)} tópico(s)",
+                    hb1, hb2, hb3 = st.columns([1.4, 1.0, 1.0])
+                    if hb1.button("🧠 Aprofundar Aula com IA (Por Tópicos • Paralelo)", type="primary", use_container_width=True, key=f"btn_hb1_{chave_pag_mod[:16]}"):
+                        if not api_key:
+                            st.error("Configure a Gemini API na barra lateral.")
+                        else:
+                            with st.spinner("Aprofundando cada tópico em paralelo (doses, critérios e pegadinhas)..."):
+                                foco_ex_hb = st.session_state.get(f"not_inst_ext_{chave_pag_mod[:16]}", "")
+                                doc_par = notion_engine.aprofundar_aula_paralelo_ia(
+                                    api_key=api_key,
+                                    pag_lida=pag_lida,
+                                    banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                    foco_extra=foco_ex_hb,
+                                    modelo=modelo_ia,
+                                )
+                            _definir_doc_notion_ativo(doc_par, salvar_undo=True, abrir_editor=True)
+                            st.rerun()
+                    if hb2.button("⚡ Só Formatar Visual (Python • 0s)", use_container_width=True, key=f"btn_hb2_{chave_pag_mod[:16]}"):
+                        doc_fmt = notion_engine.formatar_notion_doc_deterministico(notion_engine.blocos_api_para_notion_doc(pag_lida))
+                        _definir_doc_notion_ativo(doc_fmt, salvar_undo=True, abrir_editor=True)
+                        st.rerun()
+                    if hb3.button("🩺 Fact-Check Cirúrgico (IA)", use_container_width=True, key=f"btn_hb3_{chave_pag_mod[:16]}"):
+                        if not api_key:
+                            st.error("Configure a Gemini API na barra lateral.")
+                        else:
+                            with st.spinner("Executando fact-check cirúrgico..."):
+                                doc_base_fc = notion_engine.formatar_notion_doc_deterministico(notion_engine.blocos_api_para_notion_doc(pag_lida))
+                                patches_fc = notion_engine.fact_check_patch_ia(
+                                    api_key=api_key,
+                                    doc_atual=doc_base_fc,
+                                    banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                    modelo=modelo_ia,
+                                )
+                                doc_fc, n_ap = notion_engine.aplicar_patches_cirurgicos(doc_base_fc, patches_fc)
+                                st.toast(f"🩺 Fact-check concluído ({n_ap} ajuste(s)).", icon="✅")
+                            _definir_doc_notion_ativo(doc_fc, salvar_undo=True, abrir_editor=True)
+                            st.rerun()
+
+                    with st.expander("⚙️ Opções Avançadas (Manual por Tópico / Reescrita Antiga)", expanded=False):
+                        if qtd_prontos_mod > 0:
+                            st.progress(
+                                min(1.0, qtd_prontos_mod / max(1, len(todos_topicos_mod))),
+                                text=f"Montagem: {qtd_prontos_mod}/{len(todos_topicos_mod)} tópico(s)",
+                            )
+                        modo_trabalho_ia = st.radio(
+                            "Modo",
+                            ["📄 Página Inteira Direta", "🧩 Por Partes (1 tópico)", "🚀 Automático por Partes"],
+                            horizontal=True,
+                            key=f"not_modo_trab_{chave_pag_mod[:16]}",
                         )
-                    modo_trabalho_ia = st.radio(
-                        "Modo",
-                        ["📄 Página Inteira Direta", "🧩 Por Partes (1 tópico)", "🚀 Automático por Partes"],
-                        horizontal=True,
-                        key=f"not_modo_trab_{chave_pag_mod[:16]}",
-                    )
                     m_col1, m_col2 = st.columns([2.2, 1])
                     modo_mel = m_col1.selectbox(
                         "Objetivo",
@@ -4444,29 +4487,29 @@ elif pagina == "📓 Notion Studio":
                     use_container_width=True,
                 )
 
-                if b_clr.button("✖️", help="Fechar resumo", use_container_width=True):
-                    st.session_state.notion_doc_ativo = None
-                    st.session_state.notion_doc_historico = []
-                    st.session_state.notion_cards_v5 = []
-                    st.session_state.notion_vista = "📖 Minhas Aulas"
-                    st.rerun()
+                with b_clr.popover("🗑️"):
+                    st.caption("Fechar e limpar o rascunho ativo?")
+                    if st.button("Confirmar fechar resumo", type="primary", use_container_width=True, key="btn_conf_fechar_resumo"):
+                        st.session_state.notion_doc_ativo = None
+                        dados["notion_rascunho_auto"] = None
+                        salvar_dados(dados)
+                        st.session_state.notion_doc_historico = []
+                        st.session_state.notion_cards_v5 = []
+                        st.session_state.notion_vista = "📖 Minhas Aulas"
+                        st.rerun()
 
             ed_modos = [
                 "🎯 Editar por Partes",
                 "👁️ Página Completa",
-                f"🧱 Blocos ({len(doc_ativo.get('blocos') or [])})",
                 "🃏 Cards",
-                "📝 DSL",
+                "⚙️ Avançado",
             ]
             tem_original = bool(st.session_state.notion_pagina_lida)
             if tem_original:
-                ed_modos.insert(3, "⚖️ Original × Novo")
+                ed_modos.insert(2, "⚖️ Original × Novo")
 
             st.session_state.setdefault("notion_ed_modo", "🎯 Editar por Partes")
-            # Normaliza caso o contador de blocos mude no label
             modo_ed_atual = st.session_state.notion_ed_modo
-            if modo_ed_atual.startswith("🧱 Blocos"):
-                modo_ed_atual = next((m for m in ed_modos if m.startswith("🧱 Blocos")), ed_modos[0])
             if modo_ed_atual not in ed_modos:
                 modo_ed_atual = ed_modos[0]
 
@@ -4649,24 +4692,35 @@ elif pagina == "📓 Notion Studio":
             elif modo_ed_sel == "👁️ Página Completa":
                 lbl_t_not = "Trecho selecionado no resumo"
                 lbl_c_not = "Ajuste cirúrgico no resumo"
-                chip_cols = st.columns(len(notion_engine.REFINAMENTOS_RAPIDOS_NOTION))
-                inst_chip = ""
-                for idx_ch, (lbl_ch, inst_ch) in enumerate(notion_engine.REFINAMENTOS_RAPIDOS_NOTION):
-                    if chip_cols[idx_ch].button(lbl_ch, key=f"not_chip_ref_{idx_ch}", use_container_width=True):
-                        inst_chip = inst_ch
-                if inst_chip and api_key:
-                    doc_ref = _executar_stream_notion(
-                        notion_engine.refinar_notion_doc_stream_ia(
-                            api_key=api_key,
-                            doc_atual=doc_ativo,
-                            instrucao=inst_chip,
-                            banca=cfg.get("prova_alvo", "USP / ENARE"),
-                            modelo=modelo_ia,
-                        ),
-                        titulo_acao="Aplicando refinamento...",
-                    )
-                    _definir_doc_notion_ativo(doc_ref, salvar_undo=True, abrir_editor=True)
-                    st.rerun()
+                sc1, sc2 = st.columns(2)
+                if sc1.button("✨ + Tabela Macro & Pegadinhas (IA)", use_container_width=True, key="btn_enr_macro_ed"):
+                    if not api_key:
+                        st.error("Configure a Gemini API.")
+                    else:
+                        with st.spinner("Gerando Tabela Macro e Pegadinhas sem alterar seu texto..."):
+                            doc_enr_ed, _ = notion_engine.enriquecer_resumo_por_fora_ia(
+                                api_key,
+                                doc_ativo,
+                                banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                modelo=modelo_ia,
+                            )
+                        _definir_doc_notion_ativo(doc_enr_ed, salvar_undo=True, abrir_editor=True)
+                        st.rerun()
+                if sc2.button("🩺 Fact-Check Cirúrgico (IA)", use_container_width=True, key="btn_fc_cir_ed"):
+                    if not api_key:
+                        st.error("Configure a Gemini API.")
+                    else:
+                        with st.spinner("Executando fact-check cirúrgico..."):
+                            patches_ed = notion_engine.fact_check_patch_ia(
+                                api_key,
+                                doc_ativo,
+                                banca=cfg.get("prova_alvo", "USP / ENARE"),
+                                modelo=modelo_ia,
+                            )
+                            doc_fc_ed, n_ap_ed = notion_engine.aplicar_patches_cirurgicos(doc_ativo, patches_ed)
+                            st.toast(f"🩺 Fact-check concluído ({n_ap_ed} ajuste(s)).", icon="✅")
+                        _definir_doc_notion_ativo(doc_fc_ed, salvar_undo=True, abrir_editor=True)
+                        st.rerun()
 
                 st.markdown(
                     notion_engine.notion_doc_para_html(
@@ -4704,8 +4758,10 @@ elif pagina == "📓 Notion Studio":
                                 _definir_doc_notion_ativo(doc_ref_l, salvar_undo=True, abrir_editor=True)
                                 st.rerun()
 
-            # 3) BLOCOS PAGINADOS (20 POR PÁGINA -> LEVE!)
-            elif modo_ed_sel.startswith("🧱 Blocos"):
+            # 3) AVANÇADO (BLOCOS + DSL)
+            elif modo_ed_sel == "⚙️ Avançado":
+                tab_blk, tab_dsl = st.tabs(["🧱 Editar Blocos", "📝 Código DSL / Markdown"])
+                with tab_blk:
                 blocos_ed: list[dict] = doc_ativo.get("blocos") or []
                 with st.expander("🖼️ Inserir imagem clínica (do original ou do PC/celular)", expanded=False):
                     imgs_map_disp = dict(doc_ativo.get("imagens_mapa") or {})
@@ -4868,25 +4924,24 @@ elif pagina == "📓 Notion Studio":
                         cor_accent=cor_accent,
                     )
 
-            # 6) DSL & MARKDOWN
-            else:
-                dsl_editado = st.text_area(
-                    "Fonte Notion-Markdown Pro",
-                    value=notion_engine.notion_doc_para_dsl(doc_ativo),
-                    height=320,
-                    key="ed_dsl_full",
-                )
-                if st.button("✅ Aplicar DSL", type="primary"):
-                    novo_from_dsl = notion_engine.parsear_notion_dsl_para_doc(
-                        dsl_editado,
-                        titulo_fallback=doc_ativo.get("titulo", "Resumo"),
-                        icone_fallback=doc_ativo.get("icone", "🩺"),
-                        imagens_mapa=doc_ativo.get("imagens_mapa") or {},
+                with tab_dsl:
+                    dsl_editado = st.text_area(
+                        "Fonte Notion-Markdown Pro",
+                        value=notion_engine.notion_doc_para_dsl(doc_ativo),
+                        height=320,
+                        key="ed_dsl_full",
                     )
-                    _definir_doc_notion_ativo(novo_from_dsl, salvar_undo=True, abrir_editor=True)
-                    st.rerun()
-                with st.expander("📋 Markdown (.md)"):
-                    st.code(md_gerado, language="markdown")
+                    if st.button("✅ Aplicar DSL", type="primary"):
+                        novo_from_dsl = notion_engine.parsear_notion_dsl_para_doc(
+                            dsl_editado,
+                            titulo_fallback=doc_ativo.get("titulo", "Resumo"),
+                            icone_fallback=doc_ativo.get("icone", "🩺"),
+                            imagens_mapa=doc_ativo.get("imagens_mapa") or {},
+                        )
+                        _definir_doc_notion_ativo(novo_from_dsl, salvar_undo=True, abrir_editor=True)
+                        st.rerun()
+                    with st.expander("📋 Markdown (.md)"):
+                        st.code(md_gerado, language="markdown")
 
     # VISTA 4: BIBLIOTECA LOCAL
     else:

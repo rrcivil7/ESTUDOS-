@@ -3728,3 +3728,80 @@ def refinar_parte_notion_stream_ia(
 
     doc_f = parsear_notion_dsl_para_doc(buffer, titulo_fallback=parte_titulo, imagens_mapa=im_map)
     yield (doc_f.get("blocos") or list(blocos_parte)), True
+
+
+def aprofundar_aula_paralelo_ia(
+    api_key: str,
+    pag_lida: dict,
+    banca: str = "USP / ENARE",
+    foco_extra: str = "",
+    modelo: str = "",
+    max_workers: int = 3,
+) -> dict:
+    """
+    Divisão inteligente Código x IA:
+    - Python divide a aula em tópicos independentes e gerencia estrutura/cores/imagens.
+    - IA foca 100% em profundidade médica (doses, critérios, fisiopatologia, pegadinhas) em paralelo (3 tópicos por vez),
+      eliminando cortes por limite de tokens e acelerando 3x.
+    """
+    meta = pag_lida.get("meta") or {}
+    titulo_pag = meta.get("titulo") or "Resumo"
+    icone_pag = meta.get("icone") or "🩺"
+    secoes = pag_lida.get("secoes") or []
+    imgs_orig = pag_lida.get("imagens") or []
+    imagens_mapa = dict(pag_lida.get("imagens_mapa") or {})
+
+    # Se a aula tiver menos de 2 seções, usa o documento inteiro como 1 bloco
+    if len(secoes) < 2:
+        doc_base = formatar_notion_doc_deterministico(blocos_api_para_notion_doc(pag_lida))
+        doc_enr, _ = enriquecer_resumo_por_fora_ia(api_key, doc_base, banca=banca, instrucao_extra=foco_extra, modelo=modelo)
+        return doc_enr
+
+    mapa_nomes = [s["titulo"] for s in secoes]
+    instrucao_medica = (
+        "FOCO 100% EM QUALIDADE MÉDICA E RIGOR DE PROVA: aprofunde critérios diagnósticos, escores, "
+        "doses/posologias de 1ª e 2ª linha, contraindicações absolutas (!!...!!), diagnósticos diferenciais e pegadinhas 🎯. "
+        "Preserve 100% das informações corretas do aluno e sinalize qualquer correção com ⚠️ (antes: ...). "
+        "NÃO repita o título geral da aula dentro do tópico."
+        + (f"\nPEDIDO EXTRA DO ALUNO: {foco_extra.strip()}" if foco_extra.strip() else "")
+    )
+
+    def _processar_secao(sec: dict) -> tuple[int, dict]:
+        imgs_sec = [im for im in imgs_orig if im["id"] in set(sec.get("imagens_ids") or [])]
+        doc_sec: dict = {}
+        for doc_p, _ in melhorar_secao_modular_stream_ia(
+            api_key=api_key,
+            titulo_pagina=titulo_pag,
+            titulo_secao=sec["titulo"],
+            conteudo_secao=sec.get("markdown", ""),
+            indice_secao=sec["idx"],
+            total_secoes=len(secoes),
+            mapa_topicos=mapa_nomes,
+            instrucao=instrucao_medica,
+            banca=banca,
+            icone_pagina=icone_pag,
+            modelo=modelo,
+            imagens_disponiveis=imgs_sec,
+            modo_imagens="todas" if imgs_sec else "nenhuma",
+        ):
+            doc_sec = doc_p
+        return sec["idx"], {"titulo": sec["titulo"], "doc": formatar_notion_doc_deterministico(doc_sec)}
+
+    resultados: dict[int, dict] = {}
+    workers = max(1, min(int(max_workers), len(secoes)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(_processar_secao, s) for s in secoes]
+        for fut in concurrent.futures.as_completed(futs):
+            idx_s, item_s = fut.result()
+            resultados[idx_s] = item_s
+
+    secoes_ord = [resultados[k] for k in sorted(resultados.keys())]
+    doc_unif = montar_doc_unificado_secoes(titulo_pag, icone_pag, secoes_ord)
+    if imagens_mapa:
+        doc_unif["imagens_mapa"] = {**imagens_mapa, **(doc_unif.get("imagens_mapa") or {})}
+    doc_unif = formatar_notion_doc_deterministico(doc_unif)
+    try:
+        doc_unif, _ = enriquecer_resumo_por_fora_ia(api_key, doc_unif, banca=banca, instrucao_extra=foco_extra, modelo=modelo)
+    except Exception:
+        pass
+    return formatar_notion_doc_deterministico(doc_unif)

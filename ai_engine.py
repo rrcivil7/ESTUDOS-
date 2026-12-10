@@ -859,12 +859,11 @@ def executar_chamada_ia_stream(
                 break
             except Exception as err:
                 if emitiu_algo:
-                    # Já entregou parte da resposta ao usuário: encerra preservando o que foi gerado
                     total_s = time.perf_counter() - t0
                     _THREAD_TELEMETRY.total_s = total_s
                     with _STATE_LOCK:
                         _ULTIMA_LATENCIA_S = total_s
-                    return
+                    raise RuntimeError(f"Geração interrompida antes do fim ({err}). Sua versão anterior foi preservada.")
                 msg = str(err)
                 eh_404, eh_503, eh_quota, eh_thinking_400 = _classificar_erro_api(msg)
 
