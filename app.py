@@ -4762,109 +4762,109 @@ elif pagina == "📓 Notion Studio":
             elif modo_ed_sel == "⚙️ Avançado":
                 tab_blk, tab_dsl = st.tabs(["🧱 Editar Blocos", "📝 Código DSL / Markdown"])
                 with tab_blk:
-                blocos_ed: list[dict] = doc_ativo.get("blocos") or []
-                with st.expander("🖼️ Inserir imagem clínica (do original ou do PC/celular)", expanded=False):
-                    imgs_map_disp = dict(doc_ativo.get("imagens_mapa") or {})
-                    if st.session_state.notion_pagina_lida:
-                        imgs_map_disp.update(st.session_state.notion_pagina_lida.get("imagens_mapa") or {})
-                    ic_a, ic_b = st.columns(2)
-                    with ic_a:
-                        if imgs_map_disp:
-                            sel_im_id = st.selectbox(
-                                "Imagem do original",
-                                list(imgs_map_disp.keys()),
-                                format_func=lambda k: f"{k} — {(imgs_map_disp[k].get('caption') or imgs_map_disp[k].get('secao_titulo') or '')[:32]}",
-                                key="ins_orig_im_sel",
-                            )
-                            pos_orig = st.number_input("Após bloco # (0 = topo)", min_value=0, max_value=len(blocos_ed), value=len(blocos_ed), key="ins_orig_pos")
-                            cap_orig = st.text_input("Legenda", value=imgs_map_disp[sel_im_id].get("caption", ""), key="ins_orig_cap")
-                            if st.button("➕ Inserir do Original", use_container_width=True, key="btn_ins_orig_im"):
+                    blocos_ed: list[dict] = doc_ativo.get("blocos") or []
+                    with st.expander("🖼️ Inserir imagem clínica (do original ou do PC/celular)", expanded=False):
+                        imgs_map_disp = dict(doc_ativo.get("imagens_mapa") or {})
+                        if st.session_state.notion_pagina_lida:
+                            imgs_map_disp.update(st.session_state.notion_pagina_lida.get("imagens_mapa") or {})
+                        ic_a, ic_b = st.columns(2)
+                        with ic_a:
+                            if imgs_map_disp:
+                                sel_im_id = st.selectbox(
+                                    "Imagem do original",
+                                    list(imgs_map_disp.keys()),
+                                    format_func=lambda k: f"{k} — {(imgs_map_disp[k].get('caption') or imgs_map_disp[k].get('secao_titulo') or '')[:32]}",
+                                    key="ins_orig_im_sel",
+                                )
+                                pos_orig = st.number_input("Após bloco # (0 = topo)", min_value=0, max_value=len(blocos_ed), value=len(blocos_ed), key="ins_orig_pos")
+                                cap_orig = st.text_input("Legenda", value=imgs_map_disp[sel_im_id].get("caption", ""), key="ins_orig_cap")
+                                if st.button("➕ Inserir do Original", use_container_width=True, key="btn_ins_orig_im"):
+                                    _salvar_undo_notion()
+                                    info_i = imgs_map_disp[sel_im_id]
+                                    doc_ativo.setdefault("imagens_mapa", {})[sel_im_id] = info_i
+                                    doc_ativo["blocos"].insert(
+                                        int(pos_orig),
+                                        {"tipo": "imagem", "img_id": sel_im_id, "url": info_i.get("url", ""), "kind": info_i.get("kind", "file"), "caption": cap_orig.strip()},
+                                    )
+                                    st.rerun()
+                            else:
+                                st.caption("Sem imagens no original.")
+                        with ic_b:
+                            up_img_not = st.file_uploader("Subir foto", type=["png", "jpg", "jpeg", "webp"], key="up_local_im_not")
+                            pos_loc = st.number_input("Após bloco # (0 = topo)", min_value=0, max_value=len(blocos_ed), value=len(blocos_ed), key="ins_loc_pos")
+                            cap_loc = st.text_input("Legenda da foto", key="ins_loc_cap")
+                            if up_img_not and st.button("➕ Inserir Foto", type="primary", use_container_width=True, key="btn_ins_loc_im"):
                                 _salvar_undo_notion()
-                                info_i = imgs_map_disp[sel_im_id]
-                                doc_ativo.setdefault("imagens_mapa", {})[sel_im_id] = info_i
+                                new_id = f"IMG_LOCAL_{len(st.session_state.notion_img_bytes_cache) + 1}"
+                                st.session_state.notion_img_bytes_cache[new_id] = (up_img_not.getvalue(), up_img_not.type or "image/png")
+                                doc_ativo.setdefault("imagens_mapa", {})[new_id] = {"id": new_id, "url": "", "kind": "local", "caption": cap_loc.strip()}
                                 doc_ativo["blocos"].insert(
-                                    int(pos_orig),
-                                    {"tipo": "imagem", "img_id": sel_im_id, "url": info_i.get("url", ""), "kind": info_i.get("kind", "file"), "caption": cap_orig.strip()},
+                                    int(pos_loc),
+                                    {"tipo": "imagem", "img_id": new_id, "url": "", "kind": "local", "caption": cap_loc.strip() or up_img_not.name},
                                 )
                                 st.rerun()
-                        else:
-                            st.caption("Sem imagens no original.")
-                    with ic_b:
-                        up_img_not = st.file_uploader("Subir foto", type=["png", "jpg", "jpeg", "webp"], key="up_local_im_not")
-                        pos_loc = st.number_input("Após bloco # (0 = topo)", min_value=0, max_value=len(blocos_ed), value=len(blocos_ed), key="ins_loc_pos")
-                        cap_loc = st.text_input("Legenda da foto", key="ins_loc_cap")
-                        if up_img_not and st.button("➕ Inserir Foto", type="primary", use_container_width=True, key="btn_ins_loc_im"):
-                            _salvar_undo_notion()
-                            new_id = f"IMG_LOCAL_{len(st.session_state.notion_img_bytes_cache) + 1}"
-                            st.session_state.notion_img_bytes_cache[new_id] = (up_img_not.getvalue(), up_img_not.type or "image/png")
-                            doc_ativo.setdefault("imagens_mapa", {})[new_id] = {"id": new_id, "url": "", "kind": "local", "caption": cap_loc.strip()}
-                            doc_ativo["blocos"].insert(
-                                int(pos_loc),
-                                {"tipo": "imagem", "img_id": new_id, "url": "", "kind": "local", "caption": cap_loc.strip() or up_img_not.name},
-                            )
-                            st.rerun()
 
-                por_pag = 20
-                tot_pags = max(1, (len(blocos_ed) + por_pag - 1) // por_pag)
-                pag_blk = st.number_input(f"Página de blocos (1 a {tot_pags})", min_value=1, max_value=tot_pags, value=1, key="blk_pag_num")
-                ini_b = (int(pag_blk) - 1) * por_pag
-                fim_b = min(len(blocos_ed), ini_b + por_pag)
+                    por_pag = 20
+                    tot_pags = max(1, (len(blocos_ed) + por_pag - 1) // por_pag)
+                    pag_blk = st.number_input(f"Página de blocos (1 a {tot_pags})", min_value=1, max_value=tot_pags, value=1, key="blk_pag_num")
+                    ini_b = (int(pag_blk) - 1) * por_pag
+                    fim_b = min(len(blocos_ed), ini_b + por_pag)
 
-                for idx_b in range(ini_b, fim_b):
-                    blk = blocos_ed[idx_b]
-                    t_b = (blk.get("tipo") or "paragrafo").lower()
-                    resumo_b = blk.get("texto") or blk.get("titulo") or blk.get("caption") or (f"Tabela ({len(blk.get('linhas') or [])} linhas)" if t_b == "tabela" else t_b)
-                    b_c1, b_c2, b_c3, b_c4 = st.columns([3.4, 0.45, 0.45, 0.45])
-                    with b_c1.expander(f"#{idx_b + 1} [{t_b.upper()}] {str(resumo_b).replace(chr(10), ' ')[:65]}", expanded=False):
-                        if t_b in ("h1", "h2", "h3", "paragrafo"):
-                            nv_tx = st.text_area("Texto", value=str(blk.get("texto", "")), height=68, key=f"be_tx_{idx_b}")
-                            if st.button("💾 Salvar", key=f"be_sv_{idx_b}"):
-                                _salvar_undo_notion()
-                                doc_ativo["blocos"][idx_b]["texto"] = nv_tx
-                                st.rerun()
-                        elif t_b == "callout":
-                            nv_tit = st.text_input("Título", value=str(blk.get("titulo", "")), key=f"be_ct_{idx_b}")
-                            nv_tx = st.text_area("Texto", value=str(blk.get("texto", "")), height=68, key=f"be_cx_{idx_b}")
-                            itens_str = "\n".join((it.get("texto", "") if isinstance(it, dict) else str(it)) for it in (blk.get("itens") or []))
-                            nv_its = st.text_area("Itens (1 por linha)", value=itens_str, height=90, key=f"be_ci_{idx_b}")
-                            if st.button("💾 Salvar", key=f"be_sv_{idx_b}"):
-                                _salvar_undo_notion()
-                                doc_ativo["blocos"][idx_b]["titulo"] = nv_tit
-                                doc_ativo["blocos"][idx_b]["texto"] = nv_tx
-                                doc_ativo["blocos"][idx_b]["itens"] = [l.strip() for l in nv_its.splitlines() if l.strip()]
-                                st.rerun()
-                        elif t_b == "imagem":
-                            nv_cap = st.text_input("Legenda clínica", value=str(blk.get("caption", "")), key=f"be_im_{idx_b}")
-                            if st.button("💾 Salvar", key=f"be_sv_{idx_b}"):
-                                _salvar_undo_notion()
-                                doc_ativo["blocos"][idx_b]["caption"] = nv_cap
-                                st.rerun()
-                        else:
-                            blk_dsl = "\n".join(
-                                l
-                                for l in notion_engine.notion_doc_para_dsl({"titulo": "tmp", "blocos": [blk], "imagens_mapa": doc_ativo.get("imagens_mapa") or {}}).splitlines()
-                                if not l.startswith("@META")
-                            ).strip()
-                            nv_dsl_b = st.text_area("Conteúdo (DSL)", value=blk_dsl, height=110, key=f"be_ds_{idx_b}")
-                            if st.button("💾 Aplicar", key=f"be_sv_{idx_b}"):
-                                parsed_b = notion_engine.parsear_notion_dsl_para_doc(nv_dsl_b, imagens_mapa=doc_ativo.get("imagens_mapa") or {})
-                                if parsed_b.get("blocos"):
+                    for idx_b in range(ini_b, fim_b):
+                        blk = blocos_ed[idx_b]
+                        t_b = (blk.get("tipo") or "paragrafo").lower()
+                        resumo_b = blk.get("texto") or blk.get("titulo") or blk.get("caption") or (f"Tabela ({len(blk.get('linhas') or [])} linhas)" if t_b == "tabela" else t_b)
+                        b_c1, b_c2, b_c3, b_c4 = st.columns([3.4, 0.45, 0.45, 0.45])
+                        with b_c1.expander(f"#{idx_b + 1} [{t_b.upper()}] {str(resumo_b).replace(chr(10), ' ')[:65]}", expanded=False):
+                            if t_b in ("h1", "h2", "h3", "paragrafo"):
+                                nv_tx = st.text_area("Texto", value=str(blk.get("texto", "")), height=68, key=f"be_tx_{idx_b}")
+                                if st.button("💾 Salvar", key=f"be_sv_{idx_b}"):
                                     _salvar_undo_notion()
-                                    doc_ativo["blocos"][idx_b : idx_b + 1] = parsed_b["blocos"]
+                                    doc_ativo["blocos"][idx_b]["texto"] = nv_tx
                                     st.rerun()
+                            elif t_b == "callout":
+                                nv_tit = st.text_input("Título", value=str(blk.get("titulo", "")), key=f"be_ct_{idx_b}")
+                                nv_tx = st.text_area("Texto", value=str(blk.get("texto", "")), height=68, key=f"be_cx_{idx_b}")
+                                itens_str = "\n".join((it.get("texto", "") if isinstance(it, dict) else str(it)) for it in (blk.get("itens") or []))
+                                nv_its = st.text_area("Itens (1 por linha)", value=itens_str, height=90, key=f"be_ci_{idx_b}")
+                                if st.button("💾 Salvar", key=f"be_sv_{idx_b}"):
+                                    _salvar_undo_notion()
+                                    doc_ativo["blocos"][idx_b]["titulo"] = nv_tit
+                                    doc_ativo["blocos"][idx_b]["texto"] = nv_tx
+                                    doc_ativo["blocos"][idx_b]["itens"] = [l.strip() for l in nv_its.splitlines() if l.strip()]
+                                    st.rerun()
+                            elif t_b == "imagem":
+                                nv_cap = st.text_input("Legenda clínica", value=str(blk.get("caption", "")), key=f"be_im_{idx_b}")
+                                if st.button("💾 Salvar", key=f"be_sv_{idx_b}"):
+                                    _salvar_undo_notion()
+                                    doc_ativo["blocos"][idx_b]["caption"] = nv_cap
+                                    st.rerun()
+                            else:
+                                blk_dsl = "\n".join(
+                                    l
+                                    for l in notion_engine.notion_doc_para_dsl({"titulo": "tmp", "blocos": [blk], "imagens_mapa": doc_ativo.get("imagens_mapa") or {}}).splitlines()
+                                    if not l.startswith("@META")
+                                ).strip()
+                                nv_dsl_b = st.text_area("Conteúdo (DSL)", value=blk_dsl, height=110, key=f"be_ds_{idx_b}")
+                                if st.button("💾 Aplicar", key=f"be_sv_{idx_b}"):
+                                    parsed_b = notion_engine.parsear_notion_dsl_para_doc(nv_dsl_b, imagens_mapa=doc_ativo.get("imagens_mapa") or {})
+                                    if parsed_b.get("blocos"):
+                                        _salvar_undo_notion()
+                                        doc_ativo["blocos"][idx_b : idx_b + 1] = parsed_b["blocos"]
+                                        st.rerun()
 
-                    if b_c2.button("⬆️", key=f"b_up_{idx_b}", disabled=(idx_b == 0), use_container_width=True):
-                        _salvar_undo_notion()
-                        doc_ativo["blocos"][idx_b - 1], doc_ativo["blocos"][idx_b] = doc_ativo["blocos"][idx_b], doc_ativo["blocos"][idx_b - 1]
-                        st.rerun()
-                    if b_c3.button("⬇️", key=f"b_dn_{idx_b}", disabled=(idx_b == len(blocos_ed) - 1), use_container_width=True):
-                        _salvar_undo_notion()
-                        doc_ativo["blocos"][idx_b + 1], doc_ativo["blocos"][idx_b] = doc_ativo["blocos"][idx_b], doc_ativo["blocos"][idx_b + 1]
-                        st.rerun()
-                    if b_c4.button("🗑️", key=f"b_rm_{idx_b}", use_container_width=True):
-                        _salvar_undo_notion()
-                        doc_ativo["blocos"].pop(idx_b)
-                        st.rerun()
+                        if b_c2.button("⬆️", key=f"b_up_{idx_b}", disabled=(idx_b == 0), use_container_width=True):
+                            _salvar_undo_notion()
+                            doc_ativo["blocos"][idx_b - 1], doc_ativo["blocos"][idx_b] = doc_ativo["blocos"][idx_b], doc_ativo["blocos"][idx_b - 1]
+                            st.rerun()
+                        if b_c3.button("⬇️", key=f"b_dn_{idx_b}", disabled=(idx_b == len(blocos_ed) - 1), use_container_width=True):
+                            _salvar_undo_notion()
+                            doc_ativo["blocos"][idx_b + 1], doc_ativo["blocos"][idx_b] = doc_ativo["blocos"][idx_b], doc_ativo["blocos"][idx_b + 1]
+                            st.rerun()
+                        if b_c4.button("🗑️", key=f"b_rm_{idx_b}", use_container_width=True):
+                            _salvar_undo_notion()
+                            doc_ativo["blocos"].pop(idx_b)
+                            st.rerun()
 
             # 4) ORIGINAL × NOVO
             elif modo_ed_sel == "⚖️ Original × Novo" and tem_original:
