@@ -4152,7 +4152,7 @@ elif pagina == "📓 Notion Studio":
                                 _definir_doc_notion_ativo(doc_man, salvar_undo=True, abrir_editor=True)
                                 st.rerun()
 
-                    elif modo_trabalho_ia.startswith("🧩"):
+                        elif modo_trabalho_ia.startswith("🧩"):
                         opcoes_sel = list(todos_topicos_mod) + [
                             {"id": "__novo__", "idx": len(todos_topicos_mod) + 1, "nivel": 1, "titulo": "➕ Novo tópico...", "markdown": "", "imagens_ids": [], "custom": True}
                         ]
