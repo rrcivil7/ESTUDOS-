@@ -88,7 +88,7 @@ def render_card_html(
     default_tag: str = "",
     origem: str = "IA v2",
 ) -> dict[str, Any]:
-    """Compila um objeto estruturado {frente, resposta, pontos, pegadinha, conduta, tags} em HTML Anki."""
+    """Compila um objeto estruturado {frente, resposta, pontos, pegadinha, nota, tags} em HTML Anki."""
     frente_raw = str(spec.get("frente", "")).strip()
     resposta_raw = str(spec.get("resposta", spec.get("verso", ""))).strip()
     pontos_raw = [str(p).strip() for p in (spec.get("pontos") or []) if str(p).strip()]
