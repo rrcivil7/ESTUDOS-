@@ -5,3 +5,4 @@ __pycache__/
 dados_estudos.json
 backup_acervo_anterior.json
 apostilas_biblioteca/
+.local_data/
