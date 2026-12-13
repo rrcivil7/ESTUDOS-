@@ -1,19 +1,32 @@
-"""Cliente HTTP determinístico para API do Notion com rate limiting, retry e paginação."""
+"""Cliente HTTP determinístico para API do Notion com rate limit, retry e preservação/upload de imagens."""
 from __future__ import annotations
 
 import json
+import mimetypes
+from pathlib import Path
 import threading
 import time
 from typing import Any
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 from core.config import get_notion_config
-from core.notion_tools import NOTION_MAX_BATCH, blocks_to_markdown, chunk_blocks, format_notion_id
+from core.notion_tools import (
+    NOTION_MAX_BATCH,
+    blocks_to_markdown,
+    blocks_to_markdown_with_media,
+    build_image_block,
+    chunk_blocks,
+    find_image_anchors,
+    format_notion_id,
+    resolve_image_anchors,
+)
 
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
+DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MiB (limite do plano gratuito do Notion)
 
 
 class NotionAPIError(RuntimeError):
@@ -22,8 +35,20 @@ class NotionAPIError(RuntimeError):
         self.status = status
 
 
+def _encode_multipart(filename: str, content_bytes: bytes, content_type: str) -> tuple[bytes, str]:
+    boundary = f"----EstudosV2{uuid.uuid4().hex}"
+    safe_name = Path(filename or "imagem.png").name.replace('"', "")
+    head = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
+        f"Content-Type: {content_type}\r\n\r\n"
+    ).encode("utf-8")
+    tail = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    return head + content_bytes + tail, boundary
+
+
 class NotionClient:
-    """Wrapper com espaçamento mínimo entre requisições e retry automático em 429/5xx."""
+    """Wrapper com espaçamento mínimo entre requisições, retry em 429/5xx e file_uploads."""
 
     def __init__(
         self,
@@ -56,11 +81,11 @@ class NotionClient:
         with self._lock:
             self._next_allowed_ts = max(self._next_allowed_ts, time.monotonic() + delay_s)
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, content_type: str = "application/json") -> dict[str, str]:
         return {
             "Authorization": f"Bearer {self.token}",
             "Notion-Version": NOTION_VERSION,
-            "Content-Type": "application/json",
+            "Content-Type": content_type,
             "User-Agent": "estudos-v2-notion",
         }
 
@@ -83,8 +108,7 @@ class NotionClient:
             except urllib.error.HTTPError as exc:
                 err_text = exc.read().decode("utf-8", errors="replace")
                 try:
-                    err_json = json.loads(err_text)
-                    msg = str(err_json.get("message", err_text))
+                    msg = str(json.loads(err_text).get("message", err_text))
                 except Exception:
                     msg = err_text
 
@@ -104,6 +128,61 @@ class NotionClient:
                 raise NotionAPIError(503, f"Falha de rede Notion: {exc}") from exc
         raise NotionAPIError(500, "Falha inesperada na requisição Notion.")
 
+    def download_url_bytes(self, url: str, *, max_bytes: int = DEFAULT_MAX_IMAGE_BYTES) -> tuple[bytes, str]:
+        req = urllib.request.Request(url, headers={"User-Agent": "estudos-v2-notion"})
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            data = resp.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise NotionAPIError(413, f"Imagem excede o limite de {max_bytes // (1024 * 1024)} MiB.")
+            ctype = resp.headers.get("Content-Type", "image/png").split(";")[0].strip()
+            return data, ctype or "image/png"
+
+    def upload_image_bytes(
+        self,
+        filename: str,
+        content_bytes: bytes,
+        *,
+        content_type: str = "",
+        max_bytes: int = DEFAULT_MAX_IMAGE_BYTES,
+    ) -> str:
+        """Envia imagem via API oficial POST /v1/file_uploads e retorna o file_upload_id."""
+        if not self.token:
+            raise NotionAPIError(401, "NOTION_TOKEN não configurado.")
+        if not content_bytes:
+            raise ValueError("Arquivo de imagem vazio.")
+        if len(content_bytes) > max_bytes:
+            raise NotionAPIError(413, f"Imagem '{filename}' excede {max_bytes // (1024 * 1024)} MiB.")
+
+        guessed = mimetypes.guess_type(filename)[0] or "image/png"
+        mime = (content_type or guessed).strip()
+        created = self.request(
+            "POST",
+            "file_uploads",
+            {"mode": "single_part", "filename": Path(filename).name, "content_type": mime},
+        )
+        upload_id = str(created.get("id", "")).strip()
+        if not upload_id:
+            raise NotionAPIError(500, "Notion não retornou 'id' ao iniciar file_upload.")
+
+        multipart_body, boundary = _encode_multipart(filename, content_bytes, mime)
+        self._wait_slot()
+        url = f"{NOTION_API_BASE}/file_uploads/{upload_id}/send"
+        req = urllib.request.Request(
+            url,
+            data=multipart_body,
+            headers=self._headers(content_type=f"multipart/form-data; boundary={boundary}"),
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30.0) as resp:
+                resp.read()
+        except urllib.error.HTTPError as exc:
+            err_text = exc.read().decode("utf-8", errors="replace")
+            raise NotionAPIError(exc.code, f"Falha ao enviar bytes da imagem: {err_text}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise NotionAPIError(503, f"Falha de rede no upload da imagem: {exc}") from exc
+        return upload_id
+
     def test_connection(self) -> tuple[bool, str]:
         try:
             me = self.request("GET", "users/me")
@@ -120,43 +199,45 @@ class NotionClient:
         if query.strip():
             body["query"] = query.strip()
         res = self.request("POST", "search", body)
-        pages: list[dict[str, Any]] = []
-        for item in res.get("results") or []:
-            pages.append(
-                {
-                    "id": item.get("id", ""),
-                    "title": extract_page_title(item),
-                    "url": item.get("url", ""),
-                    "last_edited_time": item.get("last_edited_time", ""),
-                }
-            )
-        return pages
+        return [
+            {
+                "id": item.get("id", ""),
+                "title": extract_page_title(item),
+                "url": item.get("url", ""),
+                "last_edited_time": item.get("last_edited_time", ""),
+            }
+            for item in (res.get("results") or [])
+        ]
 
     def get_block_children(
-        self, block_id: str, *, recursive: bool = True, max_depth: int = 2
+        self, block_id: str, *, recursive: bool = True, max_depth: int = 3
     ) -> list[dict[str, Any]]:
         clean_id = format_notion_id(block_id)
         collected: list[dict[str, Any]] = []
         cursor: str | None = None
-
         while True:
             qs = f"page_size={NOTION_MAX_BATCH}"
             if cursor:
                 qs += f"&start_cursor={urllib.parse.quote(cursor)}"
             res = self.request("GET", f"blocks/{clean_id}/children?{qs}")
-            results = res.get("results") or []
-            for blk in results:
+            for blk in (res.get("results") or []):
                 if recursive and max_depth > 0 and blk.get("has_children"):
                     blk["_children"] = self.get_block_children(
                         blk["id"], recursive=True, max_depth=max_depth - 1
                     )
                 collected.append(blk)
-            if not res.get("has_more"):
+            if not res.get("has_more") or not res.get("next_cursor"):
                 break
-            cursor = res.get("next_cursor")
-            if not cursor:
-                break
+            cursor = res["next_cursor"]
         return collected
+
+    def read_page_with_media(self, page_id: str) -> tuple[str, str, list[dict[str, str]]]:
+        clean_id = format_notion_id(page_id)
+        meta = self.request("GET", f"pages/{clean_id}")
+        title = extract_page_title(meta)
+        blocks = self.get_block_children(clean_id, recursive=True, max_depth=3)
+        md, media = blocks_to_markdown_with_media(blocks)
+        return title, md, media
 
     def read_page_markdown(self, page_id: str) -> tuple[str, str]:
         clean_id = format_notion_id(page_id)
@@ -185,6 +266,40 @@ class NotionClient:
         appended = self.append_blocks(clean_id, new_blocks)
         return {"deleted": deleted, "appended": appended}
 
+    def replace_page_preserving_images(
+        self,
+        page_id: str,
+        blocks_with_anchors: list[dict[str, Any]],
+        media_items: list[dict[str, str]],
+        *,
+        extra_resolved: dict[str, dict[str, Any]] | None = None,
+    ) -> dict[str, int]:
+        """Valida âncoras e prepara TODAS as imagens antes de deletar qualquer bloco da página."""
+        required_refs = [m["ref"].upper() for m in media_items]
+        present = set(find_image_anchors(blocks_with_anchors))
+        missing = [r for r in required_refs if r not in present]
+        if missing:
+            raise ValueError(
+                f"Imagens originais ausentes ({', '.join(missing)}). Página mantida intacta no Notion."
+            )
+
+        staged: dict[str, dict[str, Any]] = dict(extra_resolved or {})
+        for item in media_items:
+            ref = item["ref"].upper()
+            caption = item.get("caption", "")
+            if item.get("kind") == "external":
+                staged[ref] = build_image_block(external_url=item["url"], caption=caption)
+            else:
+                raw_bytes, ctype = self.download_url_bytes(item["url"])
+                ext = mimetypes.guess_extension(ctype) or ".png"
+                uid = self.upload_image_bytes(f"{ref.lower()}{ext}", raw_bytes, content_type=ctype)
+                staged[ref] = build_image_block(file_upload_id=uid, caption=caption)
+
+        final_blocks = resolve_image_anchors(blocks_with_anchors, staged, required_refs=required_refs)
+        res = self.replace_page_blocks(page_id, final_blocks)
+        res["preserved_images"] = len(media_items)
+        return res
+
     def create_child_page(
         self,
         parent_page_id: str,
@@ -195,25 +310,20 @@ class NotionClient:
     ) -> dict[str, Any]:
         clean_parent = format_notion_id(parent_page_id)
         batches = chunk_blocks(blocks or [], batch_size=NOTION_MAX_BATCH)
-        first_batch = batches[0] if batches else []
-
         body: dict[str, Any] = {
             "parent": {"page_id": clean_parent},
             "properties": {
-                "title": {
-                    "title": [{"type": "text", "text": {"content": str(title or "Sem título")[:200]}}]
-                }
+                "title": {"title": [{"type": "text", "text": {"content": str(title or "Sem título")[:200]}}]}
             },
         }
         if icon_emoji:
             body["icon"] = {"type": "emoji", "emoji": icon_emoji[:2]}
-        if first_batch:
-            body["children"] = first_batch
-
+        if batches:
+            body["children"] = batches[0]
         created = self.request("POST", "pages", body)
         page_id = created.get("id", "")
-        for extra_batch in batches[1:]:
-            self.append_blocks(page_id, extra_batch)
+        for extra in batches[1:]:
+            self.append_blocks(page_id, extra)
         return {"id": page_id, "url": created.get("url", ""), "title": title}
 
 

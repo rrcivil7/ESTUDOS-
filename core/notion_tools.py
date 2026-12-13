@@ -1,13 +1,16 @@
-"""Camada determinística do Notion: validação, rich_text <=2000 chars, blocos válidos e batches de 100."""
+"""Camada determinística do Notion: molde didático (TOC, colunas, callouts aninhados, âncoras de imagem)."""
 from __future__ import annotations
 
+import copy
 import re
 from typing import Any
 
+from core.anki_v4_compiler import strip_inline_latex
 from core.text_tools import normalize_clinical_unicode
 
 NOTION_MAX_TEXT = 2000
 NOTION_MAX_BATCH = 100
+IMAGE_ANCHOR_RE = re.compile(r"\[\[(IMG_\d+)\]\]")
 
 VALID_COLORS: set[str] = {
     "default",
@@ -71,8 +74,9 @@ def split_text_chunks(text: str, max_len: int = NOTION_MAX_TEXT) -> list[str]:
 
 
 def to_rich_text(text: str, *, max_len: int = NOTION_MAX_TEXT) -> list[dict[str, Any]]:
-    """Converte texto com **negrito**, *itálico* e `código` em array rich_text respeitando 2000 chars."""
-    norm = normalize_clinical_unicode(str(text or ""))
+    """Converte **negrito**, *itálico*, `código` e LaTeX simples para rich_text <= 2000 chars."""
+    cleaned = strip_inline_latex(str(text or ""))
+    norm = normalize_clinical_unicode(cleaned)
     if not norm:
         return []
 
@@ -112,6 +116,27 @@ def validate_notion_doc(payload: Any) -> tuple[bool, str]:
     return True, ""
 
 
+def _build_bullet_item(entry: Any, *, ordered: bool = False) -> dict[str, Any] | None:
+    btype = "numbered_list_item" if ordered else "bulleted_list_item"
+    if isinstance(entry, dict):
+        txt = str(entry.get("texto", "")).strip()
+        subs = entry.get("subitens") or []
+    else:
+        txt = str(entry or "").strip()
+        subs = []
+    if not txt:
+        return None
+    body: dict[str, Any] = {"rich_text": to_rich_text(txt)}
+    children = []
+    for sub in subs:
+        child = _build_bullet_item(sub, ordered=False)
+        if child:
+            children.append(child)
+    if children:
+        body["children"] = children[:NOTION_MAX_BATCH]
+    return {"object": "block", "type": btype, btype: body}
+
+
 def _build_table_block(rows: list[list[str]], *, has_header: bool = True) -> dict[str, Any] | None:
     clean_rows = [[str(cell) for cell in r] for r in rows if isinstance(r, list)]
     if not clean_rows:
@@ -141,8 +166,52 @@ def _build_table_block(rows: list[list[str]], *, has_header: bool = True) -> dic
     }
 
 
-def build_notion_blocks(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Converte blocos simplificados (tipo/texto/itens/linhas/filhos) em payload oficial da API Notion."""
+def _build_column_list(col_specs: list[Any]) -> list[dict[str, Any]]:
+    columns: list[dict[str, Any]] = []
+    for col in col_specs:
+        if not isinstance(col, dict):
+            continue
+        inner_specs: list[dict[str, Any]] = []
+        titulo = str(col.get("titulo", "")).strip()
+        cor = col.get("cor")
+        if titulo:
+            inner_specs.append({"tipo": "h3", "texto": titulo, "cor": cor})
+        if isinstance(col.get("texto"), str) and col["texto"].strip():
+            inner_specs.append({"tipo": "paragraph", "texto": col["texto"]})
+        if isinstance(col.get("itens"), list):
+            inner_specs.append({"tipo": "bullet", "itens": col["itens"]})
+        if isinstance(col.get("blocos"), list):
+            inner_specs.extend(col["blocos"])
+        built = build_notion_blocks(inner_specs, _in_column=True)
+        if built:
+            columns.append({"object": "block", "type": "column", "column": {"children": built[:NOTION_MAX_BATCH]}})
+    if len(columns) < 2:
+        flat: list[dict[str, Any]] = []
+        for c in columns:
+            flat.extend(c["column"]["children"])
+        return flat
+    return [{"object": "block", "type": "column_list", "column_list": {"children": columns}}]
+
+
+def build_image_block(
+    *,
+    external_url: str = "",
+    file_upload_id: str = "",
+    caption: str = "",
+) -> dict[str, Any]:
+    if file_upload_id:
+        img_body: dict[str, Any] = {"type": "file_upload", "file_upload": {"id": file_upload_id}}
+    elif external_url:
+        img_body = {"type": "external", "external": {"url": external_url}}
+    else:
+        raise ValueError("Imagem precisa de file_upload_id ou external_url.")
+    if caption.strip():
+        img_body["caption"] = to_rich_text(caption.strip())
+    return {"object": "block", "type": "image", "image": img_body}
+
+
+def build_notion_blocks(specs: list[dict[str, Any]], *, _in_column: bool = False) -> list[dict[str, Any]]:
+    """Converte JSON didático simplificado em payload oficial da API do Notion."""
     blocks: list[dict[str, Any]] = []
     for spec in specs:
         if not isinstance(spec, dict):
@@ -150,8 +219,37 @@ def build_notion_blocks(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         btype = str(spec.get("tipo", "paragraph")).strip().lower()
         texto = str(spec.get("texto", "")).strip()
 
-        if btype == "divider":
+        if btype in ("toc", "table_of_contents"):
+            blocks.append(
+                {
+                    "object": "block",
+                    "type": "table_of_contents",
+                    "table_of_contents": {"color": sanitize_color(spec.get("cor"), "gray")},
+                }
+            )
+        elif btype == "divider":
             blocks.append({"object": "block", "type": "divider", "divider": {}})
+        elif btype == "image_anchor":
+            ref = str(spec.get("ref", "")).strip().upper()
+            if ref:
+                blocks.append({"_image_anchor": ref, "caption": str(spec.get("caption", "")).strip()})
+        elif btype == "image":
+            if spec.get("file_upload_id") or spec.get("url"):
+                blocks.append(
+                    build_image_block(
+                        external_url=str(spec.get("url", "")).strip(),
+                        file_upload_id=str(spec.get("file_upload_id", "")).strip(),
+                        caption=str(spec.get("caption", "")).strip(),
+                    )
+                )
+        elif btype in ("columns", "column_list"):
+            cols = spec.get("colunas") or []
+            if _in_column:
+                for col in cols:
+                    if isinstance(col, dict):
+                        blocks.extend(build_notion_blocks(col.get("blocos") or [], _in_column=True))
+            else:
+                blocks.extend(_build_column_list(cols))
         elif btype in ("h1", "heading_1", "h2", "heading_2", "h3", "heading_3"):
             mapped = {"h1": "heading_1", "h2": "heading_2", "h3": "heading_3"}.get(btype, btype)
             if texto:
@@ -162,39 +260,41 @@ def build_notion_blocks(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         mapped: {"rich_text": to_rich_text(texto), "color": sanitize_color(spec.get("cor"))},
                     }
                 )
-        elif btype in ("bullet", "bulleted_list_item"):
+        elif btype in ("bullet", "bulleted_list_item", "number", "numbered_list_item"):
+            ordered = btype in ("number", "numbered_list_item")
             itens = spec.get("itens") if isinstance(spec.get("itens"), list) else ([texto] if texto else [])
             for it in itens:
-                it_txt = str(it).strip()
-                if it_txt:
-                    blocks.append(
-                        {
-                            "object": "block",
-                            "type": "bulleted_list_item",
-                            "bulleted_list_item": {"rich_text": to_rich_text(it_txt)},
-                        }
-                    )
-        elif btype in ("number", "numbered_list_item"):
-            itens = spec.get("itens") if isinstance(spec.get("itens"), list) else ([texto] if texto else [])
-            for it in itens:
-                it_txt = str(it).strip()
-                if it_txt:
-                    blocks.append(
-                        {
-                            "object": "block",
-                            "type": "numbered_list_item",
-                            "numbered_list_item": {"rich_text": to_rich_text(it_txt)},
-                        }
-                    )
-        elif btype == "callout":
-            if texto:
-                body: dict[str, Any] = {
-                    "rich_text": to_rich_text(texto),
-                    "color": sanitize_color(spec.get("cor"), "gray_background"),
-                }
+                built = _build_bullet_item(it, ordered=ordered)
+                if built:
+                    blocks.append(built)
+        elif btype in ("callout", "revisar"):
+            titulo = str(spec.get("titulo", "")).strip()
+            if btype == "revisar":
+                header_text = f"**REVISAR:** {texto}" if texto else "**REVISAR**"
+                cor = sanitize_color(spec.get("cor"), "yellow_background")
+                icon = str(spec.get("icone", "⚠️")).strip()
+                children: list[dict[str, Any]] = []
+            else:
+                header_text = f"**{titulo}**" if titulo else texto
+                cor = sanitize_color(spec.get("cor"), "gray_background")
                 icon = str(spec.get("icone", "")).strip()
+                children = []
+                if titulo and texto:
+                    children.append(
+                        {"object": "block", "type": "paragraph", "paragraph": {"rich_text": to_rich_text(texto)}}
+                    )
+                for it in (spec.get("itens") or []):
+                    b = _build_bullet_item(it)
+                    if b:
+                        children.append(b)
+                if spec.get("filhos"):
+                    children.extend(build_notion_blocks(spec["filhos"], _in_column=_in_column))
+            if header_text:
+                body: dict[str, Any] = {"rich_text": to_rich_text(header_text), "color": cor}
                 if icon:
                     body["icon"] = {"type": "emoji", "emoji": icon[:2]}
+                if children:
+                    body["children"] = children[:NOTION_MAX_BATCH]
                 blocks.append({"object": "block", "type": "callout", "callout": body})
         elif btype == "quote":
             if texto:
@@ -207,24 +307,31 @@ def build_notion_blocks(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 )
         elif btype == "toggle":
             if texto:
-                children = build_notion_blocks(spec.get("filhos") or [])
+                children = build_notion_blocks(spec.get("filhos") or [], _in_column=_in_column)
                 body = {"rich_text": to_rich_text(texto)}
                 if children:
                     body["children"] = children[:NOTION_MAX_BATCH]
                 blocks.append({"object": "block", "type": "toggle", "toggle": body})
         elif btype == "table":
-            tbl = _build_table_block(spec.get("linhas") or [], has_header=bool(spec.get("cabecalho", True)))
+            rows = spec.get("linhas") or []
+            if spec.get("colunas") and isinstance(spec["colunas"], list):
+                rows = [spec["colunas"]] + list(rows)
+            tbl = _build_table_block(rows, has_header=bool(spec.get("cabecalho", True)))
             if tbl:
                 blocks.append(tbl)
         else:
             if texto:
-                blocks.append(
-                    {
-                        "object": "block",
-                        "type": "paragraph",
-                        "paragraph": {"rich_text": to_rich_text(texto), "color": sanitize_color(spec.get("cor"))},
-                    }
-                )
+                m = IMAGE_ANCHOR_RE.fullmatch(texto)
+                if m:
+                    blocks.append({"_image_anchor": m.group(1), "caption": ""})
+                else:
+                    blocks.append(
+                        {
+                            "object": "block",
+                            "type": "paragraph",
+                            "paragraph": {"rich_text": to_rich_text(texto), "color": sanitize_color(spec.get("cor"))},
+                        }
+                    )
     return blocks
 
 
@@ -239,13 +346,26 @@ def _plain_from_rich_text(rich: list[dict[str, Any]] | None) -> str:
     return "".join(str(item.get("plain_text") or item.get("text", {}).get("content", "")) for item in rich)
 
 
-def blocks_to_markdown(blocks: list[dict[str, Any]], *, indent: int = 0) -> str:
-    """Converte blocos retornados pela API do Notion em Markdown compacto para leitura/IA."""
+def blocks_to_markdown_with_media(
+    blocks: list[dict[str, Any]], *, indent: int = 0, _media: list[dict[str, str]] | None = None
+) -> tuple[str, list[dict[str, str]]]:
+    """Converte blocos Notion em Markdown compacto preservando imagens como âncoras [[IMG_k]]."""
+    media = _media if _media is not None else []
     lines: list[str] = []
     pad = "  " * indent
     for blk in blocks:
         btype = blk.get("type", "")
         data = blk.get(btype, {}) if isinstance(blk.get(btype), dict) else {}
+        if btype == "image":
+            kind = data.get("type", "")
+            url = (data.get(kind) or {}).get("url", "") if kind in ("file", "external") else ""
+            if url:
+                ref = f"IMG_{len(media) + 1}"
+                caption = _plain_from_rich_text(data.get("caption")).strip()
+                media.append({"ref": ref, "kind": kind, "url": url, "caption": caption})
+                lines.append(f"[[{ref}]]" + (f" ({caption})" if caption else ""))
+            continue
+
         txt = _plain_from_rich_text(data.get("rich_text")).strip()
         if btype == "heading_1" and txt:
             lines.append(f"# {txt}")
@@ -272,7 +392,78 @@ def blocks_to_markdown(blocks: list[dict[str, Any]], *, indent: int = 0) -> str:
 
         children = blk.get("_children")
         if isinstance(children, list) and children:
-            sub = blocks_to_markdown(children, indent=indent + 1)
+            sub, _ = blocks_to_markdown_with_media(children, indent=indent + 1, _media=media)
             if sub:
                 lines.append(sub)
-    return "\n".join(lines).strip()
+    return "\n".join(lines).strip(), media
+
+
+def blocks_to_markdown(blocks: list[dict[str, Any]], *, indent: int = 0) -> str:
+    md, _ = blocks_to_markdown_with_media(blocks, indent=indent)
+    return md
+
+
+def find_image_anchors(blocks: list[dict[str, Any]]) -> list[str]:
+    found: list[str] = []
+    for blk in blocks:
+        if not isinstance(blk, dict):
+            continue
+        if "_image_anchor" in blk:
+            found.append(str(blk["_image_anchor"]).upper())
+            continue
+        btype = blk.get("type", "")
+        body = blk.get(btype)
+        if isinstance(body, dict) and isinstance(body.get("children"), list):
+            found.extend(find_image_anchors(body["children"]))
+    return found
+
+
+def resolve_image_anchors(
+    blocks: list[dict[str, Any]],
+    resolved_by_ref: dict[str, dict[str, Any]],
+    *,
+    required_refs: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Substitui âncoras _image_anchor por blocos de imagem reais; trava se faltar alguma imagem."""
+    if required_refs:
+        present = set(find_image_anchors(blocks))
+        missing = [r for r in required_refs if r.upper() not in present]
+        if missing:
+            raise ValueError(
+                f"Imagens originais ausentes no documento ({', '.join(missing)}). "
+                "Nenhuma alteração foi aplicada no Notion."
+            )
+
+    def _replace_list(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for blk in items:
+            if "_image_anchor" in blk:
+                ref = str(blk["_image_anchor"]).upper()
+                if ref not in resolved_by_ref:
+                    raise ValueError(f"Referência de imagem desconhecida ou não preparada: {ref}")
+                out.append(copy.deepcopy(resolved_by_ref[ref]))
+                continue
+            cloned = copy.deepcopy(blk)
+            btype = cloned.get("type", "")
+            body = cloned.get(btype)
+            if isinstance(body, dict) and isinstance(body.get("children"), list):
+                body["children"] = _replace_list(body["children"])
+            out.append(cloned)
+        return out
+
+    return _replace_list(blocks)
+
+
+def count_audit_markers(text_or_blocks: Any) -> dict[str, int]:
+    """Conta anotações não-destrutivas (antes:, conferir:, REVISAR:) geradas na auditoria."""
+    blob = str(text_or_blocks or "")
+    revisar_hits = len(re.findall(r"\bREVISAR\s*:", blob))
+    if isinstance(text_or_blocks, list):
+        revisar_hits += sum(
+            1 for b in text_or_blocks if isinstance(b, dict) and str(b.get("tipo", "")).lower() == "revisar"
+        )
+    return {
+        "correcoes": len(re.findall(r"\(\s*antes\s*:", blob, flags=re.IGNORECASE)),
+        "conferir": len(re.findall(r"\(\s*conferir\s*:", blob, flags=re.IGNORECASE)),
+        "revisar": revisar_hits,
+    }
