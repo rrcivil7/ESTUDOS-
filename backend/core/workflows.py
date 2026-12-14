@@ -84,13 +84,24 @@ _NOTION_SYSTEM = (
 )
 
 _NOTION_LIVE_SYSTEM = (
-    "Você está montando um resumo de aula no Notion de forma INCREMENTAL (tópico por tópico).\n"
-    "NÃO reescreva o resumo inteiro. Retorne APENAS os blocos do tópico recém-enviado em JSON válido:\n"
-    '{"titulo": "Título opcional", "acao": "append|insert_after_index|replace_index", '
-    '"indice": 0, "blocos_novos": [...]}\n'
-    "- Prefira 'append' quando for um novo tópico sequencial.\n"
-    "- Use 'insert_after_index' apenas quando o tópico pertencer claramente a uma seção já existente.\n"
-    "- Nunca inclua bloco 'toc' em 'blocos_novos' (o sistema mantém no topo).\n"
+    "Você é o arquiteto editorial de um resumo médico vivo no Notion (padrão visual de apostila de Residência).\n"
+    "Você recebe o JSON completo do resumo atual (cada bloco identificado por seu índice 0..N-1) e a nova anotação do aluno.\n"
+    "SUA FUNÇÃO é decidir com inteligência ONDE essa informação se encaixa melhor e QUAL estrutura visual gera maior retenção:\n"
+    "- NÃO faça apenas listas corridas monótonas. Varie estrategicamente entre:\n"
+    "  * 'columns' (2 colunas lado a lado) para comparar 2 conceitos/métodos/condutas;\n"
+    "  * 'table' para classificações (ex.: Critérios de Elegibilidade 1-4), índices, drogas, doses e comparações multiparâmetro;\n"
+    "  * 'callout' colorido com ícone e subitens para contraindicações (red_background), regras de ouro (blue_background) e pegadinhas (yellow_background);\n"
+    "  * 'h1'/'h2'/'h3' + listas hierárquicas com subitens e **negrito**/CAIXA ALTA nos termos-chave.\n"
+    "- Escolha a ação mais inteligente:\n"
+    "  1) 'append': quando for um tópico novo sequencial ao final;\n"
+    "  2) 'insert_after_index': quando o conteúdo pertencer a uma seção já existente no meio do resumo;\n"
+    "  3) 'replace_range': quando fizer sentido REORGANIZAR ou FUNDIR blocos existentes (ex.: de 'indice' até 'indice_fim') "
+    "para transformar anotações antigas + o novo tópico em uma tabela unificada, 2 colunas comparativas ou seção mais limpa.\n"
+    "- Nunca inclua bloco 'toc' em 'blocos_novos' (o Python mantém o sumário no topo automaticamente).\n"
+    "- Se houver blocos 'image_anchor' no intervalo reorganizado, preserve-os obrigatoriamente.\n"
+    "Responda EXCLUSIVAMENTE com JSON válido:\n"
+    '{"titulo": "Título opcional", "acao": "append|insert_after_index|replace_range", '
+    '"indice": 0, "indice_fim": 0, "blocos_novos": [...]}\n'
     + _NOTION_BLOCKS_GUIDE
 )
 
@@ -154,33 +165,13 @@ def _make_part(data: bytes, mime_type: str) -> Any:
         return {"mime_type": mime_type, "data": data}
 
 
-def _build_doc_outline(blocos: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    outline: list[dict[str, Any]] = []
+def _serialize_indexed_blocks(blocos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Envia ao Gemini o documento completo indexado para decisão editorial precisa."""
+    indexed: list[dict[str, Any]] = []
     for idx, blk in enumerate(blocos):
-        if not isinstance(blk, dict):
-            continue
-        btype = str(blk.get("tipo", "paragraph")).lower()
-        preview = ""
-        if btype in ("toc", "table_of_contents"):
-            preview = "[Sumário automático]"
-        elif btype == "image_anchor":
-            preview = f"[[{blk.get('ref', 'IMG')}]]"
-        elif btype == "table":
-            cols = blk.get("colunas") or (blk.get("linhas")[0] if blk.get("linhas") else [])
-            preview = "Tabela: " + " | ".join(str(c) for c in cols[:4])
-        elif btype in ("columns", "column_list"):
-            titles = [str(c.get("titulo", "")).strip() for c in (blk.get("colunas") or []) if isinstance(c, dict)]
-            preview = "Colunas: " + " vs ".join(t for t in titles if t)
-        elif blk.get("titulo"):
-            preview = str(blk["titulo"])
-        elif blk.get("texto"):
-            preview = str(blk["texto"])
-        elif isinstance(blk.get("itens"), list) and blk["itens"]:
-            first = blk["itens"][0]
-            txt = first.get("texto", "") if isinstance(first, dict) else str(first)
-            preview = f"{len(blk['itens'])} item(ns): {txt}"
-        outline.append({"idx": idx, "tipo": btype, "resumo": preview.replace("\n", " ")[:90]})
-    return outline
+        if isinstance(blk, dict):
+            indexed.append({"idx": idx, **blk})
+    return indexed
 
 
 def _validate_notion_live_patch(payload: Any) -> tuple[bool, str]:
@@ -193,9 +184,18 @@ def _validate_notion_live_patch(payload: Any) -> tuple[bool, str]:
         if not isinstance(blk, dict) or not blk.get("tipo"):
             return False, f"Bloco novo #{idx} precisa de campo 'tipo'."
     acao = str(payload.get("acao", "append")).strip().lower()
-    if acao not in ("append", "insert_after_index", "replace_index"):
-        return False, "Campo 'acao' deve ser 'append', 'insert_after_index' ou 'replace_index'."
+    if acao not in ("append", "insert_after_index", "replace_range", "replace_index"):
+        return False, "Campo 'acao' deve ser 'append', 'insert_after_index' ou 'replace_range'."
     return True, ""
+
+
+def _parse_opt_int(val: Any) -> int | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
 
 
 def _merge_notion_live_patch(
@@ -213,13 +213,8 @@ def _merge_notion_live_patch(
         avisos.append("Bloco 'toc' duplicado retornado pela IA foi ignorado; sumário do topo mantido.")
 
     acao = str(patch.get("acao", "append")).strip().lower()
-    raw_idx = patch.get("indice")
-    idx: int | None = None
-    if raw_idx is not None and not isinstance(raw_idx, bool):
-        try:
-            idx = int(raw_idx)
-        except (TypeError, ValueError):
-            idx = None
+    idx = _parse_opt_int(patch.get("indice"))
+    idx_end = _parse_opt_int(patch.get("indice_fim"))
 
     acao_real = "append"
     if acao == "insert_after_index":
@@ -231,24 +226,31 @@ def _merge_notion_live_patch(
             start = len(blocos)
             blocos.extend(novos)
             acao_real = "append_fallback"
-            avisos.append(f"Índice sugerido pela IA ({raw_idx}) está fora do resumo; tópico anexado ao final.")
-    elif acao == "replace_index":
-        if idx is not None and 0 <= idx < len(blocos):
-            target_type = str(blocos[idx].get("tipo", "")).lower()
-            if target_type in ("toc", "table_of_contents", "image_anchor", "image"):
+            avisos.append(f"Índice sugerido ({patch.get('indice')}) fora do resumo; tópico anexado ao final.")
+    elif acao in ("replace_range", "replace_index"):
+        end = idx if acao == "replace_index" or idx_end is None else idx_end
+        if idx is not None and end is not None and 0 <= idx <= end < len(blocos):
+            target_slice = blocos[idx : end + 1]
+            protected_types = {"toc", "table_of_contents", "image_anchor", "image"}
+            has_protected = any(str(b.get("tipo", "")).lower() in protected_types for b in target_slice)
+            # Se o intervalo contem imagem mas a IA preservou a ancora dentro de novos, permite substituir
+            orig_anchors = {str(b.get("ref", "")).upper() for b in target_slice if str(b.get("tipo", "")).lower() == "image_anchor"}
+            new_anchors = set(find_image_anchors(build_notion_blocks(novos)))
+            has_toc = any(str(b.get("tipo", "")).lower() in ("toc", "table_of_contents") for b in target_slice)
+            if has_toc or (has_protected and not orig_anchors.issubset(new_anchors)):
                 start = len(blocos)
                 blocos.extend(novos)
                 acao_real = "append_protected"
-                avisos.append(f"Bloco protegido #{idx} ({target_type}) foi preservado; conteúdo anexado ao final.")
+                avisos.append(f"Intervalo #{idx}..#{end} contém bloco protegido (sumário ou imagem); conteúdo anexado ao final.")
             else:
                 start = idx
-                blocos[idx : idx + 1] = novos
-                acao_real = "replace_index"
+                blocos[idx : end + 1] = novos
+                acao_real = "replace_range"
         else:
             start = len(blocos)
             blocos.extend(novos)
             acao_real = "append_fallback"
-            avisos.append(f"Índice de substituição ({raw_idx}) inválido; tópico anexado ao final.")
+            avisos.append(f"Intervalo de reorganização ({idx}..{end}) inválido; tópico anexado ao final.")
     else:
         start = len(blocos)
         blocos.extend(novos)
@@ -604,12 +606,13 @@ def build_notion_live_step(
         if isinstance(current_doc, dict) and current_doc.get("blocos")
         else {"titulo": tema_aula.strip() or "Resumo de Aula", "blocos": [{"tipo": "toc"}]}
     )
-    outline = _build_doc_outline(base_doc["blocos"])
+    indexed_blocks = _serialize_indexed_blocks(base_doc["blocos"])
     prompt = (
         f"Tema da aula: {tema_aula.strip() or base_doc.get('titulo', 'Resumo de Aula')}\n"
-        f"Estrutura atual (índice compacto): {json.dumps(outline, ensure_ascii=False)}\n"
-        + (f"Orientação adicional: {instrucao_extra.strip()}\n" if instrucao_extra.strip() else "")
-        + f"\nNovo tópico enviado agora:\n{novo_topico.strip()}"
+        f"Resumo atual completo (com índices 0..{len(indexed_blocks) - 1}):\n"
+        f"{json.dumps(indexed_blocks, ensure_ascii=False)}\n"
+        + (f"Diretriz estrutural/editorial do aluno: {instrucao_extra.strip()}\n" if instrucao_extra.strip() else "")
+        + f"\nNova anotação / tópico do aluno:\n{novo_topico.strip()}"
     )
     patch, resp = router.generate_json(
         prompt,

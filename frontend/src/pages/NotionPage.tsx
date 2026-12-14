@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AvisosBanner } from "../components/AvisosBanner";
 import { NotionDocPreview } from "../components/NotionDocPreview";
 import { api } from "../lib/api";
@@ -6,6 +6,35 @@ import type { ExtraImageUpload, NotionBlockSpec, NotionDoc, NotionMediaItem } fr
 
 type NotionSub = "live" | "optimize" | "material";
 const MAX_IMG_BYTES = 5 * 1024 * 1024;
+
+const STRUCTURE_PRESETS: Array<{ id: string; label: string; hint: string }> = [
+  { id: "auto", label: "Auto (IA escolhe)", hint: "" },
+  {
+    id: "tabela",
+    label: "Tabela",
+    hint: "Organizar este tópico em uma tabela limpa com cabeçalho e critérios objetivos.",
+  },
+  {
+    id: "colunas",
+    label: "2 Colunas",
+    hint: "Montar comparação lado a lado em 2 colunas (fundindo com o tópico relacionado se fizer sentido).",
+  },
+  {
+    id: "callout",
+    label: "Quadro / Alerta",
+    hint: "Destacar como callout colorido com ícone, macete e subtópicos de prova.",
+  },
+  {
+    id: "fluxo",
+    label: "Fluxograma →",
+    hint: "Estruturar como sequência fisiopatológica ou algoritmo de conduta com setas →.",
+  },
+  {
+    id: "fundir",
+    label: "Reorganizar seção",
+    hint: "Usar replace_range para reorganizar e enriquecer a seção correspondente com estas novas informações.",
+  },
+];
 
 interface Props {
   aiMode: string;
@@ -76,14 +105,17 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
   const [extraImages, setExtraImages] = useState<Record<string, ExtraImageUpload>>({});
   const [imgCaption, setImgCaption] = useState("");
 
-  // Live (split-pane)
+  // Live (split-pane + rich composer)
   const [temaAula, setTemaAula] = useState("");
   const [topico, setTopico] = useState("");
+  const [presetId, setPresetId] = useState("auto");
+  const [targetHeadingIdx, setTargetHeadingIdx] = useState<string>("auto");
   const [extraInstr, setExtraInstr] = useState("");
   const [liveDoc, setLiveDoc] = useState<NotionDoc | null>(null);
   const [liveTouched, setLiveTouched] = useState<number[]>([]);
   const [undoStack, setUndoStack] = useState<NotionDoc[]>([]);
   const [drafts, setDrafts] = useState<Array<{ titulo: string; atualizado_em: string; doc: NotionDoc }>>([]);
+  const topicoRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Optimize
   const [searchQ, setSearchQ] = useState("");
@@ -122,6 +154,24 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
 
   const mediaPreviewMap: Record<string, string> = {};
   for (const [k, v] of Object.entries(extraImages)) mediaPreviewMap[k] = v.preview_url;
+
+  function applyEditorSnippet(prefix: string, suffix = "", fallbackText = "") {
+    const el = topicoRef.current;
+    if (!el) {
+      setTopico((prev) => `${prev}${prefix}${fallbackText}${suffix}`);
+      return;
+    }
+    const start = el.selectionStart ?? topico.length;
+    const end = el.selectionEnd ?? topico.length;
+    const selected = topico.slice(start, end) || fallbackText;
+    const next = topico.slice(0, start) + prefix + selected + suffix + topico.slice(end);
+    setTopico(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursor = start + prefix.length + selected.length + suffix.length;
+      el.setSelectionRange(cursor, cursor);
+    });
+  }
 
   async function attachImage(file: File | null, targetSetter: (fn: (prev: NotionDoc | null) => NotionDoc | null) => void) {
     if (!file) return;
@@ -168,16 +218,31 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
     }
   }
 
+  const liveHeadings = (liveDoc?.blocos || [])
+    .map((b, idx) => ({ idx, tipo: String(b.tipo || "").toLowerCase(), texto: String(b.texto || "").trim() }))
+    .filter((h) => ["h1", "heading_1", "h2", "heading_2", "h3", "heading_3"].includes(h.tipo) && h.texto);
+
   async function handleAddLiveTopic() {
     if (!topico.trim() || busy) return;
     clearFeedback();
     setBusy(true);
+    const preset = STRUCTURE_PRESETS.find((p) => p.id === presetId);
+    const directives: string[] = [];
+    if (preset?.hint) directives.push(preset.hint);
+    if (targetHeadingIdx !== "auto") {
+      const chosen = liveHeadings.find((h) => String(h.idx) === targetHeadingIdx);
+      if (chosen) {
+        directives.push(`Posicionar ou reorganizar especificamente dentro da seção [${chosen.idx}] "${chosen.texto}".`);
+      }
+    }
+    if (extraInstr.trim()) directives.push(extraInstr.trim());
+
     try {
       const env = await api.notionLiveStep({
         current_doc: liveDoc,
         tema_aula: temaAula,
         novo_topico: topico,
-        instrucao_extra: extraInstr,
+        instrucao_extra: directives.join(" "),
         mode: aiMode,
         model_override: modelOverride,
       });
@@ -185,11 +250,14 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       setLiveDoc(env.dados.doc);
       setLiveTouched(env.dados.touched_indices || []);
       setAvisos(env.avisos);
-      setTopico(""); // limpa automaticamente para o próximo tópico
+      setTopico("");
       setExtraInstr("");
+      setPresetId("auto");
+      setTargetHeadingIdx("auto");
       if (env.telemetria.model) {
-        setOkMsg(`Adicionado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
+        setOkMsg(`Organizado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
       }
+      requestAnimationFrame(() => topicoRef.current?.focus());
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -226,13 +294,56 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
             <div className="card">
               <div className="field">
                 <label className="label">Tema da aula</label>
-                <input className="input" value={temaAula} onChange={(e) => setTemaAula(e.target.value)} placeholder="Ex.: GO 1 - Ciclo Menstrual" />
+                <input className="input" value={temaAula} onChange={(e) => setTemaAula(e.target.value)} placeholder="Ex.: GO 1 - Ciclo Menstrual e Anticoncepção" />
               </div>
+
               <div className="field">
-                <label className="label">Novo tópico / anotação (Ctrl + Enter envia)</label>
+                <label className="label">Formato sugerido para este bloco</label>
+                <div className="row" style={{ gap: 5 }}>
+                  {STRUCTURE_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`btn btn-sm ${presetId === p.id ? "active" : ""}`}
+                      onClick={() => setPresetId(p.id)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {liveHeadings.length > 0 && (
+                <div className="field">
+                  <label className="label">Onde encaixar</label>
+                  <select className="select select-compact" style={{ width: "100%" }} value={targetHeadingIdx} onChange={(e) => setTargetHeadingIdx(e.target.value)}>
+                    <option value="auto">Automático (IA decide o melhor lugar ou funde seções)</option>
+                    {liveHeadings.map((h) => (
+                      <option key={h.idx} value={String(h.idx)}>
+                        Na seção: {h.texto}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="field">
+                <div className="row-between" style={{ marginBottom: 4 }}>
+                  <label className="label" style={{ marginBottom: 0 }}>Anotação / tópico (Ctrl + Enter envia)</label>
+                  <div className="row" style={{ gap: 4 }}>
+                    <button type="button" className="btn btn-sm" title="Negrito" onClick={() => applyEditorSnippet("**", "**", "termo")}><b>B</b></button>
+                    <button type="button" className="btn btn-sm" title="Título de seção" onClick={() => applyEditorSnippet("\n## ", "\n", "Seção")}>H2</button>
+                    <button type="button" className="btn btn-sm" title="Tópico" onClick={() => applyEditorSnippet("\n- ", "", "item")}>• Lista</button>
+                    <button type="button" className="btn btn-sm" title="Seta causal" onClick={() => applyEditorSnippet(" → ")}>→</button>
+                    <button type="button" className="btn btn-sm" title="Maior ou igual" onClick={() => applyEditorSnippet(" ≥ ")}>≥</button>
+                    <button type="button" className="btn btn-sm" title="Menor ou igual" onClick={() => applyEditorSnippet(" ≤ ")}>≤</button>
+                    <button type="button" className="btn btn-sm" title="Destacar contraindicação/pegadinha" onClick={() => applyEditorSnippet("\n[ALERTA]: ", "", "Contraindicação")}>⚠️</button>
+                  </div>
+                </div>
                 <textarea
+                  ref={topicoRef}
                   className="textarea"
-                  style={{ minHeight: 170 }}
+                  style={{ minHeight: 190 }}
                   value={topico}
                   onChange={(e) => setTopico(e.target.value)}
                   onKeyDown={(e) => {
@@ -241,14 +352,21 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                       handleAddLiveTopic();
                     }
                   }}
-                  placeholder="Digite um tópico isolado da aula e envie. A caixa limpa sozinha e o resumo ao lado rola para o bloco novo."
+                  placeholder="Escreva suas notas livres, tópicos, comparações ou pegadinhas. A IA decide onde posicionar e como estruturar."
                 />
               </div>
+
               <div className="field">
-                <input className="input" value={extraInstr} onChange={(e) => setExtraInstr(e.target.value)} placeholder="Orientação opcional (ex.: montar em tabela / 2 colunas)" />
+                <input
+                  className="input"
+                  value={extraInstr}
+                  onChange={(e) => setExtraInstr(e.target.value)}
+                  placeholder="Instrução livre opcional (ex.: juntar com o método anterior numa tabela)"
+                />
               </div>
+
               <button type="button" className="btn btn-primary btn-block" disabled={busy || !topico.trim()} onClick={handleAddLiveTopic}>
-                {busy ? "Incorporando tópico..." : "Adicionar e organizar tópico"}
+                {busy ? "Organizando no resumo..." : "Adicionar e organizar tópico"}
               </button>
               <div className="row" style={{ marginTop: 8 }}>
                 <button
@@ -263,7 +381,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     setLiveTouched([]);
                   }}
                 >
-                  Desfazer
+                  Desfazer ({undoStack.length})
                 </button>
                 <button
                   type="button"
@@ -274,6 +392,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     setUndoStack([]);
                     setLiveTouched([]);
                     setAvisos([]);
+                    setTargetHeadingIdx("auto");
                   }}
                 >
                   Novo resumo

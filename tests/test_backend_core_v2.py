@@ -192,6 +192,28 @@ class TestFailClosedWorkflows(unittest.TestCase):
         )
         self.assertEqual(out["dados"]["touched_indices"], [2])
         self.assertEqual(out["dados"]["acao_aplicada"], "append_protected")
+
+        r2 = AIRouter(
+            client_factory=lambda k, t: _FakeClient(
+                lambda m, c, cfg: json.dumps({
+                    "acao": "replace_range",
+                    "indice": 1,
+                    "indice_fim": 2,
+                    "blocos_novos": [{"tipo": "columns", "colunas": [{"titulo": "A", "itens": ["1"]}, {"titulo": "B", "itens": ["2"]}]}],
+                })
+            ),
+            clock=lambda: 1000.0,
+        )
+        merged_cols = build_notion_live_step(
+            {"titulo": "Ciclo", "blocos": [{"tipo": "toc"}, {"tipo": "h2", "texto": "A"}, {"tipo": "paragraph", "texto": "1"}]},
+            tema_aula="Ciclo",
+            novo_topico="Comparar com B: 2",
+            keys=["k1_xxxx"],
+            router=r2,
+        )
+        self.assertEqual(merged_cols["dados"]["acao_aplicada"], "replace_range")
+        self.assertEqual(merged_cols["dados"]["touched_indices"], [1])
+        self.assertEqual(len(merged_cols["dados"]["doc"]["blocos"]), 2)
         self.assertEqual(out["telemetria"]["failovers"], 1)
         self.assertGreaterEqual(len(out["avisos"]), 2)
 
