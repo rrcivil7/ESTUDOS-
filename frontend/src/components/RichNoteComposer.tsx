@@ -561,6 +561,12 @@ export function RichNoteComposer({ resetSignal, storageKey, onChange, onSubmit, 
       insertInlineIntoFocused("*", "*", "ênfase");
       return true;
     }
+    if (e.key === "Tab" && !e.shiftKey) {
+      e.preventDefault();
+      lastFocusedElRef.current = e.currentTarget;
+      insertInlineIntoFocused("  ");
+      return true;
+    }
     return false;
   };
 
@@ -621,10 +627,23 @@ export function RichNoteComposer({ resetSignal, storageKey, onChange, onSubmit, 
       return;
     }
 
-    if (e.key === "Tab" && (b.type === "bullet" || b.type === "number")) {
+    if (e.key === "Tab") {
       e.preventDefault();
-      const cur = b.indent || 0;
-      updateBlock(b.id, { indent: e.shiftKey ? Math.max(0, cur - 1) : Math.min(2, cur + 1) });
+      if (b.type === "text") {
+        if (!e.shiftKey) {
+          updateBlock(b.id, { type: "bullet", indent: 1 });
+        }
+        return;
+      }
+      if (b.type === "bullet" || b.type === "number") {
+        const cur = b.indent || 0;
+        if (e.shiftKey) {
+          if (cur <= 0) updateBlock(b.id, { type: "text", indent: 0 });
+          else updateBlock(b.id, { indent: cur - 1 });
+        } else {
+          updateBlock(b.id, { indent: Math.min(3, cur + 1) });
+        }
+      }
       return;
     }
 
@@ -858,7 +877,7 @@ export function RichNoteComposer({ resetSignal, storageKey, onChange, onSubmit, 
                 {(b.type === "bullet" || b.type === "number") && (
                   <div className="flex items-start gap-2" style={{ paddingLeft: `${(b.indent || 0) * 18}px` }}>
                     <span className="mt-0.5 w-4 shrink-0 text-right text-sm font-bold text-slate-500 select-none">
-                      {b.type === "bullet" ? ((b.indent || 0) === 0 ? "•" : "◦") : `${currentNum}.`}
+                      {b.type === "bullet" ? ((b.indent || 0) === 0 ? "•" : (b.indent || 0) === 1 ? "◦" : "▪") : `${currentNum}.`}
                     </span>
                     <AutoTextarea
                       inputRef={(el) => refsMap.current.set(b.id, el)}
@@ -1047,6 +1066,9 @@ export function RichNoteComposer({ resetSignal, storageKey, onChange, onSubmit, 
                               {(b.headers || []).map((_, ci) => (
                                 <td key={ci} className="border border-slate-200 p-1 align-top">
                                   <AutoTextarea
+                                    inputRef={(el) => {
+                                      refsMap.current.set(`${b.id}_r_${ri}_c_${ci}`, el);
+                                    }}
                                     value={row[ci] || ""}
                                     onChange={(v) => {
                                       const nextR = (b.rows || []).map((r, rIdx) =>
@@ -1058,7 +1080,27 @@ export function RichNoteComposer({ resetSignal, storageKey, onChange, onSubmit, 
                                       setActiveId(b.id);
                                       lastFocusedElRef.current = el;
                                     }}
-                                    onKeyDown={handleGlobalShortcut}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Tab") {
+                                        e.preventDefault();
+                                        const colsCount = (b.headers || []).length;
+                                        const rowsCount = (b.rows || []).length;
+                                        if (e.shiftKey) {
+                                          if (ci > 0) focusField(`${b.id}_r_${ri}_c_${ci - 1}`);
+                                          else if (ri > 0) focusField(`${b.id}_r_${ri - 1}_c_${colsCount - 1}`);
+                                          else focusField(`${b.id}_h_${colsCount - 1}`);
+                                        } else if (ci + 1 < colsCount) {
+                                          focusField(`${b.id}_r_${ri}_c_${ci + 1}`);
+                                        } else if (ri + 1 < rowsCount) {
+                                          focusField(`${b.id}_r_${ri + 1}_c_0`);
+                                        } else {
+                                          updateBlock(b.id, { rows: [...(b.rows || []), Array(colsCount).fill("")] });
+                                          focusField(`${b.id}_r_${rowsCount}_c_0`);
+                                        }
+                                        return;
+                                      }
+                                      handleGlobalShortcut(e);
+                                    }}
                                     minHeight={22}
                                     placeholder="..."
                                     className="px-1 py-0.5 text-xs text-slate-800"
