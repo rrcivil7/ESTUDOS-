@@ -9,6 +9,9 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 
 from backend.core.ai_router import AVAILABLE_MODELS, SPEED_PROFILES, TIER_LITE, AIRouterError, router as ai_router
 from backend.core.anki_client import parse_apkg_bytes
@@ -731,3 +734,21 @@ def notion_save_draft(body: NotionDraftSaveIn) -> dict[str, Any]:
     est["resumos_notion"] = drafts
     repo.save_estudos(est)
     return {"ok": True, "count": len(drafts)}
+
+
+# --- Frontend React SPA (servido pelo próprio FastAPI no Render) ---
+_FRONTEND_DIST = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
+if (_FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="assets")
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_spa(full_path: str):
+    if full_path == "api" or full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Endpoint não encontrado.")
+    if not _FRONTEND_DIST.is_dir():
+        raise HTTPException(status_code=404, detail="Frontend não compilado (rode npm run build em frontend/).")
+    candidate = (_FRONTEND_DIST / full_path).resolve()
+    if full_path and str(candidate).startswith(str(_FRONTEND_DIST)) and candidate.is_file():
+        return FileResponse(str(candidate))
+    return FileResponse(str(_FRONTEND_DIST / "index.html"))

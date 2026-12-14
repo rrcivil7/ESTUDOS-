@@ -6,3 +6,5 @@ dados_estudos.json
 backup_acervo_anterior.json
 apostilas_biblioteca/
 .local_data/
+frontend/node_modules/
+frontend/dist/
