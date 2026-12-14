@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { FileText, Image as ImageIcon, ListTree, Trash2 } from "lucide-react";
 import type { NotionBlockSpec, NotionDoc } from "../lib/types";
 
-// Paleta pastel oficial do Notion (fiel ao quadro "Contraindicações ao trombolítico" do PDF CAR 3)
 const CALLOUT_STYLES: Record<string, string> = {
   red_background: "bg-[#FDEBEC] border-[#F6D0D2] text-slate-900",
   yellow_background: "bg-[#FBF3DB] border-[#F2E2B1] text-slate-900",
@@ -14,34 +13,13 @@ const CALLOUT_STYLES: Record<string, string> = {
 };
 
 const COLUMN_COLOR_MAP: Record<string, { card: string; header: string }> = {
-  green: {
-    card: "bg-[#F3F8F2] border-[#D3E3D1]",
-    header: "text-[#1E6B3A] border-[#D3E3D1]",
-  },
-  red: {
-    card: "bg-[#FDF3F4] border-[#F4D0D2]",
-    header: "text-[#A6262F] border-[#F4D0D2]",
-  },
-  gray: {
-    card: "bg-[#F6F6F5] border-[#E2E2DF]",
-    header: "text-slate-700 border-[#E2E2DF]",
-  },
-  blue: {
-    card: "bg-[#F1F7FA] border-[#CCE2EC]",
-    header: "text-[#0F5C8C] border-[#CCE2EC]",
-  },
-  purple: {
-    card: "bg-[#F7F4FA] border-[#E1D7EB]",
-    header: "text-[#5B3587] border-[#E1D7EB]",
-  },
-  yellow: {
-    card: "bg-[#FCF7E8] border-[#EFE0B4]",
-    header: "text-[#8A5A00] border-[#EFE0B4]",
-  },
-  orange: {
-    card: "bg-[#FCF3EA] border-[#F0D6BC]",
-    header: "text-[#9A4B0F] border-[#F0D6BC]",
-  },
+  green: { card: "bg-[#F3F8F2] border-[#D3E3D1]", header: "text-[#1E6B3A] border-[#D3E3D1]" },
+  red: { card: "bg-[#FDF3F4] border-[#F4D0D2]", header: "text-[#A6262F] border-[#F4D0D2]" },
+  gray: { card: "bg-[#F6F6F5] border-[#E2E2DF]", header: "text-slate-700 border-[#E2E2DF]" },
+  blue: { card: "bg-[#F1F7FA] border-[#CCE2EC]", header: "text-[#0F5C8C] border-[#CCE2EC]" },
+  purple: { card: "bg-[#F7F4FA] border-[#E1D7EB]", header: "text-[#5B3587] border-[#E1D7EB]" },
+  yellow: { card: "bg-[#FCF7E8] border-[#EFE0B4]", header: "text-[#8A5A00] border-[#EFE0B4]" },
+  orange: { card: "bg-[#FCF3EA] border-[#F0D6BC]", header: "text-[#9A4B0F] border-[#F0D6BC]" },
 };
 
 const FALLBACK_COL_ORDER = ["blue", "purple", "gray"];
@@ -103,7 +81,6 @@ function renderItems(itens: NotionBlockSpec["itens"], ordered = false, depth = 0
       </ol>
     );
   }
-
   return (
     <ul
       className={
@@ -167,13 +144,7 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
             <li
               key={i}
               style={{ paddingLeft: `${h.lvl * 18}px` }}
-              className={
-                h.lvl === 0
-                  ? "font-semibold text-slate-900"
-                  : h.lvl === 1
-                    ? "text-slate-700"
-                    : "text-slate-500"
-              }
+              className={h.lvl === 0 ? "font-semibold text-slate-900" : h.lvl === 1 ? "text-slate-700" : "text-slate-500"}
             >
               <span className="underline decoration-slate-300 underline-offset-2">{h.text}</span>
             </li>
@@ -191,29 +162,19 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
       />
     );
   }
-
   if (bt === "h2" || bt === "heading_2") {
     return (
-      <h3
-        className="mt-5 mb-2 text-[17px] font-bold text-[#0F5C8C]"
-        dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }}
-      />
+      <h3 className="mt-5 mb-2 text-[17px] font-bold text-[#0F5C8C]" dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />
     );
   }
-
   if (bt === "h3" || bt === "heading_3") {
     return (
-      <h4
-        className="mt-3.5 mb-1 text-[14.5px] font-bold text-slate-800"
-        dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }}
-      />
+      <h4 className="mt-3.5 mb-1 text-[14.5px] font-bold text-slate-800" dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />
     );
   }
-
   if (bt === "divider") return <hr className="my-5 border-slate-200" />;
   if (bt === "bullet" || bt === "bulleted_list_item") return renderItems(blk.itens || (txt ? [txt] : []), false);
   if (bt === "number" || bt === "numbered_list_item") return renderItems(blk.itens || (txt ? [txt] : []), true);
-
   if (bt === "quote") {
     return (
       <blockquote
@@ -222,7 +183,6 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
       />
     );
   }
-
   if (bt === "table") {
     const rawRows = [...(blk.colunas ? [blk.colunas as string[]] : []), ...(blk.linhas || [])];
     if (!rawRows.length) return null;
@@ -260,7 +220,6 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
       </div>
     );
   }
-
   if (bt === "columns" || bt === "column_list") {
     const cols = (blk.colunas || []) as NotionBlockSpec[];
     if (!cols.length) return null;
@@ -271,9 +230,7 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
           return (
             <div key={i} className={`rounded-lg border p-3.5 ${theme.card}`}>
               {col.titulo && (
-                <div className={`mb-2 border-b pb-1 text-[13.5px] font-bold ${theme.header}`}>
-                  {col.titulo}
-                </div>
+                <div className={`mb-2 border-b pb-1 text-[13.5px] font-bold ${theme.header}`}>{col.titulo}</div>
               )}
               {col.texto && (
                 <p className="mb-1.5 text-[14px] leading-relaxed text-slate-800" dangerouslySetInnerHTML={{ __html: inlineHtml(col.texto) }} />
@@ -288,7 +245,6 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
       </div>
     );
   }
-
   if (bt === "callout" || bt === "revisar") {
     const cls =
       CALLOUT_STYLES[blk.cor || (bt === "revisar" ? "yellow_background" : "gray_background")] ||
@@ -299,16 +255,13 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
       <div className={`my-3.5 flex items-start gap-3 rounded-lg border px-4 py-3.5 text-[14.5px] ${cls}`}>
         {icon && <span className="mt-0.5 shrink-0 text-lg leading-none select-none">{icon}</span>}
         <div className="min-w-0 flex-1">
-          {title && (
-            <div className="mb-1 font-bold text-slate-950" dangerouslySetInnerHTML={{ __html: inlineHtml(title) }} />
-          )}
+          {title && <div className="mb-1 font-bold text-slate-950" dangerouslySetInnerHTML={{ __html: inlineHtml(title) }} />}
           {txt && <div className="leading-relaxed text-slate-900" dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />}
           {renderItems(blk.itens, false)}
         </div>
       </div>
     );
   }
-
   if (bt === "toggle") {
     return (
       <details className="my-2 rounded-lg bg-[#F7F7F5] px-4 py-2.5">
@@ -321,7 +274,6 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
       </details>
     );
   }
-
   if (bt === "image_anchor") {
     const ref = String(blk.ref || "").toUpperCase();
     const src = mediaPreview[ref];
@@ -340,7 +292,6 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
       </div>
     );
   }
-
   if (!txt) return null;
   return <p className="my-1.5 text-[14.5px] leading-relaxed text-slate-900" dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />;
 }
@@ -376,7 +327,7 @@ export function NotionDocPreview({ doc, touchedIndices = [], mediaPreview = {}, 
         <FileText className="mb-2 h-8 w-8 text-slate-300" />
         <p className="text-sm font-medium text-slate-500">Resumo em tempo real</p>
         <p className="mt-1 max-w-xs text-xs text-slate-400">
-          Escreva o tema da aula e envie o primeiro tópico ao lado para montar a estrutura automaticamente.
+          Escreva no editor ao lado (ou digite <code>/</code> para inserir tabela, 2 colunas, alerta ou fluxograma) e aperte Ctrl + Enter.
         </p>
       </div>
     );
@@ -398,9 +349,7 @@ export function NotionDocPreview({ doc, touchedIndices = [], mediaPreview = {}, 
             <div
               key={idx}
               ref={idx === firstTouched ? firstTouchedRef : undefined}
-              className={`group relative rounded-md transition-colors duration-500 ${
-                isTouched ? "bg-sky-50/70" : ""
-              }`}
+              className={`group relative rounded-md transition-colors duration-500 ${isTouched ? "bg-sky-50/70" : ""}`}
             >
               {onRemoveBlock && !isToc && (
                 <button

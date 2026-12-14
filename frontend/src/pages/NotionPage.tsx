@@ -1,14 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
-  Bold,
   CheckCircle2,
   FilePlus2,
   FolderOpen,
-  Heading2,
   ImagePlus,
   Layers,
-  List,
   RotateCcw,
   Save,
   Search,
@@ -19,20 +16,14 @@ import {
 } from "lucide-react";
 import { AvisosBanner } from "../components/AvisosBanner";
 import { NotionDocPreview } from "../components/NotionDocPreview";
+import { RichNoteComposer } from "../components/RichNoteComposer";
 import { api } from "../lib/api";
 import type { ExtraImageUpload, NotionBlockSpec, NotionDoc, NotionMediaItem } from "../lib/types";
 
 type NotionSub = "live" | "optimize" | "material";
 const MAX_IMG_BYTES = 5 * 1024 * 1024;
-
-const STRUCTURE_PRESETS: Array<{ id: string; label: string; hint: string }> = [
-  { id: "auto", label: "Auto (IA decide)", hint: "" },
-  { id: "tabela", label: "Tabela", hint: "Organizar este tópico em uma tabela limpa com cabeçalho e critérios objetivos." },
-  { id: "colunas", label: "2 Colunas", hint: "Montar comparação lado a lado em 2 colunas (fundindo com o tópico relacionado se fizer sentido)." },
-  { id: "callout", label: "Callout / Alerta", hint: "Destacar como callout colorido com ícone, macete e subtópicos de prova." },
-  { id: "fluxo", label: "Fluxograma →", hint: "Estruturar como sequência fisiopatológica ou algoritmo de conduta com setas →." },
-  { id: "fundir", label: "Reorganizar seção", hint: "Usar replace_range para reorganizar e enriquecer a seção correspondente." },
-];
+const LIVE_STATE_KEY = "estudos_v2_notion_live_state";
+const COMPOSER_DRAFT_KEY = "estudos_v2_notion_composer_draft";
 
 interface Props {
   aiMode: string;
@@ -93,27 +84,43 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+function loadSavedLive(): { tema: string; doc: NotionDoc | null } {
+  try {
+    const raw = localStorage.getItem(LIVE_STATE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return { tema: String(p.tema || ""), doc: p.doc && Array.isArray(p.doc.blocos) ? p.doc : null };
+    }
+  } catch {
+    // ignora
+  }
+  return { tema: "", doc: null };
+}
+
 export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, onSendToAnki }: Props) {
+  const initialLive = useRef(loadSavedLive());
   const [sub, setSub] = useState<NotionSub>("live");
   const [avisos, setAvisos] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [polishing, setPolishing] = useState(false);
+  const [polishNotes, setPolishNotes] = useState<string[]>([]);
   const [parentId, setParentId] = useState(defaultParent);
   const [extraImages, setExtraImages] = useState<Record<string, ExtraImageUpload>>({});
   const [imgCaption, setImgCaption] = useState("");
 
   // Live
-  const [temaAula, setTemaAula] = useState("");
-  const [topico, setTopico] = useState("");
-  const [presetId, setPresetId] = useState("auto");
+  const [temaAula, setTemaAula] = useState(initialLive.current.tema);
+  const [hasTopicContent, setHasTopicContent] = useState(false);
+  const topicoRef = useRef("");
+  const [composerReset, setComposerReset] = useState(0);
   const [targetHeadingIdx, setTargetHeadingIdx] = useState("auto");
   const [extraInstr, setExtraInstr] = useState("");
-  const [liveDoc, setLiveDoc] = useState<NotionDoc | null>(null);
+  const [liveDoc, setLiveDoc] = useState<NotionDoc | null>(initialLive.current.doc);
   const [liveTouched, setLiveTouched] = useState<number[]>([]);
   const [undoStack, setUndoStack] = useState<NotionDoc[]>([]);
   const [drafts, setDrafts] = useState<Array<{ titulo: string; atualizado_em: string; doc: NotionDoc }>>([]);
-  const topicoRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Optimize
   const [searchQ, setSearchQ] = useState("");
@@ -129,6 +136,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
   } | null>(null);
   const [optInstr, setOptInstr] = useState("");
   const [optDoc, setOptDoc] = useState<NotionDoc | null>(null);
+  const [optUndo, setOptUndo] = useState<NotionDoc | null>(null);
   const [optAudit, setOptAudit] = useState<Record<string, number>>({});
   const [confirmReplace, setConfirmReplace] = useState(false);
 
@@ -139,10 +147,15 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
   const [matChunks, setMatChunks] = useState<Array<{ index: number; title: string; text: string; chars: number }>>([]);
   const [matSelected, setMatSelected] = useState<number[]>([]);
   const [matDoc, setMatDoc] = useState<NotionDoc | null>(null);
-  const [polishing, setPolishing] = useState(false);
-  const [polishNotes, setPolishNotes] = useState<string[]>([]);
-  const [optUndo, setOptUndo] = useState<NotionDoc | null>(null);
   const [matUndo, setMatUndo] = useState<NotionDoc | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LIVE_STATE_KEY, JSON.stringify({ tema: temaAula, doc: liveDoc }));
+    } catch {
+      // ignora quota
+    }
+  }, [temaAula, liveDoc]);
 
   const changeSub = (next: NotionSub) => {
     setSub(next);
@@ -157,24 +170,6 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
   const mediaPreviewMap: Record<string, string> = {};
   for (const [k, v] of Object.entries(extraImages)) mediaPreviewMap[k] = v.preview_url;
 
-  function applyEditorSnippet(prefix: string, suffix = "", fallbackText = "") {
-    const el = topicoRef.current;
-    if (!el) {
-      setTopico((prev) => `${prev}${prefix}${fallbackText}${suffix}`);
-      return;
-    }
-    const start = el.selectionStart ?? topico.length;
-    const end = el.selectionEnd ?? topico.length;
-    const selected = topico.slice(start, end) || fallbackText;
-    const next = topico.slice(0, start) + prefix + selected + suffix + topico.slice(end);
-    setTopico(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      const cursor = start + prefix.length + selected.length + suffix.length;
-      el.setSelectionRange(cursor, cursor);
-    });
-  }
-
   async function attachImage(file: File | null, targetSetter: (fn: (prev: NotionDoc | null) => NotionDoc | null) => void) {
     if (!file) return;
     clearFeedback();
@@ -185,16 +180,17 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
     const b64 = await fileToBase64(file);
     const ref = `IMG_NEW_${Object.keys(extraImages).length + 1}`;
     const preview_url = URL.createObjectURL(file);
+    const filename = file.name || `slide_${ref.toLowerCase()}.png`;
     setExtraImages((prev) => ({
       ...prev,
-      [ref]: { filename: file.name, data_b64: b64, content_type: file.type || "image/png", caption: imgCaption.trim(), preview_url },
+      [ref]: { filename, data_b64: b64, content_type: file.type || "image/png", caption: imgCaption.trim(), preview_url },
     }));
     targetSetter((prev) => {
-      if (!prev) return prev;
-      return { ...prev, blocos: [...prev.blocos, { tipo: "image_anchor", ref, caption: imgCaption.trim() }] };
+      const base: NotionDoc = prev || { titulo: temaAula.trim() || "Resumo de Aula", blocos: [{ tipo: "toc" }] };
+      return { ...base, blocos: [...base.blocos, { tipo: "image_anchor", ref, caption: imgCaption.trim() }] };
     });
     setImgCaption("");
-    setOkMsg(`Imagem [${ref}] inserida no final do rascunho.`);
+    setOkMsg(`Imagem [${ref}] anexada ao resumo (será enviada ao publicar no Notion).`);
   }
 
   async function handlePolishDoc(source: NotionSub) {
@@ -263,13 +259,15 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
     .map((b, idx) => ({ idx, tipo: String(b.tipo || "").toLowerCase(), texto: String(b.texto || "").trim() }))
     .filter((h) => ["h1", "heading_1", "h2", "heading_2", "h3", "heading_3"].includes(h.tipo) && h.texto);
 
-  async function handleAddLiveTopic() {
-    if (!topico.trim() || busy) return;
+  async function handleAddLiveTopic(serializedOverride?: string) {
+    const payload = (serializedOverride ?? topicoRef.current).trim();
+    if (!payload || busy || polishing) return;
     clearFeedback();
     setBusy(true);
-    const preset = STRUCTURE_PRESETS.find((p) => p.id === presetId);
-    const directives: string[] = [];
-    if (preset?.hint) directives.push(preset.hint);
+
+    const directives: string[] = [
+      "Respeite fielmente qualquer bloco explícito marcado pelo aluno ([BLOCO TABELA], [BLOCO 2 COLUNAS], [BLOCO CALLOUT], [BLOCO FLUXOGRAMA]) e suas cores semânticas, refinando redação e organização no padrão CAR 3.",
+    ];
     if (targetHeadingIdx !== "auto") {
       const chosen = liveHeadings.find((h) => String(h.idx) === targetHeadingIdx);
       if (chosen) directives.push(`Posicionar ou reorganizar dentro da seção [${chosen.idx}] "${chosen.texto}".`);
@@ -280,7 +278,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       const env = await api.notionLiveStep({
         current_doc: liveDoc,
         tema_aula: temaAula,
-        novo_topico: topico,
+        novo_topico: payload,
         instrucao_extra: directives.join(" "),
         mode: aiMode,
         model_override: modelOverride,
@@ -289,12 +287,10 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       setLiveDoc(env.dados.doc);
       setLiveTouched(env.dados.touched_indices || []);
       setAvisos(env.avisos);
-      setTopico("");
       setExtraInstr("");
-      setPresetId("auto");
       setTargetHeadingIdx("auto");
+      setComposerReset((n) => n + 1);
       if (env.telemetria.model) setOkMsg(`Organizado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
-      requestAnimationFrame(() => topicoRef.current?.focus());
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -307,7 +303,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">Notion Studio</h1>
-          <p className="text-xs text-slate-500">Montagem progressiva lado a lado, auditoria de páginas e resumos de material</p>
+          <p className="text-xs text-slate-500">Editor em blocos lado a lado, conferência estética (padrão CAR 3) e auditoria de páginas</p>
         </div>
         <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
           {(
@@ -339,7 +335,6 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
           <span>{okMsg}</span>
         </div>
       )}
-
       {polishNotes.length > 0 && (
         <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/75 px-4 py-3 text-xs text-indigo-950">
           <div className="flex items-center justify-between gap-2 font-semibold text-indigo-900">
@@ -361,36 +356,16 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
 
       {sub === "live" && (
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-          <div className="space-y-3 lg:sticky lg:top-16 lg:col-span-5">
+          <div className="space-y-3 lg:sticky lg:top-16 lg:col-span-5 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto lg:pr-1">
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
               <div className="mb-3">
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Tema da aula</label>
                 <input
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
                   value={temaAula}
                   onChange={(e) => setTemaAula(e.target.value)}
-                  placeholder="Ex.: GO 1 - Ciclo Menstrual e Anticoncepção"
+                  placeholder="Ex.: CAR 3 - Síndromes Coronarianas"
                 />
-              </div>
-
-              <div className="mb-3">
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">Estrutura sugerida</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {STRUCTURE_PRESETS.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setPresetId(p.id)}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                        presetId === p.id
-                          ? "border-sky-600 bg-sky-50 text-sky-800"
-                          : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300"
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               {liveHeadings.length > 0 && (
@@ -412,31 +387,15 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
               )}
 
               <div className="mb-2.5">
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-                  <label className="text-xs font-semibold text-slate-700">Anotação (Ctrl + Enter envia)</label>
-                  <div className="flex items-center gap-1">
-                    <button type="button" title="Negrito" onClick={() => applyEditorSnippet("**", "**", "termo")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-bold text-slate-700 hover:bg-slate-100"><Bold className="h-3 w-3" /></button>
-                    <button type="button" title="Seção H2" onClick={() => applyEditorSnippet("\n## ", "\n", "Seção")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"><Heading2 className="h-3 w-3" /></button>
-                    <button type="button" title="Lista" onClick={() => applyEditorSnippet("\n- ", "", "item")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100"><List className="h-3 w-3" /></button>
-                    <button type="button" title="Seta" onClick={() => applyEditorSnippet(" → ")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100">→</button>
-                    <button type="button" title="Maior/igual" onClick={() => applyEditorSnippet(" ≥ ")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100">≥</button>
-                    <button type="button" title="Menor/igual" onClick={() => applyEditorSnippet(" ≤ ")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100">≤</button>
-                    <button type="button" title="Alerta" onClick={() => applyEditorSnippet("\n[ALERTA]: ", "", "Contraindicação")} className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800 hover:bg-amber-100">⚠️</button>
-                  </div>
-                </div>
-                <textarea
-                  ref={topicoRef}
-                  rows={7}
-                  value={topico}
-                  onChange={(e) => setTopico(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddLiveTopic();
-                    }
+                <RichNoteComposer
+                  resetSignal={composerReset}
+                  storageKey={COMPOSER_DRAFT_KEY}
+                  onChange={(ser, has) => {
+                    topicoRef.current = ser;
+                    setHasTopicContent(has);
                   }}
-                  placeholder="Digite suas notas livres, tópicos, comparações ou pegadinhas. A IA decide onde posicionar e como estruturar."
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
+                  onSubmit={(ser) => handleAddLiveTopic(ser)}
+                  onPasteImage={(file) => attachImage(file, setLiveDoc)}
                 />
               </div>
 
@@ -444,13 +403,13 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                 className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
                 value={extraInstr}
                 onChange={(e) => setExtraInstr(e.target.value)}
-                placeholder="Instrução livre opcional (ex.: comparar com o método anterior em 2 colunas)"
+                placeholder="Instrução livre opcional (ex.: fundir com o bloco anterior ou destacar pegadinha)"
               />
 
               <button
                 type="button"
-                disabled={busy || !topico.trim()}
-                onClick={handleAddLiveTopic}
+                disabled={busy || polishing || !hasTopicContent}
+                onClick={() => handleAddLiveTopic()}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4 text-sky-400" />
@@ -479,7 +438,9 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     setUndoStack([]);
                     setLiveTouched([]);
                     setAvisos([]);
+                    setPolishNotes([]);
                     setTargetHeadingIdx("auto");
+                    setComposerReset((n) => n + 1);
                   }}
                   className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                 >
@@ -491,6 +452,15 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
 
             {liveDoc && (
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <button
+                  type="button"
+                  disabled={busy || polishing}
+                  onClick={() => handlePolishDoc("live")}
+                  className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-indigo-600" />
+                  {polishing ? "Conferindo e polindo (2ª camada)..." : "Conferir e polir estética (Padrão CAR 3)"}
+                </button>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Página-mãe no Notion (ID ou URL)</label>
                 <input
                   className="mb-2.5 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900"
@@ -498,15 +468,6 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                   onChange={(e) => setParentId(e.target.value)}
                   placeholder="Deixe vazio para usar o padrão"
                 />
-                <button
-                  type="button"
-                  disabled={busy || polishing}
-                  onClick={() => handlePolishDoc("live")}
-                  className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
-                >
-                  <Wand2 className="h-3.5 w-3.5 text-indigo-600" />
-                  {polishing ? "Conferindo e polindo (2ª camada)..." : "Conferir e polir estética (Padrão CAR 3)"}
-                </button>
                 <button
                   type="button"
                   disabled={busy || polishing}
@@ -537,7 +498,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                 <details className="mt-3 border-t border-slate-100 pt-2.5">
                   <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600">
                     <ImagePlus className="h-3.5 w-3.5 text-sky-600" />
-                    Anexar imagem (até 5 MiB)
+                    Anexar imagem do disco (até 5 MiB)
                   </summary>
                   <input
                     className="mt-2 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
@@ -676,6 +637,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     const data = await api.notionReadPage(pageInput);
                     setOrigPage(data);
                     setOptDoc(null);
+                    setOptUndo(null);
                     setConfirmReplace(false);
                     if (!data.can_replace_original) {
                       setAvisos([`Blocos não suportados detectados (${data.unsupported_blocks.map((b) => b.type).join(", ")}). Publique como cópia nova.`]);
@@ -731,6 +693,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                       });
                       setAvisos(env.avisos);
                       setOptDoc(env.dados.doc);
+                      setOptUndo(null);
                       setOptAudit(env.dados.audit || {});
                       setOkMsg(`Otimizado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
                     } catch (e) {
@@ -793,7 +756,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={busy || !origPage.can_replace_original || !confirmReplace}
+                    disabled={busy || polishing || !origPage.can_replace_original || !confirmReplace}
                     onClick={async () => {
                       clearFeedback();
                       setBusy(true);
@@ -940,6 +903,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                   });
                   setAvisos(env.avisos);
                   setMatDoc(env.dados.doc);
+                  setMatUndo(null);
                   setOkMsg(`Resumo gerado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
                 } catch (e) {
                   setError((e as Error).message);
@@ -970,7 +934,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                   placeholder="Página-mãe no Notion (ID ou URL)"
                 />
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={busy} onClick={() => publishNew(matDoc)} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">
+                  <button type="button" disabled={busy || polishing} onClick={() => publishNew(matDoc)} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">
                     Publicar nova página
                   </button>
                   <button
