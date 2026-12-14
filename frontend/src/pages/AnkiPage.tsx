@@ -1,4 +1,16 @@
 import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clipboard,
+  Download,
+  Image as ImageIcon,
+  RefreshCw,
+  Search,
+  Send,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { AvisosBanner } from "../components/AvisosBanner";
 import { FlashcardV4Compare, FlashcardV4Preview } from "../components/FlashcardV4Preview";
 import { PerguntasCard } from "../components/PerguntasCard";
@@ -41,7 +53,7 @@ export function AnkiPage({
   const [okMsg, setOkMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Revisar mobile
+  // Revisar
   const [agendaLoaded, setAgendaLoaded] = useState(false);
   const [agendaData, setAgendaData] = useState("");
   const [agendaCards, setAgendaCards] = useState<AgendaCard[]>([]);
@@ -72,11 +84,8 @@ export function AnkiPage({
   const [deckDest, setDeckDest] = useState("Residência Médica");
   const [exportText, setExportText] = useState("");
 
-  // Reciclar & Acervo
-  const [acervoSummary, setAcervoSummary] = useState<{
-    total: number;
-    issue_counts: Record<string, number>;
-  } | null>(null);
+  // Reciclar
+  const [acervoSummary, setAcervoSummary] = useState<{ total: number; issue_counts: Record<string, number> } | null>(null);
   const [recQuery, setRecQuery] = useState("");
   const [recFiltro, setRecFiltro] = useState("todos");
   const [recItems, setRecItems] = useState<Array<{ index: number; total_len: number; has_image: boolean; preview: string; card: V4Card }>>([]);
@@ -122,13 +131,8 @@ export function AnkiPage({
         .catch((e) => setError((e as Error).message));
     }
     if (sub === "sync") {
-      api
-        .getQueue(true)
-        .then(setQueue)
-        .catch((e) => setError((e as Error).message));
-      getAnkiDecks(ankiUrl)
-        .then(setLocalDecks)
-        .catch(() => setLocalDecks([]));
+      api.getQueue(true).then(setQueue).catch((e) => setError((e as Error).message));
+      getAnkiDecks(ankiUrl).then(setLocalDecks).catch(() => setLocalDecks([]));
     }
   }, [sub, agendaLoaded, ankiUrl]);
 
@@ -137,7 +141,6 @@ export function AnkiPage({
     setOkMsg("");
   };
 
-  // --- Revisar ---
   const decksInAgenda = Array.from(new Set(agendaCards.map((c) => c.deck || "").filter(Boolean))).sort();
   const filteredAgenda = agendaCards
     .map((card, origIdx) => ({ card, origIdx }))
@@ -150,12 +153,7 @@ export function AnkiPage({
     const { card } = curEntry;
     if (card.card_id) {
       try {
-        await api.enqueueAnswer({
-          card_id: card.card_id,
-          ease,
-          deck: card.deck || "",
-          frente: stripHtml(card.frente).slice(0, 120),
-        });
+        await api.enqueueAnswer({ card_id: card.card_id, ease, deck: card.deck || "", frente: stripHtml(card.frente).slice(0, 120) });
         onQueueChange();
       } catch (e) {
         setError((e as Error).message);
@@ -211,7 +209,6 @@ export function AnkiPage({
     setRevOptInstr("");
   }
 
-  // --- Criar V4 ---
   async function runQuestionImage(respostas?: Record<string, string>, forcar = false) {
     if (!qFile) return;
     clearFeedback();
@@ -233,9 +230,7 @@ export function AnkiPage({
       setQPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
       setQInfo({ gab: env.dados.gabarito_identificado, raciocinio: env.dados.raciocinio_curto });
       setGenCards(env.dados.cards || []);
-      if (env.telemetria.model) {
-        setOkMsg(`${env.dados.cards.length} card(s) via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
-      }
+      if (env.telemetria.model) setOkMsg(`${env.dados.cards.length} card(s) via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -275,12 +270,7 @@ export function AnkiPage({
     clearFeedback();
     setBusy(true);
     try {
-      const env = await api.editCardSpec({
-        card: genCards[idx],
-        instruction: instr,
-        mode: aiMode,
-        model_override: modelOverride,
-      });
+      const env = await api.editCardSpec({ card: genCards[idx], instruction: instr, mode: aiMode, model_override: modelOverride });
       setAvisos(env.avisos);
       setGenCards((prev) => prev.map((c, i) => (i === idx ? env.dados.card : c)));
       setEditInputs((prev) => ({ ...prev, [idx]: "" }));
@@ -299,7 +289,7 @@ export function AnkiPage({
       setAvisos(res.avisos);
       setExportText(res.text);
       if (res.exported === 0) {
-        setError("Nenhum card válido para exportar. Corrija os bloqueios acima.");
+        setError("Nenhum card válido para exportar.");
         return;
       }
       if (download) {
@@ -318,9 +308,6 @@ export function AnkiPage({
   async function handleSendDirect() {
     clearFeedback();
     const valid = genCards.filter((c) => !(c.violations && c.violations.length));
-    if (valid.length !== genCards.length) {
-      setAvisos([`${genCards.length - valid.length} card(s) com violação V4 foram bloqueados do envio.`]);
-    }
     if (!valid.length) {
       setError("Nenhum card válido para enviar ao Anki.");
       return;
@@ -336,7 +323,6 @@ export function AnkiPage({
     }
   }
 
-  // --- Reciclar ---
   async function loadAcervo(q = recQuery, f = recFiltro, refresh = false) {
     clearFeedback();
     setBusy(true);
@@ -400,7 +386,6 @@ export function AnkiPage({
     }
   }
 
-  // --- Sync 1 clique ---
   async function handleOneClickSync() {
     if (!queue) return;
     clearFeedback();
@@ -419,11 +404,8 @@ export function AnkiPage({
           `Fila confirmada no servidor: removidos ${ack.removed.respostas} resp., ${ack.removed.edicoes} ed., ${ack.removed.novos} novos.`,
         ]);
       }
-      if (res.errors > 0) {
-        setAvisos([`${res.errors} item(ns) não puderam ser aplicados e permaneceram salvos na fila.`]);
-      } else {
-        setOkMsg("Sincronização concluída sem erros.");
-      }
+      if (res.errors > 0) setAvisos([`${res.errors} item(ns) falharam e permaneceram na fila.`]);
+      else setOkMsg("Sincronização concluída sem erros.");
     } catch (e) {
       setError(`Falha ao sincronizar: ${(e as Error).message}`);
     } finally {
@@ -452,96 +434,141 @@ export function AnkiPage({
 
   return (
     <div>
-      <div className="row-between" style={{ marginBottom: 10 }}>
-        <h2 style={{ margin: 0 }}>Central Anki</h2>
-        <label className="row muted" style={{ cursor: "pointer" }}>
-          <input type="checkbox" checked={cardDark} onChange={(e) => setCardDark(e.target.checked)} />
-          Preview escuro
-        </label>
-      </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Central Anki</h1>
+          <p className="text-xs text-slate-500">Revisão mobile, criação Flashcard V4, auditoria do acervo e sincronização</p>
+        </div>
 
-      <div className="subtabs">
-        {(
-          [
-            ["revisar", "Revisar (Mobile)"],
-            ["criar", "Criar V4"],
-            ["reciclar", "Reciclar & Acervo"],
-            ["sync", "Sincronizar"],
-          ] as Array<[SubTab, string]>
-        ).map(([id, label]) => (
-          <button key={id} type="button" className={`btn ${sub === id ? "active" : ""}`} onClick={() => setSub(id)}>
-            {label}
-          </button>
-        ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600">
+            <input type="checkbox" checked={cardDark} onChange={(e) => setCardDark(e.target.checked)} />
+            Card escuro
+          </label>
+          <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+            {(
+              [
+                ["revisar", "Revisar"],
+                ["criar", "Criar V4"],
+                ["reciclar", "Reciclar"],
+                ["sync", "Sincronizar"],
+              ] as Array<[SubTab, string]>
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSub(id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  sub === id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       <AvisosBanner avisos={avisos} onDismiss={() => setAvisos([])} />
-      {error && <div className="banner-err">{error}</div>}
-      {okMsg && <div className="banner-ok">{okMsg}</div>}
+      {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">{error}</div>}
+      {okMsg && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{okMsg}</span>
+        </div>
+      )}
 
       {sub === "revisar" && (
         <div>
           {!curEntry ? (
-            <div className="card muted">
-              Nenhuma agenda carregada. Abra a aba <strong>Sincronizar</strong> no PC com o Anki Desktop aberto para puxar seus cards devidos em 1 clique.
+            <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 shadow-2xs">
+              Nenhuma agenda carregada. Abra <strong>Sincronizar</strong> no PC com o Anki Desktop aberto para puxar seus cards devidos em 1 clique.
             </div>
           ) : (
-            <div>
-              <div className="row-between field">
-                <select className="select select-compact" value={deckFilter} onChange={(e) => { setDeckFilter(e.target.value); setRevPos(0); setRevealed(false); }}>
+            <div className="mx-auto max-w-2xl">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <select
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                  value={deckFilter}
+                  onChange={(e) => {
+                    setDeckFilter(e.target.value);
+                    setRevPos(0);
+                    setRevealed(false);
+                  }}
+                >
                   <option value="ALL">Todos os baralhos ({agendaCards.length})</option>
                   {decksInAgenda.map((d) => (
                     <option key={d} value={d}>{d}</option>
                   ))}
                 </select>
-                <span className="muted">
-                  {(revPos % filteredAgenda.length) + 1} / {filteredAgenda.length} · {curEntry.card.deck || "Sem baralho"} {agendaData ? `· ${agendaData}` : ""}
+                <span className="text-xs text-slate-500">
+                  <strong>{(revPos % filteredAgenda.length) + 1}</strong> / {filteredAgenda.length} · {curEntry.card.deck || "Sem baralho"} {agendaData ? `· ${agendaData}` : ""}
                 </span>
               </div>
-              <div className="progress-bar">
-                <div className="progress-fill" style={{ width: `${(((revPos % filteredAgenda.length) + 1) / filteredAgenda.length) * 100}%` }} />
+
+              <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                <div
+                  className="h-full bg-sky-600 transition-all"
+                  style={{ width: `${(((revPos % filteredAgenda.length) + 1) / filteredAgenda.length) * 100}%` }}
+                />
               </div>
 
               <FlashcardV4Preview card={curEntry.card} dark={cardDark} showBack={revealed} />
 
-              <div style={{ marginTop: 12 }}>
+              <div className="mt-4">
                 {!revealed ? (
-                  <div className="row">
-                    <button type="button" className="btn btn-primary" style={{ flex: 3 }} onClick={() => setRevealed(true)}>
+                  <div className="grid grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRevealed(true)}
+                      className="col-span-3 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white hover:bg-slate-800"
+                    >
                       Mostrar resposta
                     </button>
-                    <button type="button" className="btn" style={{ flex: 1 }} onClick={() => { setRevPos((p) => (p + 1) % filteredAgenda.length); setRevOptDraft(null); }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRevPos((p) => (p + 1) % filteredAgenda.length);
+                        setRevOptDraft(null);
+                      }}
+                      className="rounded-xl border border-slate-200 bg-white py-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
                       Pular
                     </button>
                   </div>
                 ) : (
-                  <div className="ease-grid">
-                    <button type="button" className="btn btn-danger" onClick={() => answerCurrent(1)}>Errei</button>
-                    <button type="button" className="btn" onClick={() => answerCurrent(2)}>Difícil</button>
-                    <button type="button" className="btn btn-primary" onClick={() => answerCurrent(3)}>Bom</button>
-                    <button type="button" className="btn" onClick={() => answerCurrent(4)}>Fácil</button>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <button type="button" onClick={() => answerCurrent(1)} className="rounded-xl border border-red-200 bg-red-50 py-3 text-xs font-semibold text-red-700 hover:bg-red-100">Errei</button>
+                    <button type="button" onClick={() => answerCurrent(2)} className="rounded-xl border border-slate-200 bg-white py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">Difícil</button>
+                    <button type="button" onClick={() => answerCurrent(3)} className="rounded-xl bg-slate-900 py-3 text-xs font-semibold text-white hover:bg-slate-800">Bom</button>
+                    <button type="button" onClick={() => answerCurrent(4)} className="rounded-xl border border-emerald-200 bg-emerald-50 py-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">Fácil</button>
                   </div>
                 )}
               </div>
 
               {revealed && (
-                <details className="card" style={{ marginTop: 14 }}>
-                  <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13.5 }}>Otimizar este card para V4</summary>
-                  <div className="row" style={{ marginTop: 10 }}>
-                    <input className="input" style={{ flex: 1 }} value={revOptInstr} onChange={(e) => setRevOptInstr(e.target.value)} placeholder="O que melhorar? (opcional)" />
-                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => runRevOptimize()}>
+                <details className="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <summary className="cursor-pointer text-xs font-semibold text-slate-700">Otimizar este card para V4</summary>
+                  <div className="mt-3 flex gap-2">
+                    <input
+                      className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+                      value={revOptInstr}
+                      onChange={(e) => setRevOptInstr(e.target.value)}
+                      placeholder="O que melhorar? (opcional)"
+                    />
+                    <button type="button" disabled={busy} onClick={() => runRevOptimize()} className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white">
                       {busy ? "Gerando..." : "Gerar V4"}
                     </button>
                   </div>
-                  <div style={{ marginTop: 10 }}>
+                  <div className="mt-3">
                     <PerguntasCard perguntas={revPerguntas} loading={busy} onSubmit={(r) => runRevOptimize(r, false)} onSkip={() => runRevOptimize({}, true)} />
                   </div>
                   {revOptDraft && (
-                    <div style={{ marginTop: 10 }}>
+                    <div className="mt-3 space-y-2.5">
                       <FlashcardV4Compare original={curEntry.card} updated={revOptDraft} dark={cardDark} />
-                      <div className="row" style={{ marginTop: 10 }}>
-                        <button type="button" className="btn btn-primary" onClick={approveRevOptimize}>Aprovar e enfileirar edição</button>
-                        <button type="button" className="btn" onClick={() => setRevOptDraft(null)}>Descartar</button>
+                      <div className="flex gap-2">
+                        <button type="button" onClick={approveRevOptimize} className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white">Aprovar e enfileirar edição</button>
+                        <button type="button" onClick={() => setRevOptDraft(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600">Descartar</button>
                       </div>
                     </div>
                   )}
@@ -553,9 +580,9 @@ export function AnkiPage({
       )}
 
       {sub === "criar" && (
-        <div>
-          <div className="card">
-            <div className="subtabs">
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="mb-3 flex flex-wrap gap-1.5">
               {(
                 [
                   ["foto", "Foto de questão"],
@@ -564,120 +591,130 @@ export function AnkiPage({
                   ["pdf", "PDF / Slides"],
                 ] as Array<[CreateMode, string]>
               ).map(([m, lbl]) => (
-                <button key={m} type="button" className={`btn btn-sm ${createMode === m ? "active" : ""}`} onClick={() => { setCreateMode(m); setQtd(m === "foto" ? 3 : 6); }}>
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    setCreateMode(m);
+                    setQtd(m === "foto" ? 3 : 6);
+                  }}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    createMode === m ? "border-sky-600 bg-sky-50 text-sky-800" : "border-slate-200 bg-slate-50 text-slate-600"
+                  }`}
+                >
                   {lbl}
                 </button>
               ))}
             </div>
 
-            <div className="row field">
-              <div style={{ flex: 3, minWidth: 200 }}>
-                <label className="label">Tag padrão</label>
-                <input className="input" value={tagPadrao} onChange={(e) => setTagPadrao(e.target.value)} placeholder="Ex.: Cardiologia::SCA" />
+            <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Tag padrão</label>
+                <input
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                  value={tagPadrao}
+                  onChange={(e) => setTagPadrao(e.target.value)}
+                  placeholder="Ex.: Cardiologia::SCA"
+                />
               </div>
-              <div style={{ width: 96 }}>
-                <label className="label">Qtd.</label>
-                <input className="input" type="number" min={1} max={20} value={qtd} onChange={(e) => setQtd(Number(e.target.value) || 3)} />
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Qtd.</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={qtd}
+                  onChange={(e) => setQtd(Number(e.target.value) || 3)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                />
               </div>
             </div>
 
             {createMode === "foto" && (
-              <div>
-                <div className="field">
-                  <label className="label">Print ou foto da questão</label>
-                  <input
-                    className="input"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0] || null;
-                      setQFile(f);
-                      setQPreviewUrl(f ? URL.createObjectURL(f) : "");
-                      setQPerguntas([]);
-                    }}
-                  />
+              <div className="space-y-3">
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="w-full text-xs text-slate-600"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] || null;
+                    setQFile(f);
+                    setQPreviewUrl(f ? URL.createObjectURL(f) : "");
+                    setQPerguntas([]);
+                  }}
+                />
+                {qPreviewUrl && <img src={qPreviewUrl} alt="Questão" className="max-h-72 rounded-xl border border-slate-200" />}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input className="rounded-lg border border-slate-200 px-3 py-2 text-xs" value={qGab} onChange={(e) => setQGab(e.target.value)} placeholder="Gabarito (ex.: C)" />
+                  <input className="rounded-lg border border-slate-200 px-3 py-2 text-xs sm:col-span-2" value={qFoco} onChange={(e) => setQFoco(e.target.value)} placeholder="Ponto que achou mais interessante (opcional)" />
                 </div>
-                {qPreviewUrl && <img src={qPreviewUrl} alt="Prévia da questão" style={{ maxWidth: "100%", maxHeight: 320, borderRadius: 8, marginBottom: 10 }} />}
-                <div className="row field">
-                  <div style={{ width: 170 }}>
-                    <label className="label">Gabarito (opcional)</label>
-                    <input className="input" value={qGab} onChange={(e) => setQGab(e.target.value)} placeholder="Ex.: C" />
-                  </div>
-                  <div style={{ flex: 1, minWidth: 200 }}>
-                    <label className="label">Foco / detalhe (opcional)</label>
-                    <input className="input" value={qFoco} onChange={(e) => setQFoco(e.target.value)} placeholder="Ex.: focar na contraindicação" />
-                  </div>
-                </div>
-                <button type="button" className="btn btn-primary btn-block" disabled={busy || !qFile} onClick={() => runQuestionImage()}>
+                <button
+                  type="button"
+                  disabled={busy || !qFile}
+                  onClick={() => runQuestionImage()}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <Sparkles className="h-4 w-4 text-sky-400" />
                   {busy ? "Analisando questão..." : "Analisar questão e gerar cards V4"}
                 </button>
               </div>
             )}
 
             {createMode === "texto" && (
-              <div>
-                <div className="field">
-                  <label className="label">Resumo ou trecho</label>
-                  <textarea className="textarea" style={{ minHeight: 160 }} value={srcText} onChange={(e) => setSrcText(e.target.value)} placeholder="Cole o conteúdo..." />
-                </div>
-                <div className="field">
-                  <input className="input" value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Orientação opcional (ex.: priorizar conduta e valores de corte)" />
-                </div>
-                <button type="button" className="btn btn-primary btn-block" disabled={busy || !srcText.trim()} onClick={() => runTextGenerate(srcText)}>
+              <div className="space-y-2.5">
+                <textarea
+                  rows={6}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900"
+                  value={srcText}
+                  onChange={(e) => setSrcText(e.target.value)}
+                  placeholder="Cole o resumo ou trecho..."
+                />
+                <input className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Orientação opcional" />
+                <button type="button" disabled={busy || !srcText.trim()} onClick={() => runTextGenerate(srcText)} className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                   {busy ? "Gerando cards V4..." : "Gerar flashcards V4"}
                 </button>
               </div>
             )}
 
             {createMode === "tema" && (
-              <div>
-                <div className="field">
-                  <label className="label">Tema médico</label>
-                  <input className="input" value={temaText} onChange={(e) => setTemaText(e.target.value)} placeholder="Ex.: Diagnóstico e conduta no IAM de VD" />
-                </div>
-                <div className="field">
-                  <input className="input" value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Foco opcional (ex.: nível SUS-SP / ENARE)" />
-                </div>
-                <button type="button" className="btn btn-primary btn-block" disabled={busy || !temaText.trim()} onClick={() => runTextGenerate(`Tema: ${temaText}`)}>
+              <div className="space-y-2.5">
+                <input className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900" value={temaText} onChange={(e) => setTemaText(e.target.value)} placeholder="Ex.: Diagnóstico e conduta no IAM de VD" />
+                <input className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Foco opcional (ex.: nível SUS-SP / ENARE)" />
+                <button type="button" disabled={busy || !temaText.trim()} onClick={() => runTextGenerate(`Tema: ${temaText}`)} className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                   {busy ? "Gerando cards V4..." : "Gerar flashcards V4 do tema"}
                 </button>
               </div>
             )}
 
             {createMode === "pdf" && (
-              <div>
-                <div className="field">
-                  <input
-                    className="input"
-                    type="file"
-                    accept="application/pdf"
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      clearFeedback();
-                      setBusy(true);
-                      try {
-                        const r = await api.pdfChunks(f);
-                        setPdfChunks(r.chunks);
-                        setPdfSelected(r.chunks.length ? [0] : []);
-                      } catch (err) {
-                        setError((err as Error).message);
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  />
-                </div>
+              <div className="space-y-2.5">
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  className="w-full text-xs text-slate-600"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    setBusy(true);
+                    try {
+                      const r = await api.pdfChunks(f);
+                      setPdfChunks(r.chunks);
+                      setPdfSelected(r.chunks.length ? [0] : []);
+                    } catch (err) {
+                      setError((err as Error).message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
                 {pdfChunks.length > 0 && (
-                  <div className="field" style={{ maxHeight: 180, overflowY: "auto" }}>
+                  <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                     {pdfChunks.map((c) => (
-                      <label key={c.index} className="row" style={{ marginBottom: 4, cursor: "pointer", fontSize: 13 }}>
+                      <label key={c.index} className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
                         <input
                           type="checkbox"
                           checked={pdfSelected.includes(c.index)}
-                          onChange={(e) =>
-                            setPdfSelected((prev) => (e.target.checked ? [...prev, c.index] : prev.filter((x) => x !== c.index)))
-                          }
+                          onChange={(e) => setPdfSelected((prev) => (e.target.checked ? [...prev, c.index] : prev.filter((x) => x !== c.index)))}
                         />
                         {c.index + 1}. {c.title} ({c.chars} chars)
                       </label>
@@ -686,9 +723,9 @@ export function AnkiPage({
                 )}
                 <button
                   type="button"
-                  className="btn btn-primary btn-block"
                   disabled={busy || !pdfSelected.length}
                   onClick={() => runTextGenerate(pdfChunks.filter((c) => pdfSelected.includes(c.index)).map((c) => c.text).join("\n\n"))}
+                  className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {busy ? "Gerando cards V4..." : "Gerar cards das seções selecionadas"}
                 </button>
@@ -699,51 +736,54 @@ export function AnkiPage({
           <PerguntasCard perguntas={qPerguntas} loading={busy} onSubmit={(r) => runQuestionImage(r, false)} onSkip={() => runQuestionImage({}, true)} />
 
           {qInfo && (qInfo.gab || qInfo.raciocinio) && (
-            <div className="card">
-              <strong>Gabarito considerado: {qInfo.gab || "-"}</strong>
-              {qInfo.raciocinio && <p style={{ margin: "4px 0 0" }}>{qInfo.raciocinio}</p>}
+            <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950">
+              <div className="font-bold">Gabarito considerado: {qInfo.gab || "-"}</div>
+              {qInfo.raciocinio && <p className="mt-1 leading-relaxed">{qInfo.raciocinio}</p>}
             </div>
           )}
 
           {genCards.length > 0 && (
-            <div>
-              <div className="row-between" style={{ margin: "14px 0 8px" }}>
-                <strong>Cards gerados ({genCards.length})</strong>
-                <button type="button" className="btn btn-sm" onClick={() => { setGenCards([]); setQInfo(null); setExportText(""); }}>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-900">Cards gerados ({genCards.length})</span>
+                <button type="button" onClick={() => { setGenCards([]); setQInfo(null); setExportText(""); }} className="text-xs font-medium text-slate-500 hover:text-slate-800">
                   Limpar lista
                 </button>
               </div>
 
               {genCards.map((c, i) => (
-                <div key={i} className="card">
-                  <div className="muted" style={{ marginBottom: 6 }}>Card {i + 1} · {c.origem || "Flashcard V4"}</div>
+                <div key={i} className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
+                    <span className="font-semibold uppercase tracking-wider text-sky-700">Card {i + 1} · {c.origem || "V4"}</span>
+                    <button type="button" onClick={() => setGenCards((prev) => prev.filter((_, idx) => idx !== i))} className="text-slate-400 hover:text-red-600">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                   <FlashcardV4Preview card={c} dark={cardDark} showBack />
-                  <div className="row" style={{ marginTop: 10 }}>
+                  <div className="mt-3 flex gap-2">
                     <input
-                      className="input"
-                      style={{ flex: 1 }}
+                      className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
                       value={editInputs[i] || ""}
                       onChange={(e) => setEditInputs((prev) => ({ ...prev, [i]: e.target.value }))}
-                      placeholder="Ajuste pontual (ex.: tirar item 2, trocar para tabela...)"
+                      placeholder="Pedir alteração pontual (ex.: tirar item 2, trocar para tabela...)"
                     />
-                    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => handleEditGenerated(i)}>Ajustar</button>
-                    <button type="button" className="btn btn-sm btn-danger" onClick={() => setGenCards((prev) => prev.filter((_, idx) => idx !== i))}>
-                      Remover
+                    <button type="button" disabled={busy} onClick={() => handleEditGenerated(i)} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                      Ajustar
                     </button>
                   </div>
                 </div>
               ))}
 
-              <div className="card">
-                <div className="field">
-                  <label className="label">Baralho de destino</label>
-                  <input className="input" value={deckDest} onChange={(e) => setDeckDest(e.target.value)} />
-                </div>
-                <div className="row">
-                  <button type="button" className="btn btn-primary" disabled={busy} onClick={handleSendDirect}>Enviar ao Anki Desktop</button>
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Baralho de destino</label>
+                <input className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs" value={deckDest} onChange={(e) => setDeckDest(e.target.value)} />
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busy} onClick={handleSendDirect} className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">
+                    <Send className="h-3.5 w-3.5" />
+                    Enviar ao Anki Desktop
+                  </button>
                   <button
                     type="button"
-                    className="btn"
                     disabled={busy}
                     onClick={async () => {
                       clearFeedback();
@@ -755,19 +795,28 @@ export function AnkiPage({
                         setError((e as Error).message);
                       }
                     }}
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     Salvar na Fila Mobile
                   </button>
-                  <button type="button" className="btn" onClick={() => handleExportStrict(true)}>Baixar .txt AnkiDroid</button>
-                  <button type="button" className="btn" onClick={() => handleExportStrict(false)}>Ver bloco | </button>
+                  <button type="button" onClick={() => handleExportStrict(true)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                    <Download className="h-3.5 w-3.5" />
+                    Baixar .txt AnkiDroid
+                  </button>
+                  <button type="button" onClick={() => handleExportStrict(false)} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                    Ver bloco |
+                  </button>
                 </div>
+
                 {exportText && (
-                  <div style={{ marginTop: 10 }}>
-                    <div className="row-between" style={{ marginBottom: 4 }}>
-                      <span className="muted">1 card por linha · separador exclusivo ` | `</span>
-                      <button type="button" className="btn btn-sm" onClick={() => navigator.clipboard.writeText(exportText)}>Copiar tudo</button>
+                  <div className="mt-3">
+                    <div className="mb-1 flex items-center justify-between text-xs text-slate-500">
+                      <span>1 card por linha · separador exclusivo ` | `</span>
+                      <button type="button" onClick={() => navigator.clipboard.writeText(exportText)} className="inline-flex items-center gap-1 font-semibold text-sky-700">
+                        <Clipboard className="h-3 w-3" /> Copiar tudo
+                      </button>
                     </div>
-                    <div className="code-box">{exportText}</div>
+                    <pre className="max-h-56 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800">{exportText}</pre>
                   </div>
                 )}
               </div>
@@ -777,27 +826,30 @@ export function AnkiPage({
       )}
 
       {sub === "reciclar" && (
-        <div>
+        <div className="space-y-4">
           {!acervoSummary ? (
-            <div className="card">
-              <p className="muted" style={{ marginTop: 0 }}>O acervo completo só é carregado sob demanda para manter o site rápido.</p>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => loadAcervo("", "todos", true)}>
+            <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-2xs">
+              <p className="mb-3 text-xs text-slate-500">O acervo completo só é carregado sob demanda para manter a navegação instantânea.</p>
+              <button type="button" disabled={busy} onClick={() => loadAcervo("", "todos", true)} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">
                 {busy ? "Carregando acervo..." : "Carregar acervo da nuvem"}
               </button>
             </div>
           ) : (
-            <div>
-              <div className="grid-4 field">
-                <div className="metric"><div className="metric-label">Total</div><div className="metric-value">{acervoSummary.total}</div></div>
-                <div className="metric"><div className="metric-label">Longos (&gt; 580)</div><div className="metric-value">{acervoSummary.issue_counts.LONG_TOTAL || 0}</div></div>
-                <div className="metric"><div className="metric-label">HTML quebrado</div><div className="metric-value">{acervoSummary.issue_counts.UNBALANCED_HTML || 0}</div></div>
-                <div className="metric"><div className="metric-label">Sem tags</div><div className="metric-value">{acervoSummary.issue_counts.NO_TAGS || 0}</div></div>
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs"><div className="text-xs text-slate-500">Total</div><div className="mt-1 text-xl font-bold">{acervoSummary.total}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs"><div className="text-xs text-slate-500">Longos (&gt; 580)</div><div className="mt-1 text-xl font-bold">{acervoSummary.issue_counts.LONG_TOTAL || 0}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs"><div className="text-xs text-slate-500">HTML quebrado</div><div className="mt-1 text-xl font-bold">{acervoSummary.issue_counts.UNBALANCED_HTML || 0}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs"><div className="text-xs text-slate-500">Sem tags</div><div className="mt-1 text-xl font-bold">{acervoSummary.issue_counts.NO_TAGS || 0}</div></div>
               </div>
 
-              <div className="card">
-                <div className="row field">
-                  <input className="input" style={{ flex: 2 }} value={recQuery} onChange={(e) => setRecQuery(e.target.value)} placeholder="Busca rápida FTS5..." />
-                  <select className="select" style={{ flex: 1 }} value={recFiltro} onChange={(e) => setRecFiltro(e.target.value)}>
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <div className="relative min-w-[200px] flex-1">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                    <input className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-xs" value={recQuery} onChange={(e) => setRecQuery(e.target.value)} placeholder="Busca rápida FTS5..." />
+                  </div>
+                  <select className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs" value={recFiltro} onChange={(e) => setRecFiltro(e.target.value)}>
                     <option value="todos">Todos</option>
                     <option value="longos">Longos (&gt; 500 chars)</option>
                     <option value="curtos">Curtos (&lt; 120 chars)</option>
@@ -805,51 +857,70 @@ export function AnkiPage({
                     <option value="com_imagem">Com imagem</option>
                     <option value="sem_tags">Sem tags</option>
                   </select>
-                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => loadAcervo(recQuery, recFiltro, false)}>Filtrar</button>
+                  <button type="button" disabled={busy} onClick={() => loadAcervo(recQuery, recFiltro, false)} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">Filtrar</button>
                 </div>
 
                 {recItems.length > 0 && (
-                  <select className="select" value={recSelIdx ?? ""} onChange={(e) => { setRecSelIdx(Number(e.target.value)); setRecCand(null); setRecPerguntas([]); }}>
-                    {recItems.map((it) => (
-                      <option key={it.index} value={it.index}>
-                        #{it.index} ({it.total_len}c{it.has_image ? ", img" : ""}) — {it.preview.slice(0, 75)}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                    {recItems.slice(0, 12).map((it) => {
+                      const active = it.index === recSelIdx;
+                      return (
+                        <button
+                          key={it.index}
+                          type="button"
+                          onClick={() => {
+                            setRecSelIdx(it.index);
+                            setRecCand(null);
+                            setRecPerguntas([]);
+                          }}
+                          className={`rounded-xl border p-3.5 text-left transition ${
+                            active ? "border-sky-600 bg-sky-50/40 ring-1 ring-sky-200" : "border-slate-200 bg-white hover:border-slate-300"
+                          }`}
+                        >
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800">#{it.index}</span>
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600">
+                                {it.total_len} chars
+                              </span>
+                              {it.has_image && <ImageIcon className="h-3.5 w-3.5 text-amber-600" />}
+                            </div>
+                            <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-sky-700">
+                              Abrir <ArrowRight className="h-3 w-3" />
+                            </span>
+                          </div>
+                          <div className="line-clamp-2 text-xs font-medium text-slate-800">{it.preview || "(Frente apenas com imagem)"}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
-              <details className="card">
-                <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Detectar possíveis duplicados (trigramas)</summary>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{ marginTop: 8 }}
-                  disabled={busy}
-                  onClick={async () => {
-                    const r = await api.acervoDuplicates();
-                    setDups(r.pairs);
-                  }}
-                >
+              <details className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-700">Detectar possíveis duplicados (trigramas)</summary>
+                <button type="button" disabled={busy} onClick={async () => setDups((await api.acervoDuplicates()).pairs)} className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium">
                   Buscar duplicados (≥ 85%)
                 </button>
-                {dups.map((p, i) => (
-                  <div key={i} className="muted" style={{ marginTop: 6 }}>
-                    {Math.round(p.similarity * 100)}% · #{p.index_a}: {p.preview_a} || #{p.index_b}: {p.preview_b}
-                  </div>
-                ))}
+                <div className="mt-2 space-y-1">
+                  {dups.map((p, i) => (
+                    <div key={i} className="text-xs text-slate-600">
+                      <strong>{Math.round(p.similarity * 100)}%</strong> · #{p.index_a}: {p.preview_a} || #{p.index_b}: {p.preview_b}
+                    </div>
+                  ))}
+                </div>
               </details>
 
               {selectedRec && (
-                <div className="card">
-                  <div className="row field">
-                    <select className="select" style={{ width: 160 }} value={recObj} onChange={(e) => setRecObj(e.target.value)}>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    <select className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs" value={recObj} onChange={(e) => setRecObj(e.target.value)}>
                       <option value="equilibrar">Equilibrar</option>
                       <option value="compactar">Compactar</option>
                       <option value="detalhar">Detalhar</option>
                     </select>
-                    <input className="input" style={{ flex: 1 }} value={recInstr} onChange={(e) => setRecInstr(e.target.value)} placeholder="Instrução pontual (opcional)" />
-                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => runRecOptimize()}>
+                    <input className="min-w-[200px] flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs" value={recInstr} onChange={(e) => setRecInstr(e.target.value)} placeholder="Instrução pontual (opcional)" />
+                    <button type="button" disabled={busy} onClick={() => runRecOptimize()} className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white">
                       {busy ? "Gerando..." : "Gerar versão V4"}
                     </button>
                   </div>
@@ -857,13 +928,12 @@ export function AnkiPage({
                   <PerguntasCard perguntas={recPerguntas} loading={busy} onSubmit={(r) => runRecOptimize(r, false)} onSkip={() => runRecOptimize({}, true)} />
 
                   {recCand ? (
-                    <div>
+                    <div className="space-y-3">
                       <FlashcardV4Compare original={selectedRec.card} updated={recCand} dark={cardDark} />
-                      <div className="row" style={{ marginTop: 10 }}>
-                        <input className="input" style={{ flex: 1 }} value={recRefino} onChange={(e) => setRecRefino(e.target.value)} placeholder="Refino fino..." />
+                      <div className="flex gap-2">
+                        <input className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs" value={recRefino} onChange={(e) => setRecRefino(e.target.value)} placeholder="Refino fino..." />
                         <button
                           type="button"
-                          className="btn btn-sm"
                           disabled={busy || !recRefino.trim()}
                           onClick={async () => {
                             setBusy(true);
@@ -878,13 +948,14 @@ export function AnkiPage({
                               setBusy(false);
                             }
                           }}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold"
                         >
                           Refinar
                         </button>
                       </div>
-                      <div className="row" style={{ marginTop: 10 }}>
-                        <button type="button" className="btn btn-primary" disabled={busy} onClick={approveRec}>Aprovar e salvar no acervo</button>
-                        <button type="button" className="btn" onClick={() => setRecCand(null)}>Descartar</button>
+                      <div className="flex gap-2">
+                        <button type="button" disabled={busy} onClick={approveRec} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">Aprovar e salvar no acervo</button>
+                        <button type="button" onClick={() => setRecCand(null)} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600">Descartar</button>
                       </div>
                     </div>
                   ) : (
@@ -892,58 +963,56 @@ export function AnkiPage({
                   )}
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
       )}
 
       {sub === "sync" && (
-        <div>
-          <div className="grid-3 field">
-            <div className="metric"><div className="metric-label">Respostas pendentes</div><div className="metric-value">{queue?.respostas_pendentes.length ?? "-"}</div></div>
-            <div className="metric"><div className="metric-label">Edições pendentes</div><div className="metric-value">{queue?.edicoes_pendentes.length ?? "-"}</div></div>
-            <div className="metric"><div className="metric-label">Novos pendentes</div><div className="metric-value">{queue?.novos_pendentes.length ?? "-"}</div></div>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs"><div className="text-xs text-slate-500">Respostas pendentes</div><div className="mt-1 text-2xl font-bold">{queue?.respostas_pendentes.length ?? "-"}</div></div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs"><div className="text-xs text-slate-500">Edições pendentes</div><div className="mt-1 text-2xl font-bold">{queue?.edicoes_pendentes.length ?? "-"}</div></div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs"><div className="text-xs text-slate-500">Novos pendentes</div><div className="mt-1 text-2xl font-bold">{queue?.novos_pendentes.length ?? "-"}</div></div>
           </div>
 
-          <div className="card">
-            <strong>1. Sincronizar Fila Mobile → Anki Desktop (1 clique)</strong>
-            <p className="muted" style={{ margin: "4px 0 10px" }}>
-              Aplica respostas, atualiza notas preservando SM-2/FSRS e remove do servidor apenas os itens confirmados.
-            </p>
-            <div className="row">
-              <input className="input" style={{ flex: 1 }} value={syncDeck} onChange={(e) => setSyncDeck(e.target.value)} placeholder="Baralho padrão para novos cards" />
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="text-sm font-bold text-slate-900">1. Sincronizar Fila Mobile → Anki Desktop (1 clique)</div>
+            <p className="mt-1 mb-3 text-xs text-slate-500">Aplica respostas, atualiza notas preservando SM-2/FSRS e remove do servidor apenas os itens confirmados.</p>
+            <div className="flex flex-wrap gap-2">
+              <input className="min-w-[200px] flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs" value={syncDeck} onChange={(e) => setSyncDeck(e.target.value)} />
               <button
                 type="button"
-                className="btn btn-primary"
                 disabled={busy || !queue || queue.respostas_pendentes.length + queue.edicoes_pendentes.length + queue.novos_pendentes.length === 0}
                 onClick={handleOneClickSync}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
               >
+                <RefreshCw className="h-3.5 w-3.5" />
                 {busy ? "Sincronizando..." : "Sincronizar fila agora"}
               </button>
             </div>
-            {syncLogs.length > 0 && <div className="code-box" style={{ marginTop: 10 }}>{syncLogs.join("\n")}</div>}
+            {syncLogs.length > 0 && <pre className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800">{syncLogs.join("\n")}</pre>}
           </div>
 
-          <div className="card">
-            <strong>2. Puxar agenda de hoje (Anki Desktop → Nuvem em 1 clique)</strong>
-            <div className="row" style={{ marginTop: 10 }}>
-              <select className="select" style={{ flex: 1 }} value={pullDeck} onChange={(e) => setPullDeck(e.target.value)}>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="mb-3 text-sm font-bold text-slate-900">2. Puxar agenda de hoje (Anki Desktop → Nuvem em 1 clique)</div>
+            <div className="flex flex-wrap gap-2">
+              <select className="min-w-[200px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs" value={pullDeck} onChange={(e) => setPullDeck(e.target.value)}>
                 <option value="ALL">Todos os baralhos</option>
                 {localDecks.map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={handleOneClickPullAgenda}>
+              <button type="button" disabled={busy} onClick={handleOneClickPullAgenda} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">
                 {busy ? "Puxando..." : "Puxar is:due para o celular"}
               </button>
             </div>
           </div>
 
-          <div className="card">
-            <strong>3. Atualizar acervo pesquisável (.apkg ou .json)</strong>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="mb-2 text-sm font-bold text-slate-900">3. Atualizar acervo pesquisável (.apkg ou .json)</div>
             <input
-              className="input"
-              style={{ marginTop: 8 }}
               type="file"
               accept=".apkg,.json"
+              className="w-full text-xs text-slate-600"
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;

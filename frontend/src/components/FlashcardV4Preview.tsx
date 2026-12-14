@@ -1,3 +1,4 @@
+import { AlertCircle, Eye } from "lucide-react";
 import type { V4Card } from "../lib/types";
 
 function sanitizeCardHtml(raw: string): string {
@@ -21,30 +22,43 @@ export function FlashcardV4Preview({ card, dark = false, showBack = true }: Prev
   const tags = card.tags || [];
   const violations = card.violations || [];
   return (
-    <div className={`anki-card-box ${dark ? "dark" : ""}`}>
+    <div
+      className={`anki-html-render overflow-x-auto rounded-xl border p-5 transition ${
+        dark
+          ? "border-slate-700 bg-[#14181f] text-slate-100"
+          : "border-slate-200 bg-white text-slate-800 shadow-2xs"
+      }`}
+    >
       <div dangerouslySetInnerHTML={{ __html: sanitizeCardHtml(card.frente) }} />
       {showBack ? (
         <>
-          <hr className="anki-hr" />
+          <hr className={`my-4 border-t border-dashed ${dark ? "border-slate-700" : "border-slate-200"}`} />
           <div dangerouslySetInnerHTML={{ __html: sanitizeCardHtml(card.verso) }} />
         </>
       ) : (
-        <div className="muted" style={{ textAlign: "center", marginTop: 14 }}>
-          Toque em "Mostrar resposta"
+        <div className="mt-4 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+          <Eye className="h-3.5 w-3.5" />
+          <span>Toque em "Mostrar resposta"</span>
         </div>
       )}
       {tags.length > 0 && (
-        <div className="row" style={{ justifyContent: "center", marginTop: 10 }}>
+        <div className="mt-3 flex flex-wrap justify-center gap-1.5">
           {tags.slice(0, 8).map((t) => (
-            <span key={t} className="pill" style={{ fontSize: 11, color: "inherit", background: "rgba(148,163,184,0.16)" }}>
+            <span
+              key={t}
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                dark ? "bg-slate-800 text-slate-300" : "bg-slate-100 text-slate-600"
+              }`}
+            >
               {t}
             </span>
           ))}
         </div>
       )}
       {violations.length > 0 && (
-        <div className="banner-err" style={{ marginTop: 10, marginBottom: 0, fontSize: 12 }}>
-          Bloqueio V4: {violations.join(", ")}
+        <div className="mt-3 flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <span>Bloqueio V4: {violations.join(", ")}</span>
         </div>
       )}
     </div>
@@ -60,19 +74,17 @@ interface CompareProps {
 export function FlashcardV4Compare({ original, updated, dark = false }: CompareProps) {
   return (
     <div>
-      <div className="muted" style={{ marginBottom: 8 }}>
-        Frente: {plainLen(original.frente)} → {plainLen(updated.frente)} chars · Verso: {plainLen(original.verso)} →{" "}
-        {plainLen(updated.verso)} chars
+      <div className="mb-2 text-xs text-slate-500">
+        Frente: <strong>{plainLen(original.frente)}</strong> → <strong>{plainLen(updated.frente)}</strong> chars · Verso:{" "}
+        <strong>{plainLen(original.verso)}</strong> → <strong>{plainLen(updated.verso)}</strong> chars
       </div>
-      <div className="grid-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <div>
-          <div className="label">Antes</div>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Antes</div>
           <FlashcardV4Preview card={original} dark={dark} showBack />
         </div>
         <div>
-          <div className="label" style={{ color: "var(--accent)" }}>
-            Depois (V4)
-          </div>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-sky-700">Depois (V4)</div>
           <FlashcardV4Preview card={updated} dark={dark} showBack />
         </div>
       </div>

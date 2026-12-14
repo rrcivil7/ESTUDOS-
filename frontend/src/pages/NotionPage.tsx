@@ -1,4 +1,20 @@
 import { useRef, useState } from "react";
+import {
+  ArrowRight,
+  Bold,
+  CheckCircle2,
+  FilePlus2,
+  FolderOpen,
+  Heading2,
+  ImagePlus,
+  Layers,
+  List,
+  RotateCcw,
+  Save,
+  Search,
+  Sparkles,
+  UploadCloud,
+} from "lucide-react";
 import { AvisosBanner } from "../components/AvisosBanner";
 import { NotionDocPreview } from "../components/NotionDocPreview";
 import { api } from "../lib/api";
@@ -8,32 +24,12 @@ type NotionSub = "live" | "optimize" | "material";
 const MAX_IMG_BYTES = 5 * 1024 * 1024;
 
 const STRUCTURE_PRESETS: Array<{ id: string; label: string; hint: string }> = [
-  { id: "auto", label: "Auto (IA escolhe)", hint: "" },
-  {
-    id: "tabela",
-    label: "Tabela",
-    hint: "Organizar este tópico em uma tabela limpa com cabeçalho e critérios objetivos.",
-  },
-  {
-    id: "colunas",
-    label: "2 Colunas",
-    hint: "Montar comparação lado a lado em 2 colunas (fundindo com o tópico relacionado se fizer sentido).",
-  },
-  {
-    id: "callout",
-    label: "Quadro / Alerta",
-    hint: "Destacar como callout colorido com ícone, macete e subtópicos de prova.",
-  },
-  {
-    id: "fluxo",
-    label: "Fluxograma →",
-    hint: "Estruturar como sequência fisiopatológica ou algoritmo de conduta com setas →.",
-  },
-  {
-    id: "fundir",
-    label: "Reorganizar seção",
-    hint: "Usar replace_range para reorganizar e enriquecer a seção correspondente com estas novas informações.",
-  },
+  { id: "auto", label: "Auto (IA decide)", hint: "" },
+  { id: "tabela", label: "Tabela", hint: "Organizar este tópico em uma tabela limpa com cabeçalho e critérios objetivos." },
+  { id: "colunas", label: "2 Colunas", hint: "Montar comparação lado a lado em 2 colunas (fundindo com o tópico relacionado se fizer sentido)." },
+  { id: "callout", label: "Callout / Alerta", hint: "Destacar como callout colorido com ícone, macete e subtópicos de prova." },
+  { id: "fluxo", label: "Fluxograma →", hint: "Estruturar como sequência fisiopatológica ou algoritmo de conduta com setas →." },
+  { id: "fundir", label: "Reorganizar seção", hint: "Usar replace_range para reorganizar e enriquecer a seção correspondente." },
 ];
 
 interface Props {
@@ -105,11 +101,11 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
   const [extraImages, setExtraImages] = useState<Record<string, ExtraImageUpload>>({});
   const [imgCaption, setImgCaption] = useState("");
 
-  // Live (split-pane + rich composer)
+  // Live
   const [temaAula, setTemaAula] = useState("");
   const [topico, setTopico] = useState("");
   const [presetId, setPresetId] = useState("auto");
-  const [targetHeadingIdx, setTargetHeadingIdx] = useState<string>("auto");
+  const [targetHeadingIdx, setTargetHeadingIdx] = useState("auto");
   const [extraInstr, setExtraInstr] = useState("");
   const [liveDoc, setLiveDoc] = useState<NotionDoc | null>(null);
   const [liveTouched, setLiveTouched] = useState<number[]>([]);
@@ -231,9 +227,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
     if (preset?.hint) directives.push(preset.hint);
     if (targetHeadingIdx !== "auto") {
       const chosen = liveHeadings.find((h) => String(h.idx) === targetHeadingIdx);
-      if (chosen) {
-        directives.push(`Posicionar ou reorganizar especificamente dentro da seção [${chosen.idx}] "${chosen.texto}".`);
-      }
+      if (chosen) directives.push(`Posicionar ou reorganizar dentro da seção [${chosen.idx}] "${chosen.texto}".`);
     }
     if (extraInstr.trim()) directives.push(extraInstr.trim());
 
@@ -254,9 +248,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       setExtraInstr("");
       setPresetId("auto");
       setTargetHeadingIdx("auto");
-      if (env.telemetria.model) {
-        setOkMsg(`Organizado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
-      }
+      if (env.telemetria.model) setOkMsg(`Organizado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
       requestAnimationFrame(() => topicoRef.current?.focus());
     } catch (e) {
       setError((e as Error).message);
@@ -267,9 +259,12 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
 
   return (
     <div>
-      <div className="row-between" style={{ marginBottom: 10 }}>
-        <h2 style={{ margin: 0 }}>Notion Studio</h2>
-        <div className="subtabs" style={{ marginBottom: 0 }}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Notion Studio</h1>
+          <p className="text-xs text-slate-500">Montagem progressiva lado a lado, auditoria de páginas e resumos de material</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
           {(
             [
               ["live", "Ao vivo (lado a lado)"],
@@ -277,7 +272,14 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
               ["material", "Novo (Tema / PDF)"],
             ] as Array<[NotionSub, string]>
           ).map(([id, label]) => (
-            <button key={id} type="button" className={`btn btn-sm ${sub === id ? "active" : ""}`} onClick={() => changeSub(id)}>
+            <button
+              key={id}
+              type="button"
+              onClick={() => changeSub(id)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                sub === id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
               {label}
             </button>
           ))}
@@ -285,27 +287,41 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       </div>
 
       <AvisosBanner avisos={avisos} onDismiss={() => setAvisos([])} />
-      {error && <div className="banner-err">{error}</div>}
-      {okMsg && <div className="banner-ok">{okMsg}</div>}
+      {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">{error}</div>}
+      {okMsg && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{okMsg}</span>
+        </div>
+      )}
 
       {sub === "live" && (
-        <div className="split-pane">
-          <div className="split-left">
-            <div className="card">
-              <div className="field">
-                <label className="label">Tema da aula</label>
-                <input className="input" value={temaAula} onChange={(e) => setTemaAula(e.target.value)} placeholder="Ex.: GO 1 - Ciclo Menstrual e Anticoncepção" />
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+          <div className="space-y-3 lg:sticky lg:top-16 lg:col-span-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+              <div className="mb-3">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Tema da aula</label>
+                <input
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
+                  value={temaAula}
+                  onChange={(e) => setTemaAula(e.target.value)}
+                  placeholder="Ex.: GO 1 - Ciclo Menstrual e Anticoncepção"
+                />
               </div>
 
-              <div className="field">
-                <label className="label">Formato sugerido para este bloco</label>
-                <div className="row" style={{ gap: 5 }}>
+              <div className="mb-3">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">Estrutura sugerida</label>
+                <div className="flex flex-wrap gap-1.5">
                   {STRUCTURE_PRESETS.map((p) => (
                     <button
                       key={p.id}
                       type="button"
-                      className={`btn btn-sm ${presetId === p.id ? "active" : ""}`}
                       onClick={() => setPresetId(p.id)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                        presetId === p.id
+                          ? "border-sky-600 bg-sky-50 text-sky-800"
+                          : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300"
+                      }`}
                     >
                       {p.label}
                     </button>
@@ -314,9 +330,13 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
               </div>
 
               {liveHeadings.length > 0 && (
-                <div className="field">
-                  <label className="label">Onde encaixar</label>
-                  <select className="select select-compact" style={{ width: "100%" }} value={targetHeadingIdx} onChange={(e) => setTargetHeadingIdx(e.target.value)}>
+                <div className="mb-3">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Onde encaixar</label>
+                  <select
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-sky-600 focus:outline-none"
+                    value={targetHeadingIdx}
+                    onChange={(e) => setTargetHeadingIdx(e.target.value)}
+                  >
                     <option value="auto">Automático (IA decide o melhor lugar ou funde seções)</option>
                     {liveHeadings.map((h) => (
                       <option key={h.idx} value={String(h.idx)}>
@@ -327,23 +347,22 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                 </div>
               )}
 
-              <div className="field">
-                <div className="row-between" style={{ marginBottom: 4 }}>
-                  <label className="label" style={{ marginBottom: 0 }}>Anotação / tópico (Ctrl + Enter envia)</label>
-                  <div className="row" style={{ gap: 4 }}>
-                    <button type="button" className="btn btn-sm" title="Negrito" onClick={() => applyEditorSnippet("**", "**", "termo")}><b>B</b></button>
-                    <button type="button" className="btn btn-sm" title="Título de seção" onClick={() => applyEditorSnippet("\n## ", "\n", "Seção")}>H2</button>
-                    <button type="button" className="btn btn-sm" title="Tópico" onClick={() => applyEditorSnippet("\n- ", "", "item")}>• Lista</button>
-                    <button type="button" className="btn btn-sm" title="Seta causal" onClick={() => applyEditorSnippet(" → ")}>→</button>
-                    <button type="button" className="btn btn-sm" title="Maior ou igual" onClick={() => applyEditorSnippet(" ≥ ")}>≥</button>
-                    <button type="button" className="btn btn-sm" title="Menor ou igual" onClick={() => applyEditorSnippet(" ≤ ")}>≤</button>
-                    <button type="button" className="btn btn-sm" title="Destacar contraindicação/pegadinha" onClick={() => applyEditorSnippet("\n[ALERTA]: ", "", "Contraindicação")}>⚠️</button>
+              <div className="mb-2.5">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                  <label className="text-xs font-semibold text-slate-700">Anotação (Ctrl + Enter envia)</label>
+                  <div className="flex items-center gap-1">
+                    <button type="button" title="Negrito" onClick={() => applyEditorSnippet("**", "**", "termo")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-bold text-slate-700 hover:bg-slate-100"><Bold className="h-3 w-3" /></button>
+                    <button type="button" title="Seção H2" onClick={() => applyEditorSnippet("\n## ", "\n", "Seção")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"><Heading2 className="h-3 w-3" /></button>
+                    <button type="button" title="Lista" onClick={() => applyEditorSnippet("\n- ", "", "item")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100"><List className="h-3 w-3" /></button>
+                    <button type="button" title="Seta" onClick={() => applyEditorSnippet(" → ")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100">→</button>
+                    <button type="button" title="Maior/igual" onClick={() => applyEditorSnippet(" ≥ ")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100">≥</button>
+                    <button type="button" title="Menor/igual" onClick={() => applyEditorSnippet(" ≤ ")} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100">≤</button>
+                    <button type="button" title="Alerta" onClick={() => applyEditorSnippet("\n[ALERTA]: ", "", "Contraindicação")} className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800 hover:bg-amber-100">⚠️</button>
                   </div>
                 </div>
                 <textarea
                   ref={topicoRef}
-                  className="textarea"
-                  style={{ minHeight: 190 }}
+                  rows={7}
                   value={topico}
                   onChange={(e) => setTopico(e.target.value)}
                   onKeyDown={(e) => {
@@ -352,27 +371,31 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                       handleAddLiveTopic();
                     }
                   }}
-                  placeholder="Escreva suas notas livres, tópicos, comparações ou pegadinhas. A IA decide onde posicionar e como estruturar."
+                  placeholder="Digite suas notas livres, tópicos, comparações ou pegadinhas. A IA decide onde posicionar e como estruturar."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
                 />
               </div>
 
-              <div className="field">
-                <input
-                  className="input"
-                  value={extraInstr}
-                  onChange={(e) => setExtraInstr(e.target.value)}
-                  placeholder="Instrução livre opcional (ex.: juntar com o método anterior numa tabela)"
-                />
-              </div>
+              <input
+                className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
+                value={extraInstr}
+                onChange={(e) => setExtraInstr(e.target.value)}
+                placeholder="Instrução livre opcional (ex.: comparar com o método anterior em 2 colunas)"
+              />
 
-              <button type="button" className="btn btn-primary btn-block" disabled={busy || !topico.trim()} onClick={handleAddLiveTopic}>
+              <button
+                type="button"
+                disabled={busy || !topico.trim()}
+                onClick={handleAddLiveTopic}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4 text-sky-400" />
                 {busy ? "Organizando no resumo..." : "Adicionar e organizar tópico"}
               </button>
-              <div className="row" style={{ marginTop: 8 }}>
+
+              <div className="mt-2 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  className="btn btn-sm"
-                  style={{ flex: 1 }}
                   disabled={!undoStack.length}
                   onClick={() => {
                     const prev = undoStack[undoStack.length - 1];
@@ -380,13 +403,13 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     setLiveDoc(prev);
                     setLiveTouched([]);
                   }}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                 >
+                  <RotateCcw className="h-3.5 w-3.5" />
                   Desfazer ({undoStack.length})
                 </button>
                 <button
                   type="button"
-                  className="btn btn-sm"
-                  style={{ flex: 1 }}
                   onClick={() => {
                     setLiveDoc(null);
                     setUndoStack([]);
@@ -394,62 +417,114 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     setAvisos([]);
                     setTargetHeadingIdx("auto");
                   }}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                 >
+                  <FilePlus2 className="h-3.5 w-3.5" />
                   Novo resumo
                 </button>
               </div>
             </div>
 
             {liveDoc && (
-              <div className="card">
-                <div className="field">
-                  <label className="label">Página-mãe no Notion (ID ou URL)</label>
-                  <input className="input" value={parentId} onChange={(e) => setParentId(e.target.value)} placeholder="Deixe vazio para usar o padrão do servidor" />
-                </div>
-                <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={() => publishNew(liveDoc)}>
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Página-mãe no Notion (ID ou URL)</label>
+                <input
+                  className="mb-2.5 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900"
+                  value={parentId}
+                  onChange={(e) => setParentId(e.target.value)}
+                  placeholder="Deixe vazio para usar o padrão"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => publishNew(liveDoc)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-600 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                >
+                  <UploadCloud className="h-4 w-4" />
                   Publicar nova página no Notion
                 </button>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button type="button" className="btn btn-sm" style={{ flex: 1 }} onClick={() => saveDraft(liveDoc)}>Salvar rascunho</button>
-                  <button type="button" className="btn btn-sm" style={{ flex: 1 }} onClick={() => onSendToAnki(docToMarkdown(liveDoc), liveDoc.titulo || temaAula)}>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => saveDraft(liveDoc)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    Salvar rascunho
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendToAnki(docToMarkdown(liveDoc), liveDoc.titulo || temaAula)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Layers className="h-3.5 w-3.5 text-sky-600" />
                     Gerar Cards V4
                   </button>
                 </div>
-                <details style={{ marginTop: 10 }}>
-                  <summary className="muted" style={{ cursor: "pointer" }}>Anexar imagem (até 5 MiB)</summary>
-                  <input className="input" style={{ marginTop: 6 }} value={imgCaption} onChange={(e) => setImgCaption(e.target.value)} placeholder="Legenda (opcional)" />
-                  <input className="input" style={{ marginTop: 6 }} type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => attachImage(e.target.files?.[0] || null, setLiveDoc)} />
+                <details className="mt-3 border-t border-slate-100 pt-2.5">
+                  <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600">
+                    <ImagePlus className="h-3.5 w-3.5 text-sky-600" />
+                    Anexar imagem (até 5 MiB)
+                  </summary>
+                  <input
+                    className="mt-2 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                    value={imgCaption}
+                    onChange={(e) => setImgCaption(e.target.value)}
+                    placeholder="Legenda opcional"
+                  />
+                  <input
+                    className="mt-1.5 w-full text-xs text-slate-600"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => attachImage(e.target.files?.[0] || null, setLiveDoc)}
+                  />
                 </details>
               </div>
             )}
 
-            <details className="card">
-              <summary className="muted" style={{ cursor: "pointer" }}>Carregar rascunho salvo na nuvem</summary>
+            <details className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+              <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <FolderOpen className="h-3.5 w-3.5 text-slate-500" />
+                Rascunhos salvos na nuvem
+              </summary>
               <button
                 type="button"
-                className="btn btn-sm"
-                style={{ marginTop: 8 }}
                 onClick={async () => {
                   try {
-                    const r = await api.notionDrafts();
-                    setDrafts(r.drafts);
+                    setDrafts((await api.notionDrafts()).drafts);
                   } catch (e) {
                     setError((e as Error).message);
                   }
                 }}
+                className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
               >
                 Atualizar lista
               </button>
-              {drafts.map((d, i) => (
-                <div key={i} className="row-between" style={{ marginTop: 6, fontSize: 13 }}>
-                  <span>{d.titulo} <span className="muted">({d.atualizado_em})</span></span>
-                  <button type="button" className="btn btn-sm" onClick={() => { setLiveDoc(d.doc); setTemaAula(d.titulo); setLiveTouched([]); }}>Abrir</button>
-                </div>
-              ))}
+              <div className="mt-2 space-y-1.5">
+                {drafts.map((d, i) => (
+                  <div key={i} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-xs">
+                    <div>
+                      <div className="font-semibold text-slate-800">{d.titulo}</div>
+                      <div className="text-[11px] text-slate-400">{d.atualizado_em}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLiveDoc(d.doc);
+                        setTemaAula(d.titulo);
+                        setLiveTouched([]);
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold text-sky-700 hover:text-sky-800"
+                    >
+                      Abrir <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </details>
           </div>
 
-          <div className="split-right">
+          <div className="min-h-[calc(100vh-140px)] rounded-xl border border-slate-200 bg-white p-6 shadow-2xs lg:col-span-7">
             <NotionDocPreview
               doc={liveDoc}
               touchedIndices={liveTouched}
@@ -463,13 +538,20 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       )}
 
       {sub === "optimize" && (
-        <div>
-          <div className="card">
-            <div className="row field">
-              <input className="input" style={{ flex: 1 }} value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Buscar página no Notion..." />
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="mb-3 flex gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                <input
+                  className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
+                  value={searchQ}
+                  onChange={(e) => setSearchQ(e.target.value)}
+                  placeholder="Buscar página no Notion..."
+                />
+              </div>
               <button
                 type="button"
-                className="btn"
                 disabled={busy}
                 onClick={async () => {
                   clearFeedback();
@@ -484,12 +566,18 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     setBusy(false);
                   }
                 }}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Buscar
               </button>
             </div>
+
             {pages.length > 0 && (
-              <select className="select field" value={pageInput} onChange={(e) => setPageInput(e.target.value)}>
+              <select
+                className="mb-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800"
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+              >
                 {pages.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.title} ({p.last_edited_time.slice(0, 10)})
@@ -497,11 +585,16 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                 ))}
               </select>
             )}
-            <div className="row">
-              <input className="input" style={{ flex: 1 }} value={pageInput} onChange={(e) => setPageInput(e.target.value)} placeholder="Ou cole URL / ID da página" />
+
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="min-w-[240px] flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                placeholder="Ou cole URL / ID da página"
+              />
               <button
                 type="button"
-                className="btn btn-primary"
                 disabled={busy || !pageInput.trim()}
                 onClick={async () => {
                   clearFeedback();
@@ -512,7 +605,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     setOptDoc(null);
                     setConfirmReplace(false);
                     if (!data.can_replace_original) {
-                      setAvisos([`Blocos não suportados detectados (${data.unsupported_blocks.map((b) => b.type).join(", ")}). A substituição direta ficará bloqueada; publique como cópia nova.`]);
+                      setAvisos([`Blocos não suportados detectados (${data.unsupported_blocks.map((b) => b.type).join(", ")}). Publique como cópia nova.`]);
                     } else {
                       setAvisos([]);
                     }
@@ -523,6 +616,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                     setBusy(false);
                   }
                 }}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 Carregar página
               </button>
@@ -530,20 +624,24 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
           </div>
 
           {origPage && (
-            <div className="card">
-              <details className="field">
-                <summary className="muted" style={{ cursor: "pointer" }}>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+              <details className="mb-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-600">
                   Original: {origPage.title} ({origPage.markdown.length} chars · {origPage.media.length} img)
                 </summary>
-                <div className="code-box" style={{ marginTop: 8 }}>{origPage.markdown.slice(0, 6000)}</div>
+                <pre className="mt-2 max-h-60 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                  {origPage.markdown.slice(0, 6000)}
+                </pre>
               </details>
-              <div className="field">
-                <input className="input" value={optInstr} onChange={(e) => setOptInstr(e.target.value)} placeholder="O que melhorar? (opcional)" />
-              </div>
-              <div className="row">
+              <input
+                className="mb-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                value={optInstr}
+                onChange={(e) => setOptInstr(e.target.value)}
+                placeholder="O que melhorar? (opcional)"
+              />
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className="btn btn-primary"
                   disabled={busy}
                   onClick={async () => {
                     clearFeedback();
@@ -568,10 +666,15 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                       setBusy(false);
                     }
                   }}
+                  className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
                 >
-                  {busy ? "Auditando e otimizando..." : "Otimizar no molde didático"}
+                  {busy ? "Auditando..." : "Otimizar no molde didático"}
                 </button>
-                <button type="button" className="btn" onClick={() => onSendToAnki(origPage.markdown, origPage.title)}>
+                <button
+                  type="button"
+                  onClick={() => onSendToAnki(origPage.markdown, origPage.title)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
                   Gerar Cards V4 do original
                 </button>
               </div>
@@ -579,31 +682,44 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
           )}
 
           {optDoc && origPage && (
-            <div>
-              <div className="grid-4 field">
-                <div className="metric"><div className="metric-label">Correções (antes:)</div><div className="metric-value">{optAudit.correcoes || 0}</div></div>
-                <div className="metric"><div className="metric-label">Pontos (conferir:)</div><div className="metric-value">{optAudit.conferir || 0}</div></div>
-                <div className="metric"><div className="metric-label">Blocos REVISAR</div><div className="metric-value">{optAudit.revisar || 0}</div></div>
-                <div className="metric"><div className="metric-label">Imagens protegidas</div><div className="metric-value">{origPage.media.length}</div></div>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                  <div className="text-xs text-slate-500">Correções (antes:)</div>
+                  <div className="mt-1 text-xl font-bold text-slate-900">{optAudit.correcoes || 0}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                  <div className="text-xs text-slate-500">Pontos (conferir:)</div>
+                  <div className="mt-1 text-xl font-bold text-slate-900">{optAudit.conferir || 0}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                  <div className="text-xs text-slate-500">Blocos REVISAR</div>
+                  <div className="mt-1 text-xl font-bold text-slate-900">{optAudit.revisar || 0}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                  <div className="text-xs text-slate-500">Imagens protegidas</div>
+                  <div className="mt-1 text-xl font-bold text-sky-700">{origPage.media.length}</div>
+                </div>
               </div>
-              <div className="card">
+
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-2xs">
                 <NotionDocPreview
                   doc={optDoc}
                   mediaPreview={mediaPreviewMap}
                   onRemoveBlock={(idx) => setOptDoc((prev) => (prev ? { ...prev, blocos: prev.blocos.filter((_, i) => i !== idx) } : prev))}
                 />
               </div>
-              <div className="card">
+
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
                 {origPage.can_replace_original && (
-                  <label className="row field" style={{ cursor: "pointer", fontSize: 13 }}>
+                  <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
                     <input type="checkbox" checked={confirmReplace} onChange={(e) => setConfirmReplace(e.target.checked)} />
                     Confirmo substituir o conteúdo original (snapshot salvo automaticamente antes de apagar).
                   </label>
                 )}
-                <div className="row">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    className="btn btn-primary"
                     disabled={busy || !origPage.can_replace_original || !confirmReplace}
                     onClick={async () => {
                       clearFeedback();
@@ -623,11 +739,25 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                         setBusy(false);
                       }
                     }}
+                    className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
                   >
                     Atualizar página original
                   </button>
-                  <button type="button" className="btn" disabled={busy} onClick={() => publishNew(optDoc)}>Publicar como nova cópia</button>
-                  <button type="button" className="btn" onClick={() => onSendToAnki(docToMarkdown(optDoc), optDoc.titulo)}>Gerar Cards V4</button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => publishNew(optDoc)}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Publicar como nova cópia
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendToAnki(docToMarkdown(optDoc), optDoc.titulo)}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Gerar Cards V4
+                  </button>
                 </div>
               </div>
             </div>
@@ -636,18 +766,23 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       )}
 
       {sub === "material" && (
-        <div>
-          <div className="card">
-            <div className="field">
-              <label className="label">Tema do resumo</label>
-              <input className="input" value={matTema} onChange={(e) => setMatTema(e.target.value)} placeholder="Ex.: Hemorragia Subaracnoidea Aneurismática" />
-            </div>
-            <div className="field">
-              <label className="label">PDF / slides (opcional)</label>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="mb-3">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Tema do resumo</label>
               <input
-                className="input"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900"
+                value={matTema}
+                onChange={(e) => setMatTema(e.target.value)}
+                placeholder="Ex.: Hemorragia Subaracnoidea Aneurismática"
+              />
+            </div>
+            <div className="mb-3">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">PDF / slides (opcional)</label>
+              <input
                 type="file"
                 accept="application/pdf"
+                className="w-full text-xs text-slate-600"
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
@@ -665,9 +800,9 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
               />
             </div>
             {matChunks.length > 0 ? (
-              <div className="field" style={{ maxHeight: 160, overflowY: "auto" }}>
+              <div className="mb-3 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                 {matChunks.map((c) => (
-                  <label key={c.index} className="row" style={{ marginBottom: 4, fontSize: 13, cursor: "pointer" }}>
+                  <label key={c.index} className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
                     <input
                       type="checkbox"
                       checked={matSelected.includes(c.index)}
@@ -678,16 +813,22 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                 ))}
               </div>
             ) : (
-              <div className="field">
-                <textarea className="textarea" value={matText} onChange={(e) => setMatText(e.target.value)} placeholder="Ou cole um trecho de texto (opcional)" />
-              </div>
+              <textarea
+                rows={4}
+                className="mb-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+                value={matText}
+                onChange={(e) => setMatText(e.target.value)}
+                placeholder="Ou cole um trecho de texto (opcional)"
+              />
             )}
-            <div className="field">
-              <input className="input" value={matInstr} onChange={(e) => setMatInstr(e.target.value)} placeholder="Foco específico (opcional)" />
-            </div>
+            <input
+              className="mb-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900"
+              value={matInstr}
+              onChange={(e) => setMatInstr(e.target.value)}
+              placeholder="Foco específico (opcional)"
+            />
             <button
               type="button"
-              className="btn btn-primary btn-block"
               disabled={busy || !matTema.trim()}
               onClick={async () => {
                 clearFeedback();
@@ -712,28 +853,38 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                   setBusy(false);
                 }
               }}
+              className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               {busy ? "Gerando resumo..." : "Gerar resumo completo"}
             </button>
           </div>
 
           {matDoc && (
-            <div>
-              <div className="card">
+            <div className="space-y-3">
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-2xs">
                 <NotionDocPreview
                   doc={matDoc}
                   mediaPreview={mediaPreviewMap}
                   onRemoveBlock={(idx) => setMatDoc((prev) => (prev ? { ...prev, blocos: prev.blocos.filter((_, i) => i !== idx) } : prev))}
                 />
               </div>
-              <div className="card">
-                <div className="field">
-                  <input className="input" value={parentId} onChange={(e) => setParentId(e.target.value)} placeholder="Página-mãe no Notion (ID ou URL)" />
-                </div>
-                <div className="row">
-                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => publishNew(matDoc)}>Publicar nova página</button>
-                  <button type="button" className="btn" onClick={() => saveDraft(matDoc)}>Salvar rascunho</button>
-                  <button type="button" className="btn" onClick={() => onSendToAnki(docToMarkdown(matDoc), matDoc.titulo)}>Gerar Cards V4</button>
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <input
+                  className="mb-2.5 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+                  value={parentId}
+                  onChange={(e) => setParentId(e.target.value)}
+                  placeholder="Página-mãe no Notion (ID ou URL)"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busy} onClick={() => publishNew(matDoc)} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">
+                    Publicar nova página
+                  </button>
+                  <button type="button" onClick={() => saveDraft(matDoc)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700">
+                    Salvar rascunho
+                  </button>
+                  <button type="button" onClick={() => onSendToAnki(docToMarkdown(matDoc), matDoc.titulo)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700">
+                    Gerar Cards V4
+                  </button>
                 </div>
               </div>
             </div>
