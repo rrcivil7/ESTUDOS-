@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Any, Callable, Iterator, Literal
 
-from core.config import get_gemini_keys
+from backend.core.config import get_gemini_keys
 
 TIER_LITE = "lite"
 TIER_FLASH = "flash"

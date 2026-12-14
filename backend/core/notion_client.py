@@ -6,20 +6,22 @@ import mimetypes
 from pathlib import Path
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 
-from core.config import get_notion_config
-from core.notion_tools import (
+from backend.core.config import get_notion_config
+from backend.core.notion_tools import (
     NOTION_MAX_BATCH,
     blocks_to_markdown,
     blocks_to_markdown_with_media,
     build_image_block,
     chunk_blocks,
+    detect_unsupported_blocks,
     find_image_anchors,
+    summarize_unsupported_blocks,
     format_notion_id,
     resolve_image_anchors,
 )
@@ -27,6 +29,13 @@ from core.notion_tools import (
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
 DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MiB (limite do plano gratuito do Notion)
+
+
+class UnsupportedNotionBlocksError(RuntimeError):
+    def __init__(self, unsupported: list[dict[str, str]]) -> None:
+        self.unsupported = unsupported
+        resumo = summarize_unsupported_blocks(unsupported)
+        super().__init__(f"Substituição bloqueada: a página contém blocos que seriam perdidos ({resumo}). Crie uma cópia nova.")
 
 
 class NotionAPIError(RuntimeError):
@@ -231,6 +240,23 @@ class NotionClient:
             cursor = res["next_cursor"]
         return collected
 
+    def read_page_audited(self, page_id: str) -> dict[str, Any]:
+        clean_id = format_notion_id(page_id)
+        meta = self.request("GET", f"pages/{clean_id}")
+        title = extract_page_title(meta)
+        raw_blocks = self.get_block_children(clean_id, recursive=True, max_depth=3)
+        md, media = blocks_to_markdown_with_media(raw_blocks)
+        unsupported = detect_unsupported_blocks(raw_blocks)
+        return {
+            "page_id": clean_id,
+            "title": title,
+            "markdown": md,
+            "media": media,
+            "raw_blocks": raw_blocks,
+            "unsupported_blocks": unsupported,
+            "can_replace_original": len(unsupported) == 0,
+        }
+
     def read_page_with_media(self, page_id: str) -> tuple[str, str, list[dict[str, str]]]:
         clean_id = format_notion_id(page_id)
         meta = self.request("GET", f"pages/{clean_id}")
@@ -273,8 +299,19 @@ class NotionClient:
         media_items: list[dict[str, str]],
         *,
         extra_resolved: dict[str, dict[str, Any]] | None = None,
-    ) -> dict[str, int]:
-        """Valida âncoras e prepara TODAS as imagens antes de deletar qualquer bloco da página."""
+        unsupported_blocks: list[dict[str, str]] | None = None,
+        allow_drop_unsupported: bool = False,
+        snapshot_callback: Callable[[list[dict[str, Any]]], str | None] | None = None,
+    ) -> dict[str, Any]:
+        """Fail-closed: barra blocos não suportados, valida/sobe imagens e salva snapshot antes de apagar."""
+        clean_id = format_notion_id(page_id)
+        existing_top: list[dict[str, Any]] | None = None
+        if unsupported_blocks is None:
+            existing_top = self.get_block_children(clean_id, recursive=False, max_depth=0)
+            unsupported_blocks = detect_unsupported_blocks(existing_top)
+        if unsupported_blocks and not allow_drop_unsupported:
+            raise UnsupportedNotionBlocksError(unsupported_blocks)
+
         required_refs = [m["ref"].upper() for m in media_items]
         present = set(find_image_anchors(blocks_with_anchors))
         missing = [r for r in required_refs if r not in present]
@@ -296,9 +333,35 @@ class NotionClient:
                 staged[ref] = build_image_block(file_upload_id=uid, caption=caption)
 
         final_blocks = resolve_image_anchors(blocks_with_anchors, staged, required_refs=required_refs)
-        res = self.replace_page_blocks(page_id, final_blocks)
-        res["preserved_images"] = len(media_items)
-        return res
+        if existing_top is None:
+            existing_top = self.get_block_children(clean_id, recursive=False, max_depth=0)
+
+        snap_ref = ""
+        if snapshot_callback is not None:
+            snap_ref = str(snapshot_callback(existing_top) or "")
+
+        deleted = 0
+        for blk in existing_top:
+            bid = blk.get("id")
+            if bid and not blk.get("archived"):
+                self.request("DELETE", f"blocks/{bid}")
+                deleted += 1
+
+        try:
+            appended = self.append_blocks(clean_id, final_blocks)
+        except Exception as exc:
+            snap_note = f" Snapshot prévio salvo em: {snap_ref}." if snap_ref else ""
+            raise NotionAPIError(
+                500,
+                f"Falha ao gravar novos blocos após apagar {deleted} bloco(s) antigo(s).{snap_note} Detalhe: {exc}",
+            ) from exc
+
+        return {
+            "deleted": deleted,
+            "appended": appended,
+            "preserved_images": len(media_items),
+            "snapshot": snap_ref,
+        }
 
     def create_child_page(
         self,

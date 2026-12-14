@@ -5,8 +5,8 @@ import copy
 import re
 from typing import Any
 
-from core.anki_v4_compiler import strip_inline_latex
-from core.text_tools import normalize_clinical_unicode
+from backend.core.anki_v4_compiler import strip_inline_latex
+from backend.core.text_tools import normalize_clinical_unicode
 
 NOTION_MAX_TEXT = 2000
 NOTION_MAX_BATCH = 100
@@ -467,3 +467,54 @@ def count_audit_markers(text_or_blocks: Any) -> dict[str, int]:
         "conferir": len(re.findall(r"\(\s*conferir\s*:", blob, flags=re.IGNORECASE)),
         "revisar": revisar_hits,
     }
+
+
+EDITABLE_NOTION_BLOCK_TYPES: set[str] = {
+    "paragraph",
+    "heading_1",
+    "heading_2",
+    "heading_3",
+    "bulleted_list_item",
+    "numbered_list_item",
+    "to_do",
+    "toggle",
+    "quote",
+    "callout",
+    "divider",
+    "table",
+    "table_row",
+    "column_list",
+    "column",
+    "table_of_contents",
+    "image",
+}
+
+
+def detect_unsupported_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Lista blocos (incluindo filhos) que seriam perdidos ao reescrever a página."""
+    found: list[dict[str, str]] = []
+    for blk in blocks or []:
+        if not isinstance(blk, dict):
+            continue
+        btype = str(blk.get("type", "")).strip()
+        bid = str(blk.get("id", ""))
+        if btype == "image":
+            data = blk.get("image") if isinstance(blk.get("image"), dict) else {}
+            kind = str(data.get("type", ""))
+            url = (data.get(kind) or {}).get("url", "") if kind in ("file", "external") else ""
+            if not url:
+                found.append({"id": bid, "type": "image_sem_url"})
+        elif btype and btype not in EDITABLE_NOTION_BLOCK_TYPES:
+            found.append({"id": bid, "type": btype})
+        children = blk.get("_children")
+        if isinstance(children, list) and children:
+            found.extend(detect_unsupported_blocks(children))
+    return found
+
+
+def summarize_unsupported_blocks(items: list[dict[str, str]]) -> str:
+    counts: dict[str, int] = {}
+    for it in items or []:
+        t = str(it.get("type", "desconhecido"))
+        counts[t] = counts.get(t, 0) + 1
+    return ", ".join(f"{t} ({n})" for t, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))

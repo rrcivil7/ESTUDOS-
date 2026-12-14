@@ -1,0 +1,136 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+import backend.main as api_mod
+from backend.core.storage import LocalJsonStore, StudyRepository, new_card_fingerprint
+from backend.core.notion_client import UnsupportedNotionBlocksError
+
+
+class TestBackendApiV2(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = StudyRepository(LocalJsonStore(Path(self._tmp.name)))
+        api_mod.reset_runtime_state(self.repo)
+        self.env_patch = patch.dict(os.environ, {"APP_SENHA": ""}, clear=False)
+        self.env_patch.start()
+        self.client = TestClient(api_mod.app)
+
+    def tearDown(self) -> None:
+        self.env_patch.stop()
+        api_mod.reset_runtime_state(None)
+        self._tmp.cleanup()
+
+    def test_health_and_password_gate(self) -> None:
+        r = self.client.get("/api/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["status"], "ok")
+
+        with patch.dict(os.environ, {"APP_SENHA": "segredo123"}):
+            self.assertEqual(self.client.get("/api/config").status_code, 401)
+            self.assertEqual(self.client.post("/api/auth/check", json={"password": "errada"}).status_code, 401)
+            self.assertEqual(self.client.post("/api/auth/check", json={"password": "segredo123"}).status_code, 200)
+            self.assertEqual(self.client.get("/api/config", headers={"X-App-Password": "segredo123"}).status_code, 200)
+
+    def test_queue_granular_ack_and_agenda_one_click(self) -> None:
+        self.assertEqual(self.client.post("/api/anki/queue/answer", json={"card_id": 11, "ease": 3}).status_code, 200)
+        self.assertEqual(self.client.post("/api/anki/queue/answer", json={"card_id": 22, "ease": 1}).status_code, 200)
+        self.assertEqual(self.client.post("/api/anki/queue/edit", json={"note_id": 99, "frente": "F", "verso": "V"}).status_code, 200)
+        card_new = {"frente": "Pergunta nova", "verso": "Resposta nova"}
+        self.assertEqual(self.client.post("/api/anki/queue/new", json={"cards": [card_new], "deck": "Neuro"}).status_code, 200)
+
+        ack = self.client.post(
+            "/api/anki/queue/ack",
+            json={
+                "applied_answers": [{"card_id": 11, "ease": 3}],
+                "applied_note_ids": [99],
+                "applied_new_fingerprints": [new_card_fingerprint(card_new)],
+            },
+        )
+        self.assertEqual(ack.status_code, 200)
+        self.assertEqual(ack.json()["remaining"], {"respostas": 1, "edicoes": 0, "novos": 0})
+
+        ag_post = self.client.post(
+            "/api/anki/agenda",
+            json={"agenda_data": "2026-12-13", "cards": [{"card_id": 1, "frente": "A", "verso": "B"}]},
+        )
+        self.assertEqual(ag_post.status_code, 200)
+        ag_get = self.client.get("/api/anki/agenda").json()
+        self.assertEqual(len(ag_get["cards"]), 1)
+
+    def test_optimize_image_only_pauses_and_export_strict_blocks(self) -> None:
+        opt = self.client.post(
+            "/api/anki/optimize",
+            json={"card": {"frente": '<img src="ecg.png">', "verso": "FA", "tags": ["Cardio"]}},
+        )
+        self.assertEqual(opt.status_code, 200)
+        body = opt.json()
+        self.assertTrue(body["aguardando_respostas"])
+        self.assertEqual(body["perguntas_pendentes"][0]["id"], "foco_imagem")
+
+        exp = self.client.post(
+            "/api/anki/export",
+            json={"cards": [{"frente": "F | quebrada", "verso": "V"}, {"frente": "F ok", "verso": "V ok"}]},
+        )
+        self.assertEqual(exp.status_code, 200)
+        self.assertEqual(exp.json()["exported"], 1)
+        self.assertEqual(exp.json()["blocked"][0]["index"], 1)
+
+    def test_notion_replace_returns_409_on_unsupported_blocks(self) -> None:
+        with patch.object(
+            api_mod.NotionClient,
+            "replace_page_preserving_images",
+            side_effect=UnsupportedNotionBlocksError([{"id": "x", "type": "child_database"}]),
+        ):
+            r = self.client.post(
+                "/api/notion/replace",
+                headers={"X-Notion-Token": "ntn_fake"},
+                json={"page_id": "1234567890abcdef1234567890abcdef", "doc": {"titulo": "T", "blocos": [{"tipo": "paragraph", "texto": "ok"}]}},
+            )
+            self.assertEqual(r.status_code, 409)
+            self.assertIn("child_database", r.json()["detail"])
+
+    def test_notion_polish_route(self) -> None:
+        fake_env = {
+            "dados": {
+                "doc": {"titulo": "SCA", "blocos": [{"tipo": "toc"}, {"tipo": "h1", "texto": "SCA"}]},
+                "api_blocks": [{"type": "table_of_contents"}],
+                "audit": {"correcoes": 0, "conferir": 1, "revisar": 0},
+                "melhorias_aplicadas": ["Tabela criada"],
+                "stats": {"blocos_antes": 1, "blocos_depois": 2, "chars_antes": 10, "chars_depois": 12},
+            },
+            "avisos": [],
+            "perguntas_pendentes": [],
+            "aguardando_respostas": False,
+            "telemetria": {"model": "gemini-4-hydrogen", "key_index": 1, "ttft_s": 0.4, "total_s": 1.2, "failovers": 0},
+        }
+        with patch.object(api_mod, "polish_and_audit_notion_doc", return_value=fake_env):
+            r = self.client.post(
+                "/api/notion/polish",
+                json={"doc": {"titulo": "SCA", "blocos": [{"tipo": "paragraph", "texto": "oi"}]}},
+            )
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            self.assertNotIn("api_blocks", body["dados"])
+            self.assertEqual(body["dados"]["melhorias_aplicadas"], ["Tabela criada"])
+
+    def test_notion_drafts_and_system_status(self) -> None:
+        self.assertEqual(
+            self.client.post("/api/notion/drafts", json={"doc": {"titulo": "SCA", "blocos": [{"tipo": "toc"}]}}).status_code,
+            200,
+        )
+        drafts = self.client.get("/api/notion/drafts").json()["drafts"]
+        self.assertEqual(len(drafts), 1)
+        self.assertEqual(drafts[0]["titulo"], "SCA")
+
+        st_res = self.client.get("/api/system/status")
+        self.assertEqual(st_res.status_code, 200)
+        self.assertIn("ai", st_res.json())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

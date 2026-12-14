@@ -10,8 +10,8 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from core.anki_tools import sanitize_tags
-from core.config import get_anki_connect_url
+from backend.core.anki_tools import sanitize_tags
+from backend.core.config import get_anki_connect_url
 
 ANKI_CONNECT_VERSION = 6
 

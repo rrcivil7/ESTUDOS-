@@ -1,0 +1,9 @@
+{
+  "name": "Estudos — Anki & Notion",
+  "short_name": "Estudos",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0284c7",
+  "lang": "pt-BR"
+}

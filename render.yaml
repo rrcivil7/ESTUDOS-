@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: estudos-app
+    runtime: python
+    buildCommand: pip install -r backend/requirements.txt && cd frontend && npm install --no-audit --no-fund && (npm run build || (node node_modules/esbuild/install.js && npm run build))
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: GITHUB_DATA_BRANCH
+        value: "data-sync"

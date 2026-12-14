@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import date, timedelta
 from typing import Any
 
-from core.text_tools import html_to_text
+from backend.core.text_tools import html_to_text
 
 GRANDES_AREAS: list[str] = [
     "Clínica Médica",

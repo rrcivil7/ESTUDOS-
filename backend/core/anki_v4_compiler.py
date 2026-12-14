@@ -6,7 +6,7 @@ import html
 import re
 from typing import Any
 
-from core.anki_tools import sanitize_tags
+from backend.core.anki_tools import sanitize_tags
 
 _SCRIPT_STYLE_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 _IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
@@ -151,16 +151,20 @@ def _normalize_items(raw_items: Any) -> list[str]:
 
 
 def _render_front(front: Any) -> str:
+    """Renderiza frente V4 sem inventar texto quando o campo está ausente ou vazio."""
     if isinstance(front, str):
-        return f'<div style="text-align:center; font-size:17px;">{clean_v4_text(front)}</div>'
+        txt = clean_v4_text(front)
+        return f'<div style="text-align:center; font-size:17px;">{txt}</div>' if txt else ""
     if not isinstance(front, dict):
-        return '<div style="text-align:center; font-size:17px;">Pergunta</div>'
+        return ""
 
     kind = str(front.get("tipo", "direta")).strip().lower()
     if kind == "badge":
+        perg = clean_v4_text(front.get("pergunta", front.get("texto", "")))
+        if not perg:
+            return ""
         badge = clean_v4_text(front.get("badge", "CONCEITO")).upper() or "CONCEITO"
         fg, bg = _BADGE_COLORS.get(badge, ("#1e88e5", "rgba(30,136,229,0.15)"))
-        perg = clean_v4_text(front.get("pergunta", front.get("texto", "")))
         destaque = clean_v4_text(front.get("destaque", ""))
         if destaque and destaque in perg:
             hl = f'<span style="background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;">{destaque}</span>'
@@ -173,14 +177,18 @@ def _render_front(front: Any) -> str:
         )
     if kind == "vinheta":
         caso = clean_v4_text(front.get("caso", ""))
-        perg = clean_v4_text(front.get("pergunta", "Qual a conduta mais adequada?"))
+        perg = clean_v4_text(front.get("pergunta", ""))
+        if not caso or not perg:
+            return ""
         return (
             f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> {caso}</div>'
             f'<div style="text-align:center; font-size:16px;"><b>{perg}</b></div>'
         )
     if kind == "comparativa":
-        a = clean_v4_text(front.get("item_a", "Condição A"))
-        b = clean_v4_text(front.get("item_b", "Condição B"))
+        a = clean_v4_text(front.get("item_a", ""))
+        b = clean_v4_text(front.get("item_b", ""))
+        if not a or not b:
+            return ""
         perg = clean_v4_text(front.get("pergunta", "Como diferenciar na prova?"))
         return (
             '<div style="text-align:center; font-size:17px;">'
@@ -191,7 +199,7 @@ def _render_front(front: Any) -> str:
             "</div>"
         )
     texto = clean_v4_text(front.get("pergunta", front.get("texto", "")))
-    return f'<div style="text-align:center; font-size:17px;">{texto}</div>'
+    return f'<div style="text-align:center; font-size:17px;">{texto}</div>' if texto else ""
 
 
 def _render_subcard(sub: dict[str, Any], fg: str, bg: str, pill_bg: str, default_title: str) -> str:
@@ -377,6 +385,40 @@ def verify_v4_export_line(line: str, *, allow_images: bool = False) -> list[str]
     return errors
 
 
+def _scan_spec_sanitizations(spec: dict[str, Any]) -> list[str]:
+    found_pipe = False
+    found_semi = False
+
+    def _walk(val: Any) -> None:
+        nonlocal found_pipe, found_semi
+        if isinstance(val, str):
+            stripped = html.unescape(_ANY_TAG_RE.sub("", val))
+            if "|" in stripped:
+                found_pipe = True
+            if ";" in stripped:
+                found_semi = True
+        elif isinstance(val, list):
+            for item in val:
+                _walk(item)
+        elif isinstance(val, dict):
+            for k, v in val.items():
+                if k != "tags":
+                    _walk(v)
+
+    _walk({"frente": spec.get("frente"), "modulos": spec.get("modulos"), "rodape": spec.get("rodape")})
+    notes: list[str] = []
+    if found_pipe:
+        notes.append("Caractere '|' substituído por '/' no texto para proteger o separador do Anki.")
+    if found_semi:
+        notes.append("Ponto e vírgula ';' convertido em ',' fora do CSS para cumprir a regra V4.")
+    return notes
+
+
+def _has_visible_content(raw_html: str, *, allow_images: bool = False) -> bool:
+    plain = _ANY_TAG_RE.sub("", str(raw_html or "")).strip()
+    return bool(plain) or (allow_images and bool(extract_img_tags(raw_html)))
+
+
 def compile_v4_card(
     spec: dict[str, Any],
     *,
@@ -386,18 +428,31 @@ def compile_v4_card(
     preserved_back_imgs: list[str] | None = None,
     allow_images: bool = False,
 ) -> dict[str, Any]:
+    avisos = _scan_spec_sanitizations(spec)
+    violations: list[str] = []
+
     frente_html = _render_front(spec.get("frente"))
     if allow_images and preserved_front_imgs:
         imgs = "".join(t.replace("|", "") for t in preserved_front_imgs)
         frente_html += f'<div style="margin-top:8px; text-align:center;">{imgs}</div>'
+    if not _has_visible_content(frente_html, allow_images=allow_images):
+        violations.append("EMPTY_FRONT")
+        avisos.append("Card bloqueado: frente vazia ou incompleta.")
 
-    raw_mods = [m for m in (spec.get("modulos") or []) if isinstance(m, dict)][:3]
-    rendered_mods = [_render_module(m) for m in raw_mods]
-    rendered_mods = [m for m in rendered_mods if m]
+    all_mods = [m for m in (spec.get("modulos") or []) if isinstance(m, dict)]
+    if len(all_mods) > 3:
+        dropped = [str(m.get("tipo", "bloco")) for m in all_mods[3:]]
+        avisos.append(
+            f"{len(dropped)} módulo(s) excedente(s) descartado(s) pela trava V4 (máx. 3): {', '.join(dropped)}."
+        )
 
+    rendered_mods = [m for m in (_render_module(m) for m in all_mods[:3]) if m]
     if allow_images and preserved_back_imgs:
         imgs = "".join(t.replace("|", "") for t in preserved_back_imgs)
         rendered_mods.append(f'<div style="margin-top:8px; text-align:center;">{imgs}</div>')
+    if not rendered_mods:
+        violations.append("EMPTY_BACK")
+        avisos.append("Card bloqueado: verso sem nenhum módulo válido.")
 
     rodape = clean_v4_text(spec.get("rodape") or default_tag.replace("::", " / ") or "Residência Médica")
     rendered_mods.append(f'<div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">{rodape}</div>')
@@ -406,6 +461,7 @@ def compile_v4_card(
     verso_html = re.sub(r"[\r\n]+", " ", "".join(rendered_mods)).strip()
     tags = sanitize_tags(spec.get("tags"), default_tag=default_tag)
     export_line = f"{frente_html} | {verso_html}"
+    violations = list(dict.fromkeys(violations + verify_v4_export_line(export_line, allow_images=allow_images)))
 
     card: dict[str, Any] = {
         "frente": frente_html,
@@ -415,7 +471,8 @@ def compile_v4_card(
         "rodape": rodape,
         "spec": copy.deepcopy(spec),
         "export_line": export_line,
-        "violations": verify_v4_export_line(export_line, allow_images=allow_images),
+        "violations": violations,
+        "avisos": avisos,
     }
     if spec.get("note_id"):
         card["note_id"] = spec["note_id"]
@@ -435,12 +492,34 @@ def compile_v4_batch(
     ]
 
 
-def export_v4_plaintext(cards: list[dict[str, Any]]) -> str:
-    """Exporta lista de cards em bloco único (1 linha por card, separador exclusivo ` | `)."""
+def export_v4_plaintext_strict(
+    cards: list[dict[str, Any]], *, allow_images: bool = False
+) -> dict[str, Any]:
+    """Fail-closed: exporta apenas cards 100% válidos e lista os bloqueados com motivo."""
     lines: list[str] = []
-    for c in cards:
-        f = re.sub(r"[\r\n]+", " ", str(c.get("frente", ""))).replace(" | ", " / ").strip()
-        v = re.sub(r"[\r\n]+", " ", str(c.get("verso", ""))).replace(" | ", " / ").strip()
-        if f and v:
-            lines.append(f"{f} | {v}")
-    return "\n".join(lines)
+    blocked: list[dict[str, Any]] = []
+    for idx, c in enumerate(cards, start=1):
+        f = str(c.get("frente", "")).strip()
+        v = str(c.get("verso", "")).strip()
+        reasons = list(c.get("violations") or [])
+        if not _has_visible_content(f, allow_images=allow_images):
+            reasons.append("EMPTY_FRONT")
+        if not _has_visible_content(v, allow_images=allow_images):
+            reasons.append("EMPTY_BACK")
+        line = f"{f} | {v}"
+        reasons.extend(verify_v4_export_line(line, allow_images=allow_images))
+        reasons = list(dict.fromkeys(reasons))
+        if reasons:
+            blocked.append({"index": idx, "reasons": reasons})
+        else:
+            lines.append(line)
+
+    avisos: list[str] = []
+    if blocked:
+        det = "; ".join(f"Card #{b['index']} ({', '.join(b['reasons'])})" for b in blocked)
+        avisos.append(f"{len(blocked)} card(s) bloqueado(s) na exportação estrita: {det}.")
+    return {"text": "\n".join(lines), "exported": len(lines), "blocked": blocked, "avisos": avisos}
+
+
+def export_v4_plaintext(cards: list[dict[str, Any]], *, allow_images: bool = False) -> str:
+    return export_v4_plaintext_strict(cards, allow_images=allow_images)["text"]

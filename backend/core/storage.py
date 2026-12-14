@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import base64
+from collections import Counter
+import hashlib
+import re
 import copy
 import json
 from pathlib import Path
@@ -12,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from core.config import get_github_config, get_storage_mode
+from backend.core.config import get_github_config, get_storage_mode
 
 PATH_CONFIG = "v2/config.json"
 PATH_ESTUDOS = "v2/estudos.json"
@@ -20,6 +23,12 @@ PATH_ANKI_QUEUE = "v2/anki_queue.json"
 PATH_AGENDA = "v2/agenda_hoje.json"
 PATH_ACERVO = "acervo_anki.json"
 PATH_LEGACY_DADOS = "dados_estudos.json"
+PATH_SNAPSHOT_PREFIX = "v2/notion_snapshots/"
+
+
+def new_card_fingerprint(card: dict[str, Any]) -> str:
+    raw = f"{card.get('frente', '')}\x1f{card.get('verso', '')}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
 _COMPACT_PATHS = {PATH_ACERVO, PATH_AGENDA}
 _PROTECTED_BRANCHES = {"main", "master"}
@@ -75,7 +84,7 @@ class StorageBackend(Protocol):
 
 
 def _serialize_json(path: str, data: Any) -> str:
-    if path in _COMPACT_PATHS:
+    if path in _COMPACT_PATHS or path.startswith(PATH_SNAPSHOT_PREFIX):
         return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     return json.dumps(data, ensure_ascii=False, indent=2)
 
@@ -339,6 +348,85 @@ class StudyRepository:
             "novos_pendentes": list(queue.get("novos_pendentes", [])),
         }
         return self.backend.write_json(PATH_ANKI_QUEUE, clean, "sync(v2): fila anki")
+
+    def ack_anki_queue(
+        self,
+        *,
+        applied_answers: list[dict[str, Any]] | None = None,
+        applied_card_ids: list[int] | None = None,
+        applied_note_ids: list[int] | None = None,
+        applied_new_fingerprints: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Remove da fila APENAS os itens confirmados pelo AnkiConnect local."""
+        current = self.load_anki_queue(force_refresh=True)
+        pair_budget: Counter[tuple[int, int]] = Counter()
+        for ans in applied_answers or []:
+            if isinstance(ans, dict) and ans.get("card_id"):
+                pair_budget[(int(ans["card_id"]), int(ans.get("ease", 3)))] += 1
+        cid_budget: Counter[int] = Counter(int(c) for c in (applied_card_ids or []))
+        nid_budget: Counter[int] = Counter(int(n) for n in (applied_note_ids or []))
+        fp_budget: Counter[str] = Counter(str(fp) for fp in (applied_new_fingerprints or []))
+
+        rem_answers, removed_answers = [], 0
+        for item in current.get("respostas_pendentes") or []:
+            cid = int(item["card_id"]) if isinstance(item, dict) and item.get("card_id") else None
+            ease = int(item.get("ease", 3)) if isinstance(item, dict) else 3
+            if cid is not None and pair_budget[(cid, ease)] > 0:
+                pair_budget[(cid, ease)] -= 1
+                removed_answers += 1
+            elif cid is not None and cid_budget[cid] > 0:
+                cid_budget[cid] -= 1
+                removed_answers += 1
+            else:
+                rem_answers.append(item)
+
+        rem_edits, removed_edits = [], 0
+        for item in current.get("edicoes_pendentes") or []:
+            nid = int(item["note_id"]) if isinstance(item, dict) and item.get("note_id") else None
+            if nid is not None and nid_budget[nid] > 0:
+                nid_budget[nid] -= 1
+                removed_edits += 1
+            else:
+                rem_edits.append(item)
+
+        rem_new, removed_new = [], 0
+        for item in current.get("novos_pendentes") or []:
+            fp = new_card_fingerprint(item) if isinstance(item, dict) else ""
+            if fp and fp_budget[fp] > 0:
+                fp_budget[fp] -= 1
+                removed_new += 1
+            else:
+                rem_new.append(item)
+
+        updated = {
+            "schema_version": 2,
+            "respostas_pendentes": rem_answers,
+            "edicoes_pendentes": rem_edits,
+            "novos_pendentes": rem_new,
+        }
+        if removed_answers or removed_edits or removed_new:
+            self.save_anki_queue(updated)
+        return {
+            "removed": {"respostas": removed_answers, "edicoes": removed_edits, "novos": removed_new},
+            "remaining": {"respostas": len(rem_answers), "edicoes": len(rem_edits), "novos": len(rem_new)},
+            "queue": updated,
+        }
+
+    def _snapshot_path(self, page_id: str) -> str:
+        raw = str(page_id or "").strip()
+        if not raw or ".." in raw or "/" in raw or "\\" in raw or not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", raw):
+            raise ValueError(f"page_id inválido para snapshot: {raw!r}")
+        return f"{PATH_SNAPSHOT_PREFIX}{raw}.json"
+
+    def save_notion_snapshot(self, page_id: str, title: str, raw_blocks: list[dict[str, Any]]) -> str:
+        path = self._snapshot_path(page_id)
+        payload = {"page_id": page_id, "title": title, "saved_at": int(time.time()), "blocks": raw_blocks}
+        self.backend.write_json(path, payload, f"backup(v2): snapshot notion {page_id[:12]}")
+        return path
+
+    def load_notion_snapshot(self, page_id: str) -> dict[str, Any] | None:
+        raw = self.backend.read_json(self._snapshot_path(page_id), force_refresh=True)
+        return raw if isinstance(raw, dict) else None
 
     def load_agenda(self, *, force_refresh: bool = False) -> dict[str, Any]:
         base = default_agenda()

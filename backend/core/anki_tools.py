@@ -7,7 +7,7 @@ import re
 import sqlite3
 from typing import Any
 
-from core.text_tools import html_to_text, normalize_clinical_unicode, normalize_for_search, strip_accents
+from backend.core.text_tools import html_to_text, normalize_clinical_unicode, normalize_for_search, strip_accents
 
 _BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 _ITALIC_RE = re.compile(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)")
