@@ -67,7 +67,13 @@ _NOTION_BLOCKS_GUIDE = """Tipos de blocos aceitos:
 - {"tipo": "toggle", "texto": "Pegadinhas de prova", "filhos": [...]}
 - {"tipo": "revisar", "texto": "Explicação de trecho solto sem contexto"}
 - {"tipo": "image_anchor", "ref": "IMG_1"}
-Regras de rigor:
+Regras de hierarquia e rigor visual (padrão apostila médica):
+- Use hierarquia de 3 níveis reais:
+  * 'h1': apenas para os GRANDES BLOCOS temáticos da aula (ex.: "1. Classificação Bacteriológica", "2. Betalactâmicos");
+  * 'h2': para SUBSEÇÕES dentro de um bloco (ex.: "Bactérias Típicas vs. Atípicas", "Mecanismo de Ação");
+  * 'h3': para SUBTÓPICOS específicos (ex.: "Penicilinas Naturais", "Espectro Clínico").
+- Dentro de células de 'table', NUNCA escreva caracteres "•" literais; separe múltiplos itens na mesma célula usando quebra de linha "\n".
+- Alterne cores semânticas nos 'callout': "yellow_background" (💡 Regra de ouro / macete), "red_background" (🚫 Contraindicação / pegadinha de prova), "green_background" (✅ Conduta / 1ª escolha), "blue_background" (📌 Conceito-chave).
 - Preserve macetes, siglas e ênfases do aluno em **negrito** ou CAIXA ALTA estratégica.
 - Use ≥, ≤, → e ± em texto puro (sem LaTeX $...$).
 - Auditoria clínica não-destrutiva:
