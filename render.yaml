@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: estudos-api
+    runtime: python
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: CORS_ORIGINS
+        value: "http://localhost:5173"
+      - key: GITHUB_DATA_BRANCH
+        value: "data-sync"
