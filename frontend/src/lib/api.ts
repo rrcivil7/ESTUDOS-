@@ -176,6 +176,21 @@ export const api = {
   }) => req<Envelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }),
   notionFromMaterial: (body: { tema: string; material_trecho: string; instrucao_usuario: string; mode: string; model_override: string | null }) =>
     req<Envelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }),
+  notionPolish: (body: {
+    doc: NotionDoc;
+    foco_estetico: string;
+    media_items: NotionMediaItem[];
+    mode: string;
+    model_override: string | null;
+  }) =>
+    req<
+      Envelope<{
+        doc: NotionDoc;
+        audit: Record<string, number>;
+        melhorias_aplicadas: string[];
+        stats: { blocos_antes: number; blocos_depois: number; chars_antes: number; chars_depois: number };
+      }>
+    >("/api/notion/polish", { method: "POST", body: JSON.stringify(body) }),
   notionPublishNew: (parent_page_id: string, doc: NotionDoc, extra_images: Record<string, ExtraImageUpload>) =>
     req<{ id: string; url: string; title: string }>("/api/notion/publish-new", { method: "POST", body: JSON.stringify({ parent_page_id, doc, extra_images: stripPreviewUrls(extra_images) }) }),
   notionReplace: (body: {

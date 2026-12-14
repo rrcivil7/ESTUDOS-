@@ -14,6 +14,8 @@ import {
   Search,
   Sparkles,
   UploadCloud,
+  Wand2,
+  X,
 } from "lucide-react";
 import { AvisosBanner } from "../components/AvisosBanner";
 import { NotionDocPreview } from "../components/NotionDocPreview";
@@ -137,6 +139,10 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
   const [matChunks, setMatChunks] = useState<Array<{ index: number; title: string; text: string; chars: number }>>([]);
   const [matSelected, setMatSelected] = useState<number[]>([]);
   const [matDoc, setMatDoc] = useState<NotionDoc | null>(null);
+  const [polishing, setPolishing] = useState(false);
+  const [polishNotes, setPolishNotes] = useState<string[]>([]);
+  const [optUndo, setOptUndo] = useState<NotionDoc | null>(null);
+  const [matUndo, setMatUndo] = useState<NotionDoc | null>(null);
 
   const changeSub = (next: NotionSub) => {
     setSub(next);
@@ -189,6 +195,45 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
     });
     setImgCaption("");
     setOkMsg(`Imagem [${ref}] inserida no final do rascunho.`);
+  }
+
+  async function handlePolishDoc(source: NotionSub) {
+    const target = source === "live" ? liveDoc : source === "optimize" ? optDoc : matDoc;
+    if (!target || busy || polishing) return;
+    clearFeedback();
+    setPolishing(true);
+    try {
+      const foco = source === "live" ? extraInstr : source === "optimize" ? optInstr : matInstr;
+      const env = await api.notionPolish({
+        doc: target,
+        foco_estetico: foco,
+        media_items: source === "optimize" ? origPage?.media || [] : [],
+        mode: aiMode,
+        model_override: modelOverride,
+      });
+      if (source === "live") {
+        setUndoStack((prev) => [...prev.slice(-14), structuredClone(target)]);
+        setLiveDoc(env.dados.doc);
+        setLiveTouched([]);
+      } else if (source === "optimize") {
+        setOptUndo(structuredClone(target));
+        setOptDoc(env.dados.doc);
+        setOptAudit(env.dados.audit || {});
+      } else {
+        setMatUndo(structuredClone(target));
+        setMatDoc(env.dados.doc);
+      }
+      setAvisos(env.avisos);
+      setPolishNotes(env.dados.melhorias_aplicadas || []);
+      const st = env.dados.stats;
+      setOkMsg(
+        `Conferência estética concluída via ${env.telemetria.model} (${env.telemetria.total_s}s) · ${st.blocos_antes} → ${st.blocos_depois} blocos.`
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPolishing(false);
+    }
   }
 
   async function publishNew(doc: NotionDoc) {
@@ -292,6 +337,25 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
           <span>{okMsg}</span>
+        </div>
+      )}
+
+      {polishNotes.length > 0 && (
+        <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/75 px-4 py-3 text-xs text-indigo-950">
+          <div className="flex items-center justify-between gap-2 font-semibold text-indigo-900">
+            <span className="inline-flex items-center gap-1.5">
+              <Wand2 className="h-3.5 w-3.5 text-indigo-600" />
+              Ajustes aplicados pela 2ª camada ({polishNotes.length})
+            </span>
+            <button type="button" onClick={() => setPolishNotes([])} className="rounded p-0.5 hover:bg-indigo-100">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-indigo-900">
+            {polishNotes.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -436,7 +500,16 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                 />
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || polishing}
+                  onClick={() => handlePolishDoc("live")}
+                  className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-indigo-600" />
+                  {polishing ? "Conferindo e polindo (2ª camada)..." : "Conferir e polir estética (Padrão CAR 3)"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || polishing}
                   onClick={() => publishNew(liveDoc)}
                   className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-600 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
                 >
@@ -745,7 +818,28 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                   </button>
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || polishing}
+                    onClick={() => handlePolishDoc("optimize")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    <Wand2 className="h-3.5 w-3.5 text-indigo-600" />
+                    {polishing ? "Polindo..." : "Polir estética (2ª camada)"}
+                  </button>
+                  {optUndo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOptDoc(optUndo);
+                        setOptUndo(null);
+                      }}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700"
+                    >
+                      Desfazer polimento
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy || polishing}
                     onClick={() => publishNew(optDoc)}
                     className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
@@ -879,6 +973,27 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                   <button type="button" disabled={busy} onClick={() => publishNew(matDoc)} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">
                     Publicar nova página
                   </button>
+                  <button
+                    type="button"
+                    disabled={busy || polishing}
+                    onClick={() => handlePolishDoc("material")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    <Wand2 className="h-3.5 w-3.5 text-indigo-600" />
+                    {polishing ? "Polindo..." : "Polir estética (2ª camada)"}
+                  </button>
+                  {matUndo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMatDoc(matUndo);
+                        setMatUndo(null);
+                      }}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700"
+                    >
+                      Desfazer polimento
+                    </button>
+                  )}
                   <button type="button" onClick={() => saveDraft(matDoc)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700">
                     Salvar rascunho
                   </button>

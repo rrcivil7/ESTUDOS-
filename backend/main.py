@@ -49,6 +49,7 @@ from backend.core.workflows import (
     generate_v4_from_question_image,
     optimize_notion_content,
     optimize_v4_card,
+    polish_and_audit_notion_doc,
 )
 from backend.schemas import (
     AnkiAgendaIn,
@@ -68,6 +69,7 @@ from backend.schemas import (
     NotionLiveStepIn,
     NotionMaterialIn,
     NotionOptimizeIn,
+    NotionPolishIn,
     NotionPublishNewIn,
     NotionReplaceIn,
 )
@@ -657,6 +659,24 @@ def notion_generate_material(body: NotionMaterialIn, x_gemini_keys: str = Header
             body.tema,
             material_trecho=body.material_trecho,
             instrucao_usuario=body.instrucao_usuario,
+            mode=body.mode,
+            model_override=body.model_override,
+            extra_keys=x_gemini_keys,
+        )
+        out["dados"].pop("api_blocks", None)
+        return out
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+
+@app.post("/api/notion/polish", dependencies=[Depends(require_auth)])
+def notion_polish(body: NotionPolishIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    try:
+        out = polish_and_audit_notion_doc(
+            body.doc,
+            foco_estetico=body.foco_estetico,
+            media_items=body.media_items,
             mode=body.mode,
             model_override=body.model_override,
             extra_keys=x_gemini_keys,

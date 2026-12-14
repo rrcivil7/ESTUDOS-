@@ -15,6 +15,7 @@ from backend.core.workflows import (
     generate_v4_from_question_image,
     optimize_notion_content,
     optimize_v4_card,
+    polish_and_audit_notion_doc,
 )
 
 
@@ -225,6 +226,36 @@ class TestFailClosedWorkflows(unittest.TestCase):
         )
         self.assertFalse(opt["dados"]["can_replace_original"])
         self.assertIn("child_database", " ".join(opt["avisos"]))
+
+    def test_polish_preserves_live_anchor_strips_latex_and_warns_shrink(self) -> None:
+        orig_doc = {
+            "titulo": "SCA",
+            "blocos": [
+                {"tipo": "h2", "texto": "Troponina e conduta"},
+                {"tipo": "paragraph", "texto": "Texto clinico detalhado " * 20},
+                {"tipo": "image_anchor", "ref": "IMG_NEW_1", "caption": "ECG"},
+            ],
+        }
+        replies = [
+            json.dumps({"titulo": "SCA", "blocos": [{"tipo": "paragraph", "texto": "Sem imagem"}]}),
+            json.dumps({
+                "titulo": "SCA",
+                "blocos": [
+                    {"tipo": "h1", "texto": "SCA"},
+                    {"tipo": "paragraph", "texto": "Repetir $FC>110$ e $(ng/L)\\rightarrow 1-2~h$"},
+                    {"tipo": "image_anchor", "ref": "IMG_NEW_1", "caption": "ECG"},
+                ],
+                "melhorias_aplicadas": ["Hierarquia ajustada para H1"],
+            }),
+        ]
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(lambda m, c, cfg: replies.pop(0)), clock=lambda: 1000.0)
+        out = polish_and_audit_notion_doc(orig_doc, keys=["k1_xxxx"], router=r)
+        blocos = out["dados"]["doc"]["blocos"]
+        self.assertEqual(blocos[0]["tipo"], "toc")
+        self.assertIn("FC > 110", blocos[2]["texto"])
+        self.assertIn("(ng/L) → 1-2 h", blocos[2]["texto"])
+        self.assertEqual(out["dados"]["melhorias_aplicadas"], ["Hierarquia ajustada para H1"])
+        self.assertTrue(any("volume de texto caiu" in a for a in out["avisos"]))
 
     def test_no_streamlit_top_level_in_backend_core(self) -> None:
         for p in sorted(Path("backend/core").glob("*.py")):

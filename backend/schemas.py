@@ -137,3 +137,11 @@ class NotionReplaceIn(BaseModel):
 
 class NotionDraftSaveIn(BaseModel):
     doc: dict[str, Any]
+
+
+class NotionPolishIn(BaseModel):
+    doc: dict[str, Any]
+    foco_estetico: str = ""
+    media_items: list[dict[str, str]] = Field(default_factory=list)
+    mode: str = "turbo"
+    model_override: str | None = None

@@ -19,6 +19,7 @@ from backend.core.anki_v4_compiler import (
     compile_v4_batch,
     compile_v4_card,
     extract_img_tags,
+    strip_inline_latex,
     validate_v4_payload,
 )
 from backend.core.notion_tools import (
@@ -28,7 +29,7 @@ from backend.core.notion_tools import (
     summarize_unsupported_blocks,
     validate_notion_doc,
 )
-from backend.core.text_tools import html_to_text, normalize_for_search
+from backend.core.text_tools import html_to_text, normalize_clinical_unicode, normalize_for_search
 
 _NO_INFO_TOKENS = {"nao tenho", "nao sei", "continuar", "pular", "seguir assim", "ignorar"}
 
@@ -744,3 +745,153 @@ def generate_notion_from_material(
     if not parsed.get("titulo"):
         parsed["titulo"] = tema.strip()
     return _envelope({"doc": parsed, "api_blocks": build_notion_blocks(parsed["blocos"])}, resp=resp)
+
+
+_STRUCTURAL_SPEC_KEYS = {"tipo", "cor", "icone", "ref", "url", "file_upload_id", "idx"}
+
+_NOTION_POLISH_SYSTEM = """Você é o Diretor Editorial e Revisor Clínico (2ª camada) de resumos médicos de Residência no Notion.
+Sua referência estética e estrutural é o padrão de apostila enxuta "CAR 3 - Síndromes Coronarianas".
+
+Você recebe o JSON completo de um resumo já montado e deve devolvê-lo POLIDO, CONFERIDO e VISUALMENTE EQUILIBRADO.
+
+CHECKLIST ESTÉTICO E ESTRUTURAL:
+1. HIERARQUIA REAL (sem saltos de nível):
+   - Comece sempre com {"tipo": "toc"}.
+   - 'h1': apenas GRANDES BLOCOS temáticos da aula (ex.: "SÍNDROME CORONARIANA CRÔNICA", "SÍNDROME CORONARIANA AGUDA"). Logo abaixo do 'h1', se couber, coloque 1 linha de **Definição:** curta.
+   - 'h2': SUBSEÇÕES claras dentro do bloco (ex.: "Quadro clínico", "Como investigar", "Tratamento", "Conduta inicial").
+   - 'h3': SUBTÓPICOS pontuais dentro da subseção (ex.: "Testes provocativos", "Qual ponte usar?", "O que NÃO usar").
+2. RITMO VISUAL (evite 3 listas corridas seguidas):
+   - Converta classificações, escores, drogas/mnemônicos, critérios de decisão, tabelas anatômicas e cronogramas em {"tipo": "table", "colunas": [...], "linhas": [...]}.
+   - Dentro das células de tabela, NUNCA use "•" literal; separe múltiplos itens com quebra de linha "\\n".
+   - Converta comparações binárias em {"tipo": "columns", "colunas": [{"titulo": "...", "cor": "...", "itens": [...]}, {"titulo": "...", "cor": "...", "itens": [...]}]}.
+   - Atribua 'cor' semântica a cada coluna:
+     * Positivo / reduz risco / conduta indicada: "green"
+     * Negativo / não reduz risco / evitar: "gray" ou "red"
+     * Diagnóstico diferencial ou comparação neutra: "blue" na esquerda e "purple" na direita.
+   - Agrupe contraindicações, proibições ("O que NÃO usar"), regras de ouro, macetes e pegadinhas em {"tipo": "callout", "titulo": "Título natural em negrito", "cor": "...", "icone": "🚫|💡|✅|📌", "texto": "Macete ou frase-guia opcional", "itens": [{"texto": "Item", "subitens": ["Detalhe"]}]}.
+3. REGRAS DE PRESERVAÇÃO (NÃO-DESTRUTIVO):
+   - PROIBIDO apagar conteúdo clínico, doses, valores de corte, macetes, exemplos práticos ou raciocínios do resumo.
+   - Se existirem blocos 'image_anchor' (ex.: IMG_1, IMG_NEW_1), MANTENHA TODOS obrigatoriamente na posição adequada.
+   - Use texto limpo com ≥, ≤, →, ± e β (NUNCA escreva LaTeX $...$).
+4. AUDITORIA CLÍNICA:
+   - Corrija acentos, concordância e digitação simples SILENCIOSAMENTE (nunca crie 'antes:' para acento).
+   - Para erros clínicos, anatômicos, farmacológicos, numéricos ou de epônimo: corrija mantendo termo correto (antes: "original").
+   - Para nuances/divergências de diretriz: preserve a anotação e adicione (conferir: explicação curta).
+   - Para trechos soltos sem contexto: mova para {"tipo": "revisar", "texto": "explicação"}.
+
+Responda EXCLUSIVAMENTE com JSON válido:
+{"titulo": "Título do Resumo", "blocos": [...], "melhorias_aplicadas": ["Descrição curta da melhoria 1", "Descrição curta da melhoria 2"]}"""
+
+
+def _sanitize_doc_spec(node: Any) -> Any:
+    """Remove LaTeX inline simples e normaliza símbolos clínicos Unicode no spec JSON."""
+    if isinstance(node, str):
+        return normalize_clinical_unicode(strip_inline_latex(node))
+    if isinstance(node, list):
+        return [_sanitize_doc_spec(item) for item in node]
+    if isinstance(node, dict):
+        return {
+            k: (v if k in _STRUCTURAL_SPEC_KEYS else _sanitize_doc_spec(v))
+            for k, v in node.items()
+        }
+    return node
+
+
+def _doc_text_length(node: Any) -> int:
+    if isinstance(node, str):
+        return len(node.strip())
+    if isinstance(node, list):
+        return sum(_doc_text_length(item) for item in node)
+    if isinstance(node, dict):
+        return sum(_doc_text_length(v) for k, v in node.items() if k not in _STRUCTURAL_SPEC_KEYS)
+    return 0
+
+
+def polish_and_audit_notion_doc(
+    doc: dict[str, Any],
+    *,
+    foco_estetico: str = "",
+    media_items: list[dict[str, str]] | None = None,
+    mode: str = MODE_TURBO,
+    model_override: str | None = None,
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    timeout_s: float = 65.0,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    """2ª camada de IA: confere rigor clínico, reorganiza blocos e aplica o padrão estético CAR 3."""
+    if not isinstance(doc, dict) or not (doc.get("blocos") or []):
+        return _envelope({"doc": doc, "melhorias_aplicadas": []}, avisos=["Resumo vazio: nada para conferir ou polir."])
+
+    existing_anchors = find_image_anchors(build_notion_blocks(doc.get("blocos") or []))
+    media_refs = [str(m.get("ref", "")).upper() for m in (media_items or []) if m.get("ref")]
+    required_refs = list(dict.fromkeys(media_refs + existing_anchors))
+    orig_len = _doc_text_length(doc.get("blocos") or [])
+    orig_count = len(doc.get("blocos") or [])
+
+    anchor_line = (
+        f'OBRIGATÓRIO: preserve TODAS estas âncoras de imagem usando {{"tipo": "image_anchor", "ref": "..."}}: {", ".join(required_refs)}.\n'
+        if required_refs
+        else ""
+    )
+    prompt = (
+        "Revise, audite clinicamente e eleve a organização estética do resumo JSON abaixo "
+        "seguindo o padrão visual CAR 3 - Síndromes Coronarianas.\n"
+        + (f"Pedido específico do aluno para este polimento: {foco_estetico.strip()}\n" if foco_estetico.strip() else "")
+        + anchor_line
+        + f"\nResumo atual (JSON):\n{json.dumps(doc, ensure_ascii=False)}"
+    )
+
+    parsed, resp = router.generate_json(
+        prompt,
+        validator=_validate_notion_preserving_anchors(required_refs),
+        tier=TIER_PRO,
+        mode=mode,
+        model_override=model_override,
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=timeout_s,
+        max_output_tokens=8192,
+        system_instruction=_NOTION_POLISH_SYSTEM,
+    )
+
+    raw_melhorias = parsed.pop("melhorias_aplicadas", None)
+    melhorias = [str(m).strip() for m in raw_melhorias if str(m).strip()][:10] if isinstance(raw_melhorias, list) else []
+
+    if not str(parsed.get("titulo", "")).strip():
+        parsed["titulo"] = str(doc.get("titulo", "Resumo Médico")).strip() or "Resumo Médico"
+
+    blocos = [b for b in (parsed.get("blocos") or []) if isinstance(b, dict)]
+    if not any(str(b.get("tipo", "")).lower() in ("toc", "table_of_contents") for b in blocos):
+        blocos.insert(0, {"tipo": "toc"})
+    parsed["blocos"] = blocos
+
+    polished_doc = _sanitize_doc_spec({"titulo": parsed["titulo"], "blocos": parsed["blocos"]})
+    api_blocks = build_notion_blocks(polished_doc["blocos"])
+    audit = count_audit_markers(polished_doc["blocos"])
+    new_len = _doc_text_length(polished_doc["blocos"])
+
+    avisos: list[str] = []
+    if orig_len >= 180 and new_len < int(orig_len * 0.60):
+        drop_pct = round((1.0 - (new_len / orig_len)) * 100)
+        avisos.append(
+            f"Atenção: o volume de texto caiu {drop_pct}% ({orig_len} → {new_len} chars) durante o polimento. "
+            "Confira se algum detalhe clínico foi omitido ou clique em Desfazer."
+        )
+
+    return _envelope(
+        {
+            "doc": polished_doc,
+            "api_blocks": api_blocks,
+            "audit": audit,
+            "melhorias_aplicadas": melhorias,
+            "stats": {
+                "blocos_antes": orig_count,
+                "blocos_depois": len(polished_doc["blocos"]),
+                "chars_antes": orig_len,
+                "chars_depois": new_len,
+            },
+        },
+        avisos=avisos,
+        resp=resp,
+    )

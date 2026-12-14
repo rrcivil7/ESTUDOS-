@@ -94,6 +94,30 @@ class TestBackendApiV2(unittest.TestCase):
             self.assertEqual(r.status_code, 409)
             self.assertIn("child_database", r.json()["detail"])
 
+    def test_notion_polish_route(self) -> None:
+        fake_env = {
+            "dados": {
+                "doc": {"titulo": "SCA", "blocos": [{"tipo": "toc"}, {"tipo": "h1", "texto": "SCA"}]},
+                "api_blocks": [{"type": "table_of_contents"}],
+                "audit": {"correcoes": 0, "conferir": 1, "revisar": 0},
+                "melhorias_aplicadas": ["Tabela criada"],
+                "stats": {"blocos_antes": 1, "blocos_depois": 2, "chars_antes": 10, "chars_depois": 12},
+            },
+            "avisos": [],
+            "perguntas_pendentes": [],
+            "aguardando_respostas": False,
+            "telemetria": {"model": "gemini-4-hydrogen", "key_index": 1, "ttft_s": 0.4, "total_s": 1.2, "failovers": 0},
+        }
+        with patch.object(api_mod, "polish_and_audit_notion_doc", return_value=fake_env):
+            r = self.client.post(
+                "/api/notion/polish",
+                json={"doc": {"titulo": "SCA", "blocos": [{"tipo": "paragraph", "texto": "oi"}]}},
+            )
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            self.assertNotIn("api_blocks", body["dados"])
+            self.assertEqual(body["dados"]["melhorias_aplicadas"], ["Tabela criada"])
+
     def test_notion_drafts_and_system_status(self) -> None:
         self.assertEqual(
             self.client.post("/api/notion/drafts", json={"doc": {"titulo": "SCA", "blocos": [{"tipo": "toc"}]}}).status_code,

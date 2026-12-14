@@ -2,54 +2,55 @@ import { useEffect, useRef, useState } from "react";
 import { FileText, Image as ImageIcon, ListTree, Trash2 } from "lucide-react";
 import type { NotionBlockSpec, NotionDoc } from "../lib/types";
 
-const CALLOUT_STYLES: Record<string, { box: string; title: string }> = {
-  red_background: {
-    box: "border-red-200 border-l-4 border-l-red-600 bg-red-50/75 text-red-950",
-    title: "text-red-800",
+// Paleta pastel oficial do Notion (fiel ao quadro "Contraindicações ao trombolítico" do PDF CAR 3)
+const CALLOUT_STYLES: Record<string, string> = {
+  red_background: "bg-[#FDEBEC] border-[#F6D0D2] text-slate-900",
+  yellow_background: "bg-[#FBF3DB] border-[#F2E2B1] text-slate-900",
+  blue_background: "bg-[#E7F3F8] border-[#CBE3EE] text-slate-900",
+  green_background: "bg-[#EDF3EC] border-[#D3E3D1] text-slate-900",
+  purple_background: "bg-[#F4F0F7] border-[#E2D8EA] text-slate-900",
+  orange_background: "bg-[#FAEBDD] border-[#F1D5B8] text-slate-900",
+  gray_background: "bg-[#F1F1EF] border-[#E3E2DF] text-slate-900",
+};
+
+const COLUMN_COLOR_MAP: Record<string, { card: string; header: string }> = {
+  green: {
+    card: "bg-[#F3F8F2] border-[#D3E3D1]",
+    header: "text-[#1E6B3A] border-[#D3E3D1]",
   },
-  yellow_background: {
-    box: "border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/80 text-amber-950",
-    title: "text-amber-900",
+  red: {
+    card: "bg-[#FDF3F4] border-[#F4D0D2]",
+    header: "text-[#A6262F] border-[#F4D0D2]",
   },
-  blue_background: {
-    box: "border-sky-200 border-l-4 border-l-sky-600 bg-sky-50/75 text-sky-950",
-    title: "text-sky-900",
+  gray: {
+    card: "bg-[#F6F6F5] border-[#E2E2DF]",
+    header: "text-slate-700 border-[#E2E2DF]",
   },
-  green_background: {
-    box: "border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/75 text-emerald-950",
-    title: "text-emerald-900",
+  blue: {
+    card: "bg-[#F1F7FA] border-[#CCE2EC]",
+    header: "text-[#0F5C8C] border-[#CCE2EC]",
   },
-  purple_background: {
-    box: "border-purple-200 border-l-4 border-l-purple-600 bg-purple-50/75 text-purple-950",
-    title: "text-purple-900",
+  purple: {
+    card: "bg-[#F7F4FA] border-[#E1D7EB]",
+    header: "text-[#5B3587] border-[#E1D7EB]",
   },
-  orange_background: {
-    box: "border-orange-200 border-l-4 border-l-orange-500 bg-orange-50/75 text-orange-950",
-    title: "text-orange-900",
+  yellow: {
+    card: "bg-[#FCF7E8] border-[#EFE0B4]",
+    header: "text-[#8A5A00] border-[#EFE0B4]",
   },
-  gray_background: {
-    box: "border-slate-200 border-l-4 border-l-slate-500 bg-slate-50 text-slate-900",
-    title: "text-slate-800",
+  orange: {
+    card: "bg-[#FCF3EA] border-[#F0D6BC]",
+    header: "text-[#9A4B0F] border-[#F0D6BC]",
   },
 };
 
-const COLUMN_THEMES = [
-  {
-    card: "border-slate-200 border-t-[3px] border-t-sky-600 bg-sky-50/35",
-    header: "text-sky-800 border-b border-sky-200/70",
-    bullet: "text-sky-600",
-  },
-  {
-    card: "border-slate-200 border-t-[3px] border-t-indigo-600 bg-indigo-50/35",
-    header: "text-indigo-800 border-b border-indigo-200/70",
-    bullet: "text-indigo-600",
-  },
-  {
-    card: "border-slate-200 border-t-[3px] border-t-teal-600 bg-teal-50/35",
-    header: "text-teal-800 border-b border-teal-200/70",
-    bullet: "text-teal-600",
-  },
-];
+const FALLBACK_COL_ORDER = ["blue", "purple", "gray"];
+
+function resolveColumnTheme(cor: string | undefined, idx: number) {
+  const key = String(cor || "").toLowerCase().replace(/_background$/, "").trim();
+  if (key && COLUMN_COLOR_MAP[key]) return COLUMN_COLOR_MAP[key];
+  return COLUMN_COLOR_MAP[FALLBACK_COL_ORDER[idx % FALLBACK_COL_ORDER.length]];
+}
 
 function inlineHtml(text: string): string {
   return String(text || "")
@@ -57,8 +58,10 @@ function inlineHtml(text: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/`([^`]+)`/g, '<code class="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-mono text-slate-800">$1</code>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-slate-950">$1</strong>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong class="font-bold text-slate-950">$1</strong>')
     .replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<em class="italic text-slate-700">$1</em>')
+    .replace(/\((conferir:[^)]+)\)/gi, '<span class="rounded bg-amber-100/90 px-1 py-0.5 text-[0.86em] font-normal text-amber-950">($1)</span>')
+    .replace(/\((antes:[^)]+)\)/gi, '<span class="text-[0.86em] font-normal text-slate-500">($1)</span>')
     .replace(/\n/g, "<br/>");
 }
 
@@ -71,10 +74,10 @@ function renderCellContent(raw: string) {
     return <span dangerouslySetInnerHTML={{ __html: inlineHtml(parts[0] || "") }} />;
   }
   return (
-    <ul className="space-y-1 text-xs leading-relaxed">
+    <ul className="space-y-1 text-[13px] leading-snug">
       {parts.map((p, idx) => (
         <li key={idx} className="flex items-start gap-1.5">
-          <span className="mt-0.5 text-[10px] font-bold text-sky-600">▸</span>
+          <span className="mt-0.5 text-[10px] text-slate-500">•</span>
           <span dangerouslySetInnerHTML={{ __html: inlineHtml(p) }} />
         </li>
       ))}
@@ -86,7 +89,7 @@ function renderItems(itens: NotionBlockSpec["itens"], ordered = false, depth = 0
   if (!itens || !itens.length) return null;
   if (ordered) {
     return (
-      <ol className="my-1.5 list-decimal space-y-1.5 pl-6 text-sm leading-relaxed text-slate-800">
+      <ol className="my-1.5 list-decimal space-y-1.5 pl-6 text-[14.5px] leading-relaxed text-slate-900">
         {itens.map((it, idx) =>
           typeof it === "string" ? (
             <li key={idx} dangerouslySetInnerHTML={{ __html: inlineHtml(it) }} />
@@ -102,20 +105,26 @@ function renderItems(itens: NotionBlockSpec["itens"], ordered = false, depth = 0
   }
 
   return (
-    <ul className={depth === 0 ? "my-1.5 space-y-1.5 pl-2 text-sm leading-relaxed text-slate-800" : "mt-1 space-y-1 pl-4 text-[13.5px] leading-relaxed text-slate-700"}>
+    <ul
+      className={
+        depth === 0
+          ? "my-1.5 space-y-1.5 pl-2 text-[14.5px] leading-relaxed text-slate-900"
+          : "mt-1.5 space-y-1 pl-5 text-[14px] leading-relaxed text-slate-800"
+      }
+    >
       {itens.map((it, idx) => {
         const marker = depth === 0 ? "•" : "◦";
-        const markerCls = depth === 0 ? "text-sky-600 font-bold" : "text-slate-400";
+        const markerCls = depth === 0 ? "font-bold text-slate-900" : "text-slate-600";
         if (typeof it === "string") {
           return (
-            <li key={idx} className="flex items-start gap-2">
+            <li key={idx} className="flex items-start gap-2.5">
               <span className={`select-none ${markerCls}`}>{marker}</span>
               <span className="flex-1" dangerouslySetInnerHTML={{ __html: inlineHtml(it) }} />
             </li>
           );
         }
         return (
-          <li key={idx} className="flex items-start gap-2">
+          <li key={idx} className="flex items-start gap-2.5">
             <span className={`select-none ${markerCls}`}>{marker}</span>
             <div className="flex-1">
               <span dangerouslySetInnerHTML={{ __html: inlineHtml(it.texto) }} />
@@ -141,33 +150,32 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
       }));
     if (!headings.length) {
       return (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-500">
-          <ListTree className="h-3.5 w-3.5 text-sky-600" />
-          <span>Sumário automático (será preenchido conforme os títulos surgirem)</span>
+        <div className="mb-5 flex items-center gap-2 rounded-lg border border-dashed border-slate-200 bg-[#F7F7F5] px-3.5 py-2 text-xs text-slate-500">
+          <ListTree className="h-3.5 w-3.5 text-slate-400" />
+          <span>Sumário automático (preenchido conforme os títulos surgirem)</span>
         </div>
       );
     }
     return (
-      <details open className="mb-6 rounded-xl border border-slate-200/90 bg-slate-50/70 px-4 py-3">
-        <summary className="flex cursor-pointer items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-          <ListTree className="h-3.5 w-3.5 text-sky-600" />
-          <span>Sumário do resumo</span>
+      <details open className="mb-6 rounded-lg bg-[#F7F7F5] px-4 py-3">
+        <summary className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-500">
+          <ListTree className="h-3.5 w-3.5" />
+          <span>Sumário</span>
         </summary>
-        <ul className="mt-2.5 space-y-1 text-xs">
+        <ul className="mt-2 space-y-1 text-[13px]">
           {headings.map((h, i) => (
             <li
               key={i}
-              style={{ paddingLeft: `${h.lvl * 16}px` }}
+              style={{ paddingLeft: `${h.lvl * 18}px` }}
               className={
                 h.lvl === 0
                   ? "font-semibold text-slate-900"
                   : h.lvl === 1
-                    ? "text-sky-800"
-                    : "text-slate-600"
+                    ? "text-slate-700"
+                    : "text-slate-500"
               }
             >
-              {h.lvl === 0 ? "▪ " : h.lvl === 1 ? "▸ " : "· "}
-              {h.text}
+              <span className="underline decoration-slate-300 underline-offset-2">{h.text}</span>
             </li>
           ))}
         </ul>
@@ -177,19 +185,17 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
 
   if (bt === "h1" || bt === "heading_1") {
     return (
-      <div className="mt-7 mb-2.5 border-b-2 border-slate-200 pb-1.5">
-        <h2
-          className="border-l-4 border-sky-600 pl-3 text-[19px] font-extrabold tracking-tight text-slate-900"
-          dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }}
-        />
-      </div>
+      <h2
+        className="mt-8 mb-2.5 border-b border-slate-300 pb-1.5 text-[21px] font-extrabold tracking-tight text-slate-950"
+        dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }}
+      />
     );
   }
 
   if (bt === "h2" || bt === "heading_2") {
     return (
       <h3
-        className="mt-5 mb-2 border-b border-slate-100 pb-1 text-[16px] font-bold text-sky-800"
+        className="mt-5 mb-2 text-[17px] font-bold text-[#0F5C8C]"
         dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }}
       />
     );
@@ -197,10 +203,10 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
 
   if (bt === "h3" || bt === "heading_3") {
     return (
-      <h4 className="mt-3.5 mb-1 flex items-center gap-1.5 pl-1 text-[14.5px] font-bold text-teal-800">
-        <span className="text-xs text-teal-600">▸</span>
-        <span dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />
-      </h4>
+      <h4
+        className="mt-3.5 mb-1 text-[14.5px] font-bold text-slate-800"
+        dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }}
+      />
     );
   }
 
@@ -211,7 +217,7 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
   if (bt === "quote") {
     return (
       <blockquote
-        className="my-2.5 border-l-3 border-slate-300 bg-slate-50/60 py-1.5 pl-3.5 text-sm italic text-slate-700"
+        className="my-2.5 border-l-[3px] border-slate-900 pl-3.5 text-[14.5px] text-slate-800"
         dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }}
       />
     );
@@ -221,14 +227,14 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
     const rawRows = [...(blk.colunas ? [blk.colunas as string[]] : []), ...(blk.linhas || [])];
     if (!rawRows.length) return null;
     return (
-      <div className="my-3.5 overflow-x-auto rounded-xl border border-slate-200 shadow-2xs">
-        <table className="w-full border-collapse text-left text-xs">
+      <div className="my-3.5 overflow-x-auto rounded-lg border border-slate-200">
+        <table className="w-full border-collapse text-left text-[13px]">
           <thead>
-            <tr className="bg-sky-50 text-sky-950">
+            <tr className="bg-[#F1F1EF] text-slate-900">
               {rawRows[0].map((c, i) => (
                 <th
                   key={i}
-                  className="border-b-2 border-r border-sky-200/80 px-3.5 py-2.5 font-bold uppercase tracking-wide last:border-r-0"
+                  className="border-b border-r border-slate-200 px-3 py-2 font-bold last:border-r-0"
                   dangerouslySetInnerHTML={{ __html: inlineHtml(String(c)) }}
                 />
               ))}
@@ -236,12 +242,12 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
           </thead>
           <tbody className="divide-y divide-slate-200 bg-white text-slate-800">
             {rawRows.slice(1).map((r, ri) => (
-              <tr key={ri} className={ri % 2 === 1 ? "bg-slate-50/50" : "bg-white"}>
+              <tr key={ri}>
                 {r.map((c, ci) => (
                   <td
                     key={ci}
-                    className={`border-r border-slate-200 px-3.5 py-2.5 align-top last:border-r-0 ${
-                      ci === 0 ? "bg-slate-50/70 font-semibold text-slate-900" : ""
+                    className={`border-r border-slate-200 px-3 py-2 align-top last:border-r-0 ${
+                      ci === 0 ? "bg-[#FAFAF9] font-semibold text-slate-950" : ""
                     }`}
                   >
                     {renderCellContent(String(c))}
@@ -259,18 +265,18 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
     const cols = (blk.colunas || []) as NotionBlockSpec[];
     if (!cols.length) return null;
     return (
-      <div className="my-3.5 grid grid-cols-1 gap-3.5 md:grid-cols-2">
+      <div className="my-3.5 grid grid-cols-1 gap-3 md:grid-cols-2">
         {cols.map((col, i) => {
-          const theme = COLUMN_THEMES[i % COLUMN_THEMES.length];
+          const theme = resolveColumnTheme(col.cor, i);
           return (
-            <div key={i} className={`rounded-xl border p-4 shadow-2xs ${theme.card}`}>
+            <div key={i} className={`rounded-lg border p-3.5 ${theme.card}`}>
               {col.titulo && (
-                <div className={`mb-2 pb-1.5 text-xs font-extrabold uppercase tracking-wider ${theme.header}`}>
+                <div className={`mb-2 border-b pb-1 text-[13.5px] font-bold ${theme.header}`}>
                   {col.titulo}
                 </div>
               )}
               {col.texto && (
-                <p className="mb-2 text-sm leading-relaxed text-slate-800" dangerouslySetInnerHTML={{ __html: inlineHtml(col.texto) }} />
+                <p className="mb-1.5 text-[14px] leading-relaxed text-slate-800" dangerouslySetInnerHTML={{ __html: inlineHtml(col.texto) }} />
               )}
               {renderItems(col.itens, false)}
               {(col.blocos || []).map((child, ci) => (
@@ -284,33 +290,30 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
   }
 
   if (bt === "callout" || bt === "revisar") {
-    const st = CALLOUT_STYLES[blk.cor || (bt === "revisar" ? "yellow_background" : "gray_background")] || CALLOUT_STYLES.gray_background;
+    const cls =
+      CALLOUT_STYLES[blk.cor || (bt === "revisar" ? "yellow_background" : "gray_background")] ||
+      CALLOUT_STYLES.gray_background;
     const title = bt === "revisar" ? "REVISAR" : blk.titulo;
-    const icon = blk.icone || (bt === "revisar" ? "⚠️" : "");
+    const icon = blk.icone || (bt === "revisar" ? "⚠️" : "📌");
     return (
-      <div className={`my-3.5 rounded-xl border px-4 py-3 text-sm shadow-2xs ${st.box}`}>
-        {title && (
-          <div className={`mb-1 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide ${st.title}`}>
-            {icon && <span>{icon}</span>}
-            <span dangerouslySetInnerHTML={{ __html: inlineHtml(title) }} />
-          </div>
-        )}
-        {txt && (
-          <div className="leading-relaxed">
-            {!title && icon ? `${icon} ` : ""}
-            <span dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />
-          </div>
-        )}
-        {renderItems(blk.itens, false)}
+      <div className={`my-3.5 flex items-start gap-3 rounded-lg border px-4 py-3.5 text-[14.5px] ${cls}`}>
+        {icon && <span className="mt-0.5 shrink-0 text-lg leading-none select-none">{icon}</span>}
+        <div className="min-w-0 flex-1">
+          {title && (
+            <div className="mb-1 font-bold text-slate-950" dangerouslySetInnerHTML={{ __html: inlineHtml(title) }} />
+          )}
+          {txt && <div className="leading-relaxed text-slate-900" dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />}
+          {renderItems(blk.itens, false)}
+        </div>
       </div>
     );
   }
 
   if (bt === "toggle") {
     return (
-      <details className="my-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-800">{txt || "Detalhes"}</summary>
-        <div className="mt-2">
+      <details className="my-2 rounded-lg bg-[#F7F7F5] px-4 py-2.5">
+        <summary className="cursor-pointer text-[14.5px] font-semibold text-slate-900">{txt || "Detalhes"}</summary>
+        <div className="mt-2 pl-2">
           {(blk.filhos || []).map((f, i) => (
             <div key={i}>{renderBlock(f, doc, mediaPreview)}</div>
           ))}
@@ -325,13 +328,13 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
     if (src) {
       return (
         <figure className="my-4 text-center">
-          <img src={src} alt={blk.caption || ref} className="mx-auto max-h-80 rounded-xl border border-slate-200 shadow-2xs" />
+          <img src={src} alt={blk.caption || ref} className="mx-auto max-h-80 rounded-lg border border-slate-200" />
           {blk.caption && <figcaption className="mt-1.5 text-xs text-slate-500">{blk.caption}</figcaption>}
         </figure>
       );
     }
     return (
-      <div className="my-2.5 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-800">
+      <div className="my-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#E7F3F8] px-3 py-1.5 text-xs font-medium text-[#0F5C8C]">
         <ImageIcon className="h-3.5 w-3.5" />
         <span>Imagem preservada: [{ref}]</span>
       </div>
@@ -339,7 +342,7 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
   }
 
   if (!txt) return null;
-  return <p className="my-1.5 text-sm leading-relaxed text-slate-800" dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />;
+  return <p className="my-1.5 text-[14.5px] leading-relaxed text-slate-900" dangerouslySetInnerHTML={{ __html: inlineHtml(txt) }} />;
 }
 
 interface Props {
@@ -363,7 +366,7 @@ export function NotionDocPreview({ doc, touchedIndices = [], mediaPreview = {}, 
     if (firstTouchedRef.current) {
       firstTouchedRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-    const timer = window.setTimeout(() => setFlashActive(false), 2200);
+    const timer = window.setTimeout(() => setFlashActive(false), 2000);
     return () => window.clearTimeout(timer);
   }, [touchedKey, doc?.blocos.length]);
 
@@ -383,12 +386,9 @@ export function NotionDocPreview({ doc, touchedIndices = [], mediaPreview = {}, 
   const firstTouched = touchedIndices.length ? Math.min(...touchedIndices) : -1;
 
   return (
-    <article className="mx-auto max-w-3xl">
+    <article className="mx-auto max-w-[780px] text-slate-900">
       {doc.titulo && (
-        <header className="mb-5 border-b border-slate-200 pb-3">
-          <div className="mb-1 text-[11px] font-bold uppercase tracking-widest text-sky-700">Resumo Estruturado</div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">{doc.titulo}</h1>
-        </header>
+        <h1 className="mb-5 text-[28px] leading-tight font-extrabold tracking-tight text-slate-950">{doc.titulo}</h1>
       )}
       <div>
         {doc.blocos.map((blk, idx) => {
@@ -398,8 +398,8 @@ export function NotionDocPreview({ doc, touchedIndices = [], mediaPreview = {}, 
             <div
               key={idx}
               ref={idx === firstTouched ? firstTouchedRef : undefined}
-              className={`group relative rounded-lg transition-colors duration-500 ${
-                isTouched ? "border-l-2 border-sky-500 bg-sky-50/45 pl-2" : ""
+              className={`group relative rounded-md transition-colors duration-500 ${
+                isTouched ? "bg-sky-50/70" : ""
               }`}
             >
               {onRemoveBlock && !isToc && (
