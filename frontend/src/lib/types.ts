@@ -25,6 +25,10 @@ export interface Envelope<T> {
 export interface AppConfig {
   tema: "light" | "dark";
   cor_destaque: string;
+  preferencias?: {
+    anki_area_limits?: Record<string, number>;
+    [key: string]: unknown;
+  };
 }
 
 export interface SessionCreds {
@@ -54,6 +58,10 @@ export interface AgendaCard {
   deck?: string;
   frente: string;
   verso: string;
+  tags?: string[];
+  type?: number;
+  queue?: number;
+  next_reviews?: string[];
 }
 
 export interface AnkiQueue {

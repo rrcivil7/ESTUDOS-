@@ -547,6 +547,8 @@ def compile_v4_card(
     preserved_back_imgs: list[str] | None = None,
     allow_images: bool = False,
 ) -> dict[str, Any]:
+    if not isinstance(spec, dict):
+        spec = {}
     avisos = _scan_spec_sanitizations(spec)
     violations: list[str] = []
 
@@ -558,7 +560,8 @@ def compile_v4_card(
         violations.append("EMPTY_FRONT")
         avisos.append("Card bloqueado: frente vazia ou incompleta.")
 
-    all_mods = [m for m in (spec.get("modulos") or []) if isinstance(m, dict)]
+    raw_mods = spec.get("modulos")
+    all_mods = [m for m in (raw_mods if isinstance(raw_mods, list) else []) if isinstance(m, dict)]
     if len(all_mods) > 3:
         dropped = [str(m.get("tipo", "bloco")) for m in all_mods[3:]]
         avisos.append(
@@ -617,10 +620,14 @@ def export_v4_plaintext_strict(
     """Fail-closed: exporta apenas cards 100% válidos e lista os bloqueados com motivo."""
     lines: list[str] = []
     blocked: list[dict[str, Any]] = []
-    for idx, c in enumerate(cards, start=1):
+    for idx, c in enumerate(cards or [], start=1):
+        if not isinstance(c, dict):
+            blocked.append({"index": idx, "reasons": ["INVALID_CARD"]})
+            continue
         f = str(c.get("frente", "")).strip()
         v = str(c.get("verso", "")).strip()
-        reasons = list(c.get("violations") or [])
+        raw_viol = c.get("violations")
+        reasons = list(raw_viol) if isinstance(raw_viol, list) else []
         if not _has_visible_content(f, allow_images=allow_images):
             reasons.append("EMPTY_FRONT")
         if not _has_visible_content(v, allow_images=allow_images):

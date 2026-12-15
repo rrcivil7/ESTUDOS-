@@ -98,11 +98,63 @@ function authHeaders(isJson = true): Record<string, string> {
   return h;
 }
 
-async function req<T>(path: string, init?: RequestInit, isJson = true): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: { ...authHeaders(isJson), ...(init?.headers as Record<string, string> | undefined) },
-  });
+export class ApiError extends Error {
+  status: number;
+  transient: boolean;
+
+  constructor(message: string, status = 0, transient = false) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.transient = transient;
+  }
+}
+
+export function isTransientNetworkError(err: unknown): boolean {
+  if (err instanceof ApiError) return err.transient;
+  if (!(err instanceof Error)) return false;
+  const msg = err.message.toLowerCase();
+  return (
+    err.name === "AbortError" ||
+    msg.includes("failed to fetch") ||
+    msg.includes("networkerror") ||
+    msg.includes("network request failed") ||
+    msg.includes("load failed") ||
+    msg.includes("timeout") ||
+    msg.includes("offline")
+  );
+}
+
+async function req<T>(
+  path: string,
+  init?: RequestInit,
+  isJson = true,
+  timeoutMs = 35000
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  if (init?.signal) {
+    if (init.signal.aborted) controller.abort();
+    else init.signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: { ...authHeaders(isJson), ...(init?.headers as Record<string, string> | undefined) },
+    });
+  } catch (err) {
+    window.clearTimeout(timer);
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new ApiError("Tempo esgotado ao conectar com o servidor (possível cold start).", 0, true);
+    }
+    throw new ApiError("Sem conexão com o servidor. Verifique sua internet.", 0, true);
+  } finally {
+    window.clearTimeout(timer);
+  }
+
   const text = await res.text();
   let data: unknown = null;
   try {
@@ -112,7 +164,8 @@ async function req<T>(path: string, init?: RequestInit, isJson = true): Promise<
   }
   if (!res.ok) {
     const detail = (data as { detail?: string } | null)?.detail || `Erro HTTP ${res.status}`;
-    throw new Error(detail);
+    const transient = res.status >= 500 || res.status === 429;
+    throw new ApiError(detail, res.status, transient);
   }
   return data as T;
 }
@@ -179,18 +232,18 @@ export const api = {
   },
 
   generateCards: (body: { source_text: string; qtd: number; foco_usuario: string; default_tag: string }) =>
-    req<Envelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body) }),
+    req<Envelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   generateQuestion: (fd: FormData) =>
-    req<Envelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false),
+    req<Envelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 90000),
   optimizeCard: (body: {
     card: V4Card;
     objetivo: string;
     instrucao_pontual: string;
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
-  }) => req<Envelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body) }),
+  }) => req<Envelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   editCardSpec: (body: { card: V4Card; instruction: string }) =>
-    req<Envelope<{ card: V4Card }>>("/api/anki/edit-spec", { method: "POST", body: JSON.stringify(body) }),
+    req<Envelope<{ card: V4Card }>>("/api/anki/edit-spec", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   exportStrict: (cards: V4Card[], allow_images = false) =>
     req<{ text: string; exported: number; blocked: Array<{ index: number; reasons: string[] }>; avisos: string[] }>("/api/anki/export", { method: "POST", body: JSON.stringify({ cards, allow_images }) }),
 
@@ -198,7 +251,7 @@ export const api = {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("max_chars", String(maxChars));
-    return req<{ filename: string; total_chars: number; chunks: Array<{ index: number; title: string; text: string; chars: number }> }>("/api/pdf/chunks", { method: "POST", body: fd }, false);
+    return req<{ filename: string; total_chars: number; chunks: Array<{ index: number; title: string; text: string; chars: number }> }>("/api/pdf/chunks", { method: "POST", body: fd }, false, 90000);
   },
 
   notionSearch: (q: string) =>
@@ -208,16 +261,16 @@ export const api = {
       `/api/notion/page/${encodeURIComponent(pageId)}`
     ),
   notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string }) =>
-    req<Envelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }),
+    req<Envelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   notionOptimize: (body: {
     source_markdown: string;
     titulo_atual: string;
     instrucao_usuario: string;
     media_items: NotionMediaItem[];
     unsupported_blocks: Array<{ id: string; type: string }>;
-  }) => req<Envelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }),
+  }) => req<Envelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   notionFromMaterial: (body: { tema: string; material_trecho: string; instrucao_usuario: string }) =>
-    req<Envelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }),
+    req<Envelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   notionPolish: (body: {
     doc: NotionDoc;
     foco_estetico: string;
@@ -230,7 +283,7 @@ export const api = {
         melhorias_aplicadas: string[];
         stats: { blocos_antes: number; blocos_depois: number; chars_antes: number; chars_depois: number };
       }>
-    >("/api/notion/polish", { method: "POST", body: JSON.stringify(body) }),
+    >("/api/notion/polish", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   notionPublishNew: (parent_page_id: string, doc: NotionDoc, extra_images: Record<string, ExtraImageUpload>) =>
     req<{ id: string; url: string; title: string }>("/api/notion/publish-new", { method: "POST", body: JSON.stringify({ parent_page_id, doc, extra_images: stripPreviewUrls(extra_images) }) }),
   notionReplace: (body: {

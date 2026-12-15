@@ -11,6 +11,7 @@ class AuthCheckIn(BaseModel):
 class ConfigUpdateIn(BaseModel):
     tema: str | None = None
     cor_destaque: str | None = None
+    preferencias: dict[str, Any] | None = None
 
 
 class AnkiAnswerIn(BaseModel):

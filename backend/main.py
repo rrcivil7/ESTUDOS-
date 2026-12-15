@@ -95,7 +95,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-_STATE_LOCK = threading.Lock()
+_STATE_LOCK = threading.RLock()
 _REPO: StudyRepository | None = None
 _MIGRATION_INFO: dict[str, Any] = {}
 _ACERVO_CACHE: list[dict[str, Any]] | None = None
@@ -306,7 +306,26 @@ def update_config_route(body: ConfigUpdateIn) -> dict[str, Any]:
     repo = get_repo()
     cfg = repo.load_config()
     updates = body.model_dump(exclude_none=True)
+    incoming_prefs = updates.pop("preferencias", None)
     cfg.update(updates)
+    if isinstance(incoming_prefs, dict):
+        merged_prefs = dict(cfg.get("preferencias") or {})
+        for k, v in incoming_prefs.items():
+            if k == "anki_area_limits" and isinstance(v, dict):
+                clean_limits: dict[str, int] = {}
+                for area, lim in v.items():
+                    area_name = str(area or "").strip()
+                    if not area_name:
+                        continue
+                    try:
+                        val = int(lim)
+                    except (TypeError, ValueError):
+                        continue
+                    clean_limits[area_name] = max(0, min(val, 500))
+                merged_prefs["anki_area_limits"] = clean_limits
+            else:
+                merged_prefs[k] = v
+        cfg["preferencias"] = merged_prefs
     repo.save_config(cfg)
     return cfg
 
@@ -400,8 +419,24 @@ def save_anki_agenda(body: AnkiAgendaIn) -> dict[str, Any]:
     payload = body.model_dump()
     if not payload["agenda_data"]:
         payload["agenda_data"] = date.today().isoformat()
+    clean_cards: list[dict[str, Any]] = []
+    for c in payload.get("cards") or []:
+        if not isinstance(c, dict):
+            continue
+        frente = str(c.get("frente") or "")
+        verso = str(c.get("verso") or "")
+        if not frente.strip() and not verso.strip():
+            continue
+        entry: dict[str, Any] = {
+            **c,
+            "deck": str(c.get("deck") or "").strip(),
+            "frente": frente,
+            "verso": verso,
+        }
+        clean_cards.append(entry)
+    payload["cards"] = clean_cards
     get_repo().save_agenda(payload)
-    return {"ok": True, "count": len(payload["cards"]), "agenda_data": payload["agenda_data"]}
+    return {"ok": True, "count": len(clean_cards), "agenda_data": payload["agenda_data"]}
 
 
 @app.get("/api/anki/acervo/summary", dependencies=[Depends(require_auth)])
@@ -499,13 +534,22 @@ def acervo_replace(body: AnkiReplaceAcervoCardIn) -> dict[str, Any]:
 async def acervo_import(file: UploadFile = File(...)) -> dict[str, Any]:
     try:
         raw = await file.read()
+        if not raw:
+            raise ValueError("Arquivo vazio.")
         name = (file.filename or "").lower()
-        cards = parse_apkg_bytes(raw) if name.endswith(".apkg") else json.loads(raw.decode("utf-8"))
+        if name.endswith(".apkg"):
+            cards = parse_apkg_bytes(raw)
+        else:
+            try:
+                cards = json.loads(raw.decode("utf-8"))
+            except UnicodeDecodeError as exc:
+                raise ValueError("Arquivo JSON deve estar codificado em UTF-8.") from exc
         if not isinstance(cards, list):
             raise ValueError("Arquivo deve conter uma lista de cards.")
-        get_repo().save_acervo(cards)
-        _invalidate_acervo_cache(cards)
-        return {"ok": True, "count": len(cards)}
+        clean_cards = [c for c in cards if isinstance(c, dict)]
+        get_repo().save_acervo(clean_cards)
+        _invalidate_acervo_cache(clean_cards)
+        return {"ok": True, "count": len(clean_cards)}
     except Exception as exc:
         _raise_domain_error(exc)
 

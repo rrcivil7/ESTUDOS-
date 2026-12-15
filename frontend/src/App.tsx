@@ -135,7 +135,7 @@ export function App() {
     return (
       <div
         className={`flex min-h-[100dvh] items-center justify-center text-sm ${
-          dark ? "bg-slate-950 text-slate-400" : "bg-slate-50 text-slate-500"
+          dark ? "bg-[#0F1115] text-slate-400" : "bg-[#F3F5F9] text-slate-500"
         }`}
       >
         Carregando estação de estudos...
@@ -156,14 +156,14 @@ export function App() {
     };
 
     return (
-      <div className={`flex min-h-[100dvh] items-center justify-center px-4 ${dark ? "bg-slate-950" : "bg-slate-50"}`}>
+      <div className={`flex min-h-[100dvh] items-center justify-center px-4 ${dark ? "bg-[#0F1115]" : "bg-[#F3F5F9]"}`}>
         <div
-          className={`w-full max-w-sm rounded-2xl border p-6 shadow-sm ${
-            dark ? "border-slate-800 bg-slate-900 text-slate-100" : "border-slate-200 bg-white text-slate-900"
+          className={`w-full max-w-sm rounded-3xl border p-6 shadow-lg ${
+            dark ? "border-white/10 bg-[#171A21] text-slate-100" : "border-slate-200 bg-white text-slate-900"
           }`}
         >
           <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
               <GraduationCap className="h-5 w-5" />
             </div>
             <div>
@@ -181,7 +181,7 @@ export function App() {
             onChange={(e) => setPwd(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleUnlock()}
             className={`mb-3 w-full rounded-xl border px-3.5 py-2.5 text-sm focus:border-sky-600 focus:outline-none ${
-              dark ? "border-slate-700 bg-slate-950 text-slate-100" : "border-slate-200 bg-white text-slate-900"
+              dark ? "border-slate-700 bg-[#0F1115] text-slate-100" : "border-slate-200 bg-white text-slate-900"
             }`}
           />
           <button
@@ -200,10 +200,10 @@ export function App() {
   const creds = loadSessionCreds();
 
   return (
-    <div className={`flex min-h-[100dvh] flex-col ${dark ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"}`}>
+    <div className={`flex min-h-[100dvh] flex-col ${dark ? "bg-[#0F1115] text-slate-100" : "bg-[#F3F5F9] text-slate-900"}`}>
       <header
         className={`sticky top-0 z-30 border-b backdrop-blur-md ${
-          dark ? "border-slate-800/90 bg-slate-950/90" : "border-slate-200/90 bg-white/90"
+          dark ? "border-white/[0.08] bg-[#0F1115]/90" : "border-slate-200/90 bg-white/90"
         }`}
       >
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-3 py-2 sm:px-6">
@@ -220,7 +220,7 @@ export function App() {
 
           <nav
             className={`flex items-center gap-1 rounded-xl border p-0.5 ${
-              dark ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-slate-100/80"
+              dark ? "border-white/[0.08] bg-[#171A21]" : "border-slate-200 bg-slate-100/80"
             }`}
           >
             <button
@@ -264,14 +264,14 @@ export function App() {
               onClick={() => setGearOpen((v) => !v)}
               className={`relative inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
                 dark
-                  ? "border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                  ? "border-white/[0.08] bg-[#171A21] text-slate-300 hover:bg-slate-800"
                   : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               }`}
             >
               <Settings className="h-4 w-4" />
               <span
                 className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ${
-                  dark ? "ring-slate-950" : "ring-white"
+                  dark ? "ring-[#0F1115]" : "ring-white"
                 } ${ankiStatus.online ? "bg-emerald-500" : pendingCount > 0 ? "bg-amber-500" : "bg-slate-400"}`}
               />
             </button>
@@ -279,7 +279,7 @@ export function App() {
             {gearOpen && (
               <div
                 className={`absolute right-0 mt-2 w-60 rounded-xl border p-2 shadow-xl ${
-                  dark ? "border-slate-800 bg-slate-900 text-slate-100" : "border-slate-200 bg-white text-slate-800"
+                  dark ? "border-white/10 bg-[#171A21] text-slate-100" : "border-slate-200 bg-white text-slate-800"
                 }`}
               >
                 <div className="space-y-1 px-2.5 py-1.5 text-xs">
@@ -296,7 +296,7 @@ export function App() {
                   </div>
                 </div>
 
-                <div className={`my-1.5 h-px ${dark ? "bg-slate-800" : "bg-slate-100"}`} />
+                <div className={`my-1.5 h-px ${dark ? "bg-white/10" : "bg-slate-100"}`} />
 
                 <button
                   type="button"
@@ -305,7 +305,7 @@ export function App() {
                     setGearOpen(false);
                   }}
                   className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                    dark ? "hover:bg-slate-800" : "hover:bg-slate-50"
+                    dark ? "hover:bg-white/5" : "hover:bg-slate-50"
                   }`}
                 >
                   {dark ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5 text-slate-500" />}
@@ -319,7 +319,7 @@ export function App() {
                     setConsoleOpen(true);
                   }}
                   className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                    dark ? "hover:bg-slate-800" : "hover:bg-slate-50"
+                    dark ? "hover:bg-white/5" : "hover:bg-slate-50"
                   }`}
                 >
                   <Terminal className="h-3.5 w-3.5 text-sky-500" />
@@ -328,7 +328,7 @@ export function App() {
 
                 {authRequired && (
                   <>
-                    <div className={`my-1.5 h-px ${dark ? "bg-slate-800" : "bg-slate-100"}`} />
+                    <div className={`my-1.5 h-px ${dark ? "bg-white/10" : "bg-slate-100"}`} />
                     <button
                       type="button"
                       onClick={() => {
@@ -368,6 +368,18 @@ export function App() {
             ankiUrl={creds.ankiUrl}
             prefillText={prefill.text}
             prefillTag={prefill.tag}
+            syncedAreaLimits={config.preferencias?.anki_area_limits}
+            onSaveAreaLimits={async (limits) => {
+              setConfig((c) => ({
+                ...c,
+                preferencias: { ...(c.preferencias || {}), anki_area_limits: limits },
+              }));
+              try {
+                await api.updateConfig({ preferencias: { anki_area_limits: limits } });
+              } catch {
+                // mantém salvo em localStorage mesmo offline
+              }
+            }}
             onClearPrefill={() => setPrefill({ text: "", tag: "" })}
             onQueueChange={refreshMeta}
           />

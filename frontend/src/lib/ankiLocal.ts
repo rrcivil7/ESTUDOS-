@@ -16,17 +16,29 @@ const SAFE_ACTIONS = new Set([
   "sync",
 ]);
 
-async function ankiCall<T>(url: string, action: string, params: Record<string, unknown> = {}): Promise<T> {
+async function ankiCall<T>(
+  url: string,
+  action: string,
+  params: Record<string, unknown> = {},
+  timeoutMs = 10000
+): Promise<T> {
   if (!SAFE_ACTIONS.has(action)) throw new Error(`Ação bloqueada: ${action}`);
   const target = url.replace(/\/+$/, "");
-  const res = await fetch(target, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, version: 6, params }),
-  });
-  const data = (await res.json()) as { result: T; error: string | null };
-  if (data.error) throw new Error(data.error);
-  return data.result;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(target, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, version: 6, params }),
+      signal: controller.signal,
+    });
+    const data = (await res.json()) as { result: T; error: string | null };
+    if (data.error) throw new Error(data.error);
+    return data.result;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 async function resolveBasicModel(url: string): Promise<{ modelName: string; front: string; back: string }> {

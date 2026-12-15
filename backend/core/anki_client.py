@@ -230,19 +230,25 @@ def parse_apkg_bytes(apkg_bytes: bytes) -> list[dict[str, Any]]:
         zip_path = tmp_path / "deck.apkg"
         zip_path.write_bytes(apkg_bytes)
 
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            names = zf.namelist()
-            db_member = None
-            for candidate in ("collection.anki21", "collection.anki2"):
-                if candidate in names:
-                    db_member = candidate
-                    break
-            if db_member is None:
-                raise ValueError("Arquivo .apkg sem banco collection.anki2/anki21.")
-            db_path = tmp_path / db_member
-            db_path.write_bytes(zf.read(db_member))
+        try:
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                names = zf.namelist()
+                db_member = None
+                for candidate in ("collection.anki21", "collection.anki2"):
+                    if candidate in names:
+                        db_member = candidate
+                        break
+                if db_member is None:
+                    raise ValueError("Arquivo .apkg sem banco collection.anki2/anki21.")
+                db_path = tmp_path / db_member
+                db_path.write_bytes(zf.read(db_member))
+        except zipfile.BadZipFile as exc:
+            raise ValueError("Arquivo .apkg corrompido ou formato ZIP inválido.") from exc
 
-        conn = sqlite3.connect(str(db_path))
+        try:
+            conn = sqlite3.connect(str(db_path))
+        except sqlite3.DatabaseError as exc:
+            raise ValueError("Banco SQLite interno do .apkg corrompido.") from exc
         try:
             cur = conn.execute("SELECT id, flds, tags FROM notes")
             cards: list[dict[str, Any]] = []
@@ -262,5 +268,7 @@ def parse_apkg_bytes(apkg_bytes: bytes) -> list[dict[str, Any]]:
                     }
                 )
             return cards
+        except sqlite3.DatabaseError as exc:
+            raise ValueError(f"Estrutura SQLite inválida no .apkg: {exc}") from exc
         finally:
             conn.close()

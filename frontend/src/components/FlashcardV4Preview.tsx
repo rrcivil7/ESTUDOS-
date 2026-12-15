@@ -1,25 +1,39 @@
-import { useEffect, useRef } from "react";
+import { type MouseEvent, type PointerEvent, useEffect, useRef } from "react";
 import { AlertCircle, Eye } from "lucide-react";
+import { sanitizeCardHtml, stripCardHtml } from "../lib/ankiReview";
 import type { V4Card } from "../lib/types";
-
-function sanitizeCardHtml(raw: string): string {
-  return String(raw || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<link\b[^>]*>/gi, "")
-    .replace(/<meta\b[^>]*>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, "")
-    .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, "");
-}
+import { ErrorBoundary } from "./ErrorBoundary";
 
 function plainLen(raw: string): number {
   return String(raw || "").replace(/<[^>]+>/g, "").trim().length;
+}
+
+function hasActiveTextSelection(hostEl: HTMLDivElement | null): boolean {
+  try {
+    const winSel = window.getSelection?.()?.toString().trim();
+    if (winSel) return true;
+    const sr = hostEl?.shadowRoot as (ShadowRoot & { getSelection?: () => Selection | null }) | null;
+    const shadowSel = sr?.getSelection?.()?.toString().trim();
+    if (shadowSel) return true;
+  } catch {
+    // ignora navegadores sem getSelection no ShadowRoot
+  }
+  return false;
 }
 
 /**
  * Isola o CSS dos flashcards usando Shadow DOM (quando disponível) + containment,
  * impedindo que qualquer regra <style> de cards antigos vaze para a interface.
  */
-function IsolatedCardHtml({ html, dark }: { html: string; dark: boolean }) {
+function IsolatedCardHtml({
+  html,
+  dark,
+  reviewMode = false,
+}: {
+  html: string;
+  dark: boolean;
+  reviewMode?: boolean;
+}) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const shadowRef = useRef<ShadowRoot | null>(null);
   const safeHtml = sanitizeCardHtml(html);
@@ -27,92 +41,202 @@ function IsolatedCardHtml({ html, dark }: { html: string; dark: boolean }) {
   useEffect(() => {
     const el = hostRef.current;
     if (!el || typeof el.attachShadow !== "function") return;
-    if (!shadowRef.current) {
-      shadowRef.current = el.shadowRoot || el.attachShadow({ mode: "open" });
+    try {
+      if (!shadowRef.current) {
+        shadowRef.current = el.shadowRoot || el.attachShadow({ mode: "open" });
+      }
+      const textColor = dark ? "#F1F5F9" : "#0F172A";
+      const mutedColor = dark ? "#94A3B8" : "#475569";
+      const linkColor = dark ? "#38BDF8" : "#0284C7";
+      const borderColor = dark ? "rgba(148, 163, 184, 0.22)" : "rgba(15, 23, 42, 0.14)";
+      shadowRef.current.innerHTML = `
+        <style>
+          :host {
+            display: block;
+            contain: layout style;
+            color: ${textColor};
+            font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font-size: ${reviewMode ? "16.5px" : "15px"};
+            line-height: 1.65;
+            word-break: break-word;
+            -webkit-user-select: text;
+            user-select: text;
+          }
+          * { box-sizing: border-box; max-width: 100%; }
+          img { max-width: 100%; height: auto; border-radius: 0.75rem; display: inline-block; margin: 4px auto; }
+          a { color: ${linkColor}; text-decoration: underline; }
+          b, strong { font-weight: 700; }
+          table { width: 100%; max-width: 100%; overflow-x: auto; border-collapse: collapse; border-color: ${borderColor}; }
+          th, td { border-color: ${borderColor}; }
+          hr { border-color: ${borderColor}; }
+          .muted { color: ${mutedColor}; }
+        </style>
+        <div>${safeHtml}</div>
+      `;
+    } catch {
+      // Fallback caso Shadow DOM falhe em HTML muito atípico
     }
-    const textColor = dark ? "#e2e8f0" : "#1e293b";
-    const linkColor = dark ? "#38bdf8" : "#0284c7";
-    shadowRef.current.innerHTML = `
-      <style>
-        :host {
-          display: block;
-          contain: layout style;
-          color: ${textColor};
-          font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-          line-height: 1.6;
-          word-break: break-word;
-        }
-        * { box-sizing: border-box; max-width: 100%; }
-        img { max-width: 100%; height: auto; border-radius: 0.625rem; display: inline-block; }
-        a { color: ${linkColor}; }
-        table { max-width: 100%; overflow-x: auto; }
-      </style>
-      <div>${safeHtml}</div>
-    `;
-  }, [safeHtml, dark]);
+  }, [safeHtml, dark, reviewMode]);
 
   if (typeof Element !== "undefined" && !Element.prototype.attachShadow) {
     return (
       <div
-        className="anki-html-render"
+        className="anki-html-render select-text"
         dangerouslySetInnerHTML={{ __html: safeHtml.replace(/<style[\s\S]*?<\/style>/gi, "") }}
       />
     );
   }
 
-  return <div ref={hostRef} className="anki-html-render" />;
+  return <div ref={hostRef} className="anki-html-render select-text" />;
+}
+
+export interface ReviewFeedbackFlash {
+  id: number;
+  label: string;
+  tone: "red" | "amber" | "sky" | "emerald";
 }
 
 interface PreviewProps {
   card: Pick<V4Card, "frente" | "verso"> & Partial<V4Card>;
   dark?: boolean;
   showBack?: boolean;
+  variant?: "default" | "review";
+  onFlipRequest?: () => void;
+  feedbackFlash?: ReviewFeedbackFlash | null;
 }
 
-export function FlashcardV4Preview({ card, dark = false, showBack = true }: PreviewProps) {
-  const tags = card.tags || [];
-  const violations = card.violations || [];
+const FLASH_STYLES: Record<ReviewFeedbackFlash["tone"], string> = {
+  red: "border-red-500/40 bg-red-500/15 text-red-500",
+  amber: "border-amber-500/40 bg-amber-500/15 text-amber-500",
+  sky: "border-sky-500/40 bg-sky-500/15 text-sky-500",
+  emerald: "border-emerald-500/40 bg-emerald-500/15 text-emerald-500",
+};
+
+export function FlashcardV4Preview({
+  card,
+  dark = false,
+  showBack = true,
+  variant = "default",
+  onFlipRequest,
+  feedbackFlash = null,
+}: PreviewProps) {
+  const tags = Array.isArray(card?.tags) ? card.tags : [];
+  const violations = Array.isArray(card?.violations) ? card.violations : [];
+  const isReview = variant === "review";
+  const canTapToFlip = isReview && !showBack && typeof onFlipRequest === "function";
+
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const cardHostRef = useRef<HTMLDivElement | null>(null);
+
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (!canTapToFlip) return;
+    pointerStartRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleCardClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!canTapToFlip) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a, input, select, textarea, details, summary, [data-no-flip]")) {
+      return;
+    }
+    if (pointerStartRef.current) {
+      const dx = Math.abs(e.clientX - pointerStartRef.current.x);
+      const dy = Math.abs(e.clientY - pointerStartRef.current.y);
+      pointerStartRef.current = null;
+      if (dx > 8 || dy > 8) return;
+    }
+    if (hasActiveTextSelection(cardHostRef.current)) return;
+    onFlipRequest?.();
+  };
+
+  const surfaceClasses = isReview
+    ? dark
+      ? "border-white/[0.09] bg-[#171A21] text-slate-100 shadow-[0_22px_48px_-14px_rgba(0,0,0,0.72),0_1px_0_rgba(255,255,255,0.05)_inset]"
+      : "border-slate-200/90 bg-white text-slate-900 shadow-[0_16px_36px_-14px_rgba(15,23,42,0.14),0_2px_8px_-2px_rgba(15,23,42,0.06)]"
+    : dark
+    ? "border-white/[0.08] bg-[#171A21] text-slate-100 shadow-lg shadow-black/30"
+    : "border-slate-200/80 bg-white text-slate-800 shadow-sm";
+
+  const fallbackSnippet = stripCardHtml(card?.frente).slice(0, 120);
+
   return (
-    <div
-      className={`overflow-x-auto rounded-2xl border p-5 sm:p-7 transition-colors ${
-        dark
-          ? "border-slate-800 bg-[#0f172a] text-slate-100 shadow-lg shadow-slate-950/30"
-          : "border-slate-200/80 bg-white text-slate-800 shadow-sm"
-      }`}
-    >
-      <IsolatedCardHtml html={card.frente} dark={dark} />
-      {showBack ? (
-        <>
-          <hr className={`my-5 border-t border-dashed ${dark ? "border-slate-800" : "border-slate-200"}`} />
-          <IsolatedCardHtml html={card.verso} dark={dark} />
-        </>
-      ) : (
-        <div className={`mt-5 flex items-center justify-center gap-1.5 text-xs ${dark ? "text-slate-500" : "text-slate-400"}`}>
-          <Eye className="h-3.5 w-3.5" />
-          <span>Toque em "Mostrar resposta"</span>
+    <ErrorBoundary compact fallbackText={fallbackSnippet}>
+      <div
+        ref={cardHostRef}
+        onPointerDown={handlePointerDown}
+        onClick={handleCardClick}
+        className={`relative transition-all duration-200 ${
+          isReview
+            ? `mx-auto flex min-h-[58dvh] w-full max-w-md flex-col justify-between rounded-3xl border p-6 sm:p-8 ${
+                canTapToFlip ? "cursor-pointer active:scale-[0.995]" : ""
+              }`
+            : "overflow-x-auto rounded-2xl border p-5 sm:p-6"
+        } ${surfaceClasses}`}
+      >
+        {feedbackFlash && (
+          <div
+            key={feedbackFlash.id}
+            className={`animate-feedback-pop pointer-events-none absolute top-4 right-4 z-10 rounded-full border px-3 py-1 text-[11px] font-bold tracking-wide backdrop-blur-xs ${
+              FLASH_STYLES[feedbackFlash.tone]
+            }`}
+          >
+            {feedbackFlash.label}
+          </div>
+        )}
+
+        <div className={isReview ? "flex flex-1 flex-col justify-center" : ""}>
+          <div className={isReview && !showBack ? "my-auto py-3" : ""}>
+            <IsolatedCardHtml html={card?.frente || ""} dark={dark} reviewMode={isReview} />
+          </div>
+
+          {showBack && (
+            <div className={isReview ? "animate-card-reveal mt-5" : ""}>
+              <hr
+                className={`my-5 border-t border-dashed ${
+                  dark ? "border-white/15" : "border-slate-200"
+                }`}
+              />
+              <IsolatedCardHtml html={card?.verso || ""} dark={dark} reviewMode={isReview} />
+            </div>
+          )}
         </div>
-      )}
-      {tags.length > 0 && (
-        <div className="mt-4 flex flex-wrap justify-center gap-1.5">
-          {tags.slice(0, 8).map((t) => (
-            <span
-              key={t}
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                dark ? "bg-slate-800/80 text-slate-300" : "bg-slate-100 text-slate-600"
+
+        <div className="mt-5 space-y-2.5">
+          {!showBack && (
+            <div
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium ${
+                dark ? "bg-white/[0.03] text-slate-400" : "bg-slate-50 text-slate-500"
               }`}
             >
-              {t}
-            </span>
-          ))}
+              <Eye className="h-3.5 w-3.5 text-sky-500" />
+              <span>Toque no card ou em "Mostrar resposta"</span>
+            </div>
+          )}
+
+          {tags.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-1.5" data-no-flip>
+              {tags.slice(0, 8).map((t) => (
+                <span
+                  key={String(t)}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    dark ? "bg-white/[0.06] text-slate-300" : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {String(t)}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {violations.length > 0 && (
+            <div className="flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>Bloqueio V4: {violations.join(", ")}</span>
+            </div>
+          )}
         </div>
-      )}
-      {violations.length > 0 && (
-        <div className="mt-3 flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-          <span>Bloqueio V4: {violations.join(", ")}</span>
-        </div>
-      )}
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }
 
