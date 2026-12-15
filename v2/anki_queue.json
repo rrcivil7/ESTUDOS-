@@ -32,6 +32,14 @@
       "deck": "GO (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente de 28 anos, com ciclos regulares, refere amenorreia há 4 meses. Relatou teste de gravidez (Beta-HCG) negativo e"
+    },
+    {
+      "card_id": 1768586228123,
+      "ease": 4,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Qual a categoria da OMS dos anticoncepcionais combinados nos Tumores Hepáticos benignos e malignos?"
     }
   ],
   "edicoes_pendentes": [
