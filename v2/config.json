@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "tema": "light",
+  "tema": "dark",
   "cor_destaque": "#0284C7",
   "modo_ia": "turbo",
   "modelo_ia": "gemini-4-hydrogen",
