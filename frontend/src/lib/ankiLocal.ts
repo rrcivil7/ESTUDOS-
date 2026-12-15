@@ -105,7 +105,21 @@ export async function pullDueTodayFromAnki(
   if (!ids.length) {
     return { agenda_data: new Date().toISOString().slice(0, 10), agenda_idx: 0, cards: [] };
   }
-  type CardInfo = { cardId: number; note: number; deckName?: string; fields?: Record<string, { value: string; order?: number }> };
+  type CardInfo = {
+    cardId: number;
+    note: number;
+    deckName?: string;
+    type?: number;
+    queue?: number;
+    due?: number;
+    interval?: number;
+    factor?: number;
+    reps?: number;
+    lapses?: number;
+    left?: number;
+    nextReviews?: string[];
+    fields?: Record<string, { value: string; order?: number }>;
+  };
   const infos = (await ankiCall<CardInfo[]>(url, "cardsInfo", { cards: ids })) || [];
   const cards: AgendaCard[] = infos.map((ci) => {
     const ordered = Object.values(ci.fields || {}).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -115,6 +129,15 @@ export async function pullDueTodayFromAnki(
       deck: ci.deckName || "",
       frente: ordered[0]?.value || "",
       verso: ordered[1]?.value || "",
+      ...(typeof ci.type === "number" ? { type: ci.type } : {}),
+      ...(typeof ci.queue === "number" ? { queue: ci.queue } : {}),
+      ...(typeof ci.due === "number" ? { due: ci.due } : {}),
+      ...(typeof ci.interval === "number" ? { interval: ci.interval, ivl: ci.interval } : {}),
+      ...(typeof ci.factor === "number" ? { factor: ci.factor } : {}),
+      ...(typeof ci.reps === "number" ? { reps: ci.reps } : {}),
+      ...(typeof ci.lapses === "number" ? { lapses: ci.lapses } : {}),
+      ...(typeof ci.left === "number" ? { left: ci.left } : {}),
+      ...(Array.isArray(ci.nextReviews) ? { next_reviews: ci.nextReviews } : {}),
     };
   });
   return { agenda_data: new Date().toISOString().slice(0, 10), agenda_idx: 0, cards };

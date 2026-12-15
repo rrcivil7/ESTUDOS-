@@ -31,3 +31,14 @@ test("AnkiPage expoe botao 1-clique '✨ Melhorar o card' e campo opcional instr
   assert.equal(extraMatches.length, 2);
   assert.match(apiSrc, /instrucao_extra\?:\s*string/);
 });
+
+test("AnkiPage e FlashcardV4Preview suportam selecao no Shadow DOM, botao de trecho cirurgico e salvamento na nuvem", () => {
+  assert.match(previewSrc, /extractSelectionTextFromHost/);
+  assert.match(previewSrc, /onTextSelect/);
+  assert.match(previewSrc, /formatAnkiHistoryBadge/);
+  assert.match(ankiPageSrc, /✂️ Alterar trecho específico/);
+  assert.match(ankiPageSrc, /Trecho alvo:/);
+  assert.match(ankiPageSrc, /Aplicar \/ Salvar alteração/);
+  assert.match(ankiPageSrc, /Card salvo na nuvem/);
+  assert.match(apiSrc, /saveAgendaCard:/);
+});

@@ -181,6 +181,101 @@ class TestBackendApiV2(unittest.TestCase):
         self.assertEqual(st_res.status_code, 200)
         self.assertIn("ai", st_res.json())
 
+    def test_save_agenda_card_persists_agenda_acervo_and_anki_queue(self) -> None:
+        self.repo.save_agenda(
+            {
+                "agenda_data": "2026-12-15",
+                "cards": [
+                    {
+                        "card_id": 700,
+                        "note_id": 800,
+                        "deck": "GO (MEDCURSO)",
+                        "frente": "Frente antiga",
+                        "verso": "Verso antigo",
+                        "type": 2,
+                        "ivl": 21,
+                        "factor": 2500,
+                    }
+                ],
+            }
+        )
+        self.repo.save_acervo(
+            [
+                {"note_id": 800, "frente": "Frente antiga", "verso": "Verso antigo", "tags": ["GO"]},
+            ]
+        )
+
+        res = self.client.put(
+            "/api/anki/agenda/card",
+            json={
+                "index": 0,
+                "card_id": 700,
+                "note_id": 800,
+                "card": {
+                    "frente": "Frente V4 nova",
+                    "verso": "Verso V4 novo",
+                    "tags": ["GO::PreNatal"],
+                    "spec": {"frente": {"tipo": "direta", "pergunta": "Frente V4 nova"}, "modulos": []},
+                },
+                "enqueue_edit": True,
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["enqueued_edit"])
+        self.assertTrue(body["acervo_updated"])
+        self.assertEqual(body["card"]["ivl"], 21)
+
+        # Sobrevive a recarregamento (GET)
+        ag_after = self.client.get("/api/anki/agenda?refresh=true").json()
+        self.assertEqual(ag_after["cards"][0]["frente"], "Frente V4 nova")
+        self.assertEqual(ag_after["cards"][0]["ivl"], 21)
+
+        # Acervo e fila de edicao do AnkiDroid tambem atualizados
+        ac_after = self.repo.load_acervo(force_refresh=True)
+        self.assertEqual(ac_after[0]["frente"], "Frente V4 nova")
+        q_after = self.client.get("/api/anki/queue?refresh=true").json()
+        self.assertEqual(len(q_after["edicoes_pendentes"]), 1)
+        self.assertEqual(q_after["edicoes_pendentes"][0]["note_id"], 800)
+        self.assertEqual(q_after["edicoes_pendentes"][0]["frente"], "Frente V4 nova")
+
+    def test_optimize_and_edit_spec_forward_trecho_selecionado(self) -> None:
+        fake_env = {
+            "dados": {"card": {"frente": "F", "verso": "V", "tags": []}},
+            "avisos": [],
+            "perguntas_pendentes": [],
+            "aguardando_respostas": False,
+            "telemetria": {"model": "gemini-4-hydrogen", "key_index": 1, "ttft_s": 0.1, "total_s": 0.2, "failovers": 0},
+        }
+        with patch.object(api_mod, "optimize_v4_card", return_value=fake_env) as mock_opt:
+            r = self.client.post(
+                "/api/anki/optimize",
+                json={
+                    "frente": "DUM vs USG?",
+                    "verso": "Trocar se > 7d",
+                    "trecho_selecionado": "> 7d",
+                    "instrucao_extra": "corrigir para > 5-7 d",
+                },
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(mock_opt.call_args.args[0]["frente"], "DUM vs USG?")
+            self.assertEqual(mock_opt.call_args.kwargs["trecho_selecionado"], "> 7d")
+            self.assertEqual(mock_opt.call_args.kwargs["instrucao_extra"], "corrigir para > 5-7 d")
+
+        with patch.object(api_mod, "edit_v4_card_spec", return_value=fake_env) as mock_edit:
+            r2 = self.client.post(
+                "/api/anki/edit-spec",
+                json={
+                    "card": {"frente": "F1", "verso": "V1", "spec": {"frente": "F1", "modulos": []}},
+                    "trecho_selecionado": "V1",
+                    "instrucao_extra": "aprofundar critério",
+                },
+            )
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(mock_edit.call_args.kwargs["trecho_selecionado"], "V1")
+            self.assertEqual(mock_edit.call_args.kwargs["instrucao_extra"], "aprofundar critério")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

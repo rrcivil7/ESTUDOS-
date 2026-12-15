@@ -54,6 +54,14 @@ class AnkiAgendaIn(BaseModel):
     cards: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class AnkiAgendaCardSaveIn(BaseModel):
+    index: int | None = Field(default=None, ge=0)
+    card_id: int | None = None
+    note_id: int | None = None
+    card: dict[str, Any]
+    enqueue_edit: bool = True
+
+
 class AnkiReplaceAcervoCardIn(BaseModel):
     index: int = Field(ge=0)
     card: dict[str, Any]
@@ -68,17 +76,24 @@ class AnkiGenerateIn(BaseModel):
 
 
 class AnkiOptimizeIn(BaseModel):
-    card: dict[str, Any]
+    card: dict[str, Any] = Field(default_factory=dict)
+    frente: str = ""
+    verso: str = ""
     objetivo: str = "equilibrar"
     instrucao_extra: str = ""
     instrucao_pontual: str = ""
+    trecho_selecionado: str = ""
     respostas_usuario: dict[str, str] = Field(default_factory=dict)
     forcar_continuar: bool = False
 
 
 class AnkiEditSpecIn(BaseModel):
-    card: dict[str, Any]
-    instruction: str
+    card: dict[str, Any] = Field(default_factory=dict)
+    frente: str = ""
+    verso: str = ""
+    instruction: str = ""
+    instrucao_extra: str = ""
+    trecho_selecionado: str = ""
 
 
 class AnkiExportIn(BaseModel):

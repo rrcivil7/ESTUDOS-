@@ -216,6 +216,17 @@ export const api = {
   getAgenda: (refresh = false) => req<{ agenda_data: string; agenda_idx: number; cards: AgendaCard[] }>(`/api/anki/agenda?refresh=${refresh}`),
   saveAgenda: (payload: { agenda_data: string; agenda_idx: number; cards: AgendaCard[] }) =>
     req<{ ok: boolean; count: number; agenda_data: string }>("/api/anki/agenda", { method: "POST", body: JSON.stringify(payload) }),
+  saveAgendaCard: (payload: {
+    index?: number;
+    card_id?: number;
+    note_id?: number;
+    card: V4Card;
+    enqueue_edit?: boolean;
+  }) =>
+    req<{ ok: boolean; card: AgendaCard; enqueued_edit: boolean; acervo_updated?: boolean }>("/api/anki/agenda/card", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 
   acervoSummary: (refresh = false) =>
     req<{ stats: { total: number }; issue_counts: Record<string, number>; flagged_count: number; uses_fts5: boolean }>(`/api/anki/acervo/summary?refresh=${refresh}`),
@@ -226,7 +237,10 @@ export const api = {
   acervoDuplicates: () =>
     req<{ pairs: Array<{ index_a: number; index_b: number; similarity: number; preview_a: string; preview_b: string }> }>("/api/anki/acervo/duplicates"),
   acervoReplace: (index: number, card: V4Card, enqueue_edit = true) =>
-    req<{ ok: boolean; index: number; enqueued_edit: boolean }>("/api/anki/acervo/replace", { method: "POST", body: JSON.stringify({ index, card, enqueue_edit }) }),
+    req<{ ok: boolean; index: number; enqueued_edit: boolean; card?: V4Card }>("/api/anki/acervo/replace", {
+      method: "POST",
+      body: JSON.stringify({ index, card, enqueue_edit }),
+    }),
   acervoImport: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -239,14 +253,37 @@ export const api = {
     req<Envelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 90000),
   optimizeCard: (body: {
     card: V4Card;
+    frente?: string;
+    verso?: string;
     objetivo?: string;
     instrucao_extra?: string;
     instrucao_pontual?: string;
+    trecho_selecionado?: string;
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
   }) => req<Envelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),
-  editCardSpec: (body: { card: V4Card; instruction: string }) =>
-    req<Envelope<{ card: V4Card }>>("/api/anki/edit-spec", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+  editCardSpec: (body: {
+    card: V4Card;
+    frente?: string;
+    verso?: string;
+    instruction: string;
+    instrucao_extra?: string;
+    trecho_selecionado?: string;
+  }) =>
+    req<Envelope<{ card: V4Card }>>(
+      "/api/anki/edit-spec",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ...body,
+          frente: body.frente ?? body.card?.frente ?? "",
+          verso: body.verso ?? body.card?.verso ?? "",
+          instrucao_extra: body.instrucao_extra ?? body.instruction,
+        }),
+      },
+      true,
+      90000
+    ),
   exportStrict: (cards: V4Card[], allow_images = false) =>
     req<{ text: string; exported: number; blocked: Array<{ index: number; reasons: string[] }>; avisos: string[] }>("/api/anki/export", { method: "POST", body: JSON.stringify({ cards, allow_images }) }),
 

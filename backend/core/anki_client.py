@@ -221,8 +221,56 @@ def apply_mobile_queue(
     }
 
 
+def _extract_deck_config(dconf_entry: dict[str, Any] | None) -> dict[str, Any]:
+    entry = dconf_entry if isinstance(dconf_entry, dict) else {}
+    new_cfg = entry.get("new") if isinstance(entry.get("new"), dict) else {}
+    rev_cfg = entry.get("rev") if isinstance(entry.get("rev"), dict) else {}
+    lapse_cfg = entry.get("lapse") if isinstance(entry.get("lapse"), dict) else {}
+
+    raw_delays = new_cfg.get("delays")
+    delays = (
+        [float(x) for x in raw_delays if isinstance(x, (int, float)) and x > 0]
+        if isinstance(raw_delays, list)
+        else []
+    )
+    if not delays:
+        delays = [1.0, 10.0]
+
+    raw_ints = new_cfg.get("ints")
+    ints = [int(x) for x in raw_ints if isinstance(x, (int, float))] if isinstance(raw_ints, list) else []
+    graduating_ivl = max(1, ints[0]) if len(ints) >= 1 else 1
+    easy_ivl = max(graduating_ivl + 1, ints[1]) if len(ints) >= 2 else 4
+
+    raw_lapse_delays = lapse_cfg.get("delays")
+    lapse_delays = (
+        [float(x) for x in raw_lapse_delays if isinstance(x, (int, float)) and x > 0]
+        if isinstance(raw_lapse_delays, list)
+        else []
+    )
+    if not lapse_delays:
+        lapse_delays = [10.0]
+
+    hard_factor = float(rev_cfg.get("hardFactor") if rev_cfg.get("hardFactor") is not None else 1.2)
+    easy_bonus = float(rev_cfg.get("ease4") if rev_cfg.get("ease4") is not None else 1.3)
+    interval_modifier = float(rev_cfg.get("ivlFct") if rev_cfg.get("ivlFct") is not None else 1.0)
+    lapse_mult = float(lapse_cfg.get("mult") if lapse_cfg.get("mult") is not None else 0.0)
+    lapse_min_int = max(1, int(lapse_cfg.get("minInt") if lapse_cfg.get("minInt") is not None else 1))
+
+    return {
+        "delays": delays,
+        "lapse_delays": lapse_delays,
+        "graduating_ivl": graduating_ivl,
+        "easy_ivl": easy_ivl,
+        "hard_factor": round(max(0.5, hard_factor), 4),
+        "easy_bonus": round(max(1.0, easy_bonus), 4),
+        "interval_modifier": round(max(0.1, interval_modifier), 4),
+        "lapse_mult": round(max(0.0, lapse_mult), 4),
+        "lapse_min_int": lapse_min_int,
+    }
+
+
 def parse_apkg_bytes(apkg_bytes: bytes) -> list[dict[str, Any]]:
-    """Extrai notas (frente, verso, tags) diretamente de um arquivo .apkg sem precisar de Anki aberto."""
+    """Extrai notas, histórico SM-2 (cards) e dconf (col) diretamente de um arquivo .apkg."""
     if not apkg_bytes:
         return []
     with tempfile.TemporaryDirectory() as tmp:
@@ -250,6 +298,74 @@ def parse_apkg_bytes(apkg_bytes: bytes) -> list[dict[str, Any]]:
         except sqlite3.DatabaseError as exc:
             raise ValueError("Banco SQLite interno do .apkg corrompido.") from exc
         try:
+            tables = {
+                str(r[0]).lower()
+                for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+
+            decks_map: dict[str, dict[str, Any]] = {}
+            dconf_map: dict[str, dict[str, Any]] = {}
+            if "col" in tables:
+                col_cols = {str(r[1]).lower() for r in conn.execute("PRAGMA table_info(col)").fetchall()}
+                sel_cols = [c for c in ("decks", "dconf") if c in col_cols]
+                if sel_cols:
+                    row = conn.execute(f"SELECT {', '.join(sel_cols)} FROM col LIMIT 1").fetchone()
+                    if row:
+                        col_data = dict(zip(sel_cols, row))
+                        if col_data.get("decks"):
+                            try:
+                                parsed_decks = json.loads(col_data["decks"])
+                                if isinstance(parsed_decks, dict):
+                                    decks_map = parsed_decks
+                            except Exception:
+                                pass
+                        if col_data.get("dconf"):
+                            try:
+                                parsed_dconf = json.loads(col_data["dconf"])
+                                if isinstance(parsed_dconf, dict):
+                                    dconf_map = parsed_dconf
+                            except Exception:
+                                pass
+
+            default_dconf = _extract_deck_config(dconf_map.get("1") or next(iter(dconf_map.values()), None))
+
+            cards_by_nid: dict[int, list[dict[str, Any]]] = {}
+            if "cards" in tables:
+                card_cols = {str(r[1]).lower() for r in conn.execute("PRAGMA table_info(cards)").fetchall()}
+                wanted = ["id", "nid", "did", "ord", "type", "queue", "due", "ivl", "factor", "reps", "lapses", "left"]
+                present = [c for c in wanted if c in card_cols]
+                if "nid" in present:
+                    c_cur = conn.execute(f"SELECT {', '.join(present)} FROM cards ORDER BY id")
+                    for crow in c_cur.fetchall():
+                        rec = dict(zip(present, crow))
+                        nid = int(rec["nid"])
+                        did_str = str(rec.get("did") or "1")
+                        deck_entry = decks_map.get(did_str) if isinstance(decks_map.get(did_str), dict) else {}
+                        deck_name = str(deck_entry.get("name") or "")
+                        conf_id = str(deck_entry.get("conf") or "1")
+                        dconf_entry = dconf_map.get(conf_id) if isinstance(dconf_map.get(conf_id), dict) else None
+                        deck_config = _extract_deck_config(dconf_entry) if dconf_entry else dict(default_dconf)
+
+                        ivl_val = int(rec.get("ivl") or 0)
+                        factor_val = int(rec.get("factor") or 2500)
+                        card_meta: dict[str, Any] = {
+                            "type": int(rec.get("type") or 0),
+                            "queue": int(rec.get("queue") or 0),
+                            "due": int(rec.get("due") or 0),
+                            "ivl": ivl_val,
+                            "interval": ivl_val,
+                            "factor": factor_val,
+                            "reps": int(rec.get("reps") or 0),
+                            "lapses": int(rec.get("lapses") or 0),
+                            "left": int(rec.get("left") or 0),
+                            "deck_config": deck_config,
+                        }
+                        if rec.get("id") is not None:
+                            card_meta["card_id"] = int(rec["id"])
+                        if deck_name:
+                            card_meta["deck"] = deck_name
+                        cards_by_nid.setdefault(nid, []).append(card_meta)
+
             cur = conn.execute("SELECT id, flds, tags FROM notes")
             cards: list[dict[str, Any]] = []
             for note_id, flds, raw_tags in cur.fetchall():
@@ -258,15 +374,34 @@ def parse_apkg_bytes(apkg_bytes: bytes) -> list[dict[str, Any]]:
                 verso = parts[1].strip() if len(parts) >= 2 else ""
                 if not frente and not verso:
                     continue
-                cards.append(
-                    {
-                        "note_id": int(note_id),
-                        "frente": frente,
-                        "verso": verso,
-                        "tags": sanitize_tags(str(raw_tags or "")),
-                        "origem": "Importado .apkg",
-                    }
-                )
+                nid_int = int(note_id)
+                base_note = {
+                    "note_id": nid_int,
+                    "frente": frente,
+                    "verso": verso,
+                    "tags": sanitize_tags(str(raw_tags or "")),
+                    "origem": "Importado .apkg",
+                }
+                linked_cards = cards_by_nid.get(nid_int)
+                if linked_cards:
+                    for cmeta in linked_cards:
+                        cards.append({**base_note, **cmeta})
+                else:
+                    cards.append(
+                        {
+                            **base_note,
+                            "type": 0,
+                            "queue": 0,
+                            "due": 0,
+                            "ivl": 0,
+                            "interval": 0,
+                            "factor": 2500,
+                            "reps": 0,
+                            "lapses": 0,
+                            "left": 0,
+                            "deck_config": dict(default_dconf),
+                        }
+                    )
             return cards
         except sqlite3.DatabaseError as exc:
             raise ValueError(f"Estrutura SQLite inválida no .apkg: {exc}") from exc

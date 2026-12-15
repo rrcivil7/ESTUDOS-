@@ -1,4 +1,12 @@
-import type { AgendaCard, AnkiOrderMode, AnkiReviewOrder, AnkiRoutineConfig, AreaTypeLimits } from "./types";
+import type {
+  AgendaCard,
+  AnkiDeckConfig,
+  AnkiOrderMode,
+  AnkiReviewOrder,
+  AnkiRoutineConfig,
+  AreaTypeLimits,
+  V4Card,
+} from "./types";
 
 export const DEFAULT_AREA_LIMIT = 30;
 export const LIMIT_PRESETS = [10, 20, 30, 50] as const;
@@ -13,7 +21,9 @@ export const ROUTINE_CONFIG_KEY = "estudos_v2_anki_routine_v1";
 export const TODAY_PROGRESS_KEY = "estudos_v2_anki_progress_v1";
 export const EXTRA_ALLOWANCE_KEY = "estudos_v2_anki_extra_v1";
 export const CACHED_AGENDA_KEY = "estudos_v2_anki_cached_agenda_v1";
+export const CACHED_ACERVO_EDITS_KEY = "estudos_v2_anki_acervo_edits_v1";
 export const OFFLINE_OUTBOX_KEY = "estudos_v2_anki_offline_outbox_v1";
+export const OFFLINE_CARD_SAVES_KEY = "estudos_v2_anki_offline_card_saves_v1";
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -92,7 +102,96 @@ export function formatIntervalDays(days: number): string {
   return `${formatPtDecimal(y)} ${rounded >= 2 ? "anos" : "ano"}`;
 }
 
-export function computeAnkiIntervals(card?: Partial<AgendaCard> | null): [string, string, string, string] {
+export const DEFAULT_ANKI_DECK_CONFIG: Required<AnkiDeckConfig> = {
+  delays: [1, 10],
+  lapse_delays: [10],
+  graduating_ivl: 1,
+  easy_ivl: 4,
+  hard_factor: 1.2,
+  easy_bonus: 1.3,
+  interval_modifier: 1.0,
+  lapse_mult: 0.0,
+  lapse_min_int: 1,
+};
+
+function resolveDeckConfig(
+  card?: Partial<AgendaCard> | null,
+  deckConfig?: AnkiDeckConfig | null
+): Required<AnkiDeckConfig> {
+  const fromCard = card?.deck_config || {};
+  const merged = { ...DEFAULT_ANKI_DECK_CONFIG, ...fromCard, ...(deckConfig || {}) };
+  const delays =
+    Array.isArray(merged.delays) && merged.delays.length > 0
+      ? merged.delays.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0)
+      : DEFAULT_ANKI_DECK_CONFIG.delays;
+  const lapseDelays =
+    Array.isArray(merged.lapse_delays) && merged.lapse_delays.length > 0
+      ? merged.lapse_delays.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0)
+      : DEFAULT_ANKI_DECK_CONFIG.lapse_delays;
+  return {
+    delays: delays.length ? delays : DEFAULT_ANKI_DECK_CONFIG.delays,
+    lapse_delays: lapseDelays.length ? lapseDelays : DEFAULT_ANKI_DECK_CONFIG.lapse_delays,
+    graduating_ivl: Math.max(1, Math.round(Number(merged.graduating_ivl) || 1)),
+    easy_ivl: Math.max(2, Math.round(Number(merged.easy_ivl) || 4)),
+    hard_factor: Math.max(0.5, Number(merged.hard_factor) || 1.2),
+    easy_bonus: Math.max(1.0, Number(merged.easy_bonus) || 1.3),
+    interval_modifier: Math.max(0.1, Number(merged.interval_modifier) || 1.0),
+    lapse_mult: Math.max(0.0, Number(merged.lapse_mult ?? 0.0) || 0.0),
+    lapse_min_int: Math.max(1, Math.round(Number(merged.lapse_min_int) || 1)),
+  };
+}
+
+function formatStepMinutes(minutes: number, withLessThan = false): string {
+  const m = Math.max(1, minutes);
+  if (m >= 1440) {
+    return formatIntervalDays(m / 1440);
+  }
+  if (m >= 60) {
+    const h = formatPtDecimal(m / 60);
+    return `${withLessThan ? "< " : ""}${h} h`;
+  }
+  return `${withLessThan ? "< " : ""}${Math.round(m)} min`;
+}
+
+export function formatAnkiHistoryBadge(card?: Partial<AgendaCard> | null): string {
+  if (!card) return "";
+  const t = card.type;
+  const rawIvl = Number(card.ivl ?? card.interval ?? 0);
+  const ivl = Number.isFinite(rawIvl) && rawIvl > 0 ? Math.round(rawIvl) : 0;
+  const rawFactor = Number(card.factor ?? card.ease ?? 0);
+  const easePct =
+    Number.isFinite(rawFactor) && rawFactor > 0
+      ? Math.round(rawFactor > 10 ? rawFactor / 10 : rawFactor * 100)
+      : 0;
+  const reps = Number(card.reps ?? 0);
+
+  if (t === 0 && ivl === 0 && reps <= 0) return "";
+  if (t === 2 || (t === undefined && ivl > 0)) {
+    const parts = ["Rev"];
+    if (ivl > 0) parts.push(`ivl ${ivl}d`);
+    if (easePct > 0) parts.push(`ease ${easePct}%`);
+    return parts.join(" · ");
+  }
+  if (t === 3) {
+    const parts = ["Reaprend"];
+    if (ivl > 0) parts.push(`ivl ${ivl}d`);
+    if (easePct > 0) parts.push(`ease ${easePct}%`);
+    return parts.join(" · ");
+  }
+  if (t === 1) {
+    const parts = ["Aprend"];
+    if (ivl > 0) parts.push(`ivl ${ivl}d`);
+    if (easePct > 0) parts.push(`ease ${easePct}%`);
+    return parts.length > 1 ? parts.join(" · ") : "";
+  }
+  return "";
+}
+
+export function computeAnkiIntervals(
+  card?: Partial<AgendaCard> | null,
+  deckConfig?: AnkiDeckConfig | null
+): [string, string, string, string] {
+  const cfg = resolveDeckConfig(card, deckConfig);
   const isNew =
     !card ||
     card.type === 0 ||
@@ -100,20 +199,71 @@ export function computeAnkiIntervals(card?: Partial<AgendaCard> | null): [string
 
   let fallback: [string, string, string, string];
   if (isNew) {
-    fallback = ["< 1 min", "6 min", "1 d", "4 d"];
+    const d0 = cfg.delays[0] ?? 1;
+    const d1 = cfg.delays[1];
+    const hardMins = d1 !== undefined ? Math.round((d0 + d1) / 2) : Math.round(d0 * 1.5);
+    const easyDays = Math.max(cfg.graduating_ivl + 1, cfg.easy_ivl);
+    fallback = [
+      formatStepMinutes(d0, true),
+      formatStepMinutes(hardMins, false),
+      formatIntervalDays(cfg.graduating_ivl),
+      formatIntervalDays(easyDays),
+    ];
+  } else if (card?.type === 1 || card?.type === 3) {
+    const isRelearn = card.type === 3;
+    const steps = isRelearn ? cfg.lapse_delays : cfg.delays;
+    const rawLeft = Number(card.left ?? 0);
+    const remToday =
+      Number.isFinite(rawLeft) && rawLeft > 0
+        ? rawLeft >= 1000
+          ? rawLeft % 1000 || Math.floor(rawLeft / 1000)
+          : rawLeft
+        : steps.length;
+    const curIdx = Math.max(0, Math.min(steps.length - 1, steps.length - remToday));
+
+    const againLabel = formatStepMinutes(steps[0] ?? (isRelearn ? 10 : 1), true);
+    const hardMins =
+      curIdx === 0 && steps.length >= 2
+        ? Math.round((steps[0] + steps[1]) / 2)
+        : steps.length === 1
+        ? Math.round(steps[0] * 1.5)
+        : steps[curIdx];
+    const hardLabel = formatStepMinutes(hardMins, false);
+
+    const rawIvl = Number(card.ivl ?? card.interval ?? 0);
+    const gradDays = isRelearn
+      ? rawIvl > 0
+        ? Math.max(cfg.lapse_min_int, Math.round(rawIvl))
+        : Math.max(cfg.lapse_min_int, cfg.graduating_ivl)
+      : cfg.graduating_ivl;
+
+    const goodLabel =
+      curIdx + 1 < steps.length
+        ? formatStepMinutes(steps[curIdx + 1], false)
+        : formatIntervalDays(gradDays);
+
+    const easyDays = isRelearn ? Math.max(gradDays + 1, cfg.easy_ivl) : Math.max(gradDays + 1, cfg.easy_ivl);
+    fallback = [againLabel, hardLabel, goodLabel, formatIntervalDays(easyDays)];
   } else {
-    const rawIvl = Number(card?.interval ?? card?.ivl ?? 1);
+    const rawIvl = Number(card?.ivl ?? card?.interval ?? 1);
     const interval = Math.max(1, Number.isFinite(rawIvl) ? Math.round(rawIvl) : 1);
-    const rawEase = Number(card?.ease ?? card?.factor ?? 2.5);
-    const normalizedEase = Number.isFinite(rawEase) && rawEase > 0 ? (rawEase > 10 ? rawEase / 1000 : rawEase) : 2.5;
+    const rawEase = Number(card?.factor ?? card?.ease ?? 2500);
+    const normalizedEase =
+      Number.isFinite(rawEase) && rawEase > 0 ? (rawEase > 10 ? rawEase / 1000 : rawEase) : 2.5;
     const ease = Math.max(1.3, Math.min(4.0, normalizedEase));
 
-    const hardDays = Math.max(interval + 1, Math.round(interval * 1.2));
-    const goodDays = Math.max(interval + 1, Math.round(interval * ease));
-    const easyDays = Math.max(goodDays + 1, Math.round(interval * ease * 1.3));
+    const lapseStepLabel = formatStepMinutes(cfg.lapse_delays[0] ?? 10, true);
+    const againLabel =
+      cfg.lapse_mult > 0
+        ? `${formatIntervalDays(Math.max(cfg.lapse_min_int, Math.round(interval * cfg.lapse_mult * cfg.interval_modifier)))} · ${lapseStepLabel}`
+        : lapseStepLabel;
+
+    const hardDays = Math.max(interval + 1, Math.round(interval * cfg.hard_factor * cfg.interval_modifier));
+    const goodDays = Math.max(hardDays + 1, Math.round(interval * ease * cfg.interval_modifier));
+    const easyDays = Math.max(goodDays + 1, Math.round(interval * ease * cfg.easy_bonus * cfg.interval_modifier));
 
     fallback = [
-      "< 10 min",
+      againLabel,
       formatIntervalDays(hardDays),
       formatIntervalDays(goodDays),
       formatIntervalDays(easyDays),
@@ -901,6 +1051,8 @@ export interface UndoHistoryEntry {
   reviewKey: string;
   ease: number;
   isNew: boolean;
+  wasLapse?: boolean;
+  prevLapsedKeys?: string[];
   prevStreak: number;
   enqueuedOnServer: boolean;
   outboxId?: string;
@@ -918,4 +1070,159 @@ export function removeOfflineAnswerByCardId(
   }
   const remaining = removeOfflineAnswers([target.id], storage);
   return { removed: target, remaining };
+}
+
+export interface SessionTypeCounts {
+  newRemaining: number;
+  learningRemaining: number;
+  reviewRemaining: number;
+  totalRemaining: number;
+}
+
+export function computeSessionTypeCounts(
+  queue: ReviewQueueItem[],
+  lapsedKeys: ReadonlySet<string> | string[] = []
+): SessionTypeCounts {
+  const lapsedSet = lapsedKeys instanceof Set ? lapsedKeys : new Set(lapsedKeys);
+  let newRemaining = 0;
+  let learningRemaining = 0;
+  let reviewRemaining = 0;
+
+  for (const item of queue) {
+    if (!item || !item.card) continue;
+    if (lapsedSet.has(item.reviewKey) || item.card.type === 1 || item.card.type === 3) {
+      learningRemaining += 1;
+    } else if (item.card.type === 0) {
+      newRemaining += 1;
+    } else {
+      reviewRemaining += 1;
+    }
+  }
+  return {
+    newRemaining,
+    learningRemaining,
+    reviewRemaining,
+    totalRemaining: newRemaining + learningRemaining + reviewRemaining,
+  };
+}
+
+export function applyCardOptimizationToAgenda(
+  cards: AgendaCard[],
+  origIdx: number,
+  updated: Pick<V4Card, "frente" | "verso"> & Partial<V4Card>
+): AgendaCard[] {
+  return cards.map((item, idx) => {
+    const sameByIdx = idx === origIdx;
+    const sameByCardId =
+      typeof updated.card_id === "number" &&
+      typeof item.card_id === "number" &&
+      item.card_id === updated.card_id;
+    const sameByNoteId =
+      typeof updated.note_id === "number" &&
+      typeof item.note_id === "number" &&
+      item.note_id === updated.note_id;
+    if (!sameByIdx && !sameByCardId && !sameByNoteId) return item;
+    return {
+      ...item,
+      frente: updated.frente,
+      verso: updated.verso,
+      ...(Array.isArray(updated.tags) && updated.tags.length ? { tags: updated.tags } : {}),
+      ...(updated.origem ? { origem: updated.origem } : {}),
+      ...(updated.rodape ? { rodape: updated.rodape } : {}),
+      ...(updated.spec ? { spec: updated.spec } : {}),
+    };
+  });
+}
+
+export function loadCachedAcervoEdits(storage: StorageLike | null = getDefaultStorage()): Record<string, V4Card> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(CACHED_ACERVO_EDITS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as Record<string, V4Card>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveCachedAcervoEdit(
+  index: number,
+  card: V4Card,
+  storage: StorageLike | null = getDefaultStorage()
+): Record<string, V4Card> {
+  const cur = loadCachedAcervoEdits(storage);
+  const key = card.note_id ? `nid:${card.note_id}` : `idx:${index}`;
+  const next = { ...cur, [key]: card };
+  if (storage) {
+    try {
+      storage.setItem(CACHED_ACERVO_EDITS_KEY, JSON.stringify(next));
+    } catch {
+      // ignora quota
+    }
+  }
+  return next;
+}
+
+export interface OfflineCardSaveItem {
+  id: string;
+  index?: number;
+  card_id?: number;
+  note_id?: number;
+  card: V4Card;
+  enqueue_edit: boolean;
+  created_at: number;
+}
+
+export function loadOfflineCardSaves(storage: StorageLike | null = getDefaultStorage()): OfflineCardSaveItem[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(OFFLINE_CARD_SAVES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is OfflineCardSaveItem => Boolean(x && typeof x === "object" && typeof x.id === "string" && x.card)
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function enqueueOfflineCardSave(
+  item: Omit<OfflineCardSaveItem, "id" | "created_at">,
+  storage: StorageLike | null = getDefaultStorage()
+): OfflineCardSaveItem[] {
+  const cur = loadOfflineCardSaves(storage);
+  const id = item.card_id ? `cid:${item.card_id}` : item.note_id ? `nid:${item.note_id}` : `idx:${item.index ?? 0}`;
+  const next: OfflineCardSaveItem[] = [
+    ...cur.filter((x) => x.id !== id),
+    { ...item, id, created_at: Date.now() },
+  ];
+  if (storage) {
+    try {
+      storage.setItem(OFFLINE_CARD_SAVES_KEY, JSON.stringify(next));
+    } catch {
+      // ignora
+    }
+  }
+  return next;
+}
+
+export function removeOfflineCardSaves(
+  ids: string[],
+  storage: StorageLike | null = getDefaultStorage()
+): OfflineCardSaveItem[] {
+  const idSet = new Set(ids);
+  const next = loadOfflineCardSaves(storage).filter((x) => !idSet.has(x.id));
+  if (storage) {
+    try {
+      if (next.length) storage.setItem(OFFLINE_CARD_SAVES_KEY, JSON.stringify(next));
+      else storage.removeItem(OFFLINE_CARD_SAVES_KEY);
+    } catch {
+      // ignora
+    }
+  }
+  return next;
 }

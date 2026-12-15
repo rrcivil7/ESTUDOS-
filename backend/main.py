@@ -55,6 +55,7 @@ from backend.core.workflows import (
     polish_and_audit_notion_doc,
 )
 from backend.schemas import (
+    AnkiAgendaCardSaveIn,
     AnkiAgendaIn,
     AnkiAnswerIn,
     AnkiAnswerUndoIn,
@@ -428,12 +429,7 @@ def undo_anki_answer(body: AnkiAnswerUndoIn) -> dict[str, Any]:
 def enqueue_anki_edit(body: AnkiEditIn) -> dict[str, Any]:
     repo = get_repo()
     entry = body.model_dump()
-
-    def _mutate(q: dict[str, Any]) -> bool:
-        q.setdefault("edicoes_pendentes", []).append(entry)
-        return True
-
-    q = repo.mutate_anki_queue(_mutate)
+    q = repo.upsert_anki_edit(entry)
     return {"ok": True, "total_edicoes": len(q["edicoes_pendentes"])}
 
 
@@ -507,6 +503,106 @@ def save_anki_agenda(body: AnkiAgendaIn) -> dict[str, Any]:
     return {"ok": True, "count": len(clean_cards), "agenda_data": payload["agenda_data"]}
 
 
+def _merge_card_content(orig: dict[str, Any], incoming: dict[str, Any], *, default_origem: str = "") -> dict[str, Any]:
+    merged = dict(orig)
+    merged["frente"] = str(incoming.get("frente", orig.get("frente", "")))
+    merged["verso"] = str(incoming.get("verso", orig.get("verso", "")))
+    if "tags" in incoming and isinstance(incoming.get("tags"), list) and (incoming.get("tags") or not orig.get("tags")):
+        merged["tags"] = list(incoming["tags"])
+    elif "tags" not in merged and isinstance(orig.get("tags"), list):
+        merged["tags"] = list(orig["tags"])
+    if incoming.get("origem"):
+        merged["origem"] = str(incoming["origem"])
+    elif default_origem and not merged.get("origem"):
+        merged["origem"] = default_origem
+    if incoming.get("rodape"):
+        merged["rodape"] = str(incoming["rodape"])
+    if isinstance(incoming.get("spec"), dict):
+        merged["spec"] = incoming["spec"]
+    for key in ("note_id", "card_id", "deck"):
+        if incoming.get(key) and not merged.get(key):
+            merged[key] = incoming[key]
+    return merged
+
+
+@app.put("/api/anki/agenda/card", dependencies=[Depends(require_auth)])
+@app.post("/api/anki/agenda/card", dependencies=[Depends(require_auth)])
+def save_anki_agenda_card(body: AnkiAgendaCardSaveIn) -> dict[str, Any]:
+    repo = get_repo()
+    target_cid = body.card_id or body.card.get("card_id")
+    target_nid = body.note_id or body.card.get("note_id")
+    holder: dict[str, Any] = {"card": None}
+
+    def _mutate_ag(agenda: dict[str, Any]) -> bool:
+        cards = list(agenda.get("cards") or [])
+        match_idx: int | None = None
+        if target_cid is not None:
+            for i, item in enumerate(cards):
+                if isinstance(item, dict) and item.get("card_id") is not None and int(item["card_id"]) == int(target_cid):
+                    match_idx = i
+                    break
+        if match_idx is None and target_nid is not None:
+            for i, item in enumerate(cards):
+                if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(target_nid):
+                    match_idx = i
+                    break
+        if match_idx is None and body.index is not None and 0 <= body.index < len(cards):
+            match_idx = body.index
+        if match_idx is None or not isinstance(cards[match_idx], dict):
+            return False
+
+        updated = _merge_card_content(cards[match_idx], body.card, default_origem="Reciclado V4")
+        cards[match_idx] = updated
+        agenda["cards"] = cards
+        holder["card"] = updated
+        return True
+
+    repo.mutate_agenda(_mutate_ag)
+    if holder["card"] is None:
+        raise HTTPException(status_code=404, detail="Card não encontrado na agenda.")
+
+    saved_card = holder["card"]
+    nid = saved_card.get("note_id") or target_nid
+
+    acervo_updated = False
+    if nid is not None:
+        def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
+            changed = False
+            for i, item in enumerate(acervo):
+                if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(nid):
+                    acervo[i] = _merge_card_content(item, saved_card, default_origem="Reciclado V4")
+                    changed = True
+            return changed
+
+        updated_acervo = repo.mutate_acervo(_mutate_ac)
+        acervo_updated = any(
+            isinstance(it, dict) and it.get("note_id") is not None and int(it["note_id"]) == int(nid)
+            and str(it.get("frente", "")) == saved_card["frente"]
+            for it in updated_acervo
+        )
+        if acervo_updated:
+            _invalidate_acervo_cache(updated_acervo)
+
+    enqueued = False
+    if body.enqueue_edit and nid:
+        repo.upsert_anki_edit(
+            {
+                "note_id": int(nid),
+                "frente": saved_card["frente"],
+                "verso": saved_card["verso"],
+                "tipo": "v4_recycle",
+            }
+        )
+        enqueued = True
+
+    return {
+        "ok": True,
+        "card": saved_card,
+        "enqueued_edit": enqueued,
+        "acervo_updated": acervo_updated,
+    }
+
+
 @app.get("/api/anki/acervo/summary", dependencies=[Depends(require_auth)])
 def acervo_summary(refresh: bool = False) -> dict[str, Any]:
     _, idx, lint, stats = _get_acervo_bundle(force_refresh=refresh)
@@ -567,35 +663,47 @@ def acervo_duplicates(
 
 @app.post("/api/anki/acervo/replace", dependencies=[Depends(require_auth)])
 def acervo_replace(body: AnkiReplaceAcervoCardIn) -> dict[str, Any]:
-    cards, _, _, _ = _get_acervo_bundle()
-    if body.index >= len(cards):
-        raise HTTPException(status_code=404, detail="Índice de card fora do acervo.")
-    orig = cards[body.index]
-    updated = {
-        "frente": str(body.card.get("frente", "")),
-        "verso": str(body.card.get("verso", "")),
-        "tags": list(body.card.get("tags", orig.get("tags", []))),
-        "origem": str(body.card.get("origem", "Reciclado V4")),
-    }
-    nid = body.card.get("note_id") or orig.get("note_id")
-    if nid:
-        updated["note_id"] = nid
-    cards[body.index] = updated
     repo = get_repo()
-    repo.save_acervo(cards)
-    _invalidate_acervo_cache(cards)
+    holder: dict[str, Any] = {"updated": None, "found": False}
+
+    def _mutate_ac(cards: list[dict[str, Any]]) -> bool:
+        if body.index >= len(cards):
+            return False
+        holder["found"] = True
+        orig = cards[body.index]
+        updated = _merge_card_content(orig, body.card, default_origem="Reciclado V4")
+        cards[body.index] = updated
+        holder["updated"] = updated
+        return True
+
+    updated_cards = repo.mutate_acervo(_mutate_ac)
+    if not holder["found"]:
+        raise HTTPException(status_code=404, detail="Índice de card fora do acervo.")
+    updated = holder["updated"]
+    _invalidate_acervo_cache(updated_cards)
+
+    nid = updated.get("note_id")
+    if nid is not None:
+        def _mutate_ag(agenda: dict[str, Any]) -> bool:
+            ag_cards = list(agenda.get("cards") or [])
+            changed = False
+            for i, item in enumerate(ag_cards):
+                if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(nid):
+                    ag_cards[i] = _merge_card_content(item, updated, default_origem="Reciclado V4")
+                    changed = True
+            if changed:
+                agenda["cards"] = ag_cards
+            return changed
+
+        repo.mutate_agenda(_mutate_ag)
 
     enqueued = False
     if body.enqueue_edit and nid:
-        edit_entry = {"note_id": int(nid), "frente": updated["frente"], "verso": updated["verso"], "tipo": "v4_recycle"}
-
-        def _mutate_edit(q: dict[str, Any]) -> bool:
-            q.setdefault("edicoes_pendentes", []).append(edit_entry)
-            return True
-
-        repo.mutate_anki_queue(_mutate_edit)
+        repo.upsert_anki_edit(
+            {"note_id": int(nid), "frente": updated["frente"], "verso": updated["verso"], "tipo": "v4_recycle"}
+        )
         enqueued = True
-    return {"ok": True, "index": body.index, "enqueued_edit": enqueued}
+    return {"ok": True, "index": body.index, "enqueued_edit": enqueued, "card": updated}
 
 
 @app.post("/api/anki/acervo/import", dependencies=[Depends(require_auth)])
@@ -670,11 +778,17 @@ async def anki_generate_question(
 @app.post("/api/anki/optimize", dependencies=[Depends(require_auth)])
 def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:
+        effective_card = dict(body.card or {})
+        if body.frente and not effective_card.get("frente"):
+            effective_card["frente"] = body.frente
+        if body.verso and not effective_card.get("verso"):
+            effective_card["verso"] = body.verso
         return optimize_v4_card(
-            body.card,
+            effective_card,
             objetivo=body.objetivo,
             instrucao_extra=body.instrucao_extra,
             instrucao_pontual=body.instrucao_pontual,
+            trecho_selecionado=body.trecho_selecionado,
             respostas_usuario=body.respostas_usuario,
             forcar_continuar=body.forcar_continuar,
             extra_keys=x_gemini_keys,
@@ -686,9 +800,16 @@ def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default=""))
 @app.post("/api/anki/edit-spec", dependencies=[Depends(require_auth)])
 def anki_edit_spec(body: AnkiEditSpecIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:
+        effective_card = dict(body.card or {})
+        if body.frente and not effective_card.get("frente"):
+            effective_card["frente"] = body.frente
+        if body.verso and not effective_card.get("verso"):
+            effective_card["verso"] = body.verso
         return edit_v4_card_spec(
-            body.card,
+            effective_card,
             body.instruction,
+            trecho_selecionado=body.trecho_selecionado,
+            instrucao_extra=body.instrucao_extra,
             extra_keys=x_gemini_keys,
         )
     except Exception as exc:

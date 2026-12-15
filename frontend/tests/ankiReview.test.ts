@@ -3,25 +3,31 @@ import { describe, it } from "node:test";
 
 import {
   addExtraAllowance,
+  applyCardOptimizationToAgenda,
   AREA_LIMITS_KEY,
   buildReviewQueue,
   clampAreaLimit,
   computeAnkiIntervals,
   computeAreaSummaries,
+  computeSessionTypeCounts,
   createDefaultRoutineConfig,
   DEFAULT_AREA_LIMIT,
   enqueueOfflineAnswer,
+  enqueueOfflineCardSave,
+  formatAnkiHistoryBadge,
   formatNextReviewLabel,
   getCardReviewKey,
   loadAreaLimits,
   loadCachedAgenda,
   loadExtraAllowance,
+  loadOfflineCardSaves,
   loadOfflineOutbox,
   loadRoutineConfig,
   loadTodayProgress,
   recordTodayAnswer,
   removeOfflineAnswerByCardId,
   removeOfflineAnswers,
+  removeOfflineCardSaves,
   removeTodayAnswer,
   ROUTINE_CONFIG_KEY,
   saveAreaLimits,
@@ -290,5 +296,155 @@ describe("ankiReview — áreas, limites diários e fila", () => {
       "1,4 ano",
       "1,8 ano",
     ]);
+  });
+
+  it("computeAnkiIntervals respeita deckConfig real (novos, aprendizagem/left, revisão ivl=30d/factor=2500 e lapse.mult)", () => {
+    // Card novo com passos customizados [5, 15] e graduacao 2d / facil 5d
+    assert.deepEqual(
+      computeAnkiIntervals(
+        { type: 0 },
+        { delays: [5, 15], graduating_ivl: 2, easy_ivl: 5 }
+      ),
+      ["< 5 min", "10 min", "2 d", "5 d"]
+    );
+
+    // Card em aprendizagem (type=1) no passo 0 de [1, 10] (left=2002): Bom avanca para 10 min
+    assert.deepEqual(
+      computeAnkiIntervals(
+        { type: 1, left: 2002 },
+        { delays: [1, 10], graduating_ivl: 1, easy_ivl: 4 }
+      ),
+      ["< 1 min", "6 min", "10 min", "4 d"]
+    );
+
+    // Card em aprendizagem (type=1) no ultimo passo (left=1001): Bom gradua para 1 d
+    assert.deepEqual(
+      computeAnkiIntervals(
+        { type: 1, left: 1001 },
+        { delays: [1, 10], graduating_ivl: 1, easy_ivl: 4 }
+      ),
+      ["< 1 min", "10 min", "1 d", "4 d"]
+    );
+
+    // Card em reaprendizagem (type=3, ivl=6) com lapse_delays=[15], left=1001
+    assert.deepEqual(
+      computeAnkiIntervals(
+        { type: 3, ivl: 6, left: 1001 },
+        { lapse_delays: [15], lapse_min_int: 2, easy_ivl: 4 }
+      ),
+      ["< 15 min", "23 min", "6 d", "7 d"]
+    );
+
+    // Card em revisao antiga (type=2, ivl=30, factor=2500):
+    // lapse.mult=0 -> Errei < 10 min | Dificil 36d (1,2 mes) | Bom 75d (2,5 meses) | Facil 98d (3,3 meses)
+    assert.deepEqual(
+      computeAnkiIntervals({
+        type: 2,
+        ivl: 30,
+        factor: 2500,
+        deck_config: { lapse_delays: [10], lapse_mult: 0, hard_factor: 1.2, easy_bonus: 1.3, interval_modifier: 1.0 },
+      }),
+      ["< 10 min", "1,2 mês", "2,5 meses", "3,3 meses"]
+    );
+
+    // lapse.mult=0.2 -> Errei max(2, round(30*0.2))=6 d + passo de reaprendizagem < 10 min
+    assert.deepEqual(
+      computeAnkiIntervals({
+        type: 2,
+        ivl: 30,
+        factor: 2500,
+        deck_config: { lapse_delays: [10], lapse_mult: 0.2, lapse_min_int: 2, hard_factor: 1.2, easy_bonus: 1.3, interval_modifier: 1.0 },
+      }),
+      ["6 d · < 10 min", "1,2 mês", "2,5 meses", "3,3 meses"]
+    );
+
+    assert.equal(formatAnkiHistoryBadge({ type: 2, ivl: 21, factor: 2500 }), "Rev · ivl 21d · ease 250%");
+    assert.equal(formatAnkiHistoryBadge({ type: 0, ivl: 0, reps: 0 }), "");
+  });
+
+  it("computeSessionTypeCounts separa Novos | Erros | Revisões estritamente pela área selecionada e reage a Errei/Desfazer", () => {
+    const cards: AgendaCard[] = [
+      { card_id: 1, deck: "GO (MEDCURSO)", frente: "GO N1", verso: "V", type: 0 },
+      { card_id: 2, deck: "GO (MEDCURSO)", frente: "GO N2", verso: "V", type: 0 },
+      { card_id: 3, deck: "GO (MEDCURSO)", frente: "GO L1", verso: "V", type: 3 },
+      { card_id: 4, deck: "GO (MEDCURSO)", frente: "GO R1", verso: "V", type: 2 },
+      { card_id: 5, deck: "GO (MEDCURSO)", frente: "GO R2", verso: "V", type: 2 },
+      { card_id: 6, deck: "GO (MEDCURSO)", frente: "GO R3", verso: "V", type: 2 },
+      // Outra área que nunca deve contaminar a contagem de GO (MEDCURSO)
+      { card_id: 99, deck: "Cirurgia (MEDCURSO)", frente: "CIR N1", verso: "V", type: 0 },
+      { card_id: 100, deck: "Cirurgia (MEDCURSO)", frente: "CIR R1", verso: "V", type: 2 },
+    ];
+    const routine: AnkiRoutineConfig = {
+      ...createDefaultRoutineConfig(),
+      by_deck: {
+        "GO (MEDCURSO)": { new_limit: 1, review_limit: 3 },
+        "Cirurgia (MEDCURSO)": { new_limit: 10, review_limit: 10 },
+      },
+    };
+
+    const goQueue = buildReviewQueue(cards, routine, {}, "GO (MEDCURSO)");
+    // GO: new_limit=1 (1 novo), review_limit=3 (1 reaprendizagem + 2 revisões) -> 4 cards no total
+    assert.equal(goQueue.length, 4);
+    assert.ok(goQueue.every((item) => item.deck === "GO (MEDCURSO)"));
+
+    const countsBefore = computeSessionTypeCounts(goQueue, []);
+    assert.deepEqual(countsBefore, {
+      newRemaining: 1,
+      learningRemaining: 1,
+      reviewRemaining: 2,
+      totalRemaining: 4,
+    });
+
+    // Simula Errei no card 4 (Revisão -> entra em sessionLapsedKeys e vai para Vermelho)
+    const keyR1 = getCardReviewKey(cards[3], 3);
+    const countsAfterLapse = computeSessionTypeCounts(goQueue, [keyR1]);
+    assert.deepEqual(countsAfterLapse, {
+      newRemaining: 1,
+      learningRemaining: 2,
+      reviewRemaining: 1,
+      totalRemaining: 4,
+    });
+
+    // Simula Desfazer -> volta exatamente ao estado anterior
+    const countsAfterUndo = computeSessionTypeCounts(goQueue, []);
+    assert.deepEqual(countsAfterUndo, countsBefore);
+  });
+
+  it("applyCardOptimizationToAgenda e outbox offline preservam card otimizado após reload/Desfazer", () => {
+    const storage = new MemoryStorage();
+    const initial: AgendaCard[] = [
+      { card_id: 10, note_id: 100, deck: "GO (MEDCURSO)", frente: "Antiga", verso: "V antiga", type: 2, ivl: 14, factor: 2500 },
+    ];
+    const updated = applyCardOptimizationToAgenda(initial, 0, {
+      card_id: 10,
+      note_id: 100,
+      frente: "Frente V4 otimizada",
+      verso: "Verso V4 otimizado",
+      spec: { frente: { tipo: "direta", pergunta: "Frente V4 otimizada" }, modulos: [] },
+    });
+
+    assert.equal(updated[0].frente, "Frente V4 otimizada");
+    assert.equal(updated[0].ivl, 14);
+    assert.equal(updated[0].factor, 2500);
+    assert.ok(updated[0].spec);
+
+    saveCachedAgenda({ agenda_data: "2026-12-15", agenda_idx: 0, cards: updated }, storage);
+    const reloaded = loadCachedAgenda(storage);
+    assert.equal(reloaded?.cards[0].frente, "Frente V4 otimizada");
+
+    enqueueOfflineCardSave(
+      {
+        index: 0,
+        card_id: 10,
+        note_id: 100,
+        card: { frente: "Frente V4 otimizada", verso: "Verso V4 otimizado", tags: [] },
+        enqueue_edit: true,
+      },
+      storage
+    );
+    const pendingSaves = loadOfflineCardSaves(storage);
+    assert.equal(pendingSaves.length, 1);
+    assert.equal(pendingSaves[0].note_id, 100);
+    assert.equal(removeOfflineCardSaves([pendingSaves[0].id], storage).length, 0);
   });
 });

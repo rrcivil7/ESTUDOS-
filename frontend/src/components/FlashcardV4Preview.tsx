@@ -1,8 +1,8 @@
 import { type MouseEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { AlertCircle, Eye } from "lucide-react";
-import { stripCardHtml } from "../lib/ankiReview";
+import { formatAnkiHistoryBadge, stripCardHtml } from "../lib/ankiReview";
 import { normalizeCardHtmlForTheme, normalizeInlineColorsForDarkMode } from "../lib/cardTheme";
-import type { V4Card } from "../lib/types";
+import type { AgendaCard, V4Card } from "../lib/types";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 export { normalizeCardHtmlForTheme, normalizeInlineColorsForDarkMode };
@@ -11,15 +11,58 @@ function plainLen(raw: string): number {
   return String(raw || "").replace(/<[^>]+>/g, "").trim().length;
 }
 
-function hasActiveTextSelection(hostEl: HTMLDivElement | null): boolean {
+export function extractSelectionTextFromHost(hostEl: HTMLDivElement | null): string {
   try {
-    const winSel = window.getSelection?.()?.toString().trim();
-    if (winSel) return true;
     const sr = hostEl?.shadowRoot as (ShadowRoot & { getSelection?: () => Selection | null }) | null;
     const shadowSel = sr?.getSelection?.()?.toString().trim();
-    if (shadowSel) return true;
+    if (shadowSel) return shadowSel;
+
+    const winSel = window.getSelection?.() as
+      | (Selection & {
+          getComposedRanges?: (opts: { shadowRoots: ShadowRoot[] }) => Array<{
+            startContainer?: Node;
+            endContainer?: Node;
+            startOffset?: number;
+            endOffset?: number;
+          }>;
+        })
+      | null;
+
+    if (winSel) {
+      const direct = winSel.toString().trim();
+      if (direct) {
+        const anchor = winSel.anchorNode;
+        if (!hostEl || !anchor || hostEl.contains(anchor) || (sr && sr.contains(anchor))) {
+          return direct;
+        }
+      }
+      if (sr && typeof winSel.getComposedRanges === "function") {
+        const ranges = winSel.getComposedRanges({ shadowRoots: [sr] });
+        if (ranges.length > 0) {
+          const r = ranges[0];
+          if (r?.startContainer && r?.endContainer && sr.contains(r.startContainer) && sr.contains(r.endContainer)) {
+            const domRange = document.createRange();
+            domRange.setStart(r.startContainer, r.startOffset ?? 0);
+            domRange.setEnd(r.endContainer, r.endOffset ?? 0);
+            const composedText = domRange.toString().trim();
+            if (composedText) return composedText;
+          }
+        }
+      }
+    }
   } catch {
     // ignora navegadores sem getSelection no ShadowRoot
+  }
+  return "";
+}
+
+function hasActiveTextSelection(hostEl: HTMLDivElement | null): boolean {
+  if (extractSelectionTextFromHost(hostEl)) return true;
+  if (hostEl) {
+    const nestedHosts = Array.from(hostEl.querySelectorAll(".anki-html-render")) as HTMLDivElement[];
+    for (const h of nestedHosts) {
+      if (extractSelectionTextFromHost(h)) return true;
+    }
   }
   return false;
 }
@@ -32,10 +75,12 @@ function IsolatedCardHtml({
   html,
   dark,
   reviewMode = false,
+  onTextSelect,
 }: {
   html: string;
   dark: boolean;
   reviewMode?: boolean;
+  onTextSelect?: (text: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const shadowRef = useRef<ShadowRoot | null>(null);
@@ -126,16 +171,43 @@ function IsolatedCardHtml({
     }
   }, [themedHtml, dark, reviewMode]);
 
+  const emitSelection = (delayMs = 0) => {
+    if (!onTextSelect) return;
+    const check = () => {
+      const txt = extractSelectionTextFromHost(hostRef.current);
+      if (txt && txt.length >= 2) {
+        onTextSelect(txt.slice(0, 500));
+      }
+    };
+    if (delayMs > 0) {
+      window.setTimeout(check, delayMs);
+    } else {
+      check();
+    }
+  };
+
   if (typeof Element !== "undefined" && !Element.prototype.attachShadow) {
     return (
       <div
+        ref={hostRef}
+        onMouseUp={() => emitSelection(0)}
+        onTouchEnd={() => emitSelection(40)}
+        onKeyUp={() => emitSelection(0)}
         className="anki-html-render select-text"
         dangerouslySetInnerHTML={{ __html: themedHtml.replace(/<style[\s\S]*?<\/style>/gi, "") }}
       />
     );
   }
 
-  return <div ref={hostRef} className="anki-html-render select-text" />;
+  return (
+    <div
+      ref={hostRef}
+      onMouseUp={() => emitSelection(0)}
+      onTouchEnd={() => emitSelection(40)}
+      onKeyUp={() => emitSelection(0)}
+      className="anki-html-render select-text"
+    />
+  );
 }
 
 export interface ReviewFeedbackFlash {
@@ -145,12 +217,13 @@ export interface ReviewFeedbackFlash {
 }
 
 interface PreviewProps {
-  card: Pick<V4Card, "frente" | "verso"> & Partial<V4Card>;
+  card: Pick<V4Card, "frente" | "verso"> & Partial<V4Card> & Partial<AgendaCard>;
   dark?: boolean;
   showBack?: boolean;
   variant?: "default" | "review";
   onFlipRequest?: () => void;
   feedbackFlash?: ReviewFeedbackFlash | null;
+  onTextSelect?: (text: string) => void;
 }
 
 const FLASH_STYLES: Record<ReviewFeedbackFlash["tone"], string> = {
@@ -167,9 +240,11 @@ export function FlashcardV4Preview({
   variant = "default",
   onFlipRequest,
   feedbackFlash = null,
+  onTextSelect,
 }: PreviewProps) {
   const tags = Array.isArray(card?.tags) ? card.tags : [];
   const violations = Array.isArray(card?.violations) ? card.violations : [];
+  const historyBadge = formatAnkiHistoryBadge(card);
   const isReview = variant === "review";
   const canTapToFlip = isReview && !showBack && typeof onFlipRequest === "function";
 
@@ -234,7 +309,7 @@ export function FlashcardV4Preview({
 
         <div className={isReview ? "flex flex-1 flex-col justify-center" : ""}>
           <div className={isReview && !showBack ? "my-auto py-3" : ""}>
-            <IsolatedCardHtml html={card?.frente || ""} dark={dark} reviewMode={isReview} />
+            <IsolatedCardHtml html={card?.frente || ""} dark={dark} reviewMode={isReview} onTextSelect={onTextSelect} />
           </div>
 
           {showBack && (
@@ -248,7 +323,7 @@ export function FlashcardV4Preview({
                   }`}
                 />
               )}
-              <IsolatedCardHtml html={card?.verso || ""} dark={dark} reviewMode={isReview} />
+              <IsolatedCardHtml html={card?.verso || ""} dark={dark} reviewMode={isReview} onTextSelect={onTextSelect} />
             </div>
           )}
         </div>
@@ -262,6 +337,21 @@ export function FlashcardV4Preview({
             >
               <Eye className="h-3.5 w-3.5 text-sky-500" />
               <span>Toque no card ou em "Mostrar resposta"</span>
+            </div>
+          )}
+
+          {historyBadge && (
+            <div className="flex justify-center" data-no-flip>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium tabular-nums ${
+                  dark
+                    ? "border-[rgba(240,246,252,0.1)] bg-white/[0.04] text-[#9BA3B0]"
+                    : "border-slate-200/80 bg-slate-50 text-slate-500"
+                }`}
+                title="Histórico e calendário SM-2 preservados do AnkiDroid"
+              >
+                {historyBadge}
+              </span>
             </div>
           )}
 
@@ -299,12 +389,13 @@ export function FlashcardV4Preview({
 }
 
 interface CompareProps {
-  original: Pick<V4Card, "frente" | "verso">;
+  original: Pick<V4Card, "frente" | "verso"> & Partial<V4Card> & Partial<AgendaCard>;
   updated: V4Card;
   dark?: boolean;
+  onTextSelect?: (text: string) => void;
 }
 
-export function FlashcardV4Compare({ original, updated, dark = false }: CompareProps) {
+export function FlashcardV4Compare({ original, updated, dark = false, onTextSelect }: CompareProps) {
   const [activeTab, setActiveTab] = useState<"depois" | "antes">("depois");
   return (
     <div className="w-full max-w-md mx-auto">
@@ -340,9 +431,9 @@ export function FlashcardV4Compare({ original, updated, dark = false }: CompareP
       </div>
 
       {activeTab === "depois" ? (
-        <FlashcardV4Preview card={updated} dark={dark} showBack />
+        <FlashcardV4Preview card={updated} dark={dark} showBack onTextSelect={onTextSelect} />
       ) : (
-        <FlashcardV4Preview card={original} dark={dark} showBack />
+        <FlashcardV4Preview card={original} dark={dark} showBack onTextSelect={onTextSelect} />
       )}
     </div>
   );

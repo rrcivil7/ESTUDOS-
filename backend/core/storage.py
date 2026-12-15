@@ -505,22 +505,96 @@ class StudyRepository:
             base["cards"] = cards if isinstance(cards, list) else []
         return base
 
-    def save_agenda(self, agenda: dict[str, Any]) -> bool:
+    def save_agenda(self, agenda: dict[str, Any], *, raise_on_conflict: bool = False) -> bool:
         clean = {
             "agenda_data": str(agenda.get("agenda_data", "")),
             "agenda_idx": int(agenda.get("agenda_idx", 0) or 0),
             "cards": list(agenda.get("cards", agenda.get("agenda_hoje", []))),
         }
-        return self.backend.write_json(PATH_AGENDA, clean, "sync(v2): agenda do dia")
+        with self._write_lock:
+            try:
+                return self.backend.write_json(
+                    PATH_AGENDA,
+                    clean,
+                    "sync(v2): agenda do dia",
+                    raise_on_conflict=raise_on_conflict,
+                )
+            except TypeError:
+                return self.backend.write_json(PATH_AGENDA, clean, "sync(v2): agenda do dia")
+
+    def mutate_agenda(self, mutator: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
+        """Executa read-modify-write atômico na agenda com reload automático em conflito 409."""
+        with self._write_lock:
+            for attempt in range(4):
+                current = self.load_agenda(force_refresh=(attempt > 0))
+                working = copy.deepcopy(current)
+                changed = mutator(working)
+                if not changed:
+                    return working
+                try:
+                    self.save_agenda(working, raise_on_conflict=True)
+                    return working
+                except GitHubConflictError:
+                    if attempt == 3:
+                        self.save_agenda(working, raise_on_conflict=False)
+                        return working
+                    continue
+            return self.load_agenda(force_refresh=True)
 
     def load_acervo(self, *, force_refresh: bool = False) -> list[dict[str, Any]]:
         raw = self.backend.read_json(PATH_ACERVO, force_refresh=force_refresh)
         return raw if isinstance(raw, list) else []
 
-    def save_acervo(self, cards: list[dict[str, Any]]) -> bool:
-        return self.backend.write_json(
-            PATH_ACERVO, cards, f"sync(v2): acervo anki ({len(cards)} cards)"
-        )
+    def save_acervo(self, cards: list[dict[str, Any]], *, raise_on_conflict: bool = False) -> bool:
+        with self._write_lock:
+            try:
+                return self.backend.write_json(
+                    PATH_ACERVO,
+                    cards,
+                    f"sync(v2): acervo anki ({len(cards)} cards)",
+                    raise_on_conflict=raise_on_conflict,
+                )
+            except TypeError:
+                return self.backend.write_json(
+                    PATH_ACERVO, cards, f"sync(v2): acervo anki ({len(cards)} cards)"
+                )
+
+    def mutate_acervo(self, mutator: Callable[[list[dict[str, Any]]], bool]) -> list[dict[str, Any]]:
+        """Executa read-modify-write atômico no acervo com reload automático em conflito 409."""
+        with self._write_lock:
+            for attempt in range(4):
+                current = self.load_acervo(force_refresh=(attempt > 0))
+                working = copy.deepcopy(current)
+                changed = mutator(working)
+                if not changed:
+                    return working
+                try:
+                    self.save_acervo(working, raise_on_conflict=True)
+                    return working
+                except GitHubConflictError:
+                    if attempt == 3:
+                        self.save_acervo(working, raise_on_conflict=False)
+                        return working
+                    continue
+            return self.load_acervo(force_refresh=True)
+
+    def upsert_anki_edit(self, edit_entry: dict[str, Any]) -> dict[str, Any]:
+        """Adiciona ou substitui edição pendente do mesmo note_id para evitar duplicatas na fila."""
+        nid = edit_entry.get("note_id")
+
+        def _mutate(q: dict[str, Any]) -> bool:
+            edicoes = list(q.get("edicoes_pendentes") or [])
+            if nid:
+                edicoes = [
+                    item
+                    for item in edicoes
+                    if not (isinstance(item, dict) and int(item.get("note_id") or 0) == int(nid))
+                ]
+            edicoes.append(edit_entry)
+            q["edicoes_pendentes"] = edicoes
+            return True
+
+        return self.mutate_anki_queue(_mutate)
 
     def migrate_from_legacy_if_needed(self) -> dict[str, Any]:
         """Particiona dados_estudos.json legado para v2/*.json sem apagar o arquivo original."""

@@ -338,6 +338,161 @@ class TestFailClosedWorkflows(unittest.TestCase):
             for line in p.read_text(encoding="utf-8").splitlines():
                 self.assertFalse(line.startswith(("import streamlit", "from streamlit")), str(p))
 
+    def test_parse_apkg_extracts_card_history_and_dconf(self) -> None:
+        import io
+        import sqlite3
+        import zipfile
+        from backend.core.anki_client import parse_apkg_bytes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "collection.anki21"
+            conn = sqlite3.connect(str(db_path))
+            conn.execute("CREATE TABLE col (id integer primary key, decks text, dconf text)")
+            conn.execute("CREATE TABLE notes (id integer primary key, flds text, tags text)")
+            conn.execute(
+                "CREATE TABLE cards (id integer primary key, nid integer, did integer, ord integer, "
+                "type integer, queue integer, due integer, ivl integer, factor integer, reps integer, lapses integer, left integer)"
+            )
+            decks = {
+                "10": {"id": 10, "name": "GO (MEDCURSO)", "conf": 2},
+            }
+            dconf = {
+                "2": {
+                    "id": 2,
+                    "name": "Residência",
+                    "new": {"delays": [1, 10, 30], "ints": [2, 5]},
+                    "rev": {"hardFactor": 1.2, "ease4": 1.35, "ivlFct": 1.0},
+                    "lapse": {"delays": [15], "mult": 0.2, "minInt": 2},
+                }
+            }
+            conn.execute("INSERT INTO col (id, decks, dconf) VALUES (1, ?, ?)", (json.dumps(decks), json.dumps(dconf)))
+            conn.execute("INSERT INTO notes (id, flds, tags) VALUES (1001, ?, ?)", ("DUM vs USG?\x1fCCN > 5-7 d", "GO::PreNatal"))
+            conn.execute("INSERT INTO notes (id, flds, tags) VALUES (1002, ?, ?)", ("Pré-eclâmpsia?\x1fPA >= 140x90", "GO::DHEG"))
+            conn.execute(
+                "INSERT INTO cards (id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, left) "
+                "VALUES (5001, 1001, 10, 0, 2, 2, 42, 30, 2500, 12, 1, 0)"
+            )
+            conn.execute(
+                "INSERT INTO cards (id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, left) "
+                "VALUES (5002, 1002, 10, 0, 1, 1, 99, 0, 2500, 1, 0, 2002)"
+            )
+            conn.commit()
+            conn.close()
+
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as zf:
+                zf.write(db_path, arcname="collection.anki21")
+
+            cards = parse_apkg_bytes(buf.getvalue())
+            self.assertEqual(len(cards), 2)
+            rev = next(c for c in cards if c["note_id"] == 1001)
+            self.assertEqual(rev["card_id"], 5001)
+            self.assertEqual(rev["deck"], "GO (MEDCURSO)")
+            self.assertEqual(rev["type"], 2)
+            self.assertEqual(rev["queue"], 2)
+            self.assertEqual(rev["due"], 42)
+            self.assertEqual(rev["ivl"], 30)
+            self.assertEqual(rev["factor"], 2500)
+            self.assertEqual(rev["reps"], 12)
+            self.assertEqual(rev["lapses"], 1)
+            self.assertEqual(rev["left"], 0)
+            self.assertEqual(rev["deck_config"]["delays"], [1.0, 10.0, 30.0])
+            self.assertEqual(rev["deck_config"]["lapse_delays"], [15.0])
+            self.assertEqual(rev["deck_config"]["graduating_ivl"], 2)
+            self.assertEqual(rev["deck_config"]["easy_ivl"], 5)
+            self.assertEqual(rev["deck_config"]["easy_bonus"], 1.35)
+            self.assertEqual(rev["deck_config"]["lapse_mult"], 0.2)
+            self.assertEqual(rev["deck_config"]["lapse_min_int"], 2)
+
+            learn = next(c for c in cards if c["note_id"] == 1002)
+            self.assertEqual(learn["type"], 1)
+            self.assertEqual(learn["left"], 2002)
+
+    def test_surgical_trecho_selecionado_optimize_and_sequential_edit(self) -> None:
+        from backend.core.workflows import edit_v4_card_spec
+
+        seen_prompts: list[str] = []
+
+        def handler(m, contents, cfg):
+            seen_prompts.append(str(contents))
+            return json.dumps(
+                {
+                    "cards": [
+                        {
+                            "frente": {"tipo": "badge", "badge": "DIAGNÓSTICO", "pergunta": "Corte de proteinúria?", "destaque": "proteinúria"},
+                            "modulos": [
+                                {"tipo": "resposta", "titulo": "≥ 300 mg/24h", "itens": ["Relação P/C ≥ 0,3", "Fita ≥ 2+ se indisponível"]},
+                                {"tipo": "pegadinha", "resumo": "Não exige proteinúria se houver disfunção orgânica."},
+                            ],
+                            "rodape": "Obstetrícia / DHEG",
+                            "tags": ["GO::DHEG"],
+                        }
+                    ]
+                }
+            )
+
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(handler), clock=lambda: 1000.0)
+
+        # 1) Antes da melhoria V4: card cru com trecho_selecionado
+        out1 = optimize_v4_card(
+            {"note_id": 77, "frente": "Corte de proteinúria na pré-eclâmpsia?", "verso": "≥ 300 mg/24h ou fita ≥ 1+", "tags": ["GO::DHEG"]},
+            trecho_selecionado="fita ≥ 1+",
+            instrucao_extra="corrigir valor de corte para ≥ 2+",
+            keys=["k1_xxxx"],
+            router=r,
+        )
+        self.assertIn("MODIFICAÇÃO CIRÚRGICA POR TRECHO SELECIONADO", seen_prompts[0])
+        self.assertIn("fita ≥ 1+", seen_prompts[0])
+        self.assertIn("corrigir valor de corte para ≥ 2+", seen_prompts[0])
+        self.assertIn("PRESERVE INTACTO", seen_prompts[0])
+        self.assertEqual(out1["dados"]["card"]["note_id"], 77)
+
+        # 2) Depois da melhoria V4 (card já tem spec): múltiplos refinos cirúrgicos sequenciais
+        out2 = edit_v4_card_spec(
+            out1["dados"]["card"],
+            instruction="aprofundar critério de disfunção hepática (TGO ≥ 2x)",
+            trecho_selecionado="Não exige proteinúria se houver disfunção orgânica.",
+            keys=["k1_xxxx"],
+            router=r,
+        )
+        self.assertIn("MODIFICAÇÃO CIRÚRGICA NO JSON ESTRUTURADO", seen_prompts[1])
+        self.assertIn("Não exige proteinúria se houver disfunção orgânica.", seen_prompts[1])
+        self.assertIn("PRESERVE 100% INTACTOS", seen_prompts[1])
+        self.assertEqual(out2["dados"]["card"]["note_id"], 77)
+        self.assertEqual(out2["dados"]["card"]["tags"], ["GO::DHEG"])
+
+    def test_repository_mutate_agenda_and_acervo_with_409_retry(self) -> None:
+        from backend.core.storage import GitHubConflictError
+
+        class ConflictOnceStore(LocalJsonStore):
+            def __init__(self, root_dir: Path) -> None:
+                super().__init__(root_dir)
+                self.conflicts_left = 1
+
+            def write_json(self, path: str, data, message: str, *, raise_on_conflict: bool = False) -> bool:
+                if raise_on_conflict and self.conflicts_left > 0:
+                    self.conflicts_left -= 1
+                    raise GitHubConflictError("409 simulated")
+                return super().write_json(path, data, message)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = StudyRepository(ConflictOnceStore(Path(tmp)))
+            repo.save_agenda({"agenda_data": "2026-12-15", "cards": [{"card_id": 1, "note_id": 10, "frente": "Antiga", "verso": "V"}]})
+
+            def _upd(ag):
+                ag["cards"][0]["frente"] = "Nova V4"
+                return True
+
+            res = repo.mutate_agenda(_upd)
+            self.assertEqual(res["cards"][0]["frente"], "Nova V4")
+            self.assertEqual(repo.load_agenda(force_refresh=True)["cards"][0]["frente"], "Nova V4")
+
+            repo.upsert_anki_edit({"note_id": 10, "frente": "A1", "verso": "V1"})
+            repo.upsert_anki_edit({"note_id": 10, "frente": "A2", "verso": "V2"})
+            q = repo.load_anki_queue(force_refresh=True)
+            self.assertEqual(len(q["edicoes_pendentes"]), 1)
+            self.assertEqual(q["edicoes_pendentes"][0]["frente"], "A2")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

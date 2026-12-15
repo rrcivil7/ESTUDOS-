@@ -27,20 +27,25 @@ import { PerguntasCard } from "../components/PerguntasCard";
 import { getAnkiDecks, pullDueTodayFromAnki, sendCardsToAnki, syncQueueWithAnki } from "../lib/ankiLocal";
 import {
   addExtraAllowance,
+  applyCardOptimizationToAgenda,
   buildReviewQueue,
   clampNewLimit,
   clampReviewLimit,
   computeAnkiIntervals,
   computeAreaSummaries,
+  computeSessionTypeCounts,
   createDefaultRoutineConfig,
   enqueueOfflineAnswer,
+  enqueueOfflineCardSave,
   getAreaVisualMeta,
   getCardReviewKey,
   getEffectiveTypeLimits,
   getTodayKey,
   isNewCard,
+  loadCachedAcervoEdits,
   loadCachedAgenda,
   loadExtraAllowance,
+  loadOfflineCardSaves,
   loadOfflineOutbox,
   loadRoutineConfig,
   loadTodayProgress,
@@ -48,9 +53,11 @@ import {
   recordTodayAnswer,
   removeOfflineAnswerByCardId,
   removeOfflineAnswers,
+  removeOfflineCardSaves,
   removeTodayAnswer,
   REVIEW_LIMIT_PRESETS,
   sanitizeRoutineConfig,
+  saveCachedAcervoEdit,
   saveCachedAgenda,
   saveRoutineConfig,
   stripCardHtml,
@@ -144,6 +151,7 @@ export function AnkiPage({
   const [todayProgress, setTodayProgress] = useState(() => loadTodayProgress(getTodayKey("")));
   const [extraAllowance, setExtraAllowance] = useState<Record<string, number>>(() => loadExtraAllowance(getTodayKey("")));
   const [skippedKeys, setSkippedKeys] = useState<string[]>([]);
+  const [sessionLapsedKeys, setSessionLapsedKeys] = useState<string[]>([]);
   const [pinnedUndoKey, setPinnedUndoKey] = useState<string | null>(null);
   const [sessionRandomSeed, setSessionRandomSeed] = useState<number>(() => Date.now());
   const [offlineOutbox, setOfflineOutbox] = useState<OfflineAnswerItem[]>(() => loadOfflineOutbox());
@@ -160,6 +168,11 @@ export function AnkiPage({
   const [revOptInstr, setRevOptInstr] = useState("");
   const [revOptDraft, setRevOptDraft] = useState<V4Card | null>(null);
   const [revPerguntas, setRevPerguntas] = useState<PerguntaPendente[]>([]);
+  const [revSnippetMode, setRevSnippetMode] = useState(false);
+  const [revSnippet, setRevSnippet] = useState("");
+  const [revDraftRefineInstr, setRevDraftRefineInstr] = useState("");
+  const [revDraftSnippetMode, setRevDraftSnippetMode] = useState(false);
+  const [revDraftSnippet, setRevDraftSnippet] = useState("");
 
   // Criar V4
   const [createMode, setCreateMode] = useState<CreateMode>("foto");
@@ -192,6 +205,10 @@ export function AnkiPage({
   const [recCand, setRecCand] = useState<V4Card | null>(null);
   const [recRefino, setRecRefino] = useState("");
   const [recPerguntas, setRecPerguntas] = useState<PerguntaPendente[]>([]);
+  const [recSnippetMode, setRecSnippetMode] = useState(false);
+  const [recSnippet, setRecSnippet] = useState("");
+  const [recDraftSnippetMode, setRecDraftSnippetMode] = useState(false);
+  const [recDraftSnippet, setRecDraftSnippet] = useState("");
   const [dups, setDups] = useState<Array<{ index_a: number; index_b: number; similarity: number; preview_a: string; preview_b: string }>>([]);
 
   // Sync
@@ -250,12 +267,14 @@ export function AnkiPage({
 
   const flushOfflineOutbox = useCallback(async () => {
     const pending = loadOfflineOutbox();
-    if (!pending.length) {
+    const pendingSaves = loadOfflineCardSaves();
+    if (!pending.length && !pendingSaves.length) {
       setOfflineOutbox([]);
       return;
     }
     setFlushingOutbox(true);
     const sentIds: string[] = [];
+    const sentSaveIds: string[] = [];
     try {
       for (const item of pending) {
         try {
@@ -270,9 +289,27 @@ export function AnkiPage({
           if (isTransientNetworkError(err)) break;
         }
       }
+      for (const sItem of pendingSaves) {
+        try {
+          await api.saveAgendaCard({
+            index: sItem.index,
+            card_id: sItem.card_id,
+            note_id: sItem.note_id,
+            card: sItem.card,
+            enqueue_edit: sItem.enqueue_edit,
+          });
+          sentSaveIds.push(sItem.id);
+        } catch (err) {
+          if (isTransientNetworkError(err)) break;
+        }
+      }
       if (sentIds.length) {
         const remaining = removeOfflineAnswers(sentIds);
         setOfflineOutbox(remaining);
+        onQueueChange();
+      }
+      if (sentSaveIds.length) {
+        removeOfflineCardSaves(sentSaveIds);
         onQueueChange();
       }
     } finally {
@@ -292,7 +329,15 @@ export function AnkiPage({
     const slowTimer = window.setTimeout(() => setAgendaSlow(true), 1600);
     try {
       const res = await api.getAgenda(forceRefresh);
-      const nextCards = Array.isArray(res.cards) ? res.cards.filter((c) => c && typeof c === "object") : [];
+      let nextCards = Array.isArray(res.cards) ? res.cards.filter((c) => c && typeof c === "object") : [];
+      const pendingSaves = loadOfflineCardSaves();
+      for (const sItem of pendingSaves) {
+        nextCards = applyCardOptimizationToAgenda(nextCards, sItem.index ?? -1, {
+          ...sItem.card,
+          card_id: sItem.card_id ?? sItem.card.card_id,
+          note_id: sItem.note_id ?? sItem.card.note_id,
+        });
+      }
       const nextDate = res.agenda_data || "";
       setAgendaData(nextDate);
       setAgendaCards(nextCards);
@@ -404,7 +449,14 @@ export function AnkiPage({
   }, [rawReviewQueue, skippedKeys, pinnedUndoKey]);
 
   const curEntry = orderedReviewQueue.length > 0 ? orderedReviewQueue[0] : null;
-  const buttonIntervals = useMemo(() => computeAnkiIntervals(curEntry?.card), [curEntry?.card]);
+  const buttonIntervals = useMemo(
+    () => computeAnkiIntervals(curEntry?.card, curEntry?.card?.deck_config),
+    [curEntry?.card]
+  );
+  const sessionTypeCounts = useMemo(
+    () => computeSessionTypeCounts(orderedReviewQueue, sessionLapsedKeys),
+    [orderedReviewQueue, sessionLapsedKeys]
+  );
   const selectedAreaSummary = useMemo(
     () => (selectedArea === "ALL" ? null : areaSummaries.find((s) => s.deck === selectedArea) || null),
     [selectedArea, areaSummaries]
@@ -433,6 +485,7 @@ export function AnkiPage({
     clearFeedback();
     setSelectedArea(deck);
     setSkippedKeys([]);
+    setSessionLapsedKeys([]);
     setPinnedUndoKey(null);
     setUndoStack([]);
     setStreak(0);
@@ -441,6 +494,11 @@ export function AnkiPage({
     setRevOptInstr("");
     setRevOptDraft(null);
     setRevPerguntas([]);
+    setRevSnippet("");
+    setRevSnippetMode(false);
+    setRevDraftRefineInstr("");
+    setRevDraftSnippet("");
+    setRevDraftSnippetMode(false);
     setFeedbackFlash(null);
     setReviewView("session");
   };
@@ -502,6 +560,8 @@ export function AnkiPage({
         const meta = EASE_META.find((m) => m.ease === ease) || EASE_META[2];
         const prevStreak = streak;
         const isGoodOrEasy = ease === 3 || ease === 4;
+        const isLapse = ease === 1;
+        const prevLapsedKeys = [...sessionLapsedKeys];
         const nextStreak = isGoodOrEasy ? prevStreak + 1 : 0;
         setStreak(nextStreak);
         if (isGoodOrEasy) {
@@ -515,15 +575,28 @@ export function AnkiPage({
             : meta.label;
         setFeedbackFlash({ id: Date.now(), label: flashLabel, tone: meta.tone });
 
-        // Registra progresso diário localmente imediatamente para nunca travar nem duplicar
-        const updatedProgress = recordTodayAnswer(dateKey, deck, reviewKey);
-        setTodayProgress({ ...updatedProgress });
-        setSkippedKeys((prev) => prev.filter((k) => k !== reviewKey));
+        if (isLapse) {
+          // Errei: move para Reaprendizagem/Erros (vermelho) na sessão atual sem encerrar o card hoje
+          setSessionLapsedKeys((prev) => (prev.includes(reviewKey) ? prev : [...prev, reviewKey]));
+          setSkippedKeys((prev) => [...prev.filter((k) => k !== reviewKey), reviewKey]);
+        } else {
+          // Bom/Difícil/Fácil: conclui o card na agenda do dia e remove de erros da sessão
+          const updatedProgress = recordTodayAnswer(dateKey, deck, reviewKey);
+          setTodayProgress({ ...updatedProgress });
+          setSessionLapsedKeys((prev) => prev.filter((k) => k !== reviewKey));
+          setSkippedKeys((prev) => prev.filter((k) => k !== reviewKey));
+        }
+
         setPinnedUndoKey(null);
         setRevealed(false);
         setRevOptInstr("");
         setRevOptDraft(null);
         setRevPerguntas([]);
+        setRevSnippet("");
+        setRevSnippetMode(false);
+        setRevDraftRefineInstr("");
+        setRevDraftSnippet("");
+        setRevDraftSnippetMode(false);
 
         let enqueuedOnServer = false;
         let outboxId: string | undefined;
@@ -539,7 +612,7 @@ export function AnkiPage({
             await api.enqueueAnswer(payload);
             enqueuedOnServer = true;
             onQueueChange();
-            if (loadOfflineOutbox().length > 0) {
+            if (loadOfflineOutbox().length > 0 || loadOfflineCardSaves().length > 0) {
               flushOfflineOutbox();
             }
           } catch (e) {
@@ -567,6 +640,8 @@ export function AnkiPage({
             reviewKey,
             ease,
             isNew: isNewCard(card),
+            wasLapse: isLapse,
+            prevLapsedKeys,
             prevStreak,
             enqueuedOnServer,
             outboxId,
@@ -578,7 +653,7 @@ export function AnkiPage({
         setBusy(false);
       }
     },
-    [curEntry, dateKey, flushOfflineOutbox, onQueueChange, streak]
+    [curEntry, dateKey, flushOfflineOutbox, onQueueChange, sessionLapsedKeys, streak]
   );
 
   const undoLastAnswer = useCallback(async () => {
@@ -590,9 +665,11 @@ export function AnkiPage({
       const last = undoStack[undoStack.length - 1];
       setUndoStack((prev) => prev.slice(0, -1));
 
-      // Reverte progresso diário e sequência
-      const updated = removeTodayAnswer(last.answeredAt, last.deck, last.reviewKey);
-      setTodayProgress({ ...updated });
+      if (!last.wasLapse) {
+        const updated = removeTodayAnswer(last.answeredAt, last.deck, last.reviewKey);
+        setTodayProgress({ ...updated });
+      }
+      setSessionLapsedKeys(last.prevLapsedKeys || []);
       setStreak(last.prevStreak);
       setSkippedKeys((prev) => prev.filter((k) => k !== last.reviewKey));
       setPinnedUndoKey(last.reviewKey);
@@ -600,6 +677,11 @@ export function AnkiPage({
       setRevOptInstr("");
       setRevOptDraft(null);
       setRevPerguntas([]);
+      setRevSnippet("");
+      setRevSnippetMode(false);
+      setRevDraftRefineInstr("");
+      setRevDraftSnippet("");
+      setRevDraftSnippetMode(false);
       setFeedbackFlash(null);
 
       // Reverte na outbox offline ou no backend
@@ -637,6 +719,11 @@ export function AnkiPage({
     setRevOptInstr("");
     setRevOptDraft(null);
     setRevPerguntas([]);
+    setRevSnippet("");
+    setRevSnippetMode(false);
+    setRevDraftRefineInstr("");
+    setRevDraftSnippet("");
+    setRevDraftSnippetMode(false);
   }, [curEntry, busy]);
 
   // Atalhos de teclado seguros durante a sessão de revisão (inclui Ctrl+Z / Cmd+Z)
@@ -690,14 +777,44 @@ export function AnkiPage({
       clearFeedback();
       try {
         const env = await api.optimizeCard({
-          card: { ...curEntry.card, tags: [] },
+          card: { ...curEntry.card, tags: curEntry.card.tags || [] },
+          frente: curEntry.card.frente,
+          verso: curEntry.card.verso,
           objetivo: "equilibrar",
+          trecho_selecionado: revSnippet.trim(),
           instrucao_extra: revOptInstr,
           respostas_usuario: respostas,
           forcar_continuar: forcar,
         });
         setRevPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setRevOptDraft(env.dados.card);
+        setRevDraftSnippet("");
+        setRevDraftSnippetMode(false);
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    });
+  }
+
+  async function runRevDraftRefine() {
+    if (!revOptDraft) return;
+    const instr = revDraftRefineInstr.trim();
+    const snippet = revDraftSnippet.trim();
+    if (!instr && !snippet) return;
+    await runGuarded(async () => {
+      clearFeedback();
+      try {
+        const env = await api.editCardSpec({
+          card: revOptDraft,
+          frente: revOptDraft.frente,
+          verso: revOptDraft.verso,
+          trecho_selecionado: snippet,
+          instruction: instr || "Aprimorar cirurgicamente este trecho",
+        });
+        setRevOptDraft(env.dados.card);
+        setRevDraftRefineInstr("");
+        setRevDraftSnippet("");
+        setRevDraftSnippetMode(false);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -708,22 +825,73 @@ export function AnkiPage({
     if (!curEntry || !revOptDraft) return;
     await runGuarded(async () => {
       clearFeedback();
-      const next = [...agendaCards];
-      next[curEntry.origIdx] = { ...curEntry.card, frente: revOptDraft.frente, verso: revOptDraft.verso };
+      const mergedCard: V4Card = {
+        ...revOptDraft,
+        card_id: curEntry.card.card_id,
+        note_id: curEntry.card.note_id,
+        deck: curEntry.card.deck,
+        tags: revOptDraft.tags?.length ? revOptDraft.tags : curEntry.card.tags || [],
+      };
+      const next = applyCardOptimizationToAgenda(agendaCards, curEntry.origIdx, mergedCard);
       setAgendaCards(next);
+      setUndoStack((prev) =>
+        prev.map((u) =>
+          u.origIdx === curEntry.origIdx ||
+          (curEntry.card.card_id && u.card.card_id === curEntry.card.card_id)
+            ? {
+                ...u,
+                card: {
+                  ...u.card,
+                  frente: mergedCard.frente,
+                  verso: mergedCard.verso,
+                  spec: mergedCard.spec,
+                  rodape: mergedCard.rodape,
+                  origem: mergedCard.origem,
+                },
+              }
+            : u
+        )
+      );
       saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
-      if (curEntry.card.note_id) {
-        try {
-          await api.enqueueEdit({ note_id: curEntry.card.note_id, frente: revOptDraft.frente, verso: revOptDraft.verso });
-          onQueueChange();
-          setOkMsg("Edição adicionada à Fila Mobile.");
-        } catch (e) {
+
+      try {
+        const res = await api.saveAgendaCard({
+          index: curEntry.origIdx,
+          card_id: curEntry.card.card_id,
+          note_id: curEntry.card.note_id,
+          card: mergedCard,
+          enqueue_edit: true,
+        });
+        if (res.enqueued_edit) onQueueChange();
+        setOkMsg(
+          res.enqueued_edit
+            ? "Card salvo na nuvem · Edição na fila do AnkiDroid."
+            : "Card salvo na nuvem."
+        );
+      } catch (e) {
+        if (isTransientNetworkError(e)) {
+          enqueueOfflineCardSave({
+            index: curEntry.origIdx,
+            card_id: curEntry.card.card_id,
+            note_id: curEntry.card.note_id,
+            card: mergedCard,
+            enqueue_edit: true,
+          });
+          setAgendaOffline(true);
+          setOkMsg("Card salvo no cache local (será enviado à nuvem assim que voltar a conexão).");
+        } else {
           setError((e as Error).message);
           return;
         }
       }
+
       setRevOptDraft(null);
       setRevOptInstr("");
+      setRevSnippet("");
+      setRevSnippetMode(false);
+      setRevDraftRefineInstr("");
+      setRevDraftSnippet("");
+      setRevDraftSnippetMode(false);
     });
   }
 
@@ -843,10 +1011,23 @@ export function AnkiPage({
           setAcervoSummary({ total: sum.stats.total, issue_counts: sum.issue_counts });
         }
         const res = await api.acervoSearch(q, f, 50);
-        setRecItems(res.items);
-        setRecSelIdx(res.items.length ? res.items[0].index : null);
+        const cachedEdits = loadCachedAcervoEdits();
+        const mergedItems = res.items.map((it) => {
+          const key = it.card.note_id ? `nid:${it.card.note_id}` : `idx:${it.index}`;
+          const cachedCard = cachedEdits[key];
+          if (cachedCard && cachedCard.frente && it.card.frente === cachedCard.frente && it.card.verso === cachedCard.verso) {
+            return { ...it, card: { ...it.card, ...cachedCard } };
+          }
+          return it;
+        });
+        setRecItems(mergedItems);
+        setRecSelIdx(mergedItems.length ? mergedItems[0].index : null);
         setRecCand(null);
         setRecPerguntas([]);
+        setRecSnippet("");
+        setRecSnippetMode(false);
+        setRecDraftSnippet("");
+        setRecDraftSnippetMode(false);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -862,13 +1043,18 @@ export function AnkiPage({
       try {
         const env = await api.optimizeCard({
           card: selectedRec.card,
+          frente: selectedRec.card.frente,
+          verso: selectedRec.card.verso,
           objetivo: "equilibrar",
+          trecho_selecionado: recSnippet.trim(),
           instrucao_extra: recInstr,
           respostas_usuario: respostas,
           forcar_continuar: forcar,
         });
         setRecPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setRecCand(env.dados.card);
+        setRecDraftSnippet("");
+        setRecDraftSnippetMode(false);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -880,12 +1066,33 @@ export function AnkiPage({
     await runGuarded(async () => {
       clearFeedback();
       try {
-        const r = await api.acervoReplace(selectedRec.index, recCand, true);
+        const updatedRecCard: V4Card = {
+          ...selectedRec.card,
+          ...recCand,
+          note_id: recCand.note_id ?? selectedRec.card.note_id,
+          tags: recCand.tags?.length ? recCand.tags : selectedRec.card.tags || [],
+        };
+        setRecItems((prev) => prev.map((it) => (it.index === selectedRec.index ? { ...it, card: updatedRecCard } : it)));
+        saveCachedAcervoEdit(selectedRec.index, updatedRecCard);
+        if (updatedRecCard.note_id) {
+          const updatedAgenda = applyCardOptimizationToAgenda(agendaCards, -1, updatedRecCard);
+          setAgendaCards(updatedAgenda);
+          saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: updatedAgenda });
+        }
+
+        const r = await api.acervoReplace(selectedRec.index, updatedRecCard, true);
         setRecCand(null);
         setRecInstr("");
-        setRecItems((prev) => prev.map((it) => (it.index === selectedRec.index ? { ...it, card: recCand } : it)));
+        setRecSnippet("");
+        setRecSnippetMode(false);
+        setRecDraftSnippet("");
+        setRecDraftSnippetMode(false);
         if (r.enqueued_edit) onQueueChange();
-        setOkMsg(`Card #${selectedRec.index} salvo${r.enqueued_edit ? " e enfileirado para o Anki Desktop." : "."}`);
+        setOkMsg(
+          r.enqueued_edit
+            ? `Card salvo na nuvem (#${selectedRec.index}) · Edição na fila do AnkiDroid.`
+            : `Card salvo na nuvem (#${selectedRec.index}).`
+        );
       } catch (e) {
         setError((e as Error).message);
       }
@@ -898,7 +1105,7 @@ export function AnkiPage({
       clearFeedback();
       setSyncLogs(["Iniciando sincronização com AnkiConnect local..."]);
       try {
-        if (loadOfflineOutbox().length > 0) {
+        if (loadOfflineOutbox().length > 0 || loadOfflineCardSaves().length > 0) {
           await flushOfflineOutbox();
         }
         const freshQueue = await api.getQueue(true);
@@ -938,6 +1145,7 @@ export function AnkiPage({
         setAgendaOffline(false);
         saveCachedAgenda({ agenda_data: saved.agenda_data, agenda_idx: 0, cards: ag.cards });
         setSkippedKeys([]);
+        setSessionLapsedKeys([]);
         setRevealed(false);
         setOkMsg(`Agenda enviada para a nuvem: ${saved.count} card(s) devido(s).`);
       } catch (e) {
@@ -1350,6 +1558,50 @@ export function AnkiPage({
                     🔥 {streak}
                   </span>
                 )}
+                <div
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white px-2 py-0.5 text-[11px] font-bold tabular-nums shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]"
+                  title="Restantes nesta área: Novos (azul) · Erros/Reaprendizagem (vermelho) · Revisões (verde)"
+                  aria-label={`Restantes: ${sessionTypeCounts.newRemaining} novos, ${sessionTypeCounts.learningRemaining} erros, ${sessionTypeCounts.reviewRemaining} revisões`}
+                >
+                  <span
+                    className={`text-blue-600 dark:text-blue-400 ${
+                      curEntry &&
+                      !sessionLapsedKeys.includes(curEntry.reviewKey) &&
+                      curEntry.card.type === 0
+                        ? "underline decoration-2 underline-offset-2"
+                        : ""
+                    }`}
+                  >
+                    {sessionTypeCounts.newRemaining}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span
+                    className={`text-rose-600 dark:text-rose-400 ${
+                      curEntry &&
+                      (sessionLapsedKeys.includes(curEntry.reviewKey) ||
+                        curEntry.card.type === 1 ||
+                        curEntry.card.type === 3)
+                        ? "underline decoration-2 underline-offset-2"
+                        : ""
+                    }`}
+                  >
+                    {sessionTypeCounts.learningRemaining}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span
+                    className={`text-emerald-600 dark:text-emerald-400 ${
+                      curEntry &&
+                      !sessionLapsedKeys.includes(curEntry.reviewKey) &&
+                      curEntry.card.type !== 0 &&
+                      curEntry.card.type !== 1 &&
+                      curEntry.card.type !== 3
+                        ? "underline decoration-2 underline-offset-2"
+                        : ""
+                    }`}
+                  >
+                    {sessionTypeCounts.reviewRemaining}
+                  </span>
+                </div>
                 <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-[#F0F6FC]">
                   {currentCardDisplay} / {Math.max(1, sessionTotalTarget)}
                 </span>
@@ -1456,20 +1708,60 @@ export function AnkiPage({
                   variant="review"
                   feedbackFlash={feedbackFlash}
                   onFlipRequest={() => setRevealed(true)}
+                  onTextSelect={(txt) => setRevSnippet(txt)}
                 />
 
-                {/* Melhoria 1-clique para V4 */}
+                {/* Melhoria 1-clique para V4 + Edição Cirúrgica por Trecho */}
                 {revealed && (
                   <div className={`mt-3 rounded-2xl border p-3.5 sm:p-4 ${cardSurface}`}>
                     <div className="space-y-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => runRevOptimize()}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
-                      >
-                        {busy ? "Melhorando card..." : "✨ Melhorar o card"}
-                      </button>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => runRevOptimize()}
+                          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
+                        >
+                          {busy ? "Melhorando card..." : "✨ Melhorar o card"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRevSnippetMode((v) => !v)}
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                            revSnippetMode || revSnippet.trim()
+                              ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
+                              : subtleBtn
+                          }`}
+                        >
+                          ✂️ Alterar trecho específico
+                        </button>
+                      </div>
+
+                      {revSnippet.trim() && (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
+                          <span className="truncate font-medium">
+                            Trecho alvo: <strong>&ldquo;{revSnippet.trim()}&rdquo;</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setRevSnippet("")}
+                            className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
+                            aria-label="Limpar trecho alvo"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+
+                      {revSnippetMode && (
+                        <input
+                          className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
+                          value={revSnippet}
+                          onChange={(e) => setRevSnippet(e.target.value)}
+                          placeholder="Cole ou selecione no card o trecho exato a alterar..."
+                        />
+                      )}
+
                       <input
                         className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
                         value={revOptInstr}
@@ -1490,7 +1782,77 @@ export function AnkiPage({
                     </div>
                     {revOptDraft && (
                       <div className="mt-3 space-y-3">
-                        <FlashcardV4Compare original={curEntry.card} updated={revOptDraft} dark={cardDark} />
+                        <FlashcardV4Compare
+                          original={curEntry.card}
+                          updated={revOptDraft}
+                          dark={cardDark}
+                          onTextSelect={(txt) => setRevDraftSnippet(txt)}
+                        />
+
+                        <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0D1117]/60">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setRevDraftSnippetMode((v) => !v)}
+                              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                revDraftSnippetMode || revDraftSnippet.trim()
+                                  ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
+                                  : subtleBtn
+                              }`}
+                            >
+                              ✂️ Alterar trecho específico
+                            </button>
+                            <span className="text-[10px] text-slate-500 dark:text-[#9BA3B0]">
+                              Selecione texto no preview ou digite o ajuste
+                            </span>
+                          </div>
+
+                          {revDraftSnippet.trim() && (
+                            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
+                              <span className="truncate font-medium">
+                                Trecho alvo: <strong>&ldquo;{revDraftSnippet.trim()}&rdquo;</strong>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setRevDraftSnippet("")}
+                                className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
+                                aria-label="Limpar trecho alvo do preview"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          )}
+
+                          {revDraftSnippetMode && (
+                            <input
+                              className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
+                              value={revDraftSnippet}
+                              onChange={(e) => setRevDraftSnippet(e.target.value)}
+                              placeholder="Cole ou selecione em 'Depois (V4)' o trecho a refinar..."
+                            />
+                          )}
+
+                          <div className="flex gap-2">
+                            <input
+                              className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
+                              value={revDraftRefineInstr}
+                              onChange={(e) => setRevDraftRefineInstr(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" && !busy) runRevDraftRefine();
+                              }}
+                              placeholder="Refinar trecho ou card (ex.: corrigir corte, aprofundar, trocar exemplo...)"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy || (!revDraftRefineInstr.trim() && !revDraftSnippet.trim())}
+                              onClick={runRevDraftRefine}
+                              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${subtleBtn}`}
+                            >
+                              Refinar
+                            </button>
+                          </div>
+                        </div>
+
                         <div className="flex flex-wrap justify-center gap-2">
                           <button
                             type="button"
@@ -1498,11 +1860,16 @@ export function AnkiPage({
                             onClick={approveRevOptimize}
                             className="rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
                           >
-                            Aprovar e enfileirar edição
+                            Aplicar / Salvar alteração
                           </button>
                           <button
                             type="button"
-                            onClick={() => setRevOptDraft(null)}
+                            onClick={() => {
+                              setRevOptDraft(null);
+                              setRevDraftRefineInstr("");
+                              setRevDraftSnippet("");
+                              setRevDraftSnippetMode(false);
+                            }}
                             className={`rounded-lg border px-3 py-2 text-xs font-medium ${subtleBtn}`}
                           >
                             Descartar
@@ -2250,6 +2617,10 @@ export function AnkiPage({
                             setRecSelIdx(it.index);
                             setRecCand(null);
                             setRecPerguntas([]);
+                            setRecSnippet("");
+                            setRecSnippetMode(false);
+                            setRecDraftSnippet("");
+                            setRecDraftSnippetMode(false);
                           }}
                           className={`rounded-xl border p-3.5 text-left transition ${
                             active
@@ -2309,14 +2680,53 @@ export function AnkiPage({
               {selectedRec && (
                 <div className={`rounded-2xl border p-3.5 sm:p-4 shadow-2xs ${cardSurface}`}>
                   <div className="mb-3 space-y-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => runRecOptimize()}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-sky-700 disabled:opacity-50"
-                    >
-                      {busy ? "Melhorando card..." : "✨ Melhorar o card"}
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => runRecOptimize()}
+                        className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-sky-700 disabled:opacity-50"
+                      >
+                        {busy ? "Melhorando card..." : "✨ Melhorar o card"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecSnippetMode((v) => !v)}
+                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                          recSnippetMode || recSnippet.trim()
+                            ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
+                            : subtleBtn
+                        }`}
+                      >
+                        ✂️ Alterar trecho específico
+                      </button>
+                    </div>
+
+                    {recSnippet.trim() && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
+                        <span className="truncate font-medium">
+                          Trecho alvo: <strong>&ldquo;{recSnippet.trim()}&rdquo;</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setRecSnippet("")}
+                          className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
+                          aria-label="Limpar trecho alvo"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+
+                    {recSnippetMode && (
+                      <input
+                        className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
+                        value={recSnippet}
+                        onChange={(e) => setRecSnippet(e.target.value)}
+                        placeholder="Cole ou selecione no card o trecho exato a alterar..."
+                      />
+                    )}
+
                     <input
                       className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
                       value={recInstr}
@@ -2332,35 +2742,116 @@ export function AnkiPage({
 
                   {recCand ? (
                     <div className="space-y-3">
-                      <FlashcardV4Compare original={selectedRec.card} updated={recCand} dark={cardDark} />
-                      <div className="flex gap-2">
-                        <input className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`} value={recRefino} onChange={(e) => setRecRefino(e.target.value)} placeholder="Refino fino..." />
+                      <FlashcardV4Compare
+                        original={selectedRec.card}
+                        updated={recCand}
+                        dark={cardDark}
+                        onTextSelect={(txt) => setRecDraftSnippet(txt)}
+                      />
+
+                      <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0D1117]/60">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setRecDraftSnippetMode((v) => !v)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                              recDraftSnippetMode || recDraftSnippet.trim()
+                                ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
+                                : subtleBtn
+                            }`}
+                          >
+                            ✂️ Alterar trecho específico
+                          </button>
+                          <span className="text-[10px] text-slate-500 dark:text-[#9BA3B0]">
+                            Selecione texto no preview ou digite o ajuste
+                          </span>
+                        </div>
+
+                        {recDraftSnippet.trim() && (
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
+                            <span className="truncate font-medium">
+                              Trecho alvo: <strong>&ldquo;{recDraftSnippet.trim()}&rdquo;</strong>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setRecDraftSnippet("")}
+                              className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
+                              aria-label="Limpar trecho alvo do preview"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
+
+                        {recDraftSnippetMode && (
+                          <input
+                            className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
+                            value={recDraftSnippet}
+                            onChange={(e) => setRecDraftSnippet(e.target.value)}
+                            placeholder="Cole ou selecione em 'Depois (V4)' o trecho a refinar..."
+                          />
+                        )}
+
+                        <div className="flex gap-2">
+                          <input
+                            className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
+                            value={recRefino}
+                            onChange={(e) => setRecRefino(e.target.value)}
+                            placeholder="Refino fino..."
+                          />
+                          <button
+                            type="button"
+                            disabled={busy || (!recRefino.trim() && !recDraftSnippet.trim())}
+                            onClick={() =>
+                              runGuarded(async () => {
+                                try {
+                                  const env = await api.editCardSpec({
+                                    card: recCand,
+                                    frente: recCand.frente,
+                                    verso: recCand.verso,
+                                    trecho_selecionado: recDraftSnippet.trim(),
+                                    instruction: recRefino.trim() || "Aprimorar cirurgicamente este trecho",
+                                  });
+                                  setRecCand(env.dados.card);
+                                  setRecRefino("");
+                                  setRecDraftSnippet("");
+                                  setRecDraftSnippetMode(false);
+                                } catch (e) {
+                                  setError((e as Error).message);
+                                }
+                              })
+                            }
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${subtleBtn}`}
+                          >
+                            Refinar
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <button type="button" disabled={busy} onClick={approveRec} className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
+                          Aplicar / Salvar alteração
+                        </button>
                         <button
                           type="button"
-                          disabled={busy || !recRefino.trim()}
-                          onClick={() =>
-                            runGuarded(async () => {
-                              try {
-                                const env = await api.editCardSpec({ card: recCand, instruction: recRefino });
-                                setRecCand(env.dados.card);
-                                setRecRefino("");
-                              } catch (e) {
-                                setError((e as Error).message);
-                              }
-                            })
-                          }
-                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${subtleBtn}`}
+                          onClick={() => {
+                            setRecCand(null);
+                            setRecDraftSnippet("");
+                            setRecDraftSnippetMode(false);
+                          }}
+                          className={`rounded-xl border px-3.5 py-2 text-xs font-medium ${subtleBtn}`}
                         >
-                          Refinar
+                          Descartar
                         </button>
-                      </div>
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <button type="button" disabled={busy} onClick={approveRec} className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">Aprovar e salvar no acervo</button>
-                        <button type="button" onClick={() => setRecCand(null)} className={`rounded-xl border px-3.5 py-2 text-xs font-medium ${subtleBtn}`}>Descartar</button>
                       </div>
                     </div>
                   ) : (
-                    <FlashcardV4Preview card={selectedRec.card} dark={cardDark} showBack />
+                    <FlashcardV4Preview
+                      card={selectedRec.card}
+                      dark={cardDark}
+                      showBack
+                      onTextSelect={(txt) => setRecSnippet(txt)}
+                    />
                   )}
                 </div>
               )}

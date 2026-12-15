@@ -55,6 +55,18 @@ export interface SessionCreds {
   ankiUrl: string;
 }
 
+export interface AnkiDeckConfig {
+  delays?: number[];
+  lapse_delays?: number[];
+  graduating_ivl?: number;
+  easy_ivl?: number;
+  hard_factor?: number;
+  easy_bonus?: number;
+  interval_modifier?: number;
+  lapse_mult?: number;
+  lapse_min_int?: number;
+}
+
 export interface V4Card {
   frente: string;
   verso: string;
@@ -62,6 +74,19 @@ export interface V4Card {
   origem?: string;
   rodape?: string;
   note_id?: number;
+  card_id?: number;
+  deck?: string;
+  type?: number;
+  queue?: number;
+  due?: number;
+  ivl?: number;
+  interval?: number;
+  factor?: number;
+  ease?: number;
+  reps?: number;
+  lapses?: number;
+  left?: number;
+  deck_config?: AnkiDeckConfig;
   spec?: Record<string, unknown>;
   export_line?: string;
   violations?: string[];
@@ -75,6 +100,9 @@ export interface AgendaCard {
   frente: string;
   verso: string;
   tags?: string[];
+  origem?: string;
+  rodape?: string;
+  spec?: Record<string, unknown>;
   type?: number;
   queue?: number;
   next_reviews?: string[];
@@ -83,6 +111,10 @@ export interface AgendaCard {
   ease?: number;
   factor?: number;
   due?: number;
+  reps?: number;
+  lapses?: number;
+  left?: number;
+  deck_config?: AnkiDeckConfig;
 }
 
 export interface AnkiQueue {

@@ -435,6 +435,7 @@ def optimize_v4_card(
     objetivo: str = "equilibrar",
     instrucao_extra: str = "",
     instrucao_pontual: str = "",
+    trecho_selecionado: str = "",
     respostas_usuario: dict[str, str] | None = None,
     forcar_continuar: bool = False,
     keys: list[str] | None = None,
@@ -451,12 +452,24 @@ def optimize_v4_card(
     foco_img = str((respostas_usuario or {}).get("foco_imagem", "")).strip()
     extra_parts = [p.strip() for p in (instrucao_extra, instrucao_pontual) if p and p.strip()]
     extra = "\n".join(extra_parts) if extra_parts else (foco_img if not _is_no_info(foco_img) else "")
+    trecho = str(trecho_selecionado or "").strip()
 
     if not front_txt and not front_imgs:
         return _envelope({"card": None}, avisos=["Card original possui frente totalmente vazia (sem texto e sem imagem)."])
 
+    if trecho and isinstance(card.get("spec"), dict):
+        return edit_v4_card_spec(
+            card,
+            instruction=extra,
+            trecho_selecionado=trecho,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=timeout_s,
+            router=router,
+        )
+
     avisos: list[str] = []
-    if not front_txt and front_imgs and not extra:
+    if not front_txt and front_imgs and not extra and not trecho:
         if not foco_img and not forcar_continuar:
             return _envelope(
                 {"card": None},
@@ -490,7 +503,21 @@ def optimize_v4_card(
         ),
     }
     diretriz = objetivos_map.get(objetivo, objetivos_map["equilibrar"])
-    if extra:
+    if trecho:
+        diretriz += (
+            "\nMODIFICAÇÃO CIRÚRGICA POR TRECHO SELECIONADO (PRESERVAR O RESTANTE INTACTO):\n"
+            f'Trecho alvo selecionado pelo aluno: "{trecho}"\n'
+            + (
+                f'Alteração solicitada pelo aluno para esse trecho: "{extra}"\n'
+                if extra
+                else "Aprimore, corrija ou aprofunde exclusivamente esse trecho.\n"
+            )
+            + "REGRAS CIRÚRGICAS OBRIGATÓRIAS:\n"
+            "1. Altere EXCLUSIVAMENTE o conteúdo correspondente ao trecho alvo indicado acima "
+            "(seja para aprofundar, simplificar, corrigir valor de corte ou trocar exemplo).\n"
+            "2. PRESERVE INTACTO todo o restante do card (demais pontos da Frente e do Verso, valores, condutas e estrutura V4)."
+        )
+    elif extra:
         diretriz += (
             f"\nPRIORIDADE MÁXIMA — Solicitação explícita do aluno (o que incluir, remover ou ajustar):\n{extra}\n"
             "Cumpra exatamente o pedido do aluno sem quebrar a estrutura visual em blocos V4."
@@ -530,20 +557,25 @@ def optimize_v4_card(
 
 def edit_v4_card_spec(
     card: dict[str, Any],
-    instruction: str,
+    instruction: str = "",
     *,
+    trecho_selecionado: str = "",
+    instrucao_extra: str = "",
     keys: list[str] | None = None,
     extra_keys: str = "",
     timeout_s: float = 40.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
-    if not str(instruction or "").strip():
+    effective_instr = "\n".join(p.strip() for p in (instruction, instrucao_extra) if p and p.strip())
+    trecho = str(trecho_selecionado or "").strip()
+    if not effective_instr and not trecho:
         return _envelope({"card": card}, avisos=["Descreva o ajuste desejado antes de editar o card."])
     spec_atual = card.get("spec")
     if not isinstance(spec_atual, dict):
         return optimize_v4_card(
             card,
-            instrucao_pontual=instruction,
+            instrucao_extra=effective_instr,
+            trecho_selecionado=trecho,
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=timeout_s,
@@ -553,11 +585,23 @@ def edit_v4_card_spec(
     front_imgs = extract_img_tags(str(card.get("frente", "")))
     back_imgs = extract_img_tags(str(card.get("verso", "")))
     has_imgs = bool(front_imgs or back_imgs)
-    prompt = (
-        "Altere APENAS o que o aluno pediu no JSON estruturado deste flashcard V4, mantendo o restante intacto.\n"
-        f"Pedido do aluno: {instruction.strip()}\n\n"
-        f"JSON atual:\n{json.dumps({'cards': [spec_atual]}, ensure_ascii=False)}"
-    )
+    if trecho:
+        prompt = (
+            "MODIFICAÇÃO CIRÚRGICA NO JSON ESTRUTURADO DESTE FLASHCARD V4.\n"
+            f'Trecho alvo selecionado pelo aluno: "{trecho}"\n'
+            f'Alteração solicitada para esse trecho: "{effective_instr or "Aprimore ou corrija apenas este trecho mantendo o padrão V4."}"\n\n'
+            "REGRAS ABSOLUTAS:\n"
+            "1. Modifique CIRURGICAMENTE apenas a parte do JSON correspondente ao trecho alvo acima "
+            "(aprofundando, simplificando, corrigindo valor de corte ou trocando exemplo).\n"
+            "2. PRESERVE 100% INTACTOS todos os demais módulos, títulos, itens, tabelas, pegadinhas, rodapé, tags e a estrutura V4 do JSON atual.\n\n"
+            f"JSON atual:\n{json.dumps({'cards': [spec_atual]}, ensure_ascii=False)}"
+        )
+    else:
+        prompt = (
+            "Altere APENAS o que o aluno pediu no JSON estruturado deste flashcard V4, mantendo o restante intacto.\n"
+            f"Pedido do aluno: {effective_instr}\n\n"
+            f"JSON atual:\n{json.dumps({'cards': [spec_atual]}, ensure_ascii=False)}"
+        )
     parsed, resp = router.generate_json(
         prompt,
         validator=validate_v4_payload,
@@ -570,6 +614,8 @@ def edit_v4_card_spec(
     new_spec = (parsed.get("cards") or [spec_atual])[0]
     if card.get("note_id"):
         new_spec["note_id"] = card["note_id"]
+    if not new_spec.get("tags") and card.get("tags"):
+        new_spec["tags"] = card["tags"]
 
     updated = compile_v4_card(
         new_spec,
