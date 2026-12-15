@@ -56,6 +56,14 @@
       "deck": "GO (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente de 25 anos refere enxaqueca com aura visual (pontos brilhantes antes da dor). Deseja método contraceptivo segur"
+    },
+    {
+      "card_id": 1770067023279,
+      "ease": 4,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Mulher de 32 anos, queixa-se de amenorreia há 8 meses após realizar curetagem uterina vigorosa por abortamento infectado"
     }
   ],
   "edicoes_pendentes": [
