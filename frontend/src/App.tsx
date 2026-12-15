@@ -179,9 +179,7 @@ export function App() {
       <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur-md dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]/92">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-3 py-2 sm:px-6">
           <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-400">
-              <GraduationCap className="h-4 w-4" />
-            </div>
+            <img src="/logo.png" alt="ESTUDOS" className="h-8 w-8 rounded-lg object-cover" />
             <span className="hidden text-xs font-bold tracking-tight text-slate-900 sm:inline dark:text-[#F0F6FC]">
               ESTUDOS
             </span>
