@@ -16,6 +16,14 @@
       "deck": "GO (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Mulher, 28a, amenorreia secundária há 6m, galactorreia, β-hCG negativo, TSH normal e prolactina 140 ng/mL . "
+    },
+    {
+      "card_id": 1770308611906,
+      "ease": 4,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual a conduta se houver discordância entre a DUM e o USG de 1º trimestre (> 5-7 dias)?"
     }
   ],
   "edicoes_pendentes": [
