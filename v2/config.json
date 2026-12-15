@@ -243,6 +243,28 @@
         "new": 5
       }
     },
-    "ia_modo_velocidade": "profundo"
+    "ia_modo_velocidade": "profundo",
+    "anki_routine": {
+      "global_default": {
+        "new_limit": 5,
+        "review_limit": 25
+      },
+      "by_deck": {
+        "GO (MEDCURSO)": {
+          "new_limit": 5,
+          "review_limit": 25
+        },
+        "Clínica Médica (MEDCURSO)": {
+          "new_limit": 5,
+          "review_limit": 25
+        },
+        "Medicina Preventiva (MEDCURSO)": {
+          "new_limit": 5,
+          "review_limit": 25
+        }
+      },
+      "order_mode": "new_first",
+      "review_order": "due_first"
+    }
   }
 }
