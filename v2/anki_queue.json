@@ -40,6 +40,14 @@
       "deck": "GO (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Qual a categoria da OMS dos anticoncepcionais combinados nos Tumores Hepáticos benignos e malignos?"
+    },
+    {
+      "card_id": 1768586228127,
+      "ease": 4,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual a classificação do Injetável Trimestral (Medroxiprogesterona) para pacientes com Múltiplos Fatores de Risco Cardiov"
     }
   ],
   "edicoes_pendentes": [
