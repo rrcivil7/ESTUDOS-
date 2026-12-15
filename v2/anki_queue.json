@@ -1,6 +1,15 @@
 {
   "schema_version": 2,
-  "respostas_pendentes": [],
+  "respostas_pendentes": [
+    {
+      "card_id": 1770067023303,
+      "ease": 3,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Descreva a composição exata dos critérios diagnósticos do Fenótipo A da SOP segundo Rotterdam."
+    }
+  ],
   "edicoes_pendentes": [],
   "novos_pendentes": []
 }
