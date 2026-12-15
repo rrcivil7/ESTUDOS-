@@ -80,6 +80,14 @@
       "deck": "GO (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO A idade materna avançada (≥ 35 anos) aumenta o risco de quais complicações obstétricas?"
+    },
+    {
+      "card_id": 1773189607172,
+      "ease": 4,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA Qual o hormônio hipofisário bloqueado pelos progestogênios isolados anovulatórios e qual o efeito final d"
     }
   ],
   "edicoes_pendentes": [
