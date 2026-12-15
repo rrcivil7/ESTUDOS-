@@ -57,6 +57,7 @@ from backend.core.workflows import (
 from backend.schemas import (
     AnkiAgendaIn,
     AnkiAnswerIn,
+    AnkiAnswerUndoIn,
     AnkiEditIn,
     AnkiEditSpecIn,
     AnkiExportIn,
@@ -323,6 +324,42 @@ def update_config_route(body: ConfigUpdateIn) -> dict[str, Any]:
                         continue
                     clean_limits[area_name] = max(0, min(val, 500))
                 merged_prefs["anki_area_limits"] = clean_limits
+            elif k == "anki_routine" and isinstance(v, dict):
+                def _clean_pair(raw_pair: Any, fb_new: int = 15, fb_rev: int | None = 60) -> dict[str, Any]:
+                    if not isinstance(raw_pair, dict):
+                        return {"new_limit": fb_new, "review_limit": fb_rev}
+                    try:
+                        n_val = max(0, min(int(raw_pair.get("new_limit", fb_new)), 500))
+                    except (TypeError, ValueError):
+                        n_val = fb_new
+                    raw_rev = raw_pair.get("review_limit", fb_rev)
+                    if raw_rev is None:
+                        r_val: int | None = None
+                    else:
+                        try:
+                            r_val = max(0, min(int(raw_rev), 5000))
+                        except (TypeError, ValueError):
+                            r_val = fb_rev
+                    return {"new_limit": n_val, "review_limit": r_val}
+
+                raw_order = str(v.get("order_mode") or "reviews_first")
+                order_mode = raw_order if raw_order in ("reviews_first", "new_first", "interleaved") else "reviews_first"
+                raw_rev_order = str(v.get("review_order") or "due_first")
+                review_order = raw_rev_order if raw_rev_order in ("due_first", "random") else "due_first"
+                global_def = _clean_pair(v.get("global_default"), 15, 60)
+                clean_by_deck: dict[str, dict[str, Any]] = {}
+                raw_by_deck = v.get("by_deck")
+                if isinstance(raw_by_deck, dict):
+                    for area, pair in raw_by_deck.items():
+                        area_name = str(area or "").strip()
+                        if area_name:
+                            clean_by_deck[area_name] = _clean_pair(pair, global_def["new_limit"], global_def["review_limit"])
+                merged_prefs["anki_routine"] = {
+                    "global_default": global_def,
+                    "by_deck": clean_by_deck,
+                    "order_mode": order_mode,
+                    "review_order": review_order,
+                }
             else:
                 merged_prefs[k] = v
         cfg["preferencias"] = merged_prefs
@@ -354,6 +391,37 @@ def enqueue_anki_answer(body: AnkiAnswerIn) -> dict[str, Any]:
 
     q = repo.mutate_anki_queue(_mutate)
     return {"ok": True, "total_respostas": len(q["respostas_pendentes"])}
+
+
+@app.post("/api/anki/undo", dependencies=[Depends(require_auth)])
+def undo_anki_answer(body: AnkiAnswerUndoIn) -> dict[str, Any]:
+    repo = get_repo()
+    removed_holder = {"removed": False}
+
+    def _mutate(q: dict[str, Any]) -> bool:
+        respostas = list(q.get("respostas_pendentes") or [])
+        for idx in range(len(respostas) - 1, -1, -1):
+            item = respostas[idx]
+            if not isinstance(item, dict):
+                continue
+            if int(item.get("card_id") or 0) != body.card_id:
+                continue
+            if body.ease is not None and int(item.get("ease") or 0) != body.ease:
+                continue
+            if body.data and str(item.get("data") or "") != body.data:
+                continue
+            respostas.pop(idx)
+            q["respostas_pendentes"] = respostas
+            removed_holder["removed"] = True
+            return True
+        return False
+
+    q = repo.mutate_anki_queue(_mutate)
+    return {
+        "ok": True,
+        "removed": removed_holder["removed"],
+        "total_respostas": len(q.get("respostas_pendentes") or []),
+    }
 
 
 @app.post("/api/anki/queue/edit", dependencies=[Depends(require_auth)])

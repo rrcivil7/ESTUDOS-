@@ -312,6 +312,7 @@ export function App() {
             prefillText={prefill.text}
             prefillTag={prefill.tag}
             syncedAreaLimits={config.preferencias?.anki_area_limits}
+            syncedRoutineConfig={config.preferencias?.anki_routine}
             onSaveAreaLimits={async (limits) => {
               setConfig((c) => ({
                 ...c,
@@ -319,6 +320,17 @@ export function App() {
               }));
               try {
                 await api.updateConfig({ preferencias: { anki_area_limits: limits } });
+              } catch {
+                // mantém salvo em localStorage mesmo offline
+              }
+            }}
+            onSaveRoutineConfig={async (routine) => {
+              setConfig((c) => ({
+                ...c,
+                preferencias: { ...(c.preferencias || {}), anki_routine: routine },
+              }));
+              try {
+                await api.updateConfig({ preferencias: { anki_routine: routine } });
               } catch {
                 // mantém salvo em localStorage mesmo offline
               }

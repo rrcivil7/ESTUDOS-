@@ -19,6 +19,7 @@ import {
   Sun,
   Trash2,
   Trophy,
+  Undo2,
   Wand2,
   X,
 } from "lucide-react";
@@ -28,30 +29,45 @@ import { getAnkiDecks, pullDueTodayFromAnki, sendCardsToAnki, syncQueueWithAnki 
 import {
   addExtraAllowance,
   buildReviewQueue,
-  clampAreaLimit,
+  clampNewLimit,
+  clampReviewLimit,
+  computeAnkiIntervals,
   computeAreaSummaries,
+  createDefaultRoutineConfig,
   enqueueOfflineAnswer,
-  formatNextReviewLabel,
   getAreaVisualMeta,
   getCardReviewKey,
-  getEffectiveLimit,
+  getEffectiveTypeLimits,
   getTodayKey,
-  LIMIT_PRESETS,
-  loadAreaLimits,
+  isNewCard,
   loadCachedAgenda,
   loadExtraAllowance,
   loadOfflineOutbox,
+  loadRoutineConfig,
   loadTodayProgress,
-  normalizeDeckName,
+  NEW_LIMIT_PRESETS,
   recordTodayAnswer,
+  removeOfflineAnswerByCardId,
   removeOfflineAnswers,
-  saveAreaLimits,
+  removeTodayAnswer,
+  REVIEW_LIMIT_PRESETS,
+  sanitizeRoutineConfig,
   saveCachedAgenda,
+  saveRoutineConfig,
   stripCardHtml,
   type OfflineAnswerItem,
+  type UndoHistoryEntry,
 } from "../lib/ankiReview";
 import { api, isTransientNetworkError } from "../lib/api";
-import type { AgendaCard, AnkiQueue, PerguntaPendente, V4Card } from "../lib/types";
+import type {
+  AgendaCard,
+  AnkiOrderMode,
+  AnkiQueue,
+  AnkiReviewOrder,
+  AnkiRoutineConfig,
+  PerguntaPendente,
+  V4Card,
+} from "../lib/types";
 
 type SubTab = "revisar" | "criar" | "reciclar" | "sync";
 type CreateMode = "foto" | "texto" | "tema" | "pdf";
@@ -63,7 +79,9 @@ interface Props {
   prefillText: string;
   prefillTag: string;
   syncedAreaLimits?: Record<string, number>;
+  syncedRoutineConfig?: AnkiRoutineConfig;
   onSaveAreaLimits?: (limits: Record<string, number>) => Promise<void> | void;
+  onSaveRoutineConfig?: (routine: AnkiRoutineConfig) => Promise<void> | void;
   onClearPrefill: () => void;
   onQueueChange: () => void;
 }
@@ -75,13 +93,25 @@ const EASE_META: Array<{ ease: number; label: string; tone: ReviewFeedbackFlash[
   { ease: 4, label: "Fácil", tone: "emerald" },
 ];
 
+function createSeededRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export function AnkiPage({
   dark,
   ankiUrl,
   prefillText,
   prefillTag,
   syncedAreaLimits,
-  onSaveAreaLimits,
+  syncedRoutineConfig,
+  onSaveRoutineConfig,
   onClearPrefill,
   onQueueChange,
 }: Props) {
@@ -93,9 +123,10 @@ export function AnkiPage({
   const [busy, setBusy] = useState(false);
   const actionLockRef = useRef(false);
   const answerLockRef = useRef(false);
+  const undoLockRef = useRef(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Revisar — estado da agenda, áreas, limites e sessão mobile
+  // Revisar — estado da agenda, áreas, rotina completa e sessão mobile
   const [agendaLoaded, setAgendaLoaded] = useState(false);
   const [agendaLoading, setAgendaLoading] = useState(false);
   const [agendaSlow, setAgendaSlow] = useState(false);
@@ -105,20 +136,28 @@ export function AnkiPage({
 
   const [reviewView, setReviewView] = useState<ReviewView>("decks");
   const [selectedArea, setSelectedArea] = useState<string>("ALL");
-  const [areaLimits, setAreaLimits] = useState<Record<string, number>>(() => loadAreaLimits());
+  const [routineConfig, setRoutineConfig] = useState<AnkiRoutineConfig>(() => loadRoutineConfig(undefined, syncedAreaLimits));
   const [limitsModalOpen, setLimitsModalOpen] = useState(false);
   const [focusedLimitArea, setFocusedLimitArea] = useState<string | null>(null);
-  const [draftLimits, setDraftLimits] = useState<Record<string, number>>({});
+  const [draftRoutine, setDraftRoutine] = useState<AnkiRoutineConfig>(() => createDefaultRoutineConfig());
 
   const dateKey = useMemo(() => getTodayKey(agendaData), [agendaData]);
   const [todayProgress, setTodayProgress] = useState(() => loadTodayProgress(getTodayKey("")));
   const [extraAllowance, setExtraAllowance] = useState<Record<string, number>>(() => loadExtraAllowance(getTodayKey("")));
   const [skippedKeys, setSkippedKeys] = useState<string[]>([]);
+  const [pinnedUndoKey, setPinnedUndoKey] = useState<string | null>(null);
+  const [sessionRandomSeed, setSessionRandomSeed] = useState<number>(() => Date.now());
   const [offlineOutbox, setOfflineOutbox] = useState<OfflineAnswerItem[]>(() => loadOfflineOutbox());
   const [flushingOutbox, setFlushingOutbox] = useState(false);
 
   const [revealed, setRevealed] = useState(false);
   const [feedbackFlash, setFeedbackFlash] = useState<ReviewFeedbackFlash | null>(null);
+  const [undoStack, setUndoStack] = useState<UndoHistoryEntry[]>([]);
+  const [streak, setStreak] = useState(0);
+  const [progressPulseKey, setProgressPulseKey] = useState(0);
+  const [undoToast, setUndoToast] = useState("");
+  const undoToastTimerRef = useRef<number | null>(null);
+
   const [revOptOpen, setRevOptOpen] = useState(false);
   const [revOptInstr, setRevOptInstr] = useState("");
   const [revOptDraft, setRevOptDraft] = useState<V4Card | null>(null);
@@ -169,16 +208,22 @@ export function AnkiPage({
     setCardDark(dark);
   }, [dark]);
 
-  // Mescla limites vindos do servidor sem sobrescrever edições locais se servidor vier vazio
+  // Mescla rotina vinda do servidor caso não haja configuração local personalizada
   useEffect(() => {
-    if (!syncedAreaLimits || typeof syncedAreaLimits !== "object") return;
-    const entries = Object.entries(syncedAreaLimits);
-    if (!entries.length) return;
-    setAreaLimits((prev) => {
-      if (Object.keys(prev).length > 0) return prev;
-      return saveAreaLimits(syncedAreaLimits);
-    });
-  }, [syncedAreaLimits]);
+    if (syncedRoutineConfig && typeof syncedRoutineConfig === "object") {
+      setRoutineConfig((prev) => {
+        if (Object.keys(prev.by_deck).length > 0) return prev;
+        return saveRoutineConfig(sanitizeRoutineConfig(syncedRoutineConfig));
+      });
+      return;
+    }
+    if (syncedAreaLimits && typeof syncedAreaLimits === "object" && Object.keys(syncedAreaLimits).length > 0) {
+      setRoutineConfig((prev) => {
+        if (Object.keys(prev.by_deck).length > 0) return prev;
+        return loadRoutineConfig(undefined, syncedAreaLimits);
+      });
+    }
+  }, [syncedRoutineConfig, syncedAreaLimits]);
 
   // Atualiza progresso do dia quando dateKey muda
   useEffect(() => {
@@ -310,10 +355,10 @@ export function AnkiPage({
     }
   }
 
-  // Sumário por área e fila de revisão respeitando metas configuradas
+  // Sumário por área e fila de revisão respeitando metas por tipo e ordenação configuradas
   const areaSummaries = useMemo(
-    () => computeAreaSummaries(agendaCards, areaLimits, todayProgress.doneKeysByDeck, extraAllowance),
-    [agendaCards, areaLimits, todayProgress.doneKeysByDeck, extraAllowance]
+    () => computeAreaSummaries(agendaCards, routineConfig, todayProgress.doneKeysByDeck, extraAllowance),
+    [agendaCards, routineConfig, todayProgress.doneKeysByDeck, extraAllowance]
   );
 
   const totalPendingInGoals = useMemo(
@@ -329,25 +374,40 @@ export function AnkiPage({
     [areaSummaries]
   );
 
-  const rawReviewQueue = useMemo(
-    () => buildReviewQueue(agendaCards, areaLimits, todayProgress.doneKeysByDeck, selectedArea, extraAllowance),
-    [agendaCards, areaLimits, todayProgress.doneKeysByDeck, selectedArea, extraAllowance]
-  );
+  const rawReviewQueue = useMemo(() => {
+    const rng = createSeededRng(sessionRandomSeed);
+    return buildReviewQueue(agendaCards, routineConfig, todayProgress.doneKeysByDeck, selectedArea, extraAllowance, {
+      randomFn: rng,
+    });
+  }, [agendaCards, routineConfig, todayProgress.doneKeysByDeck, selectedArea, extraAllowance, sessionRandomSeed]);
 
   const orderedReviewQueue = useMemo(() => {
-    if (!skippedKeys.length) return rawReviewQueue;
-    const skipOrder = new Map(skippedKeys.map((k, idx) => [k, idx]));
-    return [...rawReviewQueue].sort((a, b) => {
-      const sa = skipOrder.get(a.reviewKey);
-      const sb = skipOrder.get(b.reviewKey);
-      if (sa === undefined && sb === undefined) return 0;
-      if (sa === undefined) return -1;
-      if (sb === undefined) return 1;
-      return sa - sb;
-    });
-  }, [rawReviewQueue, skippedKeys]);
+    let list = rawReviewQueue;
+    if (skippedKeys.length) {
+      const skipOrder = new Map(skippedKeys.map((k, idx) => [k, idx]));
+      list = [...list].sort((a, b) => {
+        const sa = skipOrder.get(a.reviewKey);
+        const sb = skipOrder.get(b.reviewKey);
+        if (sa === undefined && sb === undefined) return 0;
+        if (sa === undefined) return -1;
+        if (sb === undefined) return 1;
+        return sa - sb;
+      });
+    }
+    if (pinnedUndoKey) {
+      const pinIdx = list.findIndex((item) => item.reviewKey === pinnedUndoKey);
+      if (pinIdx > 0) {
+        const copy = [...list];
+        const [pinned] = copy.splice(pinIdx, 1);
+        copy.unshift(pinned);
+        return copy;
+      }
+    }
+    return list;
+  }, [rawReviewQueue, skippedKeys, pinnedUndoKey]);
 
   const curEntry = orderedReviewQueue.length > 0 ? orderedReviewQueue[0] : null;
+  const buttonIntervals = useMemo(() => computeAnkiIntervals(curEntry?.card), [curEntry?.card]);
   const selectedAreaSummary = useMemo(
     () => (selectedArea === "ALL" ? null : areaSummaries.find((s) => s.deck === selectedArea) || null),
     [selectedArea, areaSummaries]
@@ -361,10 +421,25 @@ export function AnkiPage({
   const remainingUnansweredInSelection =
     selectedArea === "ALL" ? totalPendingAgendaAll : selectedAreaSummary?.pendingTotal ?? 0;
 
+  const showUndoToastMessage = useCallback((msg: string) => {
+    if (undoToastTimerRef.current) {
+      window.clearTimeout(undoToastTimerRef.current);
+    }
+    setUndoToast(msg);
+    undoToastTimerRef.current = window.setTimeout(() => {
+      setUndoToast("");
+      undoToastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
   const openAreaReview = (deck: string) => {
     clearFeedback();
     setSelectedArea(deck);
     setSkippedKeys([]);
+    setPinnedUndoKey(null);
+    setUndoStack([]);
+    setStreak(0);
+    setSessionRandomSeed(Date.now());
     setRevealed(false);
     setRevOptOpen(false);
     setRevOptDraft(null);
@@ -374,24 +449,32 @@ export function AnkiPage({
   };
 
   const openLimitsModal = (focusDeck: string | null = null) => {
-    const initial: Record<string, number> = { ...areaLimits };
+    const clonedByDeck: Record<string, { new_limit: number; review_limit: number | null }> = {
+      ...routineConfig.by_deck,
+    };
     for (const s of areaSummaries) {
-      if (initial[s.deck] === undefined) {
-        initial[s.deck] = getEffectiveLimit(s.deck, areaLimits);
+      if (!clonedByDeck[s.deck]) {
+        const eff = getEffectiveTypeLimits(s.deck, routineConfig);
+        clonedByDeck[s.deck] = { new_limit: eff.new_limit, review_limit: eff.review_limit };
       }
     }
-    setDraftLimits(initial);
+    setDraftRoutine({
+      global_default: { ...routineConfig.global_default },
+      by_deck: clonedByDeck,
+      order_mode: routineConfig.order_mode,
+      review_order: routineConfig.review_order,
+    });
     setFocusedLimitArea(focusDeck);
     setLimitsModalOpen(true);
   };
 
   const handleSaveLimitsModal = () => {
-    const saved = saveAreaLimits(draftLimits);
-    setAreaLimits(saved);
+    const saved = saveRoutineConfig(draftRoutine);
+    setRoutineConfig(saved);
     setLimitsModalOpen(false);
     setFocusedLimitArea(null);
-    setOkMsg("Metas diárias por área salvas.");
-    onSaveAreaLimits?.(saved);
+    setOkMsg("Rotina e limites por área salvos.");
+    onSaveRoutineConfig?.(saved);
   };
 
   const handleStudyMoreInArea = () => {
@@ -413,23 +496,40 @@ export function AnkiPage({
 
   const answerCurrent = useCallback(
     async (ease: number) => {
-      if (!curEntry || answerLockRef.current || actionLockRef.current) return;
+      if (!curEntry || answerLockRef.current || actionLockRef.current || undoLockRef.current) return;
       answerLockRef.current = true;
       setBusy(true);
       try {
         clearFeedback();
-        const { card, deck, reviewKey } = curEntry;
+        const { card, deck, reviewKey, origIdx } = curEntry;
         const meta = EASE_META.find((m) => m.ease === ease) || EASE_META[2];
-        setFeedbackFlash({ id: Date.now(), label: meta.label, tone: meta.tone });
+        const prevStreak = streak;
+        const isGoodOrEasy = ease === 3 || ease === 4;
+        const nextStreak = isGoodOrEasy ? prevStreak + 1 : 0;
+        setStreak(nextStreak);
+        if (isGoodOrEasy) {
+          setProgressPulseKey((k) => k + 1);
+        }
+        const flashLabel =
+          isGoodOrEasy && nextStreak >= 2
+            ? `🔥 ${nextStreak}x · +1`
+            : isGoodOrEasy
+            ? `+1 · ${meta.label}`
+            : meta.label;
+        setFeedbackFlash({ id: Date.now(), label: flashLabel, tone: meta.tone });
 
         // Registra progresso diário localmente imediatamente para nunca travar nem duplicar
         const updatedProgress = recordTodayAnswer(dateKey, deck, reviewKey);
         setTodayProgress({ ...updatedProgress });
         setSkippedKeys((prev) => prev.filter((k) => k !== reviewKey));
+        setPinnedUndoKey(null);
         setRevealed(false);
         setRevOptOpen(false);
         setRevOptDraft(null);
         setRevPerguntas([]);
+
+        let enqueuedOnServer = false;
+        let outboxId: string | undefined;
 
         if (card.card_id) {
           const payload = {
@@ -440,6 +540,7 @@ export function AnkiPage({
           };
           try {
             await api.enqueueAnswer(payload);
+            enqueuedOnServer = true;
             onQueueChange();
             if (loadOfflineOutbox().length > 0) {
               flushOfflineOutbox();
@@ -448,26 +549,92 @@ export function AnkiPage({
             if (isTransientNetworkError(e)) {
               const nextOutbox = enqueueOfflineAnswer(payload);
               setOfflineOutbox(nextOutbox);
+              outboxId = nextOutbox[nextOutbox.length - 1]?.id;
               setAgendaOffline(true);
             } else {
               // Mesmo em erro de autenticação/4xx, guarda na outbox para não perder a resposta
               const nextOutbox = enqueueOfflineAnswer(payload);
               setOfflineOutbox(nextOutbox);
+              outboxId = nextOutbox[nextOutbox.length - 1]?.id;
               setError(`Resposta salva localmente: ${(e as Error).message}`);
             }
           }
         }
+
+        setUndoStack((prev) => [
+          ...prev,
+          {
+            card,
+            origIdx,
+            deck,
+            reviewKey,
+            ease,
+            isNew: isNewCard(card),
+            prevStreak,
+            enqueuedOnServer,
+            outboxId,
+            answeredAt: dateKey,
+          },
+        ]);
       } finally {
         answerLockRef.current = false;
         setBusy(false);
       }
     },
-    [curEntry, dateKey, flushOfflineOutbox, onQueueChange]
+    [curEntry, dateKey, flushOfflineOutbox, onQueueChange, streak]
   );
+
+  const undoLastAnswer = useCallback(async () => {
+    if (undoStack.length === 0 || undoLockRef.current || answerLockRef.current || actionLockRef.current) return;
+    undoLockRef.current = true;
+    setBusy(true);
+    try {
+      clearFeedback();
+      const last = undoStack[undoStack.length - 1];
+      setUndoStack((prev) => prev.slice(0, -1));
+
+      // Reverte progresso diário e sequência
+      const updated = removeTodayAnswer(last.answeredAt, last.deck, last.reviewKey);
+      setTodayProgress({ ...updated });
+      setStreak(last.prevStreak);
+      setSkippedKeys((prev) => prev.filter((k) => k !== last.reviewKey));
+      setPinnedUndoKey(last.reviewKey);
+      setRevealed(false);
+      setRevOptOpen(false);
+      setRevOptDraft(null);
+      setRevPerguntas([]);
+      setFeedbackFlash(null);
+
+      // Reverte na outbox offline ou no backend
+      if (last.card.card_id) {
+        const outboxRemoval = removeOfflineAnswerByCardId(last.card.card_id);
+        if (outboxRemoval.removed) {
+          setOfflineOutbox(outboxRemoval.remaining);
+        } else if (last.enqueuedOnServer) {
+          try {
+            await api.undoAnswer({
+              card_id: last.card.card_id,
+              ease: last.ease,
+              data: last.answeredAt,
+            });
+            onQueueChange();
+          } catch (e) {
+            setError(`Não foi possível desfazer na nuvem: ${(e as Error).message}`);
+          }
+        }
+      }
+
+      showUndoToastMessage("Resposta desfeita");
+    } finally {
+      undoLockRef.current = false;
+      setBusy(false);
+    }
+  }, [undoStack, onQueueChange, showUndoToastMessage]);
 
   const skipCurrentCard = useCallback(() => {
     if (!curEntry || busy) return;
     const rk = curEntry.reviewKey;
+    setPinnedUndoKey(null);
     setSkippedKeys((prev) => [...prev.filter((k) => k !== rk), rk]);
     setRevealed(false);
     setRevOptOpen(false);
@@ -475,14 +642,24 @@ export function AnkiPage({
     setRevPerguntas([]);
   }, [curEntry, busy]);
 
-  // Atalhos de teclado seguros durante a sessão de revisão
+  // Atalhos de teclado seguros durante a sessão de revisão (inclui Ctrl+Z / Cmd+Z)
   useEffect(() => {
-    if (sub !== "revisar" || reviewView !== "session" || limitsModalOpen || !curEntry) return;
+    if (sub !== "revisar" || reviewView !== "session" || limitsModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
         return;
       }
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+        if (undoStack.length > 0) {
+          e.preventDefault();
+          undoLastAnswer();
+        }
+        return;
+      }
+
+      if (!curEntry) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (!revealed && (e.code === "Space" || e.key === "Enter")) {
@@ -508,7 +685,7 @@ export function AnkiPage({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sub, reviewView, limitsModalOpen, curEntry, revealed, answerCurrent]);
+  }, [sub, reviewView, limitsModalOpen, curEntry, revealed, answerCurrent, undoLastAnswer, undoStack.length]);
 
   async function runRevOptimize(respostas?: Record<string, string>, forcar = false) {
     if (!curEntry) return;
@@ -784,9 +961,9 @@ export function AnkiPage({
   const modalAreaNames = useMemo(() => {
     const set = new Set<string>();
     areaSummaries.forEach((s) => set.add(s.deck));
-    Object.keys(draftLimits).forEach((k) => set.add(k));
+    Object.keys(draftRoutine.by_deck).forEach((k) => set.add(k));
     return Array.from(set);
-  }, [areaSummaries, draftLimits]);
+  }, [areaSummaries, draftRoutine.by_deck]);
 
   return (
     <div className="flex min-h-[calc(100dvh-4.5rem)] flex-col">
@@ -959,10 +1136,10 @@ export function AnkiPage({
                 <button
                   type="button"
                   onClick={() => openLimitsModal(null)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${subtleBtn}`}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-sky-500" />
-                  <span>Limites por Área</span>
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+                  <span>Rotina e Limites</span>
                 </button>
               </div>
             </div>
@@ -979,7 +1156,7 @@ export function AnkiPage({
                   type="button"
                   disabled={totalPendingAgendaAll === 0 && totalPendingInGoals === 0}
                   onClick={() => openAreaReview("ALL")}
-                  className="flex min-h-[50px] w-full items-center justify-between rounded-2xl bg-sky-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition active:scale-[0.99] hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex min-h-[50px] w-full items-center justify-between rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/20 transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="flex items-center gap-2">
                     <Layers className="h-4 w-4" />
@@ -1005,7 +1182,7 @@ export function AnkiPage({
             </div>
           ) : agendaCards.length === 0 ? (
             <div className={`rounded-3xl border p-7 text-center ${cardSurface}`}>
-              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/12 text-sky-500">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-500">
                 <Layers className="h-6 w-6" />
               </div>
               <h3 className="text-base font-bold">Nenhum card na agenda de hoje</h3>
@@ -1016,14 +1193,14 @@ export function AnkiPage({
                 <button
                   type="button"
                   onClick={() => setSub("sync")}
-                  className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+                  className="rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
                 >
                   Ir para Sincronizar
                 </button>
                 <button
                   type="button"
                   onClick={() => loadAgendaFromServer(true)}
-                  className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}
+                  className={`rounded-xl border px-4 py-2 text-xs font-medium transition active:scale-[0.98] ${subtleBtn}`}
                 >
                   Recarregar agenda
                 </button>
@@ -1034,6 +1211,7 @@ export function AnkiPage({
               {areaSummaries.map((area) => {
                 const visual = getAreaVisualMeta(area.deck);
                 const hasBreakdown = area.newCount > 0 || area.reviewCount > 0;
+                const revLimitLabel = area.reviewLimit === null ? "∞" : area.reviewLimit;
                 return (
                   <div
                     key={area.deck}
@@ -1046,22 +1224,22 @@ export function AnkiPage({
                         openAreaReview(area.deck);
                       }
                     }}
-                    className="group relative flex cursor-pointer items-stretch overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition active:scale-[0.995] hover:border-sky-300 hover:shadow-sm dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:hover:border-sky-500/50"
+                    className="group relative flex cursor-pointer items-stretch overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition active:scale-[0.99] hover:border-indigo-300 hover:shadow-sm dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:hover:border-indigo-500/50"
                   >
-                    <div className={`w-1.5 shrink-0 ${visual.accentBar}`} />
+                    <div className={`w-2 shrink-0 ${visual.accentBar}`} />
 
                     <div className="flex flex-1 flex-col gap-2.5 p-4">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className={`h-2 w-2 shrink-0 rounded-full ${visual.dotColor}`} />
+                            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${visual.dotColor}`} />
                             <h3 className="truncate text-sm font-bold tracking-tight text-slate-950 dark:text-[#F0F6FC]">
                               {area.deck}
                             </h3>
                           </div>
                           <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-[#9BA3B0]">
                             {hasBreakdown
-                              ? `${area.reviewCount + area.learningCount} rev · ${area.newCount} novos · ${area.totalAgenda} no baralho`
+                              ? `${area.reviewCount + area.learningCount} rev · ${area.newCount} novos · ${area.totalAgenda} disponíveis`
                               : `${area.totalAgenda} card(s) carregados`}
                           </p>
                         </div>
@@ -1070,24 +1248,32 @@ export function AnkiPage({
                           <button
                             type="button"
                             aria-label={`Configurar limite de ${area.deck}`}
-                            title={`Configurar limite diário (${area.dailyLimit})`}
+                            title={`Configurar rotina (${area.newLimit} novos / ${revLimitLabel} rev)`}
                             onClick={(e) => {
                               e.stopPropagation();
                               openLimitsModal(area.deck);
                             }}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 transition active:scale-[0.95] hover:bg-slate-100 hover:text-slate-800 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
                           >
                             <SlidersHorizontal className="h-3.5 w-3.5" />
                           </button>
-                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 group-hover:text-sky-600 dark:text-[#9BA3B0] dark:group-hover:text-sky-400">
+                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 group-hover:text-indigo-600 dark:text-[#9BA3B0] dark:group-hover:text-indigo-400">
                             <ArrowRight className="h-4 w-4" />
                           </span>
                         </div>
                       </div>
 
-                      {/* Badges de alto contraste + barra de progresso */}
+                      {/* Badges separados de alto contraste: Novos (azul vivo) + Revisões (esmeralda vivo) */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center rounded-full border border-blue-300 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-blue-700 dark:border-blue-500/45 dark:bg-blue-500/20 dark:text-blue-300">
+                            Novos: {area.doneNewToday} / {area.newLimit}
+                          </span>
+
+                          <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-emerald-700 dark:border-emerald-500/45 dark:bg-emerald-500/20 dark:text-emerald-300">
+                            Rev: {area.doneReviewToday} / {revLimitLabel}
+                          </span>
+
                           <span
                             className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
                               area.pendingTotal > 0
@@ -1096,16 +1282,6 @@ export function AnkiPage({
                             }`}
                           >
                             {area.pendingTotal} pendentes
-                          </span>
-
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
-                              area.goalReached
-                                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300"
-                                : "border-slate-200 bg-slate-100 text-slate-800 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#F0F6FC]"
-                            }`}
-                          >
-                            Meta: {area.doneToday} / {area.effectiveLimit}
                           </span>
                         </div>
 
@@ -1137,19 +1313,33 @@ export function AnkiPage({
           {/* Topo ultrafino durante revisão */}
           <div className="mb-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewView("decks");
-                  setRevealed(false);
-                  setRevOptOpen(false);
-                  setRevOptDraft(null);
-                }}
-                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${subtleBtn}`}
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Áreas</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewView("decks");
+                    setRevealed(false);
+                    setRevOptOpen(false);
+                    setRevOptDraft(null);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Áreas</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={undoStack.length === 0 || busy}
+                  onClick={undoLastAnswer}
+                  title="Desfazer última resposta (Ctrl+Z / Cmd+Z)"
+                  aria-label="Desfazer última resposta"
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 ${subtleBtn}`}
+                >
+                  <Undo2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+                  <span className="hidden sm:inline">Desfazer</span>
+                </button>
+              </div>
 
               <div className="min-w-0 flex-1 text-center">
                 <span className="inline-block max-w-full truncate rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200/80 dark:bg-[#161B22] dark:text-[#F0F6FC] dark:ring-[rgba(240,246,252,0.12)]">
@@ -1158,6 +1348,11 @@ export function AnkiPage({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {streak >= 2 && (
+                  <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                    🔥 {streak}
+                  </span>
+                )}
                 <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-[#F0F6FC]">
                   {currentCardDisplay} / {Math.max(1, sessionTotalTarget)}
                 </span>
@@ -1166,19 +1361,31 @@ export function AnkiPage({
                   aria-label="Alternar cor do card"
                   title={cardDark ? "Card claro" : "Card escuro"}
                   onClick={() => setCardDark((v) => !v)}
-                  className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition ${subtleBtn}`}
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-[0.95] ${subtleBtn}`}
                 >
                   {cardDark ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5" />}
                 </button>
               </div>
             </div>
 
-            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/[0.08]">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/[0.08]">
               <div
-                className="h-full rounded-full bg-sky-500 transition-all duration-300"
+                key={progressPulseKey}
+                className={`h-full rounded-full bg-gradient-to-r from-indigo-500 to-sky-500 transition-all duration-300 ${
+                  progressPulseKey > 0 ? "animate-progress-pulse" : ""
+                }`}
                 style={{ width: `${progressPct}%` }}
               />
             </div>
+
+            {undoToast && (
+              <div className="flex justify-center">
+                <span className="animate-bar-slide-up inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700 shadow-xs dark:border-indigo-500/40 dark:bg-indigo-950/60 dark:text-indigo-200">
+                  <Undo2 className="h-3 w-3" />
+                  {undoToast}
+                </span>
+              </div>
+            )}
           </div>
 
           {!curEntry ? (
@@ -1219,7 +1426,7 @@ export function AnkiPage({
                     <button
                       type="button"
                       onClick={handleStudyMoreInArea}
-                      className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition active:scale-[0.99] hover:bg-sky-700"
+                      className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
                     >
                       <Plus className="h-4 w-4" />
                       <span>
@@ -1233,7 +1440,7 @@ export function AnkiPage({
                   <button
                     type="button"
                     onClick={() => setReviewView("decks")}
-                    className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold transition ${subtleBtn}`}
+                    className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>Voltar para as áreas</span>
@@ -1262,7 +1469,7 @@ export function AnkiPage({
                         <button
                           type="button"
                           onClick={() => setRevOptOpen(true)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-500 transition hover:border-sky-200 hover:text-sky-700 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:border-sky-500/40 dark:hover:text-sky-300"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-500 transition hover:border-indigo-300 hover:text-indigo-700 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:border-indigo-500/40 dark:hover:text-indigo-300"
                         >
                           <Wand2 className="h-3 w-3" />
                           <span>Otimizar este card para V4</span>
@@ -1291,7 +1498,7 @@ export function AnkiPage({
                             type="button"
                             disabled={busy}
                             onClick={() => runRevOptimize()}
-                            className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                            className="rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
                           >
                             {busy ? "Gerando..." : "Gerar V4"}
                           </button>
@@ -1312,7 +1519,7 @@ export function AnkiPage({
                                 type="button"
                                 disabled={busy}
                                 onClick={approveRevOptimize}
-                                className="rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                                className="rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
                               >
                                 Aprovar e enfileirar edição
                               </button>
@@ -1340,7 +1547,7 @@ export function AnkiPage({
                       type="button"
                       disabled={busy}
                       onClick={() => setRevealed(true)}
-                      className="col-span-3 min-h-[52px] rounded-2xl bg-sky-600 py-3 text-sm font-bold text-white shadow-sm transition active:scale-[0.97] hover:bg-sky-700 disabled:opacity-50"
+                      className="col-span-3 min-h-[52px] rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/20 transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
                     >
                       Mostrar resposta
                     </button>
@@ -1348,23 +1555,23 @@ export function AnkiPage({
                       type="button"
                       disabled={busy}
                       onClick={skipCurrentCard}
-                      className={`min-h-[52px] rounded-2xl border py-3 text-xs font-semibold transition active:scale-[0.97] ${subtleBtn}`}
+                      className={`min-h-[52px] rounded-2xl border py-3 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
                     >
                       Pular
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="animate-bar-slide-up grid grid-cols-4 gap-2">
                     {EASE_META.map((item, idx) => {
-                      const intervalLabel = formatNextReviewLabel(curEntry.card.next_reviews?.[idx]);
+                      const intervalLabel = buttonIntervals[idx];
                       const btnTone =
                         item.ease === 1
-                          ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-950/55 dark:text-red-200 dark:hover:bg-red-950/80"
+                          ? "border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 dark:border-rose-500/45 dark:bg-rose-950/65 dark:text-rose-200 dark:hover:bg-rose-950/90"
                           : item.ease === 2
-                          ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/75"
+                          ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/45 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-950/85"
                           : item.ease === 3
-                          ? "border-sky-500 bg-sky-600 text-white hover:bg-sky-700 dark:border-sky-400/60 dark:bg-sky-600 dark:text-white dark:hover:bg-sky-500"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-200 dark:hover:bg-emerald-950/75";
+                          ? "border-indigo-500 bg-gradient-to-b from-indigo-600 to-sky-600 text-white shadow-sm shadow-indigo-500/20 hover:from-indigo-700 hover:to-sky-700 dark:border-indigo-400/70"
+                          : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/45 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-950/85";
 
                       return (
                         <button
@@ -1372,14 +1579,12 @@ export function AnkiPage({
                           type="button"
                           disabled={busy}
                           onClick={() => answerCurrent(item.ease)}
-                          className={`flex min-h-[54px] flex-col items-center justify-center rounded-2xl border px-1.5 py-2 transition active:scale-[0.95] disabled:opacity-50 ${btnTone}`}
+                          className={`flex min-h-[54px] flex-col items-center justify-center rounded-2xl border px-1.5 py-2 transition active:scale-[0.97] disabled:opacity-50 ${btnTone}`}
                         >
-                          <span className="text-xs font-bold leading-tight">{item.label}</span>
-                          {intervalLabel && (
-                            <span className="mt-0.5 text-[10px] font-medium leading-none opacity-85 tabular-nums">
-                              {intervalLabel}
-                            </span>
-                          )}
+                          <span className="text-[11px] font-bold leading-tight tabular-nums opacity-90">
+                            {intervalLabel}
+                          </span>
+                          <span className="mt-0.5 text-xs font-bold leading-tight">{item.label}</span>
                         </button>
                       );
                     })}
@@ -1391,21 +1596,21 @@ export function AnkiPage({
         </div>
       )}
 
-      {/* === MODAL / GAVETA "LIMITES POR ÁREA" === */}
+      {/* === MODAL / GAVETA "ROTINA E LIMITES POR ÁREA" === */}
       {limitsModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
           onClick={() => setLimitsModalOpen(false)}
         >
           <div
-            className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]"
+            className="flex max-h-[88dvh] w-full max-w-xl flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-[rgba(240,246,252,0.12)]">
               <div>
-                <h3 className="text-base font-bold">Limites por Área</h3>
+                <h3 className="text-base font-bold">Rotina de Flashcards</h3>
                 <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
-                  Quantidade máxima de cards por dia em cada baralho (0 = pausado)
+                  Limites separados por tipo de card e ordem de exibição na sessão
                 </p>
               </div>
               <button
@@ -1417,95 +1622,308 @@ export function AnkiPage({
               </button>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {/* Ordem de exibição dos cards */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0D1117]/70">
+                <div className="mb-2 text-xs font-bold text-slate-800 dark:text-[#F0F6FC]">
+                  Ordem de exibição dos cards
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ["reviews_first", "Revisões primeiro"],
+                      ["new_first", "Novos primeiro"],
+                      ["interleaved", "Intercalados"],
+                    ] as Array<[AnkiOrderMode, string]>
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setDraftRoutine((prev) => ({ ...prev, order_mode: mode }))}
+                      className={`rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition active:scale-[0.98] ${
+                        draftRoutine.order_mode === mode
+                          ? "border-indigo-500 bg-indigo-600 text-white shadow-xs"
+                          : subtleBtn
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 dark:border-[rgba(240,246,252,0.08)]">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-[#9BA3B0]">
+                    Ordem das revisões:
+                  </span>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        ["due_first", "Mais atrasadas primeiro"],
+                        ["random", "Aleatória"],
+                      ] as Array<[AnkiReviewOrder, string]>
+                    ).map(([revOrder, label]) => (
+                      <button
+                        key={revOrder}
+                        type="button"
+                        onClick={() => setDraftRoutine((prev) => ({ ...prev, review_order: revOrder }))}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition active:scale-[0.98] ${
+                          draftRoutine.review_order === revOrder
+                            ? "border-emerald-500 bg-emerald-600 text-white"
+                            : subtleBtn
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Padrão Global + Aplicar padrão em todas */}
+              <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 dark:border-indigo-500/30 dark:bg-indigo-950/20">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-indigo-950 dark:text-indigo-200">Padrão Global</div>
+                    <div className="text-[11px] text-slate-600 dark:text-[#9BA3B0]">
+                      Usado em áreas sem limite personalizado
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftRoutine((prev) => {
+                        const nextByDeck: Record<string, { new_limit: number; review_limit: number | null }> = {};
+                        for (const deckName of modalAreaNames) {
+                          nextByDeck[deckName] = { ...prev.global_default };
+                        }
+                        return { ...prev, by_deck: nextByDeck };
+                      });
+                    }}
+                    className="rounded-xl border border-indigo-300 bg-white px-3 py-1.5 text-[11px] font-bold text-indigo-700 transition active:scale-[0.98] hover:bg-indigo-50 dark:border-indigo-500/40 dark:bg-[#161B22] dark:text-indigo-300 dark:hover:bg-indigo-950/50"
+                  >
+                    Aplicar padrão em todas
+                  </button>
+                </div>
+
+                {/* Global Novos */}
+                <div className="mb-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300">Novos por dia</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={draftRoutine.global_default.new_limit}
+                      onChange={(e) =>
+                        setDraftRoutine((prev) => ({
+                          ...prev,
+                          global_default: {
+                            ...prev.global_default,
+                            new_limit: clampNewLimit(e.target.value, 0),
+                          },
+                        }))
+                      }
+                      className={`h-7 w-16 rounded-lg border px-2 text-center text-xs font-bold tabular-nums ${inputSurface}`}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {NEW_LIMIT_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setDraftRoutine((prev) => ({
+                            ...prev,
+                            global_default: { ...prev.global_default, new_limit: preset },
+                          }))
+                        }
+                        className={`rounded-lg border px-2 py-1 text-[11px] font-semibold tabular-nums transition ${
+                          draftRoutine.global_default.new_limit === preset
+                            ? "border-blue-600 bg-blue-600 text-white"
+                            : subtleBtn
+                        }`}
+                      >
+                        {preset === 0 ? "0 (Pausar)" : preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Global Revisões */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Revisões por dia</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5000}
+                      placeholder="∞"
+                      value={draftRoutine.global_default.review_limit === null ? "" : draftRoutine.global_default.review_limit}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        setDraftRoutine((prev) => ({
+                          ...prev,
+                          global_default: {
+                            ...prev.global_default,
+                            review_limit: raw === "" ? null : clampReviewLimit(raw, 0),
+                          },
+                        }));
+                      }}
+                      className={`h-7 w-16 rounded-lg border px-2 text-center text-xs font-bold tabular-nums ${inputSurface}`}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {REVIEW_LIMIT_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setDraftRoutine((prev) => ({
+                            ...prev,
+                            global_default: { ...prev.global_default, review_limit: preset },
+                          }))
+                        }
+                        className={`rounded-lg border px-2 py-1 text-[11px] font-semibold tabular-nums transition ${
+                          draftRoutine.global_default.review_limit === preset
+                            ? "border-emerald-600 bg-emerald-600 text-white"
+                            : subtleBtn
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftRoutine((prev) => ({
+                          ...prev,
+                          global_default: { ...prev.global_default, review_limit: null },
+                        }))
+                      }
+                      className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                        draftRoutine.global_default.review_limit === null
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : subtleBtn
+                      }`}
+                    >
+                      Ilimitado
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Limites individuais por área */}
               {modalAreaNames.length === 0 ? (
                 <p className="text-center text-xs text-slate-500 dark:text-[#9BA3B0]">
                   Nenhuma área carregada ainda. Sincronize a agenda primeiro.
                 </p>
               ) : (
                 modalAreaNames.map((deckName) => {
-                  const val = getEffectiveLimit(deckName, draftLimits);
+                  const typeLimits = getEffectiveTypeLimits(deckName, draftRoutine);
                   const visual = getAreaVisualMeta(deckName);
                   const isFocused = focusedLimitArea === deckName;
+                  const updateDeck = (patch: Partial<{ new_limit: number; review_limit: number | null }>) => {
+                    setDraftRoutine((prev) => {
+                      const cur = getEffectiveTypeLimits(deckName, prev);
+                      return {
+                        ...prev,
+                        by_deck: {
+                          ...prev.by_deck,
+                          [deckName]: { ...cur, ...patch },
+                        },
+                      };
+                    });
+                  };
+
                   return (
                     <div
                       key={deckName}
                       className={`rounded-2xl border p-3.5 transition ${
                         isFocused
-                          ? "border-sky-500 bg-sky-50/40 ring-1 ring-sky-500/40 dark:bg-sky-950/20"
+                          ? "border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500/40 dark:bg-indigo-950/20"
                           : "border-slate-200 bg-slate-50/70 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0D1117]/70"
                       }`}
                     >
-                      <div className="mb-2.5 flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${visual.dotColor}`} />
-                          <span className="truncate text-xs font-bold">{deckName}</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftLimits((prev) => ({
-                                ...prev,
-                                [deckName]: clampAreaLimit(val - 5),
-                              }))
-                            }
-                            className={`h-7 w-7 rounded-lg border text-xs font-bold ${subtleBtn}`}
-                          >
-                            -
-                          </button>
+                      <div className="mb-3 flex items-center gap-2">
+                        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${visual.dotColor}`} />
+                        <span className="truncate text-xs font-bold">{deckName}</span>
+                      </div>
+
+                      {/* Novos/dia da área */}
+                      <div className="mb-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300">Novos/dia</span>
                           <input
                             type="number"
                             min={0}
                             max={500}
-                            value={val}
-                            onChange={(e) =>
-                              setDraftLimits((prev) => ({
-                                ...prev,
-                                [deckName]: clampAreaLimit(e.target.value, 0),
-                              }))
-                            }
+                            value={typeLimits.new_limit}
+                            onChange={(e) => updateDeck({ new_limit: clampNewLimit(e.target.value, 0) })}
                             className={`h-7 w-16 rounded-lg border px-2 text-center text-xs font-bold tabular-nums ${inputSurface}`}
                           />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftLimits((prev) => ({
-                                ...prev,
-                                [deckName]: clampAreaLimit(val + 5),
-                              }))
-                            }
-                            className={`h-7 w-7 rounded-lg border text-xs font-bold ${subtleBtn}`}
-                          >
-                            +
-                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {NEW_LIMIT_PRESETS.map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => updateDeck({ new_limit: preset })}
+                              className={`rounded-lg border px-2 py-0.5 text-[11px] font-semibold tabular-nums transition ${
+                                typeLimits.new_limit === preset
+                                  ? "border-blue-600 bg-blue-600 text-white"
+                                  : subtleBtn
+                              }`}
+                            >
+                              {preset === 0 ? "0 (Pausar)" : preset}
+                            </button>
+                          ))}
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
-                        {LIMIT_PRESETS.map((preset) => (
+                      {/* Revisões/dia da área */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Revisões/dia</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={5000}
+                            placeholder="∞"
+                            value={typeLimits.review_limit === null ? "" : typeLimits.review_limit}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              updateDeck({ review_limit: raw === "" ? null : clampReviewLimit(raw, 0) });
+                            }}
+                            className={`h-7 w-16 rounded-lg border px-2 text-center text-xs font-bold tabular-nums ${inputSurface}`}
+                          />
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {REVIEW_LIMIT_PRESETS.map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => updateDeck({ review_limit: preset })}
+                              className={`rounded-lg border px-2 py-0.5 text-[11px] font-semibold tabular-nums transition ${
+                                typeLimits.review_limit === preset
+                                  ? "border-emerald-600 bg-emerald-600 text-white"
+                                  : subtleBtn
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ))}
                           <button
-                            key={preset}
                             type="button"
-                            onClick={() => setDraftLimits((prev) => ({ ...prev, [deckName]: preset }))}
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
-                              val === preset
-                                ? "border-sky-500 bg-sky-600 text-white"
+                            onClick={() => updateDeck({ review_limit: null })}
+                            className={`rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition ${
+                              typeLimits.review_limit === null
+                                ? "border-emerald-600 bg-emerald-600 text-white"
                                 : subtleBtn
                             }`}
                           >
-                            {preset}
+                            Ilimitado
                           </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => setDraftLimits((prev) => ({ ...prev, [deckName]: 0 }))}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
-                            val === 0 ? "border-amber-500 bg-amber-600 text-white" : subtleBtn
-                          }`}
-                        >
-                          Pausar (0)
-                        </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1517,16 +1935,16 @@ export function AnkiPage({
               <button
                 type="button"
                 onClick={() => setLimitsModalOpen(false)}
-                className={`rounded-xl border px-4 py-2 text-xs font-semibold ${subtleBtn}`}
+                className={`rounded-xl border px-4 py-2 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleSaveLimitsModal}
-                className="rounded-xl bg-sky-600 px-5 py-2 text-xs font-bold text-white hover:bg-sky-700"
+                className="rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-5 py-2 text-xs font-bold text-white shadow-sm transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
               >
-                Salvar limites
+                Salvar rotina
               </button>
             </div>
           </div>

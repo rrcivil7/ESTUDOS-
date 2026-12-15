@@ -23,6 +23,12 @@ class AnkiAnswerIn(BaseModel):
     frente: str = ""
 
 
+class AnkiAnswerUndoIn(BaseModel):
+    card_id: int
+    ease: int | None = Field(default=None, ge=1, le=4)
+    data: str = ""
+
+
 class AnkiEditIn(BaseModel):
     note_id: int
     frente: str

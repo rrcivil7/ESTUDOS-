@@ -62,6 +62,39 @@ class TestBackendApiV2(unittest.TestCase):
         ag_get = self.client.get("/api/anki/agenda").json()
         self.assertEqual(len(ag_get["cards"]), 1)
 
+    def test_routine_config_and_undo_endpoint(self) -> None:
+        cfg_res = self.client.put(
+            "/api/config",
+            json={
+                "preferencias": {
+                    "anki_routine": {
+                        "global_default": {"new_limit": 10, "review_limit": None},
+                        "by_deck": {"Clínica": {"new_limit": 5, "review_limit": 40}},
+                        "order_mode": "interleaved",
+                        "review_order": "random",
+                    }
+                }
+            },
+        )
+        self.assertEqual(cfg_res.status_code, 200)
+        routine = cfg_res.json()["preferencias"]["anki_routine"]
+        self.assertEqual(routine["order_mode"], "interleaved")
+        self.assertEqual(routine["review_order"], "random")
+        self.assertIsNone(routine["global_default"]["review_limit"])
+        self.assertEqual(routine["by_deck"]["Clínica"]["new_limit"], 5)
+
+        self.client.post("/api/anki/queue/answer", json={"card_id": 101, "ease": 3, "data": "2026-12-15"})
+        self.client.post("/api/anki/queue/answer", json={"card_id": 202, "ease": 2, "data": "2026-12-15"})
+        self.client.post("/api/anki/queue/answer", json={"card_id": 101, "ease": 4, "data": "2026-12-15"})
+
+        undo_res = self.client.post("/api/anki/undo", json={"card_id": 101, "ease": 4, "data": "2026-12-15"})
+        self.assertEqual(undo_res.status_code, 200)
+        self.assertTrue(undo_res.json()["removed"])
+        self.assertEqual(undo_res.json()["total_respostas"], 2)
+
+        q = self.client.get("/api/anki/queue").json()["respostas_pendentes"]
+        self.assertEqual([(x["card_id"], x["ease"]) for x in q], [(101, 3), (202, 2)])
+
     def test_optimize_image_only_pauses_and_export_strict_blocks(self) -> None:
         opt = self.client.post(
             "/api/anki/optimize",

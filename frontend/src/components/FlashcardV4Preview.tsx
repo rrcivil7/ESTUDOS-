@@ -131,10 +131,10 @@ interface PreviewProps {
 }
 
 const FLASH_STYLES: Record<ReviewFeedbackFlash["tone"], string> = {
-  red: "border-red-500/40 bg-red-500/15 text-red-600 dark:text-red-300",
-  amber: "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  sky: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  emerald: "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  red: "border-rose-500/50 bg-rose-500/20 text-rose-700 dark:text-rose-200 shadow-sm",
+  amber: "border-amber-500/50 bg-amber-500/20 text-amber-800 dark:text-amber-200 shadow-sm",
+  sky: "border-indigo-500/50 bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 shadow-sm",
+  emerald: "border-emerald-500/50 bg-emerald-500/20 text-emerald-700 dark:text-emerald-200 shadow-sm",
 };
 
 export function FlashcardV4Preview({
@@ -176,7 +176,7 @@ export function FlashcardV4Preview({
 
   const surfaceClasses = isReview
     ? dark
-      ? "border-[rgba(240,246,252,0.12)] bg-[#161B22] text-[#F0F6FC] shadow-[0_22px_48px_-14px_rgba(0,0,0,0.72),0_1px_0_rgba(255,255,255,0.05)_inset]"
+      ? "border-[rgba(240,246,252,0.14)] bg-[#161B22] text-[#F0F6FC] shadow-[0_22px_48px_-14px_rgba(0,0,0,0.72),0_1px_0_rgba(255,255,255,0.05)_inset]"
       : "border-slate-200/90 [background:#FFFFFF] [color:#0F172A] shadow-[0_16px_36px_-14px_rgba(15,23,42,0.14),0_2px_8px_-2px_rgba(15,23,42,0.06)]"
     : dark
     ? "border-[rgba(240,246,252,0.12)] bg-[#161B22] text-[#F0F6FC] shadow-lg shadow-black/30"
@@ -193,8 +193,8 @@ export function FlashcardV4Preview({
         className={`relative transition-all duration-200 ${
           isReview
             ? `mx-auto flex min-h-[58dvh] w-full max-w-md flex-col justify-between rounded-3xl border p-6 sm:p-8 ${
-                canTapToFlip ? "cursor-pointer active:scale-[0.995]" : ""
-              }`
+                showBack ? "animate-card-glow border-indigo-400/40 dark:border-indigo-400/30" : ""
+              } ${canTapToFlip ? "cursor-pointer active:scale-[0.99]" : ""}`
             : "overflow-x-auto rounded-2xl border p-5 sm:p-6"
         } ${surfaceClasses}`}
       >
@@ -216,11 +216,15 @@ export function FlashcardV4Preview({
 
           {showBack && (
             <div className={isReview ? "animate-card-reveal mt-5" : ""}>
-              <hr
-                className={`my-5 border-t border-dashed ${
-                  dark ? "border-[rgba(240,246,252,0.16)]" : "border-slate-200"
-                }`}
-              />
+              {isReview ? (
+                <hr className="divider-shimmer my-5" />
+              ) : (
+                <hr
+                  className={`my-5 border-t border-dashed ${
+                    dark ? "border-[rgba(240,246,252,0.16)]" : "border-slate-200"
+                  }`}
+                />
+              )}
               <IsolatedCardHtml html={card?.verso || ""} dark={dark} reviewMode={isReview} />
             </div>
           )}

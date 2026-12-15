@@ -201,6 +201,8 @@ export const api = {
   getQueue: (refresh = false) => req<AnkiQueue>(`/api/anki/queue?refresh=${refresh}`),
   enqueueAnswer: (payload: { card_id: number; ease: number; deck?: string; frente?: string }) =>
     req<{ ok: boolean; total_respostas: number }>("/api/anki/queue/answer", { method: "POST", body: JSON.stringify(payload) }),
+  undoAnswer: (payload: { card_id: number; ease?: number; data?: string }) =>
+    req<{ ok: boolean; removed: boolean; total_respostas: number }>("/api/anki/undo", { method: "POST", body: JSON.stringify(payload) }),
   enqueueEdit: (payload: { note_id: number; frente: string; verso: string }) =>
     req<{ ok: boolean; total_edicoes: number }>("/api/anki/queue/edit", { method: "POST", body: JSON.stringify(payload) }),
   enqueueNew: (cards: V4Card[], deck: string) =>

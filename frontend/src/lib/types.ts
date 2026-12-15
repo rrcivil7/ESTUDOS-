@@ -22,11 +22,27 @@ export interface Envelope<T> {
   telemetria: Telemetry;
 }
 
+export type AnkiOrderMode = "reviews_first" | "new_first" | "interleaved";
+export type AnkiReviewOrder = "due_first" | "random";
+
+export interface AreaTypeLimits {
+  new_limit: number;
+  review_limit: number | null;
+}
+
+export interface AnkiRoutineConfig {
+  global_default: AreaTypeLimits;
+  by_deck: Record<string, AreaTypeLimits>;
+  order_mode: AnkiOrderMode;
+  review_order: AnkiReviewOrder;
+}
+
 export interface AppConfig {
   tema: "light" | "dark";
   cor_destaque: string;
   preferencias?: {
     anki_area_limits?: Record<string, number>;
+    anki_routine?: AnkiRoutineConfig;
     [key: string]: unknown;
   };
 }
@@ -62,6 +78,11 @@ export interface AgendaCard {
   type?: number;
   queue?: number;
   next_reviews?: string[];
+  interval?: number;
+  ivl?: number;
+  ease?: number;
+  factor?: number;
+  due?: number;
 }
 
 export interface AnkiQueue {
