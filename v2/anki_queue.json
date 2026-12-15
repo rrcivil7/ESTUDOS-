@@ -24,6 +24,14 @@
       "deck": "GO (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual a conduta se houver discordância entre a DUM e o USG de 1º trimestre (> 5-7 dias)?"
+    },
+    {
+      "card_id": 1770308611906,
+      "ease": 4,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Na datação da gestação no 1º trimestre , qual a diferença entre DUM e USG que indica correção da IG e qual métod"
     }
   ],
   "edicoes_pendentes": [
