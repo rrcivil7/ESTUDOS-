@@ -16,6 +16,14 @@
       "deck": "GO (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente de 28 anos, amenorreia secundária há 6 meses. Teste de gravidez negativo. TSH 1,5 (normal). Prolactina 140 ng/m"
+    },
+    {
+      "card_id": 1770308611906,
+      "ease": 2,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual a conduta se houver discordância entre a DUM e o USG de 1º trimestre (> 5-7 dias)?"
     }
   ],
   "edicoes_pendentes": [],
