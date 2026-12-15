@@ -103,6 +103,44 @@ class TestFailClosedAnkiV4(unittest.TestCase):
         self.assertEqual([b["index"] for b in exp["blocked"]], [1, 3])
         self.assertTrue(exp["avisos"])
 
+    def test_v4_modular_blocks_mobile_title_and_scrollable_table(self) -> None:
+        card = compile_v4_card(
+            {
+                "frente": {
+                    "tipo": "badge",
+                    "badge": "DIAGNÓSTICO",
+                    "pergunta": "Quando trocar a DUM pela USG no 1º trimestre?",
+                    "destaque": "1º trimestre",
+                },
+                "modulos": [
+                    {
+                        "tipo": "resposta",
+                        "titulo": "Trocar se diferença > 5–7 dias",
+                        "itens": ["CCN entre 10 e 84 mm", "Preferir USG se DUM incerta"],
+                    },
+                    {
+                        "tipo": "tabela",
+                        "colunas": ["Trimestre", "Parâmetro", "Trocar se"],
+                        "linhas": [["1º tri", "CCN", "> 5–7 d"], ["2º tri", "DBP/CC", "> 10–14 d"]],
+                        "destaques": [0],
+                    },
+                    {
+                        "tipo": "dica",
+                        "texto": "No 1º trimestre a margem é menor porque o CCN varia pouco.",
+                    },
+                ],
+                "rodape": "Obstetrícia / Idade Gestacional",
+                "tags": ["Obstetricia::PreNatal"],
+            }
+        )
+        self.assertEqual(card["violations"], [])
+        self.assertIn("DIAGNÓSTICO", card["frente"])
+        self.assertIn("font-size:16px; line-height:1.35;", card["verso"])
+        self.assertIn("rgba(30,136,229,0.13)", card["verso"])
+        self.assertIn("overflow-x:auto;", card["verso"])
+        self.assertIn("💎 DICA DE OURO", card["verso"])
+        self.assertIn("Obstetrícia / Idade Gestacional", card["verso"])
+
 
 class TestFailClosedNotion(unittest.TestCase):
     def test_blocks_unsupported_types_and_snapshots_before_delete(self) -> None:
@@ -154,6 +192,43 @@ class TestFailClosedWorkflows(unittest.TestCase):
         self.assertFalse(resumed["aguardando_respostas"])
         self.assertIn("ecg.png", resumed["dados"]["card"]["frente"])
         self.assertTrue(resumed["avisos"])
+
+    def test_optimize_v4_forwards_instrucao_extra(self) -> None:
+        seen_prompts: list[str] = []
+        seen_sys: list[str] = []
+
+        def handler(m, contents, cfg):
+            seen_prompts.append(str(contents))
+            sys_txt = cfg.get("system_instruction", "") if isinstance(cfg, dict) else getattr(cfg, "system_instruction", "")
+            seen_sys.append(str(sys_txt))
+            return json.dumps(
+                {
+                    "cards": [
+                        {
+                            "frente": {"tipo": "badge", "badge": "DIAGNÓSTICO", "pergunta": "DUM vs USG no 1º tri?", "destaque": "1º tri"},
+                            "modulos": [
+                                {"tipo": "resposta", "titulo": "Trocar se > 5–7 d", "itens": ["Usar CCN", "DUM incerta usa USG"]},
+                                {"tipo": "tabela", "colunas": ["Tri", "Corte"], "linhas": [["1º", "> 5–7 d"], ["2º", "> 10–14 d"], ["3º", "> 21 d"]]},
+                                {"tipo": "pegadinha", "resumo": "CCN entre 10 e 84 mm é o padrão ouro."},
+                            ],
+                            "rodape": "Obstetrícia / IG",
+                        }
+                    ]
+                }
+            )
+
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(handler), clock=lambda: 1000.0)
+        out = optimize_v4_card(
+            {"frente": "DUM vs USG?", "verso": "Trocar se > 7d", "tags": ["GO"]},
+            instrucao_extra="incluir tabela dos 3 trimestres",
+            keys=["k1_xxxx"],
+            router=r,
+        )
+        self.assertFalse(out["aguardando_respostas"])
+        self.assertIn("incluir tabela dos 3 trimestres", seen_prompts[0])
+        self.assertIn("PRIORIDADE MÁXIMA", seen_prompts[0])
+        self.assertIn("NUNCA gere card raso de apenas 1 caixinha", seen_sys[0])
+        self.assertIn("overflow-x:auto;", out["dados"]["card"]["verso"])
 
     def test_question_divergent_key_and_ilegivel_pause(self) -> None:
         replies = [

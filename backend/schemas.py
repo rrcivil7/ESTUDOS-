@@ -70,6 +70,7 @@ class AnkiGenerateIn(BaseModel):
 class AnkiOptimizeIn(BaseModel):
     card: dict[str, Any]
     objetivo: str = "equilibrar"
+    instrucao_extra: str = ""
     instrucao_pontual: str = ""
     respostas_usuario: dict[str, str] = Field(default_factory=dict)
     forcar_continuar: bool = False

@@ -36,26 +36,29 @@ _NO_INFO_TOKENS = {"nao tenho", "nao sei", "continuar", "pular", "seguir assim",
 _V4_SYSTEM = """Você é um preceptor médico especialista em provas de Residência Médica no Brasil.
 Responda EXCLUSIVAMENTE com JSON válido no contrato solicitado, sem texto fora do JSON.
 
-Regras pedagógicas e formais do Flashcard V4:
-- Crie cards de alto rendimento clínico (conduta, critérios, valores de corte, diagnósticos diferenciais, fisiopatologia e pegadinhas clássicas). Evite perguntas banais.
-- Use operadores Unicode ≥ e ≤ (nunca >= ou <=). Para < e > estritos, deixe espaço (ex.: < 2500 g, > 140x90).
-- Nunca use -> em listas; use → apenas dentro de 'etapas' de fluxograma causal.
-- Nunca inclua imagens, HTML cru complexo, citações [1] ou ponto e vírgula no texto corrido.
-- REGRA OBRIGATÓRIA DE TÓPICOS (≥ 2 respostas): sempre que a primeira parte do verso (módulo 'resposta') ou qualquer lista interna tiver 2 ou mais respostas/itens, coloque um 'titulo' curto de cabeçalho (ou vazio) e liste OBRIGATORIAMENTE cada resposta separada em 'itens': ["Item 1", "Item 2", ...]. Nunca concatene 2 ou mais respostas numa linha solta. Cards de resposta única mantêm 'titulo' direto.
-- Escolha de 1 a 3 módulos por card entre:
-  1) {"tipo": "resposta", "titulo": "Resposta central curta", "itens": ["Critério 1", "Critério 2"]}
-  2) {"tipo": "tabela", "colunas": ["Coluna A", "Coluna B"], "linhas": [["v1", "v2"]], "destaques": [0]}
-  3) {"tipo": "pegadinha", "cabecalho": "🚨 PEGADINHA DE PROVA", "badge": "⚡ REGRA-CHAVE", "resumo": "Resumo curto", "criterios": ["Critério 1", "Critério 2"], "esquerda": {"titulo": "✅ ENTRA", "itens": ["Cenário A"], "rodape": "💊 Conduta"}, "direita": {"titulo": "⛔ FORA", "itens": ["Cenário B"], "rodape": "📌 Exceção"}}
-  4) {"tipo": "comparacao", "esquerda": {"titulo": "CONDIÇÃO A", "itens": ["Ponto 1", "Ponto 2"], "rodape": "🎯 Chave A"}, "direita": {"titulo": "CONDIÇÃO B", "itens": ["Ponto 1", "Ponto 2"], "rodape": "🎯 Chave B"}}
-  5) {"tipo": "fluxograma", "titulo": "🔬 MECANISMO", "etapas": ["Causa", "Processo", "Clínica"]}
-  6) {"tipo": "chips", "itens": ["Achado 1", "Achado 2", "Achado 3"]}
-  7) {"tipo": "conduta", "titulo": "✅ CONDUTA", "passos": ["Passo imediato", "Passo seguinte"]}
-  8) {"tipo": "mnemonico", "titulo": "💡 MNEMÔNICO", "texto": "SIGLA: significado curto"}
-- Tipos de 'frente':
-  - {"tipo": "direta", "pergunta": "Pergunta objetiva com **termo-chave**?"}
-  - {"tipo": "badge", "badge": "CONDUTA|DIAGNOSTICO|ESCORE|PEGADINHA|FISIOPATOLOGIA", "pergunta": "Pergunta?", "destaque": "valor-chave"}
-  - {"tipo": "vinheta", "caso": "Vinheta clínica curta com gatilhos.", "pergunta": "Qual a conduta imediata?"}
-  - {"tipo": "comparativa", "item_a": "Condição A", "item_b": "Condição B", "pergunta": "Como diferenciar?"}
+Qualidade pedagógica obrigatória (NUNCA gere card raso de apenas 1 caixinha):
+1) Frente limpa e contextualizada:
+   - Prefira {"tipo": "badge", "badge": "CONDUTA|DIAGNÓSTICO|ESCORE|PEGADINHA|FISIOPATOLOGIA", "pergunta": "Pergunta objetiva com termo/valor-chave?", "destaque": "termo ou valor-chave"} (o valor de 'destaque' deve constar literalmente em 'pergunta').
+   - Use "vinheta" para caso clínico curto com gatilhos ou "comparativa" para X vs Y direto.
+2) Verso modular completo (OBRIGATÓRIO: 2 a 3 blocos complementares em 'modulos', nunca apenas 1 bloco):
+   - Bloco 1 — Resposta Central Curta (sempre primeiro): {"tipo": "resposta", "titulo": "Título objetivo curto (máx. 1-2 linhas, ≤ 55 chars)", "itens": ["Critério/conduta 1", "Critério/conduta 2"]}.
+     * REGRA OBRIGATÓRIA DE TÓPICOS (≥ 2 respostas): sempre que o módulo 'resposta' ou qualquer lista interna tiver 2 ou mais respostas/itens, coloque 'titulo' curto e liste OBRIGATORIAMENTE cada resposta separada em 'itens': ["Item 1", "Item 2", ...]. Nunca concatene 2 ou mais respostas numa linha solta.
+   - Bloco 2 — Contextualização / Ensino Completo (escolha o módulo mais didático para o tema):
+     * {"tipo": "tabela", "colunas": ["Faixa/Fase", "Parâmetro", "Critério"], "linhas": [["1º tri", "CCN", "> 5-7 d"]], "destaques": [0]} (ideal para trimestres, faixas, escores, doses, classificações)
+     * {"tipo": "comparacao", "esquerda": {"titulo": "CONDIÇÃO A", "itens": ["Ponto 1", "Ponto 2"], "rodape": "🎯 Chave A"}, "direita": {"titulo": "CONDIÇÃO B", "itens": ["Ponto 1", "Ponto 2"], "rodape": "🎯 Chave B"}} (ideal para diagnóstico diferencial X vs Y)
+     * {"tipo": "fluxograma", "titulo": "🔬 MECANISMO", "etapas": ["Causa", "Processo", "Clínica"]} (ideal para fisiopatologia)
+     * {"tipo": "conduta", "titulo": "✅ CONDUTA EM PASSOS", "passos": ["Passo imediato", "Passo seguinte"]} (ideal para emergências e algoritmos)
+     * {"tipo": "chips", "itens": ["Achado 1", "Achado 2", "Achado 3"]} (ideal para tríades/achados)
+   - Bloco 3 — Pegadinha de Prova / Exceção Clássica ou Dica de Ouro:
+     * {"tipo": "pegadinha", "cabecalho": "🚨 PEGADINHA DE PROVA", "badge": "⚡ EXCEÇÃO CLÁSSICA", "resumo": "Erro clássico de prova ou exceção (ex.: DUM incerta, CCN 10-84 mm)", "criterios": ["Detalhe 1", "Detalhe 2"]} (opcionalmente inclua "esquerda" e "direita" se comparar ENTRA vs FORA)
+     * ou {"tipo": "mnemonico", "titulo": "💎 DICA DE OURO", "texto": "Regra prática curta ou mnemônico", "itens": ["Aplicação opcional"]}
+   - Rodapé discreto: "rodape": "Especialidade / Subtema"
+   - Tags: "tags": ["Especialidade::Subtema"]
+
+Regras rígidas de tipografia e HTML:
+- Use operadores matemáticos Unicode ≥ e ≤ (JAMAIS >= ou <=). Para < e > estritos, deixe espaço (ex.: > 5-7 d, < 2500 g).
+- Zero -> em listas; use → apenas dentro de 'etapas' do fluxograma causal.
+- Zero parágrafos longos (máx. 2 linhas por item), zero Markdown (não use **, *, # ou __), zero <img>, zero citações [1], zero ';' ou '|' no texto.
 - Contrato JSON: {"cards": [{"frente": {...}, "modulos": [...], "rodape": "Especialidade / Subtema", "tags": ["Area::Subtema"]}]}"""
 
 _NOTION_BLOCKS_GUIDE = """Tipos de blocos aceitos:
@@ -430,6 +433,7 @@ def optimize_v4_card(
     card: dict[str, Any],
     *,
     objetivo: str = "equilibrar",
+    instrucao_extra: str = "",
     instrucao_pontual: str = "",
     respostas_usuario: dict[str, str] | None = None,
     forcar_continuar: bool = False,
@@ -445,12 +449,14 @@ def optimize_v4_card(
     front_txt = html_to_text(frente_raw)
     has_imgs = bool(front_imgs or back_imgs)
     foco_img = str((respostas_usuario or {}).get("foco_imagem", "")).strip()
+    extra_parts = [p.strip() for p in (instrucao_extra, instrucao_pontual) if p and p.strip()]
+    extra = "\n".join(extra_parts) if extra_parts else (foco_img if not _is_no_info(foco_img) else "")
 
     if not front_txt and not front_imgs:
         return _envelope({"card": None}, avisos=["Card original possui frente totalmente vazia (sem texto e sem imagem)."])
 
     avisos: list[str] = []
-    if not front_txt and front_imgs and not instrucao_pontual.strip():
+    if not front_txt and front_imgs and not extra:
         if not foco_img and not forcar_continuar:
             return _envelope(
                 {"card": None},
@@ -469,17 +475,29 @@ def optimize_v4_card(
             avisos.append("Card reestruturado apenas com base no verso (frente visual sem descrição fornecida).")
 
     objetivos_map = {
-        "compactar": "Card longo/verboso: enxugue em tópicos verticais escaneáveis sem perder pontos de corte nem condutas.",
-        "detalhar": "Card muito curto/raso: contextualize clinicamente, inclua critérios, doses ou pegadinha clássica.",
-        "equilibrar": "Otimize para o padrão Flashcard V4: pergunta ativa precisa + verso estruturado e escaneável.",
+        "compactar": (
+            "Card longo/verboso: enxugue em tópicos verticais curtos (máx. 2 linhas por item), "
+            "mantendo pontos de corte, condutas e estrutura completa em 2 a 3 blocos modulares."
+        ),
+        "detalhar": (
+            "Card curto/raso: expanda para ensino completo V4 com frente contextualizada (badge + destaque), "
+            "Bloco 1 (resposta central), Bloco 2 (tabela/comparação/fluxograma/conduta) e Bloco 3 (pegadinha ou dica de ouro)."
+        ),
+        "equilibrar": (
+            "Transforme o card inteiro para o padrão Flashcard V4 completo de ensino: "
+            "frente limpa com badge e destaque + verso modular obrigatório com 2 a 3 blocos complementares "
+            "(Bloco 1 resposta central curta azul + Bloco 2 contextualização didática em tabela/comparação/fluxograma/conduta + Bloco 3 pegadinha de prova ou dica de ouro + rodapé)."
+        ),
     }
     diretriz = objetivos_map.get(objetivo, objetivos_map["equilibrar"])
-    extra = instrucao_pontual.strip() or (foco_img if not _is_no_info(foco_img) else "")
     if extra:
-        diretriz += f"\nSolicitação específica do aluno: {extra}"
+        diretriz += (
+            f"\nPRIORIDADE MÁXIMA — Solicitação explícita do aluno (o que incluir, remover ou ajustar):\n{extra}\n"
+            "Cumpra exatamente o pedido do aluno sem quebrar a estrutura visual em blocos V4."
+        )
 
     prompt = (
-        f"Reestruture o flashcard abaixo no padrão Flashcard V4.\nDiretriz: {diretriz}\n"
+        f"Melhore e reestruture o flashcard abaixo no padrão Flashcard V4 completo.\nDiretriz: {diretriz}\n"
         + ("Observação: imagens originais serão preservadas pelo sistema; não invente tags <img>.\n" if has_imgs else "")
         + f"\nFrente atual:\n{front_txt or '(apenas imagem)'}\n"
         + f"\nVerso atual:\n{html_to_text(verso_raw)}\n"

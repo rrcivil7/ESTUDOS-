@@ -239,8 +239,9 @@ export const api = {
     req<Envelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 90000),
   optimizeCard: (body: {
     card: V4Card;
-    objetivo: string;
-    instrucao_pontual: string;
+    objetivo?: string;
+    instrucao_extra?: string;
+    instrucao_pontual?: string;
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
   }) => req<Envelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),

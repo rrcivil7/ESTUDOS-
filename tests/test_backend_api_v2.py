@@ -113,6 +113,23 @@ class TestBackendApiV2(unittest.TestCase):
         self.assertEqual(exp.json()["exported"], 1)
         self.assertEqual(exp.json()["blocked"][0]["index"], 1)
 
+    def test_anki_optimize_forwards_instrucao_extra(self) -> None:
+        fake_env = {
+            "dados": {"card": {"frente": "F", "verso": "V", "tags": []}},
+            "avisos": [],
+            "perguntas_pendentes": [],
+            "aguardando_respostas": False,
+            "telemetria": {"model": "gemini-4-hydrogen", "key_index": 1, "ttft_s": 0.1, "total_s": 0.2, "failovers": 0},
+        }
+        with patch.object(api_mod, "optimize_v4_card", return_value=fake_env) as mock_opt:
+            r = self.client.post(
+                "/api/anki/optimize",
+                json={"card": {"frente": "DUM?", "verso": "USG"}, "instrucao_extra": "incluir tabela dos 3 trimestres"},
+            )
+            self.assertEqual(r.status_code, 200)
+            mock_opt.assert_called_once()
+            self.assertEqual(mock_opt.call_args.kwargs["instrucao_extra"], "incluir tabela dos 3 trimestres")
+
     def test_notion_replace_returns_409_on_unsupported_blocks(self) -> None:
         with patch.object(
             api_mod.NotionClient,

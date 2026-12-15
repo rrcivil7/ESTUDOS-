@@ -20,7 +20,6 @@ import {
   Trash2,
   Trophy,
   Undo2,
-  Wand2,
   X,
 } from "lucide-react";
 import { FlashcardV4Compare, FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
@@ -158,7 +157,6 @@ export function AnkiPage({
   const [undoToast, setUndoToast] = useState("");
   const undoToastTimerRef = useRef<number | null>(null);
 
-  const [revOptOpen, setRevOptOpen] = useState(false);
   const [revOptInstr, setRevOptInstr] = useState("");
   const [revOptDraft, setRevOptDraft] = useState<V4Card | null>(null);
   const [revPerguntas, setRevPerguntas] = useState<PerguntaPendente[]>([]);
@@ -190,7 +188,6 @@ export function AnkiPage({
   const [recFiltro, setRecFiltro] = useState("todos");
   const [recItems, setRecItems] = useState<Array<{ index: number; total_len: number; has_image: boolean; preview: string; card: V4Card }>>([]);
   const [recSelIdx, setRecSelIdx] = useState<number | null>(null);
-  const [recObj, setRecObj] = useState("equilibrar");
   const [recInstr, setRecInstr] = useState("");
   const [recCand, setRecCand] = useState<V4Card | null>(null);
   const [recRefino, setRecRefino] = useState("");
@@ -441,7 +438,7 @@ export function AnkiPage({
     setStreak(0);
     setSessionRandomSeed(Date.now());
     setRevealed(false);
-    setRevOptOpen(false);
+    setRevOptInstr("");
     setRevOptDraft(null);
     setRevPerguntas([]);
     setFeedbackFlash(null);
@@ -524,7 +521,7 @@ export function AnkiPage({
         setSkippedKeys((prev) => prev.filter((k) => k !== reviewKey));
         setPinnedUndoKey(null);
         setRevealed(false);
-        setRevOptOpen(false);
+        setRevOptInstr("");
         setRevOptDraft(null);
         setRevPerguntas([]);
 
@@ -600,7 +597,7 @@ export function AnkiPage({
       setSkippedKeys((prev) => prev.filter((k) => k !== last.reviewKey));
       setPinnedUndoKey(last.reviewKey);
       setRevealed(false);
-      setRevOptOpen(false);
+      setRevOptInstr("");
       setRevOptDraft(null);
       setRevPerguntas([]);
       setFeedbackFlash(null);
@@ -637,7 +634,7 @@ export function AnkiPage({
     setPinnedUndoKey(null);
     setSkippedKeys((prev) => [...prev.filter((k) => k !== rk), rk]);
     setRevealed(false);
-    setRevOptOpen(false);
+    setRevOptInstr("");
     setRevOptDraft(null);
     setRevPerguntas([]);
   }, [curEntry, busy]);
@@ -695,7 +692,7 @@ export function AnkiPage({
         const env = await api.optimizeCard({
           card: { ...curEntry.card, tags: [] },
           objetivo: "equilibrar",
-          instrucao_pontual: revOptInstr,
+          instrucao_extra: revOptInstr,
           respostas_usuario: respostas,
           forcar_continuar: forcar,
         });
@@ -727,7 +724,6 @@ export function AnkiPage({
       }
       setRevOptDraft(null);
       setRevOptInstr("");
-      setRevOptOpen(false);
     });
   }
 
@@ -866,8 +862,8 @@ export function AnkiPage({
       try {
         const env = await api.optimizeCard({
           card: selectedRec.card,
-          objetivo: recObj,
-          instrucao_pontual: recInstr,
+          objetivo: "equilibrar",
+          instrucao_extra: recInstr,
           respostas_usuario: respostas,
           forcar_continuar: forcar,
         });
@@ -886,6 +882,7 @@ export function AnkiPage({
       try {
         const r = await api.acervoReplace(selectedRec.index, recCand, true);
         setRecCand(null);
+        setRecInstr("");
         setRecItems((prev) => prev.map((it) => (it.index === selectedRec.index ? { ...it, card: recCand } : it)));
         if (r.enqueued_edit) onQueueChange();
         setOkMsg(`Card #${selectedRec.index} salvo${r.enqueued_edit ? " e enfileirado para o Anki Desktop." : "."}`);
@@ -1319,7 +1316,7 @@ export function AnkiPage({
                   onClick={() => {
                     setReviewView("decks");
                     setRevealed(false);
-                    setRevOptOpen(false);
+                    setRevOptInstr("");
                     setRevOptDraft(null);
                   }}
                   className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
@@ -1461,78 +1458,56 @@ export function AnkiPage({
                   onFlipRequest={() => setRevealed(true)}
                 />
 
-                {/* Painel recolhido opcional de otimização V4 */}
+                {/* Melhoria 1-clique para V4 */}
                 {revealed && (
-                  <div className="mt-3">
-                    {!revOptOpen ? (
-                      <div className="flex justify-center">
-                        <button
-                          type="button"
-                          onClick={() => setRevOptOpen(true)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-500 transition hover:border-indigo-300 hover:text-indigo-700 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:border-indigo-500/40 dark:hover:text-indigo-300"
-                        >
-                          <Wand2 className="h-3 w-3" />
-                          <span>Otimizar este card para V4</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className={`rounded-2xl border p-4 ${cardSurface}`}>
-                        <div className="mb-2.5 flex items-center justify-between">
-                          <span className="text-xs font-semibold">Otimizar este card para V4</span>
-                          <button
-                            type="button"
-                            onClick={() => setRevOptOpen(false)}
-                            className="text-xs text-slate-500 hover:text-slate-800 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
-                          >
-                            Recolher
-                          </button>
-                        </div>
-                        <div className="flex gap-2">
-                          <input
-                            className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                            value={revOptInstr}
-                            onChange={(e) => setRevOptInstr(e.target.value)}
-                            placeholder="O que melhorar? (opcional)"
-                          />
+                  <div className={`mt-3 rounded-2xl border p-3.5 sm:p-4 ${cardSurface}`}>
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => runRevOptimize()}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
+                      >
+                        {busy ? "Melhorando card..." : "✨ Melhorar o card"}
+                      </button>
+                      <input
+                        className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
+                        value={revOptInstr}
+                        onChange={(e) => setRevOptInstr(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !busy) runRevOptimize();
+                        }}
+                        placeholder="Opcional: quer algo a mais ou a menos? Ex.: incluir tabela dos 3 trimestres, focar na pegadinha, deixar mais curto..."
+                      />
+                    </div>
+                    <div className="mt-3">
+                      <PerguntasCard
+                        perguntas={revPerguntas}
+                        loading={busy}
+                        onSubmit={(r) => runRevOptimize(r, false)}
+                        onSkip={() => runRevOptimize({}, true)}
+                      />
+                    </div>
+                    {revOptDraft && (
+                      <div className="mt-3 space-y-3">
+                        <FlashcardV4Compare original={curEntry.card} updated={revOptDraft} dark={cardDark} />
+                        <div className="flex flex-wrap justify-center gap-2">
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => runRevOptimize()}
-                            className="rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
+                            onClick={approveRevOptimize}
+                            className="rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
                           >
-                            {busy ? "Gerando..." : "Gerar V4"}
+                            Aprovar e enfileirar edição
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRevOptDraft(null)}
+                            className={`rounded-lg border px-3 py-2 text-xs font-medium ${subtleBtn}`}
+                          >
+                            Descartar
                           </button>
                         </div>
-                        <div className="mt-3">
-                          <PerguntasCard
-                            perguntas={revPerguntas}
-                            loading={busy}
-                            onSubmit={(r) => runRevOptimize(r, false)}
-                            onSkip={() => runRevOptimize({}, true)}
-                          />
-                        </div>
-                        {revOptDraft && (
-                          <div className="mt-3 space-y-2.5">
-                            <FlashcardV4Compare original={curEntry.card} updated={revOptDraft} dark={cardDark} />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={approveRevOptimize}
-                                className="rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
-                              >
-                                Aprovar e enfileirar edição
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setRevOptDraft(null)}
-                                className={`rounded-lg border px-3 py-2 text-xs font-medium ${subtleBtn}`}
-                              >
-                                Descartar
-                              </button>
-                            </div>
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>
@@ -2332,17 +2307,25 @@ export function AnkiPage({
               </details>
 
               {selectedRec && (
-                <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-                  <div className="mb-3 flex flex-wrap gap-2">
-                    <select className={`rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`} value={recObj} onChange={(e) => setRecObj(e.target.value)}>
-                      <option value="equilibrar" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Equilibrar</option>
-                      <option value="compactar" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Compactar</option>
-                      <option value="detalhar" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Detalhar</option>
-                    </select>
-                    <input className={`min-w-[200px] flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`} value={recInstr} onChange={(e) => setRecInstr(e.target.value)} placeholder="Instrução pontual (opcional)" />
-                    <button type="button" disabled={busy} onClick={() => runRecOptimize()} className="rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
-                      {busy ? "Gerando..." : "Gerar versão V4"}
+                <div className={`rounded-2xl border p-3.5 sm:p-4 shadow-2xs ${cardSurface}`}>
+                  <div className="mb-3 space-y-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => runRecOptimize()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-sky-700 disabled:opacity-50"
+                    >
+                      {busy ? "Melhorando card..." : "✨ Melhorar o card"}
                     </button>
+                    <input
+                      className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
+                      value={recInstr}
+                      onChange={(e) => setRecInstr(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !busy) runRecOptimize();
+                      }}
+                      placeholder="Opcional: quer algo a mais ou a menos? Ex.: incluir tabela dos 3 trimestres, focar na pegadinha, deixar mais curto..."
+                    />
                   </div>
 
                   <PerguntasCard perguntas={recPerguntas} loading={busy} onSubmit={(r) => runRecOptimize(r, false)} onSkip={() => runRecOptimize({}, true)} />
@@ -2371,7 +2354,7 @@ export function AnkiPage({
                           Refinar
                         </button>
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap justify-center gap-2">
                         <button type="button" disabled={busy} onClick={approveRec} className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">Aprovar e salvar no acervo</button>
                         <button type="button" onClick={() => setRecCand(null)} className={`rounded-xl border px-3.5 py-2 text-xs font-medium ${subtleBtn}`}>Descartar</button>
                       </div>

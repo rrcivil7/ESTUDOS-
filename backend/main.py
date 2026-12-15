@@ -673,6 +673,7 @@ def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default=""))
         return optimize_v4_card(
             body.card,
             objetivo=body.objetivo,
+            instrucao_extra=body.instrucao_extra,
             instrucao_pontual=body.instrucao_pontual,
             respostas_usuario=body.respostas_usuario,
             forcar_continuar=body.forcar_continuar,

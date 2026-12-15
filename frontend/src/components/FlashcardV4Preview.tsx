@@ -1,4 +1,4 @@
-import { type MouseEvent, type PointerEvent, useEffect, useRef } from "react";
+import { type MouseEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { AlertCircle, Eye } from "lucide-react";
 import { stripCardHtml } from "../lib/ankiReview";
 import { normalizeCardHtmlForTheme, normalizeInlineColorsForDarkMode } from "../lib/cardTheme";
@@ -91,13 +91,36 @@ function IsolatedCardHtml({
           img { max-width: 100%; height: auto; border-radius: 0.75rem; display: inline-block; margin: 4px auto; }
           a { color: ${linkColor}; text-decoration: underline; }
           b, strong { font-weight: 700; }
-          table { width: 100%; max-width: 100%; overflow-x: auto; border-collapse: collapse; border-color: ${borderColor}; }
+          table { width: 100%; max-width: 100%; border-collapse: collapse; border-color: ${borderColor}; }
           th, td { border-color: ${borderColor}; }
+          .v4-table-wrap,
+          div[style*="overflow-x:auto" i],
+          div[style*="overflow-x: auto" i] {
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+          }
+          .v4-table-wrap { margin-bottom: 10px; }
+          div[style*="border-left:4px solid #1e88e5" i] > div:first-child,
+          div[style*="border-left: 4px solid #1e88e5" i] > div:first-child {
+            font-size: 16px !important;
+            line-height: 1.35 !important;
+          }
           hr { border-color: ${borderColor}; }
           .muted { color: ${mutedColor}; }
         </style>
         <div>${themedHtml}</div>
       `;
+      const tables = Array.from(shadowRef.current.querySelectorAll("table"));
+      for (const tbl of tables) {
+        const parent = tbl.parentElement;
+        if (!parent || parent.closest("table")) continue;
+        if (parent.classList.contains("v4-table-wrap") || parent.style.overflowX === "auto") continue;
+        const wrap = document.createElement("div");
+        wrap.className = "v4-table-wrap";
+        parent.insertBefore(wrap, tbl);
+        wrap.appendChild(tbl);
+      }
     } catch {
       // Fallback caso Shadow DOM falhe em HTML muito atípico
     }
@@ -192,10 +215,10 @@ export function FlashcardV4Preview({
         onClick={handleCardClick}
         className={`relative transition-all duration-200 ${
           isReview
-            ? `mx-auto flex min-h-[58dvh] w-full max-w-md flex-col justify-between rounded-3xl border p-6 sm:p-8 ${
+            ? `mx-auto flex min-h-[58dvh] w-full max-w-md flex-col justify-between rounded-3xl border p-4 sm:p-6 ${
                 showBack ? "animate-card-glow border-indigo-400/40 dark:border-indigo-400/30" : ""
               } ${canTapToFlip ? "cursor-pointer active:scale-[0.99]" : ""}`
-            : "overflow-x-auto rounded-2xl border p-5 sm:p-6"
+            : "rounded-2xl border p-3.5 sm:p-5"
         } ${surfaceClasses}`}
       >
         {feedbackFlash && (
@@ -282,26 +305,45 @@ interface CompareProps {
 }
 
 export function FlashcardV4Compare({ original, updated, dark = false }: CompareProps) {
+  const [activeTab, setActiveTab] = useState<"depois" | "antes">("depois");
   return (
-    <div>
-      <div className="mb-2 text-xs tabular-nums text-slate-500 dark:text-[#9BA3B0]">
-        Frente: <strong>{plainLen(original.frente)}</strong> → <strong>{plainLen(updated.frente)}</strong> chars · Verso:{" "}
-        <strong>{plainLen(original.verso)}</strong> → <strong>{plainLen(updated.verso)}</strong> chars
-      </div>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <div>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-[#9BA3B0]">
-            Antes
-          </div>
-          <FlashcardV4Preview card={original} dark={dark} showBack />
-        </div>
-        <div>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+    <div className="w-full max-w-md mx-auto">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0E1117]">
+          <button
+            type="button"
+            onClick={() => setActiveTab("depois")}
+            className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+              activeTab === "depois"
+                ? "bg-white text-sky-700 shadow-2xs dark:bg-[#161B22] dark:text-sky-400"
+                : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+            }`}
+          >
             Depois (V4)
-          </div>
-          <FlashcardV4Preview card={updated} dark={dark} showBack />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("antes")}
+            className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+              activeTab === "antes"
+                ? "bg-white text-slate-900 shadow-2xs dark:bg-[#161B22] dark:text-[#F0F6FC]"
+                : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+            }`}
+          >
+            Antes
+          </button>
+        </div>
+        <div className="text-[11px] tabular-nums text-slate-500 dark:text-[#9BA3B0]">
+          Frente: <strong>{plainLen(original.frente)}</strong> → <strong>{plainLen(updated.frente)}</strong> · Verso:{" "}
+          <strong>{plainLen(original.verso)}</strong> → <strong>{plainLen(updated.verso)}</strong>
         </div>
       </div>
+
+      {activeTab === "depois" ? (
+        <FlashcardV4Preview card={updated} dark={dark} showBack />
+      ) : (
+        <FlashcardV4Preview card={original} dark={dark} showBack />
+      )}
     </div>
   );
 }

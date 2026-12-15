@@ -48,6 +48,7 @@ _LATEX_TOKENS: list[tuple[re.Pattern[str], str]] = [
 _BADGE_COLORS: dict[str, tuple[str, str]] = {
     "CONDUTA": ("#43a047", "rgba(67,160,71,0.15)"),
     "DIAGNOSTICO": ("#1e88e5", "rgba(30,136,229,0.15)"),
+    "DIAGNÓSTICO": ("#1e88e5", "rgba(30,136,229,0.15)"),
     "ESCORE": ("#00897b", "rgba(0,137,123,0.15)"),
     "PEGADINHA": ("#e53935", "rgba(229,57,53,0.15)"),
     "FISIOPATOLOGIA": ("#fb8c00", "rgba(251,140,0,0.15)"),
@@ -344,14 +345,14 @@ def _render_module(mod: dict[str, Any]) -> str:
         if len(itens) >= 2:
             ul = _format_topic_lines_html(itens, font_size="14px")
         elif len(itens) == 1:
-            ul = f'<div style="font-size:14px; line-height:1.5;">{itens[0]}</div>'
+            ul = f'<div style="font-size:14px; line-height:1.5; text-align:left;">{itens[0]}</div>'
         header_html = (
-            f'<div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:{"5px" if ul else "0"};">{titulo}</div>'
+            f'<div style="font-size:16px; line-height:1.35; font-weight:bold; color:#1e88e5; margin-bottom:{"5px" if ul else "0"};">{titulo}</div>'
             if titulo
             else ""
         )
         return (
-            '<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;">'
+            '<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:10px 12px; margin-bottom:10px; text-align:left;">'
             f"{header_html}{ul}</div>"
         )
 
@@ -364,7 +365,7 @@ def _render_module(mod: dict[str, Any]) -> str:
             rows = rows[1:]
         if not cols:
             return ""
-        ths = "".join(f'<th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>{c}</b></th>' for c in cols)
+        ths = "".join(f'<th style="padding:6px 8px; border:1px solid rgba(128,128,128,0.3);"><b>{c}</b></th>' for c in cols)
         trs = [f'<tr style="background:rgba(30,136,229,0.18);">{ths}</tr>']
         for r_idx, row in enumerate(rows):
             if not isinstance(row, list):
@@ -372,11 +373,11 @@ def _render_module(mod: dict[str, Any]) -> str:
             padded = list(row) + [""] * max(0, len(cols) - len(row))
             bg = ' style="background:rgba(255,193,7,0.15);"' if r_idx in destaques else ""
             tds = "".join(
-                f'<td style="padding:6px; border:1px solid rgba(128,128,128,0.3);">{clean_v4_text(cell)}</td>'
+                f'<td style="padding:6px 8px; border:1px solid rgba(128,128,128,0.3);">{clean_v4_text(cell)}</td>'
                 for cell in padded[: len(cols)]
             )
             trs.append(f"<tr{bg}>{tds}</tr>")
-        return f'<table style="width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;">{"".join(trs)}</table>'
+        return f'<div style="overflow-x:auto; margin-bottom:10px;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">{"".join(trs)}</table></div>'
 
     if kind == "pegadinha":
         cab = clean_v4_text(mod.get("cabecalho", "🚨 PEGADINHA DE PROVA"))
@@ -451,14 +452,23 @@ def _render_module(mod: dict[str, Any]) -> str:
             f'<div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px; line-height:1.55;">{body_html}</div>'
         )
 
-    if kind == "mnemonico":
-        titulo = clean_v4_text(mod.get("titulo", "💡 MNEMÔNICO"))
+    if kind in ("mnemonico", "dica"):
+        default_title = "💎 DICA DE OURO" if kind == "dica" else "💡 MNEMÔNICO"
+        titulo = clean_v4_text(mod.get("titulo", default_title))
         texto = clean_v4_text(mod.get("texto", ""))
-        if not texto:
+        itens = _normalize_items(mod.get("itens"))
+        if not texto and not itens:
             return ""
+        parts: list[str] = []
+        if texto:
+            parts.append(f"<div>{texto}</div>")
+        if len(itens) >= 2:
+            parts.append(_format_topic_lines_html(itens, font_size="14px"))
+        elif len(itens) == 1:
+            parts.append(f'<div style="margin-top:4px;">{itens[0]}</div>')
         return (
             f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">{titulo}</div>'
-            f'<div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;">{texto}</div>'
+            f'<div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px; line-height:1.55;">{"".join(parts)}</div>'
         )
 
     return ""
