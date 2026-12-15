@@ -83,29 +83,130 @@ export async function sendCardsToAnki(url: string, cards: V4Card[], deckName: st
   return { added, skipped: notes.length - added, synced };
 }
 
+type AnkiCardInfo = {
+  cardId: number;
+  note: number;
+  deckName?: string;
+  type?: number;
+  queue?: number;
+  due?: number;
+  fields?: Record<string, { value: string; order?: number }>;
+};
+
+const CARDS_INFO_BATCH_SIZE = 200;
+const PER_AREA_DEFAULT_LIMIT = 150;
+const PER_AREA_FETCH_CAP = 300;
+const GLOBAL_DEFAULT_LIMIT = 1500;
+
+function escapeAnkiQueryValue(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function getTopArea(deck: string | undefined): string {
+  const raw = (deck || "").trim();
+  if (!raw) return "Sem baralho";
+  return raw.split("::")[0] || raw;
+}
+
+function cardPriority(ci: AnkiCardInfo): number {
+  // 0: relearning/learning, 1: due reviews, 2: new/other
+  if (ci.type === 3 || ci.type === 1 || ci.queue === 1 || ci.queue === 3) return 0;
+  if (ci.type === 2 || ci.queue === 2) return 1;
+  return 2;
+}
+
+async function fetchCardsInfoBatched(url: string, ids: number[]): Promise<AnkiCardInfo[]> {
+  const all: AnkiCardInfo[] = [];
+  for (let i = 0; i < ids.length; i += CARDS_INFO_BATCH_SIZE) {
+    const chunk = ids.slice(i, i + CARDS_INFO_BATCH_SIZE);
+    const infos = (await ankiCall<AnkiCardInfo[]>(url, "cardsInfo", { cards: chunk })) || [];
+    all.push(...infos);
+  }
+  return all;
+}
+
+function toAgendaCard(ci: AnkiCardInfo): AgendaCard {
+  const ordered = Object.values(ci.fields || {}).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return {
+    card_id: ci.cardId,
+    note_id: ci.note,
+    deck: ci.deckName || "",
+    frente: ordered[0]?.value || "",
+    verso: ordered[1]?.value || "",
+  };
+}
+
 export async function pullDueTodayFromAnki(
   url: string,
   deckName = "ALL",
-  limit = 300
+  limit = GLOBAL_DEFAULT_LIMIT
 ): Promise<{ agenda_data: string; agenda_idx: number; cards: AgendaCard[] }> {
-  const query = deckName === "ALL" ? "is:due" : `deck:"${deckName}" is:due`;
-  const ids = ((await ankiCall<number[]>(url, "findCards", { query })) || []).slice(0, limit);
-  if (!ids.length) {
-    return { agenda_data: new Date().toISOString().slice(0, 10), agenda_idx: 0, cards: [] };
+  const today = new Date().toISOString().slice(0, 10);
+  const globalLimit = Math.max(1, limit || GLOBAL_DEFAULT_LIMIT);
+
+  if (deckName !== "ALL") {
+    const query = `deck:"${escapeAnkiQueryValue(deckName)}" is:due`;
+    const ids = ((await ankiCall<number[]>(url, "findCards", { query })) || []).slice(0, globalLimit);
+    if (!ids.length) return { agenda_data: today, agenda_idx: 0, cards: [] };
+    const infos = await fetchCardsInfoBatched(url, ids);
+    infos.sort((a, b) => cardPriority(a) - cardPriority(b) || (a.due ?? 0) - (b.due ?? 0));
+    return { agenda_data: today, agenda_idx: 0, cards: infos.slice(0, globalLimit).map(toAgendaCard) };
   }
-  type CardInfo = { cardId: number; note: number; deckName?: string; fields?: Record<string, { value: string; order?: number }> };
-  const infos = (await ankiCall<CardInfo[]>(url, "cardsInfo", { cards: ids })) || [];
-  const cards: AgendaCard[] = infos.map((ci) => {
-    const ordered = Object.values(ci.fields || {}).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    return {
-      card_id: ci.cardId,
-      note_id: ci.note,
-      deck: ci.deckName || "",
-      frente: ordered[0]?.value || "",
-      verso: ordered[1]?.value || "",
-    };
-  });
-  return { agenda_data: new Date().toISOString().slice(0, 10), agenda_idx: 0, cards };
+
+  let topAreas: string[] = [];
+  try {
+    const allDecks = (await ankiCall<string[]>(url, "deckNames")) || [];
+    topAreas = Array.from(new Set(allDecks.map((d) => getTopArea(d)).filter(Boolean)));
+  } catch {
+    topAreas = [];
+  }
+
+  const perAreaBuckets = new Map<string, AnkiCardInfo[]>();
+
+  if (topAreas.length > 0) {
+    const perAreaCap = Math.max(PER_AREA_DEFAULT_LIMIT, Math.ceil(globalLimit / topAreas.length));
+    const fetchCapPerArea = Math.max(PER_AREA_FETCH_CAP, perAreaCap);
+    for (const area of topAreas) {
+      const query = `deck:"${escapeAnkiQueryValue(area)}" is:due`;
+      const ids = ((await ankiCall<number[]>(url, "findCards", { query })) || []).slice(0, fetchCapPerArea);
+      if (!ids.length) continue;
+      const infos = await fetchCardsInfoBatched(url, ids);
+      infos.sort((a, b) => cardPriority(a) - cardPriority(b) || (a.due ?? 0) - (b.due ?? 0));
+      perAreaBuckets.set(area, infos.slice(0, PER_AREA_DEFAULT_LIMIT));
+    }
+  } else {
+    const ids = ((await ankiCall<number[]>(url, "findCards", { query: "is:due" })) || []).slice(0, globalLimit);
+    if (!ids.length) return { agenda_data: today, agenda_idx: 0, cards: [] };
+    const infos = await fetchCardsInfoBatched(url, ids);
+    for (const ci of infos) {
+      const area = getTopArea(ci.deckName);
+      const list = perAreaBuckets.get(area) || [];
+      list.push(ci);
+      perAreaBuckets.set(area, list);
+    }
+    for (const [area, list] of perAreaBuckets.entries()) {
+      list.sort((a, b) => cardPriority(a) - cardPriority(b) || (a.due ?? 0) - (b.due ?? 0));
+      perAreaBuckets.set(area, list.slice(0, PER_AREA_DEFAULT_LIMIT));
+    }
+  }
+
+  // Round-robin across areas so every area is represented within the global cap
+  const selected: AnkiCardInfo[] = [];
+  const queues = Array.from(perAreaBuckets.values()).filter((q) => q.length > 0);
+  let idx = 0;
+  while (selected.length < globalLimit) {
+    let addedInRound = false;
+    for (const q of queues) {
+      if (idx < q.length && selected.length < globalLimit) {
+        selected.push(q[idx]);
+        addedInRound = true;
+      }
+    }
+    if (!addedInRound) break;
+    idx++;
+  }
+
+  return { agenda_data: today, agenda_idx: 0, cards: selected.map(toAgendaCard) };
 }
 
 export async function syncQueueWithAnki(url: string, queue: AnkiQueue, defaultDeck: string) {

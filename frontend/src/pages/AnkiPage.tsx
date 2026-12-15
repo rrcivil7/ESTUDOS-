@@ -317,7 +317,7 @@ export function AnkiPage({
       const r = await sendCardsToAnki(ankiUrl, valid, deckDest);
       setOkMsg(`Enviado: ${r.added} adicionado(s), ${r.skipped} duplicado(s) ignorado(s)${r.synced ? " · AnkiWeb sincronizado." : "."}`);
     } catch (e) {
-      setError(`Anki offline ou erro: ${(e as Error).message}`);
+      setError(formatAnkiConnectError(e, "Anki offline ou erro"));
     } finally {
       setBusy(false);
     }
@@ -386,6 +386,14 @@ export function AnkiPage({
     }
   }
 
+  function formatAnkiConnectError(err: unknown, prefix: string): string {
+    const msg = (err as Error)?.message || String(err || "");
+    if (/failed to fetch|networkerror|load failed|fetch|econnrefused|err_connection_refused/i.test(msg)) {
+      return "AnkiConnect não encontrado neste dispositivo. Esta sincronização deve ser feita pelo PC com o Anki Desktop aberto.";
+    }
+    return `${prefix}: ${msg}`;
+  }
+
   async function handleOneClickSync() {
     if (!queue) return;
     clearFeedback();
@@ -407,7 +415,7 @@ export function AnkiPage({
       if (res.errors > 0) setAvisos([`${res.errors} item(ns) falharam e permaneceram na fila.`]);
       else setOkMsg("Sincronização concluída sem erros.");
     } catch (e) {
-      setError(`Falha ao sincronizar: ${(e as Error).message}`);
+      setError(formatAnkiConnectError(e, "Falha ao sincronizar"));
     } finally {
       setBusy(false);
     }
@@ -417,7 +425,7 @@ export function AnkiPage({
     clearFeedback();
     setBusy(true);
     try {
-      const ag = await pullDueTodayFromAnki(ankiUrl, pullDeck, 300);
+      const ag = await pullDueTodayFromAnki(ankiUrl, pullDeck, 1500);
       const saved = await api.saveAgenda(ag);
       setAgendaCards(ag.cards);
       setAgendaData(saved.agenda_data);
@@ -426,7 +434,7 @@ export function AnkiPage({
       setRevealed(false);
       setOkMsg(`Agenda enviada para a nuvem: ${saved.count} card(s) devido(s).`);
     } catch (e) {
-      setError(`Erro ao puxar agenda: ${(e as Error).message}`);
+      setError(formatAnkiConnectError(e, "Erro ao puxar agenda"));
     } finally {
       setBusy(false);
     }
