@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
+import { resolveInitialTheme } from "../lib/theme";
 
 interface Props {
   children: ReactNode;
@@ -15,7 +16,10 @@ interface State {
 
 function isDarkPreferred(): boolean {
   try {
-    return localStorage.getItem("estudos_v2_theme") === "dark";
+    if (typeof document !== "undefined" && document.documentElement.classList.contains("dark")) {
+      return true;
+    }
+    return resolveInitialTheme() === "dark";
   } catch {
     return false;
   }
@@ -52,15 +56,15 @@ export class ErrorBoundary extends Component<Props, State> {
         <div
           className={`rounded-2xl border p-5 text-center ${
             dark
-              ? "border-red-900/50 bg-[#171A21] text-slate-200"
-              : "border-red-200 bg-red-50/70 text-slate-800"
+              ? "border-red-900/50 bg-[#161B22] text-[#F0F6FC]"
+              : "border-red-200 bg-red-50/70 text-slate-800 dark:border-red-900/50 dark:bg-[#161B22] dark:text-[#F0F6FC]"
           }`}
         >
           <div className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-red-500/15 text-red-500">
             <AlertTriangle className="h-4 w-4" />
           </div>
           <p className="text-sm font-semibold">Não foi possível renderizar este card</p>
-          <p className={`mt-1 text-xs ${dark ? "text-slate-400" : "text-slate-600"}`}>
+          <p className={`mt-1 text-xs ${dark ? "text-[#9BA3B0]" : "text-slate-600 dark:text-[#9BA3B0]"}`}>
             {this.props.fallbackText || "O conteúdo HTML deste card está malformado."}
           </p>
           <button
@@ -76,31 +80,17 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     return (
-      <div
-        className={`flex min-h-[100dvh] items-center justify-center px-4 ${
-          dark ? "bg-[#0F1115] text-slate-100" : "bg-[#F3F5F9] text-slate-900"
-        }`}
-      >
-        <div
-          className={`w-full max-w-md rounded-3xl border p-6 text-center shadow-xl ${
-            dark ? "border-white/10 bg-[#171A21]" : "border-slate-200 bg-white"
-          }`}
-        >
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#F3F5F9] px-4 text-[#0F172A] dark:bg-[#0D1117] dark:text-[#F0F6FC]">
+        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-xl dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/15 text-red-500">
             <AlertTriangle className="h-6 w-6" />
           </div>
           <h1 className="text-base font-bold">Algo saiu do esperado</h1>
-          <p className={`mt-1.5 text-xs leading-relaxed ${dark ? "text-slate-400" : "text-slate-600"}`}>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#9BA3B0]">
             Protegemos seus dados locais para evitar perda de progresso. Recarregue o aplicativo para continuar.
           </p>
           {this.state.errorMsg && (
-            <div
-              className={`mt-3 rounded-xl border px-3 py-2 text-left font-mono text-[11px] break-words ${
-                dark
-                  ? "border-slate-800 bg-slate-950/70 text-slate-400"
-                  : "border-slate-200 bg-slate-50 text-slate-600"
-              }`}
-            >
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left font-mono text-[11px] break-words text-slate-600 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117] dark:text-[#9BA3B0]">
               {this.state.errorMsg.slice(0, 180)}
             </div>
           )}
@@ -116,11 +106,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={this.handleReset}
-              className={`flex-1 rounded-xl border px-4 py-2.5 text-sm font-medium ${
-                dark
-                  ? "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
-                  : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-              }`}
+              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-slate-700"
             >
               Tentar recuperar
             </button>

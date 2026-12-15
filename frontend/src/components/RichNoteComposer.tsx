@@ -427,19 +427,9 @@ export function RichNoteComposer({ resetSignal, storageKey, dark = false, onChan
   const quickCommands = QUICK_BAR_IDS.map((id) => SLASH_COMMANDS.find((c) => c.id === id)!);
 
   return (
-    <div
-      className={`relative overflow-visible rounded-xl border shadow-2xs focus-within:border-sky-500 focus-within:ring-2 ${
-        dark
-          ? "border-slate-700 bg-slate-900 focus-within:ring-sky-900/50"
-          : "border-slate-200 bg-white focus-within:ring-sky-100"
-      }`}
-    >
+    <div className="relative overflow-visible rounded-xl border border-slate-200 bg-white shadow-2xs focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-100 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:focus-within:border-sky-400 dark:focus-within:ring-sky-900/50">
       {/* Barra superior de blocos estruturados */}
-      <div
-        className={`flex flex-wrap items-center gap-1 rounded-t-xl border-b px-2.5 py-1.5 ${
-          dark ? "border-slate-800 bg-slate-900/90" : "border-slate-100 bg-slate-50/80"
-        }`}
-      >
+      <div className="flex flex-wrap items-center gap-1 rounded-t-xl border-b border-slate-100 bg-slate-50/80 px-2.5 py-1.5 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#1F2630]/80">
         {quickCommands.map((cmd) => {
           const Icon = cmd.icon;
           return (
@@ -451,13 +441,9 @@ export function RichNoteComposer({ resetSignal, storageKey, dark = false, onChan
                 e.preventDefault();
                 applySlashCommand(cmd);
               }}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-                dark
-                  ? "border-slate-700 bg-slate-800 text-slate-200 hover:border-sky-600 hover:bg-sky-950/60 hover:text-sky-200"
-                  : "border-slate-200/90 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900"
-              }`}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200/90 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC] dark:hover:border-sky-500 dark:hover:bg-sky-950/60 dark:hover:text-sky-200"
             >
-              <Icon className={`h-3 w-3 ${dark ? "text-slate-400" : "text-slate-500"}`} />
+              <Icon className="h-3 w-3 text-slate-500 dark:text-[#9BA3B0]" />
               <span>{cmd.short}</span>
             </button>
           );
@@ -479,19 +465,13 @@ export function RichNoteComposer({ resetSignal, storageKey, dark = false, onChan
         placeholder={
           'Escreva livremente suas anotações, listas ou comparações...\n• Selecione várias linhas normalmente e use Tab / Shift + Tab para indentar\n• Digite "/" no início de uma linha para inserir Tabela, 2 Colunas, Alerta ou Fluxograma\n• Ctrl + V cola print direto · Ctrl + Enter envia'
         }
-        className={`w-full min-h-[240px] resize-y border-0 px-3.5 py-3 text-sm leading-relaxed focus:outline-none ${
-          dark ? "bg-slate-900 text-slate-100 placeholder:text-slate-500" : "bg-white text-slate-900 placeholder:text-slate-400"
-        }`}
+        className="w-full min-h-[240px] resize-y border-0 bg-white px-3.5 py-3 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590]"
       />
 
       {/* Menu flutuante de /comandos */}
       {slashRange && filteredCommands.length > 0 && (
-        <div
-          className={`absolute left-3 z-40 mt-1 max-h-64 w-72 overflow-y-auto rounded-xl border p-1.5 shadow-xl ${
-            dark ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"
-          }`}
-        >
-          <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+        <div className="absolute left-3 z-40 mt-1 max-h-64 w-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22]">
+          <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#7D8590]">
             Inserir estrutura
           </div>
           {filteredCommands.map((cmd, ci) => {
@@ -507,24 +487,16 @@ export function RichNoteComposer({ resetSignal, storageKey, dark = false, onChan
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition ${
                   selected
-                    ? dark
-                      ? "bg-sky-950/70 text-sky-100"
-                      : "bg-sky-50 text-sky-950"
-                    : dark
-                    ? "text-slate-200 hover:bg-slate-800"
-                    : "text-slate-700 hover:bg-slate-50"
+                    ? "bg-sky-50 text-sky-950 dark:bg-sky-950/70 dark:text-sky-100"
+                    : "text-slate-700 hover:bg-slate-50 dark:text-[#F0F6FC] dark:hover:bg-[#1F2630]"
                 }`}
               >
-                <div
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
-                    dark ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-white"
-                  }`}
-                >
-                  <Icon className={`h-3.5 w-3.5 ${dark ? "text-sky-400" : "text-sky-700"}`} />
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white dark:border-[rgba(240,246,252,0.14)] dark:bg-[#1F2630]">
+                  <Icon className="h-3.5 w-3.5 text-sky-700 dark:text-sky-400" />
                 </div>
                 <div className="min-w-0">
                   <div className="truncate text-xs font-semibold">{cmd.label}</div>
-                  <div className={`truncate text-[11px] ${dark ? "text-slate-400" : "text-slate-500"}`}>{cmd.desc}</div>
+                  <div className="truncate text-[11px] text-slate-500 dark:text-[#9BA3B0]">{cmd.desc}</div>
                 </div>
               </button>
             );
@@ -533,11 +505,7 @@ export function RichNoteComposer({ resetSignal, storageKey, dark = false, onChan
       )}
 
       {/* Rodapé com formatação inline e símbolos clínicos */}
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t px-2.5 py-1.5 ${
-          dark ? "border-slate-800 bg-slate-900/80" : "border-slate-100 bg-slate-50/70"
-        }`}
-      >
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-slate-100 bg-slate-50/70 px-2.5 py-1.5 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#1F2630]/75">
         <div className="flex flex-wrap items-center gap-0.5">
           <button
             type="button"
@@ -546,7 +514,7 @@ export function RichNoteComposer({ resetSignal, storageKey, dark = false, onChan
               e.preventDefault();
               wrapSelection("**", "**", "termo");
             }}
-            className={`rounded p-1 ${dark ? "text-slate-300 hover:bg-slate-800" : "text-slate-600 hover:bg-slate-200/70"}`}
+            className="rounded p-1 text-slate-600 hover:bg-slate-200/70 dark:text-[#9BA3B0] dark:hover:bg-[#161B22] dark:hover:text-[#F0F6FC]"
           >
             <Bold className="h-3.5 w-3.5" />
           </button>
@@ -557,11 +525,11 @@ export function RichNoteComposer({ resetSignal, storageKey, dark = false, onChan
               e.preventDefault();
               wrapSelection("*", "*", "ênfase");
             }}
-            className={`rounded p-1 ${dark ? "text-slate-300 hover:bg-slate-800" : "text-slate-600 hover:bg-slate-200/70"}`}
+            className="rounded p-1 text-slate-600 hover:bg-slate-200/70 dark:text-[#9BA3B0] dark:hover:bg-[#161B22] dark:hover:text-[#F0F6FC]"
           >
             <Italic className="h-3.5 w-3.5" />
           </button>
-          <span className={`mx-1 h-3.5 w-px ${dark ? "bg-slate-700" : "bg-slate-200"}`} />
+          <span className="mx-1 h-3.5 w-px bg-slate-200 dark:bg-[rgba(240,246,252,0.14)]" />
           {CLINICAL_SYMBOLS.map((sym) => (
             <button
               key={sym}
@@ -574,15 +542,13 @@ export function RichNoteComposer({ resetSignal, storageKey, dark = false, onChan
                 const ins = sym === "β" || sym === "α" ? sym : ` ${sym} `;
                 replaceSelection(s, end, ins);
               }}
-              className={`rounded px-1.5 py-0.5 text-xs font-medium ${
-                dark ? "text-slate-300 hover:bg-slate-800 hover:text-white" : "text-slate-600 hover:bg-slate-200/70 hover:text-slate-900"
-              }`}
+              className="rounded px-1.5 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:bg-[#161B22] dark:hover:text-[#F0F6FC]"
             >
               {sym}
             </button>
           ))}
         </div>
-        <span className={`text-[10.5px] ${dark ? "text-slate-500" : "text-slate-400"}`}>
+        <span className="text-[10.5px] tabular-nums text-slate-500 dark:text-[#7D8590]">
           {lineCount} linha(s) · {trimmed.length} chars · Tab indenta · Ctrl+Enter envia
         </span>
       </div>

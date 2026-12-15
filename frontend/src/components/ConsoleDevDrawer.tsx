@@ -39,39 +39,46 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
   const activeKeysCount = status?.ai.keys.filter((k) => k.state === "active").length ?? 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-[1px]">
-      <div className="flex h-[100dvh] w-full max-w-2xl flex-col border-l border-slate-200 bg-slate-50 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5">
-          <div className="flex items-center gap-2 font-semibold text-slate-900">
-            <Terminal className="h-4 w-4 text-sky-700" />
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-[1px] dark:bg-black/65">
+      <div className="flex h-[100dvh] w-full max-w-2xl flex-col border-l border-slate-200 bg-[#F3F5F9] text-slate-900 shadow-2xl dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117] dark:text-[#F0F6FC]">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
+          <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-[#F0F6FC]">
+            <Terminal className="h-4 w-4 text-sky-600 dark:text-sky-400" />
             <span>Console Dev & Telemetria</span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100"
+            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-[rgba(240,246,252,0.12)] dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
-          {err && <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">{err}</div>}
+          {err && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-200">
+              {err}
+            </div>
+          )}
           {msg && (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-950/45 dark:text-emerald-200">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>{msg}</span>
             </div>
           )}
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <Activity className="h-4 w-4 text-sky-600" />
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-[#F0F6FC]">
+                <Activity className="h-4 w-4 text-sky-600 dark:text-sky-400" />
                 <span>Cascata Gemini (automática)</span>
               </div>
-              <span className="text-xs text-slate-500">
-                Chaves ativas: <strong>{activeKeysCount}/{status?.ai.keys.length ?? 0}</strong>
+              <span className="text-xs text-slate-500 tabular-nums dark:text-[#9BA3B0]">
+                Chaves ativas:{" "}
+                <strong className="text-slate-900 dark:text-[#F0F6FC]">
+                  {activeKeysCount}/{status?.ai.keys.length ?? 0}
+                </strong>
               </span>
             </div>
 
@@ -81,12 +88,12 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                   {status.ai.keys.map((k) => (
                     <span
                       key={k.key_index}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tabular-nums ${
                         k.state === "active"
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-300"
                           : k.state === "cooldown"
-                          ? "border-amber-200 bg-amber-50 text-amber-800"
-                          : "border-red-200 bg-red-50 text-red-700"
+                          ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-300"
+                          : "border-red-200 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300"
                       }`}
                     >
                       Chave #{k.key_index} · {k.state}
@@ -95,38 +102,52 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                   ))}
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-[rgba(240,246,252,0.12)]">
                   <table className="w-full border-collapse text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-600">
+                    <thead className="bg-slate-50 text-slate-600 dark:bg-[#1F2630] dark:text-[#9BA3B0]">
                       <tr>
-                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold">Modelo</th>
-                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold">Estado</th>
-                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold">OK / Err</th>
-                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold">TTFT</th>
-                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold">Thinking</th>
+                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold dark:border-[rgba(240,246,252,0.12)]">
+                          Modelo
+                        </th>
+                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold dark:border-[rgba(240,246,252,0.12)]">
+                          Estado
+                        </th>
+                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold dark:border-[rgba(240,246,252,0.12)]">
+                          OK / Err
+                        </th>
+                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold dark:border-[rgba(240,246,252,0.12)]">
+                          TTFT
+                        </th>
+                        <th className="border-b border-slate-200 px-2.5 py-2 font-semibold dark:border-[rgba(240,246,252,0.12)]">
+                          Thinking
+                        </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-slate-200 dark:divide-[rgba(240,246,252,0.1)]">
                       {status.ai.models.map((m) => (
-                        <tr key={m.model}>
-                          <td className="px-2.5 py-2 font-mono text-[11px] text-slate-800">{m.model}</td>
+                        <tr key={m.model} className="dark:hover:bg-[#1F2630]/60">
+                          <td className="px-2.5 py-2 font-mono text-[11px] text-slate-800 dark:text-[#F0F6FC]">{m.model}</td>
                           <td className="px-2.5 py-2">
                             <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums ${
                                 m.state === "healthy"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : "bg-amber-50 text-amber-800"
+                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  : "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                               }`}
                             >
                               {m.state}
                               {m.cooldown_remaining_s > 0 ? ` (${m.cooldown_remaining_s}s)` : ""}
                             </span>
                           </td>
-                          <td className="px-2.5 py-2 text-slate-600">
+                          <td className="px-2.5 py-2 text-slate-600 tabular-nums dark:text-[#9BA3B0]">
                             {m.ok} / {m.err}
                           </td>
-                          <td className="px-2.5 py-2 text-slate-600">{m.avg_ttft_s !== null ? `${m.avg_ttft_s}s` : "-"}</td>
-                          <td className="px-2.5 py-2 text-slate-500">{m.thinking_supported ? "sim" : "off (400)"}</td>
+                          <td className="px-2.5 py-2 text-slate-600 tabular-nums dark:text-[#9BA3B0]">
+                            {m.avg_ttft_s !== null ? `${m.avg_ttft_s}s` : "-"}
+                          </td>
+                          <td className="px-2.5 py-2 text-slate-500 dark:text-[#7D8590]">
+                            {m.thinking_supported ? "sim" : "off (400)"}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -153,7 +174,7 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                     setBusy(false);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-600 dark:hover:bg-sky-700"
               >
                 <Zap className="h-3.5 w-3.5" />
                 Testar Gemini
@@ -174,7 +195,7 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                     setBusy(false);
                   }
                 }}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-slate-700"
               >
                 Testar Notion
               </button>
@@ -185,7 +206,7 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                   setMsg("Circuit breakers e cooldowns zerados.");
                   await loadAll();
                 }}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-slate-700"
               >
                 <RefreshCw className="h-3 w-3" />
                 Resetar circuitos
@@ -194,8 +215,8 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
           </div>
 
           {status?.ai.recent_events && status.ai.recent_events.length > 0 && (
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-[#9BA3B0]">
                 Telemetria & Failovers Recentes
               </div>
               <div className="max-h-44 space-y-1.5 overflow-y-auto font-mono text-[11px]">
@@ -203,7 +224,9 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                   <div
                     key={idx}
                     className={`rounded-md px-2.5 py-1.5 ${
-                      ev.event === "ok" ? "bg-slate-50 text-slate-700" : "bg-amber-50/70 text-amber-900"
+                      ev.event === "ok"
+                        ? "bg-slate-50 text-slate-700 dark:bg-[#1F2630] dark:text-[#F0F6FC]"
+                        : "bg-amber-50/70 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
                     }`}
                   >
                     <span className="font-semibold">{ev.event.toUpperCase()}</span> · {ev.model} (key #{ev.key_index}) ·{" "}
@@ -214,65 +237,80 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
             </div>
           )}
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">Persistência & AnkiConnect</div>
-            <div className="mt-2 space-y-1 text-xs text-slate-700">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-[#9BA3B0]">
+              Persistência & AnkiConnect
+            </div>
+            <div className="mt-2 space-y-1 text-xs text-slate-700 dark:text-[#9BA3B0]">
               <div>
                 Storage:{" "}
-                <strong>
+                <strong className="text-slate-900 dark:text-[#F0F6FC]">
                   {status?.storage.mode}
                   {status?.storage.repo ? ` (${status.storage.repo} · ${status.storage.branch})` : ""}
                 </strong>
               </div>
               <div>
                 Anki Desktop:{" "}
-                <strong className={ankiState.online ? "text-emerald-700" : "text-red-600"}>{ankiState.label}</strong>{" "}
-                · CORS origin: <code className="rounded bg-slate-100 px-1 py-0.5">{window.location.origin}</code>
+                <strong className={ankiState.online ? "text-emerald-700 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>
+                  {ankiState.label}
+                </strong>{" "}
+                · CORS origin:{" "}
+                <code className="rounded bg-slate-100 px-1 py-0.5 text-slate-800 dark:bg-[#1F2630] dark:text-sky-300">
+                  {window.location.origin}
+                </code>
               </div>
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <KeyRound className="h-4 w-4 text-sky-600" />
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
+            <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-[#F0F6FC]">
+              <KeyRound className="h-4 w-4 text-sky-600 dark:text-sky-400" />
               <span>Configurações locais (localStorage)</span>
             </div>
-            <p className="mb-3 text-xs text-slate-500">
+            <p className="mb-3 text-xs text-slate-500 dark:text-[#9BA3B0]">
               Persistidas apenas no seu navegador (`localStorage`), nunca enviadas ao GitHub.
             </p>
 
             <div className="space-y-2.5">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Chaves Gemini extras (separadas por vírgula)</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#9BA3B0]">
+                  Chaves Gemini extras (separadas por vírgula)
+                </label>
                 <input
                   type="password"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590] dark:focus:border-sky-400"
                   value={creds.geminiKeys}
                   onChange={(e) => setCreds({ ...creds, geminiKeys: e.target.value })}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">NOTION_TOKEN (override opcional)</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#9BA3B0]">
+                  NOTION_TOKEN (override opcional)
+                </label>
                 <input
                   type="password"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590] dark:focus:border-sky-400"
                   value={creds.notionToken}
                   onChange={(e) => setCreds({ ...creds, notionToken: e.target.value })}
                 />
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">NOTION_PARENT_PAGE_ID</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#9BA3B0]">
+                    NOTION_PARENT_PAGE_ID
+                  </label>
                   <input
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590] dark:focus:border-sky-400"
                     value={creds.notionParent}
                     onChange={(e) => setCreds({ ...creds, notionParent: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">URL AnkiConnect</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#9BA3B0]">
+                    URL AnkiConnect
+                  </label>
                   <input
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590] dark:focus:border-sky-400"
                     value={creds.ankiUrl}
                     onChange={(e) => setCreds({ ...creds, ankiUrl: e.target.value })}
                   />
@@ -289,7 +327,7 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                   loadAll();
                   setMsg("Configurações salvas em localStorage.");
                 }}
-                className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-700"
               >
                 Salvar localmente
               </button>
@@ -309,7 +347,7 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                   loadAll();
                   setMsg("Configurações locais limpas.");
                 }}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Limpar

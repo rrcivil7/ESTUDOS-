@@ -772,13 +772,12 @@ export function AnkiPage({
     });
   }
 
-  const cardSurface = dark ? "border-white/[0.08] bg-[#171A21] text-slate-100" : "border-slate-200 bg-white text-slate-900";
-  const inputSurface = dark
-    ? "border-white/10 bg-[#0F1115] text-slate-100 placeholder:text-slate-500"
-    : "border-slate-200 bg-white text-slate-900 placeholder:text-slate-400";
-  const subtleBtn = dark
-    ? "border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/[0.1]"
-    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50";
+  const cardSurface =
+    "border-slate-200 bg-white text-slate-900 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#F0F6FC]";
+  const inputSurface =
+    "border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590] dark:focus:border-sky-400";
+  const subtleBtn =
+    "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-slate-700";
 
   const inActiveReviewSession = sub === "revisar" && reviewView === "session";
 
@@ -794,11 +793,7 @@ export function AnkiPage({
       {/* Navegação superior — ocultada durante a sessão ativa para tela de revisão ultrafina */}
       {!inActiveReviewSession && (
         <div className="mb-4 flex items-center justify-between gap-2">
-          <div
-            className={`flex items-center gap-1 rounded-xl border p-1 ${
-              dark ? "border-white/[0.08] bg-[#171A21]" : "border-slate-200 bg-white shadow-2xs"
-            }`}
-          >
+          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
             <button
               type="button"
               onClick={() => {
@@ -807,12 +802,8 @@ export function AnkiPage({
               }}
               className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                 sub === "revisar"
-                  ? dark
-                    ? "bg-sky-600 text-white"
-                    : "bg-slate-900 text-white"
-                  : dark
-                  ? "text-slate-300 hover:bg-white/5"
-                  : "text-slate-600 hover:bg-slate-100"
+                  ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
               }`}
             >
               Revisar
@@ -822,12 +813,8 @@ export function AnkiPage({
               onClick={() => setSub("criar")}
               className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                 sub === "criar"
-                  ? dark
-                    ? "bg-sky-600 text-white"
-                    : "bg-slate-900 text-white"
-                  : dark
-                  ? "text-slate-300 hover:bg-white/5"
-                  : "text-slate-600 hover:bg-slate-100"
+                  ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
               }`}
             >
               Criar V4
@@ -839,12 +826,8 @@ export function AnkiPage({
                 onClick={() => setMoreOpen((v) => !v)}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                   sub === "reciclar" || sub === "sync"
-                    ? dark
-                      ? "bg-sky-600 text-white"
-                      : "bg-slate-900 text-white"
-                    : dark
-                    ? "text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                    : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                    ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
+                    : "text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
                 }`}
                 title="Mais ferramentas"
               >
@@ -853,11 +836,7 @@ export function AnkiPage({
               </button>
 
               {moreOpen && (
-                <div
-                  className={`absolute left-0 z-30 mt-1.5 w-44 rounded-xl border p-1.5 shadow-xl ${
-                    dark ? "border-white/10 bg-[#171A21] text-slate-100" : "border-slate-200 bg-white text-slate-800"
-                  }`}
-                >
+                <div className="absolute left-0 z-30 mt-1.5 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-800 shadow-xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]">
                   <button
                     type="button"
                     onClick={() => {
@@ -866,12 +845,8 @@ export function AnkiPage({
                     }}
                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium ${
                       sub === "reciclar"
-                        ? dark
-                          ? "bg-white/10 text-sky-400"
-                          : "bg-sky-50 text-sky-800"
-                        : dark
-                        ? "hover:bg-white/5"
-                        : "hover:bg-slate-50"
+                        ? "bg-sky-50 text-sky-800 dark:bg-[#1F2630] dark:text-sky-400"
+                        : "hover:bg-slate-50 dark:hover:bg-[#1F2630]"
                     }`}
                   >
                     <span>Reciclar acervo</span>
@@ -884,12 +859,8 @@ export function AnkiPage({
                     }}
                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium ${
                       sub === "sync"
-                        ? dark
-                          ? "bg-white/10 text-sky-400"
-                          : "bg-sky-50 text-sky-800"
-                        : dark
-                        ? "hover:bg-white/5"
-                        : "hover:bg-slate-50"
+                        ? "bg-sky-50 text-sky-800 dark:bg-[#1F2630] dark:text-sky-400"
+                        : "hover:bg-slate-50 dark:hover:bg-[#1F2630]"
                     }`}
                   >
                     <span>Sincronizar Anki</span>
@@ -899,11 +870,7 @@ export function AnkiPage({
             </div>
           </div>
 
-          <label
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
-              dark ? "border-white/[0.08] bg-[#171A21] text-slate-300" : "border-slate-200 bg-white text-slate-600"
-            }`}
-          >
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0]">
             <input type="checkbox" checked={cardDark} onChange={(e) => setCardDark(e.target.checked)} />
             <span className="hidden sm:inline">Card escuro</span>
             <span className="sm:hidden">Escuro</span>
@@ -912,14 +879,8 @@ export function AnkiPage({
       )}
 
       {offlineOutbox.length > 0 && (
-        <div
-          className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs ${
-            dark
-              ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
-              : "border-amber-300 bg-amber-50 text-amber-900"
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5 font-medium">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
+          <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
             <CloudOff className="h-3.5 w-3.5 shrink-0" />
             {offlineOutbox.length} resposta(s) salva(s) offline aguardando envio
           </span>
@@ -935,11 +896,7 @@ export function AnkiPage({
       )}
 
       {error && (
-        <div
-          className={`mb-3 flex items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs ${
-            dark ? "border-red-500/30 bg-red-950/50 text-red-200" : "border-red-200 bg-red-50 text-red-800"
-          }`}
-        >
+        <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-200">
           <span>{error}</span>
           <button type="button" onClick={() => setError("")} className="shrink-0 opacity-70 hover:opacity-100">
             <X className="h-3.5 w-3.5" />
@@ -948,13 +905,9 @@ export function AnkiPage({
       )}
 
       {okMsg && (
-        <div
-          className={`mb-3 flex items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs ${
-            dark ? "border-emerald-500/30 bg-emerald-950/40 text-emerald-200" : "border-emerald-200 bg-emerald-50 text-emerald-900"
-          }`}
-        >
+        <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-950/45 dark:text-emerald-200">
           <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span>{okMsg}</span>
           </span>
           <button type="button" onClick={() => setOkMsg("")} className="shrink-0 opacity-70 hover:opacity-100">
@@ -967,29 +920,24 @@ export function AnkiPage({
       {sub === "revisar" && reviewView === "decks" && (
         <div className="mx-auto w-full max-w-2xl space-y-4 pb-6">
           {/* Cabeçalho de metas do dia + CTA principal */}
-          <div
-            className={`rounded-3xl border p-5 transition ${
-              dark
-                ? "border-white/[0.08] bg-[#171A21] shadow-[0_14px_34px_-12px_rgba(0,0,0,0.6)]"
-                : "border-slate-200/90 bg-white shadow-[0_10px_28px_-14px_rgba(15,23,42,0.12)]"
-            }`}
-          >
+          <div className="rounded-3xl border border-slate-200/90 bg-white p-5 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.12)] transition dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.6)]">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-lg font-bold tracking-tight">Flashcards do Dia</h2>
+                  <h2 className="text-lg font-bold tracking-tight text-slate-950 dark:text-[#F0F6FC]">Flashcards do Dia</h2>
                   {agendaOffline && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                       <CloudOff className="h-3 w-3" />
                       Cache local
                     </span>
                   )}
                 </div>
-                <p className={`mt-0.5 text-xs ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-[#9BA3B0]">
                   {agendaCards.length > 0 ? (
                     <>
-                      <strong className={dark ? "text-slate-200" : "text-slate-800"}>{totalDoneToday}</strong> feitos hoje ·{" "}
-                      <strong className="text-sky-500">{totalPendingInGoals}</strong> na meta · {totalPendingAgendaAll} disponíveis
+                      <strong className="text-slate-800 dark:text-[#F0F6FC]">{totalDoneToday}</strong> feitos hoje ·{" "}
+                      <strong className="text-sky-600 dark:text-sky-400">{totalPendingInGoals}</strong> na meta ·{" "}
+                      {totalPendingAgendaAll} disponíveis
                       {agendaData ? ` · ${agendaData}` : ""}
                     </>
                   ) : (
@@ -1020,7 +968,7 @@ export function AnkiPage({
             </div>
 
             {agendaSlow && (
-              <div className={`mt-3 rounded-xl px-3 py-2 text-xs ${dark ? "bg-white/[0.04] text-slate-300" : "bg-slate-100 text-slate-600"}`}>
+              <div className="mt-3 rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-600 dark:bg-[#1F2630] dark:text-[#9BA3B0]">
                 Acordando servidor (cold start do Render)... os baralhos já aparecem.
               </div>
             )}
@@ -1051,9 +999,7 @@ export function AnkiPage({
               {[1, 2, 3].map((k) => (
                 <div
                   key={k}
-                  className={`h-24 animate-pulse rounded-2xl border ${
-                    dark ? "border-white/[0.06] bg-[#171A21]" : "border-slate-200 bg-white"
-                  }`}
+                  className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white dark:border-[rgba(240,246,252,0.1)] dark:bg-[#161B22]"
                 />
               ))}
             </div>
@@ -1063,7 +1009,7 @@ export function AnkiPage({
                 <Layers className="h-6 w-6" />
               </div>
               <h3 className="text-base font-bold">Nenhum card na agenda de hoje</h3>
-              <p className={`mx-auto mt-1.5 max-w-sm text-xs leading-relaxed ${dark ? "text-slate-400" : "text-slate-500"}`}>
+              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-slate-500 dark:text-[#9BA3B0]">
                 Abra <strong>••• → Sincronizar Anki</strong> no computador com o Anki Desktop aberto para puxar seus cards devidos em 1 clique.
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -1100,11 +1046,7 @@ export function AnkiPage({
                         openAreaReview(area.deck);
                       }
                     }}
-                    className={`group relative flex cursor-pointer items-stretch overflow-hidden rounded-2xl border transition active:scale-[0.995] ${
-                      dark
-                        ? "border-white/[0.08] bg-[#171A21] hover:border-white/20"
-                        : "border-slate-200/90 bg-white shadow-2xs hover:border-sky-300 hover:shadow-sm"
-                    }`}
+                    className="group relative flex cursor-pointer items-stretch overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition active:scale-[0.995] hover:border-sky-300 hover:shadow-sm dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:hover:border-sky-500/50"
                   >
                     <div className={`w-1.5 shrink-0 ${visual.accentBar}`} />
 
@@ -1113,9 +1055,11 @@ export function AnkiPage({
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className={`h-2 w-2 shrink-0 rounded-full ${visual.dotColor}`} />
-                            <h3 className="truncate text-sm font-bold tracking-tight">{area.deck}</h3>
+                            <h3 className="truncate text-sm font-bold tracking-tight text-slate-950 dark:text-[#F0F6FC]">
+                              {area.deck}
+                            </h3>
                           </div>
-                          <p className={`mt-0.5 text-[11px] ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                          <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-[#9BA3B0]">
                             {hasBreakdown
                               ? `${area.reviewCount + area.learningCount} rev · ${area.newCount} novos · ${area.totalAgenda} no baralho`
                               : `${area.totalAgenda} card(s) carregados`}
@@ -1131,15 +1075,11 @@ export function AnkiPage({
                               e.stopPropagation();
                               openLimitsModal(area.deck);
                             }}
-                            className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
-                              dark
-                                ? "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
-                                : "border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                            }`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
                           >
                             <SlidersHorizontal className="h-3.5 w-3.5" />
                           </button>
-                          <span className={`inline-flex h-8 w-8 items-center justify-center rounded-xl ${dark ? "text-slate-400 group-hover:text-sky-400" : "text-slate-400 group-hover:text-sky-600"}`}>
+                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 group-hover:text-sky-600 dark:text-[#9BA3B0] dark:group-hover:text-sky-400">
                             <ArrowRight className="h-4 w-4" />
                           </span>
                         </div>
@@ -1152,9 +1092,7 @@ export function AnkiPage({
                             className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
                               area.pendingTotal > 0
                                 ? visual.badgeBg + " " + visual.badgeText
-                                : dark
-                                ? "border-white/10 bg-white/5 text-slate-400"
-                                : "border-slate-200 bg-slate-100 text-slate-500"
+                                : "border-slate-200 bg-slate-100 text-slate-500 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0]"
                             }`}
                           >
                             {area.pendingTotal} pendentes
@@ -1163,24 +1101,20 @@ export function AnkiPage({
                           <span
                             className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
                               area.goalReached
-                                ? dark
-                                  ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
-                                  : "border-emerald-300 bg-emerald-50 text-emerald-700"
-                                : dark
-                                ? "border-white/10 bg-white/[0.05] text-slate-200"
-                                : "border-slate-200 bg-slate-100 text-slate-800"
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                : "border-slate-200 bg-slate-100 text-slate-800 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#F0F6FC]"
                             }`}
                           >
                             Meta: {area.doneToday} / {area.effectiveLimit}
                           </span>
                         </div>
 
-                        <span className={`text-[11px] font-semibold tabular-nums ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                        <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-[#9BA3B0]">
                           {area.progressPct}%
                         </span>
                       </div>
 
-                      <div className={`h-1.5 w-full overflow-hidden rounded-full ${dark ? "bg-white/[0.07]" : "bg-slate-100"}`}>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/[0.08]">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
                             area.goalReached ? "bg-emerald-500" : visual.accentBar
@@ -1218,17 +1152,13 @@ export function AnkiPage({
               </button>
 
               <div className="min-w-0 flex-1 text-center">
-                <span
-                  className={`inline-block max-w-full truncate rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                    dark ? "bg-white/[0.06] text-slate-200" : "bg-white text-slate-700 shadow-2xs ring-1 ring-slate-200/80"
-                  }`}
-                >
+                <span className="inline-block max-w-full truncate rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200/80 dark:bg-[#161B22] dark:text-[#F0F6FC] dark:ring-[rgba(240,246,252,0.12)]">
                   {selectedArea === "ALL" ? curEntry?.deck || "Todas as Áreas" : selectedArea}
                 </span>
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className={`text-xs font-bold tabular-nums ${dark ? "text-slate-300" : "text-slate-700"}`}>
+                <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-[#F0F6FC]">
                   {currentCardDisplay} / {Math.max(1, sessionTotalTarget)}
                 </span>
                 <button
@@ -1243,7 +1173,7 @@ export function AnkiPage({
               </div>
             </div>
 
-            <div className={`h-1 w-full overflow-hidden rounded-full ${dark ? "bg-white/[0.08]" : "bg-slate-200"}`}>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/[0.08]">
               <div
                 className="h-full rounded-full bg-sky-500 transition-all duration-300"
                 style={{ width: `${progressPct}%` }}
@@ -1254,13 +1184,7 @@ export function AnkiPage({
           {!curEntry ? (
             /* Tela de Meta Atingida / Fim da Fila */
             <div className="my-auto py-4">
-              <div
-                className={`rounded-3xl border p-7 text-center ${
-                  dark
-                    ? "border-white/[0.09] bg-[#171A21] text-slate-100 shadow-xl"
-                    : "border-slate-200 bg-white text-slate-900 shadow-md"
-                }`}
-              >
+              <div className="rounded-3xl border border-slate-200 bg-white p-7 text-center text-slate-900 shadow-md dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#F0F6FC] dark:shadow-xl">
                 <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-500">
                   <Trophy className="h-7 w-7" />
                 </div>
@@ -1271,17 +1195,18 @@ export function AnkiPage({
                     ? "Meta diária concluída!"
                     : "Tudo revisado por hoje!"}
                 </h2>
-                <p className={`mt-1.5 text-xs leading-relaxed ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                <p className="mt-1.5 text-xs leading-relaxed tabular-nums text-slate-500 dark:text-[#9BA3B0]">
                   {selectedArea === "ALL" ? (
                     <>
-                      Você revisou <strong>{totalDoneToday}</strong> card(s) hoje.{" "}
+                      Você revisou <strong className="text-slate-900 dark:text-[#F0F6FC]">{totalDoneToday}</strong> card(s) hoje.{" "}
                       {remainingUnansweredInSelection > 0
                         ? `Ainda há ${remainingUnansweredInSelection} card(s) disponíveis além da meta.`
                         : "Todos os cards da agenda de hoje foram concluídos."}
                     </>
                   ) : (
                     <>
-                      <strong>{selectedArea}</strong>: {selectedAreaSummary?.doneToday ?? 0} / {selectedAreaSummary?.effectiveLimit ?? 0} na meta.{" "}
+                      <strong className="text-slate-900 dark:text-[#F0F6FC]">{selectedArea}</strong>:{" "}
+                      {selectedAreaSummary?.doneToday ?? 0} / {selectedAreaSummary?.effectiveLimit ?? 0} na meta.{" "}
                       {remainingUnansweredInSelection > 0
                         ? `Restam ${remainingUnansweredInSelection} card(s) disponíveis neste baralho.`
                         : "Nenhum card restante nesta área."}
@@ -1337,11 +1262,7 @@ export function AnkiPage({
                         <button
                           type="button"
                           onClick={() => setRevOptOpen(true)}
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${
-                            dark
-                              ? "border-white/[0.08] bg-[#171A21] text-slate-400 hover:border-white/20 hover:text-sky-300"
-                              : "border-slate-200 bg-white text-slate-500 hover:border-sky-200 hover:text-sky-700"
-                          }`}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-500 transition hover:border-sky-200 hover:text-sky-700 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:border-sky-500/40 dark:hover:text-sky-300"
                         >
                           <Wand2 className="h-3 w-3" />
                           <span>Otimizar este card para V4</span>
@@ -1354,7 +1275,7 @@ export function AnkiPage({
                           <button
                             type="button"
                             onClick={() => setRevOptOpen(false)}
-                            className={`text-xs ${dark ? "text-slate-400 hover:text-slate-200" : "text-slate-500 hover:text-slate-800"}`}
+                            className="text-xs text-slate-500 hover:text-slate-800 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
                           >
                             Recolher
                           </button>
@@ -1412,11 +1333,7 @@ export function AnkiPage({
               </div>
 
               {/* Barra fixa inferior ao alcance do polegar */}
-              <div
-                className={`sticky bottom-0 z-20 -mx-3 mt-auto border-t px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:mx-0 sm:rounded-2xl sm:border sm:px-3 ${
-                  dark ? "border-white/[0.08] bg-[#0F1115]/92" : "border-slate-200/90 bg-[#F3F5F9]/95"
-                }`}
-              >
+              <div className="sticky bottom-0 z-20 -mx-3 mt-auto border-t border-slate-200/90 bg-[#F3F5F9]/95 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:mx-0 sm:rounded-2xl sm:border sm:px-3 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]/92">
                 {!revealed ? (
                   <div className="grid grid-cols-4 gap-2">
                     <button
@@ -1442,18 +1359,12 @@ export function AnkiPage({
                       const intervalLabel = formatNextReviewLabel(curEntry.card.next_reviews?.[idx]);
                       const btnTone =
                         item.ease === 1
-                          ? dark
-                            ? "border-red-500/35 bg-red-500/15 text-red-300 hover:bg-red-500/25"
-                            : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                          ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-950/55 dark:text-red-200 dark:hover:bg-red-950/80"
                           : item.ease === 2
-                          ? dark
-                            ? "border-amber-500/35 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                            : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                          ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/75"
                           : item.ease === 3
-                          ? "border-sky-500 bg-sky-600 text-white hover:bg-sky-700"
-                          : dark
-                          ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100";
+                          ? "border-sky-500 bg-sky-600 text-white hover:bg-sky-700 dark:border-sky-400/60 dark:bg-sky-600 dark:text-white dark:hover:bg-sky-500"
+                          : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-200 dark:hover:bg-emerald-950/75";
 
                       return (
                         <button
@@ -1465,7 +1376,9 @@ export function AnkiPage({
                         >
                           <span className="text-xs font-bold leading-tight">{item.label}</span>
                           {intervalLabel && (
-                            <span className="mt-0.5 text-[10px] font-medium opacity-80 leading-none">{intervalLabel}</span>
+                            <span className="mt-0.5 text-[10px] font-medium leading-none opacity-85 tabular-nums">
+                              {intervalLabel}
+                            </span>
                           )}
                         </button>
                       );
@@ -1485,22 +1398,20 @@ export function AnkiPage({
           onClick={() => setLimitsModalOpen(false)}
         >
           <div
-            className={`flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl border shadow-2xl sm:rounded-3xl ${
-              dark ? "border-white/10 bg-[#171A21] text-slate-100" : "border-slate-200 bg-white text-slate-900"
-            }`}
+            className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className={`flex items-center justify-between border-b px-5 py-4 ${dark ? "border-white/10" : "border-slate-100"}`}>
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-[rgba(240,246,252,0.12)]">
               <div>
                 <h3 className="text-base font-bold">Limites por Área</h3>
-                <p className={`text-xs ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
                   Quantidade máxima de cards por dia em cada baralho (0 = pausado)
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setLimitsModalOpen(false)}
-                className={`rounded-xl p-1.5 ${dark ? "text-slate-400 hover:bg-white/10" : "text-slate-500 hover:bg-slate-100"}`}
+                className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1508,7 +1419,7 @@ export function AnkiPage({
 
             <div className="flex-1 space-y-3 overflow-y-auto p-5">
               {modalAreaNames.length === 0 ? (
-                <p className={`text-center text-xs ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                <p className="text-center text-xs text-slate-500 dark:text-[#9BA3B0]">
                   Nenhuma área carregada ainda. Sincronize a agenda primeiro.
                 </p>
               ) : (
@@ -1521,10 +1432,8 @@ export function AnkiPage({
                       key={deckName}
                       className={`rounded-2xl border p-3.5 transition ${
                         isFocused
-                          ? "border-sky-500 ring-1 ring-sky-500/40"
-                          : dark
-                          ? "border-white/[0.08] bg-[#0F1115]/60"
-                          : "border-slate-200 bg-slate-50/70"
+                          ? "border-sky-500 bg-sky-50/40 ring-1 ring-sky-500/40 dark:bg-sky-950/20"
+                          : "border-slate-200 bg-slate-50/70 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0D1117]/70"
                       }`}
                     >
                       <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -1579,7 +1488,7 @@ export function AnkiPage({
                             key={preset}
                             type="button"
                             onClick={() => setDraftLimits((prev) => ({ ...prev, [deckName]: preset }))}
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
                               val === preset
                                 ? "border-sky-500 bg-sky-600 text-white"
                                 : subtleBtn
@@ -1591,7 +1500,7 @@ export function AnkiPage({
                         <button
                           type="button"
                           onClick={() => setDraftLimits((prev) => ({ ...prev, [deckName]: 0 }))}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
                             val === 0 ? "border-amber-500 bg-amber-600 text-white" : subtleBtn
                           }`}
                         >
@@ -1604,7 +1513,7 @@ export function AnkiPage({
               )}
             </div>
 
-            <div className={`flex items-center justify-end gap-2 border-t px-5 py-3.5 ${dark ? "border-white/10" : "border-slate-100"}`}>
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
               <button
                 type="button"
                 onClick={() => setLimitsModalOpen(false)}
@@ -1645,9 +1554,7 @@ export function AnkiPage({
                   }}
                   className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                     createMode === m
-                      ? dark
-                        ? "border-sky-500 bg-sky-950 text-sky-200"
-                        : "border-sky-600 bg-sky-50 text-sky-800"
+                      ? "border-sky-600 bg-sky-50 text-sky-800 dark:border-sky-500 dark:bg-sky-950/60 dark:text-sky-200"
                       : subtleBtn
                   }`}
                 >
@@ -1658,7 +1565,7 @@ export function AnkiPage({
 
             <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
               <div className="sm:col-span-3">
-                <label className="mb-1 block text-xs font-semibold opacity-80">Tag padrão</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Tag padrão</label>
                 <input
                   className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
                   value={tagPadrao}
@@ -1667,14 +1574,14 @@ export function AnkiPage({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold opacity-80">Qtd.</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Qtd.</label>
                 <input
                   type="number"
                   min={1}
                   max={20}
                   value={qtd}
                   onChange={(e) => setQtd(Number(e.target.value) || 3)}
-                  className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
+                  className={`w-full rounded-lg border px-3 py-2 text-xs tabular-nums ${inputSurface}`}
                 />
               </div>
             </div>
@@ -1684,7 +1591,7 @@ export function AnkiPage({
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
-                  className="w-full text-xs opacity-80"
+                  className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
                   onChange={(e) => {
                     const f = e.target.files?.[0] || null;
                     setQFile(f);
@@ -1692,7 +1599,13 @@ export function AnkiPage({
                     setQPerguntas([]);
                   }}
                 />
-                {qPreviewUrl && <img src={qPreviewUrl} alt="Questão" className="max-h-72 rounded-xl border border-slate-200" />}
+                {qPreviewUrl && (
+                  <img
+                    src={qPreviewUrl}
+                    alt="Questão"
+                    className="max-h-72 rounded-xl border border-slate-200 dark:border-[rgba(240,246,252,0.14)]"
+                  />
+                )}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <input className={`rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={qGab} onChange={(e) => setQGab(e.target.value)} placeholder="Gabarito (ex.: C)" />
                   <input className={`rounded-lg border px-3 py-2 text-xs sm:col-span-2 ${inputSurface}`} value={qFoco} onChange={(e) => setQFoco(e.target.value)} placeholder="Ponto que achou mais interessante (opcional)" />
@@ -1740,7 +1653,7 @@ export function AnkiPage({
                 <input
                   type="file"
                   accept="application/pdf"
-                  className="w-full text-xs opacity-80"
+                  className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
                     if (!f) return;
@@ -1784,7 +1697,7 @@ export function AnkiPage({
           <PerguntasCard perguntas={qPerguntas} loading={busy} onSubmit={(r) => runQuestionImage(r, false)} onSkip={() => runQuestionImage({}, true)} />
 
           {qInfo && (qInfo.gab || qInfo.raciocinio) && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-100">
               <div className="font-bold">Gabarito considerado: {qInfo.gab || "-"}</div>
               {qInfo.raciocinio && <p className="mt-1 leading-relaxed">{qInfo.raciocinio}</p>}
             </div>
@@ -1793,16 +1706,22 @@ export function AnkiPage({
           {genCards.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold">Cards gerados ({genCards.length})</span>
-                <button type="button" onClick={() => { setGenCards([]); setQInfo(null); setExportText(""); setExportNote(""); }} className="text-xs font-medium opacity-70 hover:opacity-100">
+                <span className="text-sm font-bold tabular-nums">Cards gerados ({genCards.length})</span>
+                <button
+                  type="button"
+                  onClick={() => { setGenCards([]); setQInfo(null); setExportText(""); setExportNote(""); }}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                >
                   Limpar lista
                 </button>
               </div>
 
               {genCards.map((c, i) => (
                 <div key={i} className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-                  <div className="mb-2 flex items-center justify-between text-xs opacity-75">
-                    <span className="font-semibold uppercase tracking-wider text-sky-600">Card {i + 1} · {c.origem || "V4"}</span>
+                  <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-[#9BA3B0]">
+                    <span className="font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                      Card {i + 1} · {c.origem || "V4"}
+                    </span>
                     <button type="button" onClick={() => setGenCards((prev) => prev.filter((_, idx) => idx !== i))} className="hover:text-red-500">
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -1823,7 +1742,7 @@ export function AnkiPage({
               ))}
 
               <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-                <label className="mb-1 block text-xs font-semibold opacity-80">Baralho de destino</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Baralho de destino</label>
                 <input className={`mb-3 w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`} value={deckDest} onChange={(e) => setDeckDest(e.target.value)} />
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={busy} onClick={handleSendDirect} className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
@@ -1858,13 +1777,13 @@ export function AnkiPage({
                   </button>
                 </div>
 
-                {exportNote && <p className="mt-2 text-xs text-amber-600">{exportNote}</p>}
+                {exportNote && <p className="mt-2 text-xs text-amber-600 dark:text-amber-300">{exportNote}</p>}
 
                 {exportText && (
                   <div className="mt-3">
-                    <div className="mb-1 flex items-center justify-between text-xs opacity-70">
+                    <div className="mb-1 flex items-center justify-between text-xs text-slate-500 dark:text-[#9BA3B0]">
                       <span>1 card por linha · separador exclusivo ` | `</span>
-                      <button type="button" onClick={() => navigator.clipboard.writeText(exportText)} className="inline-flex items-center gap-1 font-semibold text-sky-600">
+                      <button type="button" onClick={() => navigator.clipboard.writeText(exportText)} className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400">
                         <Clipboard className="h-3 w-3" /> Copiar tudo
                       </button>
                     </div>
@@ -1881,7 +1800,9 @@ export function AnkiPage({
         <div className="space-y-4">
           {!acervoSummary ? (
             <div className={`rounded-2xl border p-6 shadow-2xs ${cardSurface}`}>
-              <p className="mb-3 text-xs opacity-75">O acervo completo só é carregado sob demanda para manter a navegação instantânea.</p>
+              <p className="mb-3 text-xs text-slate-600 dark:text-[#9BA3B0]">
+                O acervo completo só é carregado sob demanda para manter a navegação instantânea.
+              </p>
               <button type="button" disabled={busy} onClick={() => loadAcervo("", "todos", true)} className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
                 {busy ? "Carregando acervo..." : "Carregar acervo da nuvem"}
               </button>
@@ -1889,25 +1810,37 @@ export function AnkiPage({
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className={`rounded-xl border p-3.5 ${cardSurface}`}><div className="text-xs opacity-65">Total</div><div className="mt-1 text-xl font-bold">{acervoSummary.total}</div></div>
-                <div className={`rounded-xl border p-3.5 ${cardSurface}`}><div className="text-xs opacity-65">Longos (&gt; 580)</div><div className="mt-1 text-xl font-bold">{acervoSummary.issue_counts.LONG_TOTAL || 0}</div></div>
-                <div className={`rounded-xl border p-3.5 ${cardSurface}`}><div className="text-xs opacity-65">HTML quebrado</div><div className="mt-1 text-xl font-bold">{acervoSummary.issue_counts.UNBALANCED_HTML || 0}</div></div>
-                <div className={`rounded-xl border p-3.5 ${cardSurface}`}><div className="text-xs opacity-65">Sem tags</div><div className="mt-1 text-xl font-bold">{acervoSummary.issue_counts.NO_TAGS || 0}</div></div>
+                <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
+                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Total</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">{acervoSummary.total}</div>
+                </div>
+                <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
+                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Longos (&gt; 580)</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">{acervoSummary.issue_counts.LONG_TOTAL || 0}</div>
+                </div>
+                <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
+                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">HTML quebrado</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">{acervoSummary.issue_counts.UNBALANCED_HTML || 0}</div>
+                </div>
+                <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
+                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Sem tags</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">{acervoSummary.issue_counts.NO_TAGS || 0}</div>
+                </div>
               </div>
 
               <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
                 <div className="mb-3 flex flex-wrap gap-2">
                   <div className="relative min-w-[200px] flex-1">
-                    <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 opacity-50" />
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400 dark:text-[#7D8590]" />
                     <input className={`w-full rounded-xl border py-2 pr-3 pl-9 text-xs ${inputSurface}`} value={recQuery} onChange={(e) => setRecQuery(e.target.value)} placeholder="Busca rápida FTS5..." />
                   </div>
                   <select className={`rounded-xl border px-3 py-2 text-xs ${inputSurface}`} value={recFiltro} onChange={(e) => setRecFiltro(e.target.value)}>
-                    <option value="todos">Todos</option>
-                    <option value="longos">Longos (&gt; 500 chars)</option>
-                    <option value="curtos">Curtos (&lt; 120 chars)</option>
-                    <option value="html_quebrado">HTML quebrado</option>
-                    <option value="com_imagem">Com imagem</option>
-                    <option value="sem_tags">Sem tags</option>
+                    <option value="todos" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Todos</option>
+                    <option value="longos" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Longos (&gt; 500 chars)</option>
+                    <option value="curtos" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Curtos (&lt; 120 chars)</option>
+                    <option value="html_quebrado" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">HTML quebrado</option>
+                    <option value="com_imagem" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Com imagem</option>
+                    <option value="sem_tags" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Sem tags</option>
                   </select>
                   <button type="button" disabled={busy} onClick={() => loadAcervo(recQuery, recFiltro, false)} className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">Filtrar</button>
                 </div>
@@ -1927,21 +1860,21 @@ export function AnkiPage({
                           }}
                           className={`rounded-xl border p-3.5 text-left transition ${
                             active
-                              ? dark
-                                ? "border-sky-500 bg-sky-950/30 ring-1 ring-sky-700"
-                                : "border-sky-600 bg-sky-50/40 ring-1 ring-sky-200"
+                              ? "border-sky-600 bg-sky-50/40 ring-1 ring-sky-200 dark:border-sky-500 dark:bg-sky-950/30 dark:ring-sky-700"
                               : cardSurface
                           }`}
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5">
-                              <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold text-sky-600">#{it.index}</span>
-                              <span className="rounded-md bg-slate-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider opacity-75">
+                              <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-sky-600 dark:text-sky-400">
+                                #{it.index}
+                              </span>
+                              <span className="rounded-md bg-slate-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider tabular-nums text-slate-600 dark:text-[#9BA3B0]">
                                 {it.total_len} chars
                               </span>
                               {it.has_image && <ImageIcon className="h-3.5 w-3.5 text-amber-500" />}
                             </div>
-                            <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-sky-600">
+                            <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-sky-600 dark:text-sky-400">
                               Abrir <ArrowRight className="h-3 w-3" />
                             </span>
                           </div>
@@ -1973,8 +1906,8 @@ export function AnkiPage({
                 </button>
                 <div className="mt-2 space-y-1">
                   {dups.map((p, i) => (
-                    <div key={i} className="text-xs opacity-80">
-                      <strong>{Math.round(p.similarity * 100)}%</strong> · #{p.index_a}: {p.preview_a} || #{p.index_b}: {p.preview_b}
+                    <div key={i} className="text-xs text-slate-600 dark:text-[#9BA3B0]">
+                      <strong className="tabular-nums text-slate-900 dark:text-[#F0F6FC]">{Math.round(p.similarity * 100)}%</strong> · #{p.index_a}: {p.preview_a} || #{p.index_b}: {p.preview_b}
                     </div>
                   ))}
                 </div>
@@ -1984,9 +1917,9 @@ export function AnkiPage({
                 <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
                   <div className="mb-3 flex flex-wrap gap-2">
                     <select className={`rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`} value={recObj} onChange={(e) => setRecObj(e.target.value)}>
-                      <option value="equilibrar">Equilibrar</option>
-                      <option value="compactar">Compactar</option>
-                      <option value="detalhar">Detalhar</option>
+                      <option value="equilibrar" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Equilibrar</option>
+                      <option value="compactar" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Compactar</option>
+                      <option value="detalhar" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Detalhar</option>
                     </select>
                     <input className={`min-w-[200px] flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`} value={recInstr} onChange={(e) => setRecInstr(e.target.value)} placeholder="Instrução pontual (opcional)" />
                     <button type="button" disabled={busy} onClick={() => runRecOptimize()} className="rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
@@ -2038,14 +1971,25 @@ export function AnkiPage({
       {sub === "sync" && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className={`rounded-xl border p-4 ${cardSurface}`}><div className="text-xs opacity-65">Respostas pendentes</div><div className="mt-1 text-2xl font-bold">{queue?.respostas_pendentes.length ?? "-"}</div></div>
-            <div className={`rounded-xl border p-4 ${cardSurface}`}><div className="text-xs opacity-65">Edições pendentes</div><div className="mt-1 text-2xl font-bold">{queue?.edicoes_pendentes.length ?? "-"}</div></div>
-            <div className={`rounded-xl border p-4 ${cardSurface}`}><div className="text-xs opacity-65">Novos pendentes</div><div className="mt-1 text-2xl font-bold">{queue?.novos_pendentes.length ?? "-"}</div></div>
+            <div className={`rounded-xl border p-4 ${cardSurface}`}>
+              <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Respostas pendentes</div>
+              <div className="mt-1 text-2xl font-bold tabular-nums">{queue?.respostas_pendentes.length ?? "-"}</div>
+            </div>
+            <div className={`rounded-xl border p-4 ${cardSurface}`}>
+              <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Edições pendentes</div>
+              <div className="mt-1 text-2xl font-bold tabular-nums">{queue?.edicoes_pendentes.length ?? "-"}</div>
+            </div>
+            <div className={`rounded-xl border p-4 ${cardSurface}`}>
+              <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Novos pendentes</div>
+              <div className="mt-1 text-2xl font-bold tabular-nums">{queue?.novos_pendentes.length ?? "-"}</div>
+            </div>
           </div>
 
           <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
             <div className="text-sm font-bold">1. Sincronizar Fila Mobile → Anki Desktop (1 clique)</div>
-            <p className="mt-1 mb-3 text-xs opacity-70">Aplica respostas, atualiza notas preservando SM-2/FSRS e remove do servidor apenas os itens confirmados pelo Anki.</p>
+            <p className="mt-1 mb-3 text-xs text-slate-600 dark:text-[#9BA3B0]">
+              Aplica respostas, atualiza notas preservando SM-2/FSRS e remove do servidor apenas os itens confirmados pelo Anki.
+            </p>
             <div className="flex flex-wrap gap-2">
               <input className={`min-w-[200px] flex-1 rounded-xl border px-3 py-2 text-xs ${inputSurface}`} value={syncDeck} onChange={(e) => setSyncDeck(e.target.value)} />
               <button
@@ -2065,8 +2009,12 @@ export function AnkiPage({
             <div className="mb-3 text-sm font-bold">2. Puxar agenda de hoje (Anki Desktop → Nuvem em 1 clique)</div>
             <div className="flex flex-wrap gap-2">
               <select className={`min-w-[200px] flex-1 rounded-xl border px-3 py-2 text-xs ${inputSurface}`} value={pullDeck} onChange={(e) => setPullDeck(e.target.value)}>
-                <option value="ALL">Todos os baralhos</option>
-                {localDecks.map((d) => <option key={d} value={d}>{d}</option>)}
+                <option value="ALL" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">Todos os baralhos</option>
+                {localDecks.map((d) => (
+                  <option key={d} value={d} className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
+                    {d}
+                  </option>
+                ))}
               </select>
               <button type="button" disabled={busy} onClick={handleOneClickPullAgenda} className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
                 {busy ? "Puxando..." : "Puxar is:due para o celular"}
@@ -2079,7 +2027,7 @@ export function AnkiPage({
             <input
               type="file"
               accept=".apkg,.json"
-              className="w-full text-xs opacity-80"
+              className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;

@@ -1,15 +1,70 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-sans: 'Lexend', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+:root {
+  --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-sans: 'Lexend', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --bg-app: #F3F5F9;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #F8FAFC;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --border-subtle: #E2E8F0;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-app: #0D1117;
+  --bg-surface: #161B22;
+  --bg-elevated: #1F2630;
+  --text-primary: #F0F6FC;
+  --text-secondary: #9BA3B0;
+  --text-muted: #7D8590;
+  --border-subtle: rgba(240, 246, 252, 0.12);
+  color-scheme: dark;
+}
 
 @layer base {
   html, body, #root {
     min-height: 100dvh;
     margin: 0;
   }
+  html {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+  }
+  html, body, input, textarea, select, button {
+    font-family: var(--font-sans);
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+  code, pre, kbd {
+    font-family: var(--font-mono);
+  }
   body {
-    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    line-height: 1.6;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
   }
+  * {
+    scrollbar-color: var(--border-subtle) transparent;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .anki-html-render {

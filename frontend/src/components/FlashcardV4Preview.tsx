@@ -1,8 +1,11 @@
 import { type MouseEvent, type PointerEvent, useEffect, useRef } from "react";
 import { AlertCircle, Eye } from "lucide-react";
-import { sanitizeCardHtml, stripCardHtml } from "../lib/ankiReview";
+import { stripCardHtml } from "../lib/ankiReview";
+import { normalizeCardHtmlForTheme, normalizeInlineColorsForDarkMode } from "../lib/cardTheme";
 import type { V4Card } from "../lib/types";
 import { ErrorBoundary } from "./ErrorBoundary";
+
+export { normalizeCardHtmlForTheme, normalizeInlineColorsForDarkMode };
 
 function plainLen(raw: string): number {
   return String(raw || "").replace(/<[^>]+>/g, "").trim().length;
@@ -36,7 +39,7 @@ function IsolatedCardHtml({
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const shadowRef = useRef<ShadowRoot | null>(null);
-  const safeHtml = sanitizeCardHtml(html);
+  const themedHtml = normalizeCardHtmlForTheme(html, dark);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -45,24 +48,46 @@ function IsolatedCardHtml({
       if (!shadowRef.current) {
         shadowRef.current = el.shadowRoot || el.attachShadow({ mode: "open" });
       }
-      const textColor = dark ? "#F1F5F9" : "#0F172A";
-      const mutedColor = dark ? "#94A3B8" : "#475569";
+      const textColor = dark ? "#F0F6FC" : "#0F172A";
+      const mutedColor = dark ? "#9BA3B0" : "#475569";
       const linkColor = dark ? "#38BDF8" : "#0284C7";
-      const borderColor = dark ? "rgba(148, 163, 184, 0.22)" : "rgba(15, 23, 42, 0.14)";
+      const borderColor = dark ? "rgba(240, 246, 252, 0.14)" : "rgba(15, 23, 42, 0.14)";
+      const codeBg = dark ? "#1F2630" : "#F1F5F9";
+      const codeText = dark ? "#7DD3FC" : "#0F172A";
+      const markBg = dark ? "rgba(251, 191, 36, 0.25)" : "#FEF08A";
+      const markText = dark ? "#FDE68A" : "#0F172A";
       shadowRef.current.innerHTML = `
         <style>
           :host {
             display: block;
             contain: layout style;
             color: ${textColor};
-            font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font-family: 'Lexend', system-ui, sans-serif;
             font-size: ${reviewMode ? "16.5px" : "15px"};
             line-height: 1.65;
             word-break: break-word;
+            -webkit-font-smoothing: antialiased;
             -webkit-user-select: text;
             user-select: text;
           }
           * { box-sizing: border-box; max-width: 100%; }
+          h1, h2, h3, h4, .card-title, .title, .header {
+            font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+            color: ${textColor};
+          }
+          code, pre, kbd {
+            font-family: 'JetBrains Mono', ui-monospace, monospace;
+            background: ${codeBg};
+            color: ${codeText};
+            border-radius: 0.35rem;
+            padding: 0.1em 0.35em;
+          }
+          mark {
+            background: ${markBg};
+            color: ${markText};
+            border-radius: 0.25rem;
+            padding: 0.05em 0.25em;
+          }
           img { max-width: 100%; height: auto; border-radius: 0.75rem; display: inline-block; margin: 4px auto; }
           a { color: ${linkColor}; text-decoration: underline; }
           b, strong { font-weight: 700; }
@@ -71,18 +96,18 @@ function IsolatedCardHtml({
           hr { border-color: ${borderColor}; }
           .muted { color: ${mutedColor}; }
         </style>
-        <div>${safeHtml}</div>
+        <div>${themedHtml}</div>
       `;
     } catch {
       // Fallback caso Shadow DOM falhe em HTML muito atípico
     }
-  }, [safeHtml, dark, reviewMode]);
+  }, [themedHtml, dark, reviewMode]);
 
   if (typeof Element !== "undefined" && !Element.prototype.attachShadow) {
     return (
       <div
         className="anki-html-render select-text"
-        dangerouslySetInnerHTML={{ __html: safeHtml.replace(/<style[\s\S]*?<\/style>/gi, "") }}
+        dangerouslySetInnerHTML={{ __html: themedHtml.replace(/<style[\s\S]*?<\/style>/gi, "") }}
       />
     );
   }
@@ -106,10 +131,10 @@ interface PreviewProps {
 }
 
 const FLASH_STYLES: Record<ReviewFeedbackFlash["tone"], string> = {
-  red: "border-red-500/40 bg-red-500/15 text-red-500",
-  amber: "border-amber-500/40 bg-amber-500/15 text-amber-500",
-  sky: "border-sky-500/40 bg-sky-500/15 text-sky-500",
-  emerald: "border-emerald-500/40 bg-emerald-500/15 text-emerald-500",
+  red: "border-red-500/40 bg-red-500/15 text-red-600 dark:text-red-300",
+  amber: "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  sky: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  emerald: "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
 };
 
 export function FlashcardV4Preview({
@@ -151,11 +176,11 @@ export function FlashcardV4Preview({
 
   const surfaceClasses = isReview
     ? dark
-      ? "border-white/[0.09] bg-[#171A21] text-slate-100 shadow-[0_22px_48px_-14px_rgba(0,0,0,0.72),0_1px_0_rgba(255,255,255,0.05)_inset]"
-      : "border-slate-200/90 bg-white text-slate-900 shadow-[0_16px_36px_-14px_rgba(15,23,42,0.14),0_2px_8px_-2px_rgba(15,23,42,0.06)]"
+      ? "border-[rgba(240,246,252,0.12)] bg-[#161B22] text-[#F0F6FC] shadow-[0_22px_48px_-14px_rgba(0,0,0,0.72),0_1px_0_rgba(255,255,255,0.05)_inset]"
+      : "border-slate-200/90 [background:#FFFFFF] [color:#0F172A] shadow-[0_16px_36px_-14px_rgba(15,23,42,0.14),0_2px_8px_-2px_rgba(15,23,42,0.06)]"
     : dark
-    ? "border-white/[0.08] bg-[#171A21] text-slate-100 shadow-lg shadow-black/30"
-    : "border-slate-200/80 bg-white text-slate-800 shadow-sm";
+    ? "border-[rgba(240,246,252,0.12)] bg-[#161B22] text-[#F0F6FC] shadow-lg shadow-black/30"
+    : "border-slate-200/80 [background:#FFFFFF] [color:#1E293B] shadow-sm";
 
   const fallbackSnippet = stripCardHtml(card?.frente).slice(0, 120);
 
@@ -193,7 +218,7 @@ export function FlashcardV4Preview({
             <div className={isReview ? "animate-card-reveal mt-5" : ""}>
               <hr
                 className={`my-5 border-t border-dashed ${
-                  dark ? "border-white/15" : "border-slate-200"
+                  dark ? "border-[rgba(240,246,252,0.16)]" : "border-slate-200"
                 }`}
               />
               <IsolatedCardHtml html={card?.verso || ""} dark={dark} reviewMode={isReview} />
@@ -205,7 +230,7 @@ export function FlashcardV4Preview({
           {!showBack && (
             <div
               className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium ${
-                dark ? "bg-white/[0.03] text-slate-400" : "bg-slate-50 text-slate-500"
+                dark ? "bg-white/[0.04] text-[#9BA3B0]" : "[background:#F8FAFC] text-slate-600"
               }`}
             >
               <Eye className="h-3.5 w-3.5 text-sky-500" />
@@ -219,7 +244,7 @@ export function FlashcardV4Preview({
                 <span
                   key={String(t)}
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                    dark ? "bg-white/[0.06] text-slate-300" : "bg-slate-100 text-slate-600"
+                    dark ? "bg-white/[0.07] text-[#D1D9E0]" : "bg-slate-100 text-slate-600"
                   }`}
                 >
                   {String(t)}
@@ -229,7 +254,13 @@ export function FlashcardV4Preview({
           )}
 
           {violations.length > 0 && (
-            <div className="flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
+            <div
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
+                dark
+                  ? "border-red-500/35 bg-red-950/50 text-red-200"
+                  : "border-red-200 bg-red-50 text-red-700"
+              }`}
+            >
               <AlertCircle className="h-3.5 w-3.5 shrink-0" />
               <span>Bloqueio V4: {violations.join(", ")}</span>
             </div>
@@ -249,19 +280,21 @@ interface CompareProps {
 export function FlashcardV4Compare({ original, updated, dark = false }: CompareProps) {
   return (
     <div>
-      <div className={`mb-2 text-xs ${dark ? "text-slate-400" : "text-slate-500"}`}>
+      <div className="mb-2 text-xs tabular-nums text-slate-500 dark:text-[#9BA3B0]">
         Frente: <strong>{plainLen(original.frente)}</strong> → <strong>{plainLen(updated.frente)}</strong> chars · Verso:{" "}
         <strong>{plainLen(original.verso)}</strong> → <strong>{plainLen(updated.verso)}</strong> chars
       </div>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <div>
-          <div className={`mb-1 text-[11px] font-semibold uppercase tracking-wider ${dark ? "text-slate-400" : "text-slate-500"}`}>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-[#9BA3B0]">
             Antes
           </div>
           <FlashcardV4Preview card={original} dark={dark} showBack />
         </div>
         <div>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-sky-600">Depois (V4)</div>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+            Depois (V4)
+          </div>
           <FlashcardV4Preview card={updated} dark={dark} showBack />
         </div>
       </div>

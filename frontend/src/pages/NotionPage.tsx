@@ -305,28 +305,23 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     });
   }
 
-  const cardSurface = dark ? "border-slate-800 bg-slate-900 text-slate-100" : "border-slate-200 bg-white text-slate-900";
-  const inputSurface = dark
-    ? "border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500"
-    : "border-slate-200 bg-white text-slate-900 placeholder:text-slate-400";
-  const subtleBtn = dark
-    ? "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
-    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100";
+  const cardSurface =
+    "border-slate-200 bg-white text-slate-900 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#F0F6FC]";
+  const inputSurface =
+    "border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590] dark:focus:border-sky-400";
+  const subtleBtn =
+    "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-slate-700";
 
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-bold tracking-tight sm:text-xl">Notion Studio</h1>
-          <p className={`text-xs ${dark ? "text-slate-400" : "text-slate-500"}`}>
+          <h1 className="text-lg font-bold tracking-tight text-slate-950 sm:text-xl dark:text-[#F0F6FC]">Notion Studio</h1>
+          <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
             Resumos no padrão CAR 3, editor contínuo e auditoria de páginas
           </p>
         </div>
-        <div
-          className={`flex flex-wrap gap-1 rounded-xl border p-1 ${
-            dark ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white shadow-2xs"
-          }`}
-        >
+        <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
           {(
             [
               ["live", "Ao vivo"],
@@ -340,12 +335,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               onClick={() => changeSub(id)}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 sub === id
-                  ? dark
-                    ? "bg-sky-600 text-white"
-                    : "bg-slate-900 text-white"
-                  : dark
-                  ? "text-slate-300 hover:bg-slate-800"
-                  : "text-slate-600 hover:bg-slate-100"
+                  ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
               }`}
             >
               {label}
@@ -354,24 +345,22 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         </div>
       </div>
 
-      {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">{error}</div>}
+      {error && (
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-200">
+          {error}
+        </div>
+      )}
       {okMsg && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-950/45 dark:text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>{okMsg}</span>
         </div>
       )}
       {polishNotes.length > 0 && (
-        <div
-          className={`mb-4 rounded-xl border px-4 py-3 text-xs ${
-            dark
-              ? "border-indigo-900/60 bg-indigo-950/40 text-indigo-100"
-              : "border-indigo-200 bg-indigo-50/75 text-indigo-950"
-          }`}
-        >
+        <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/75 px-4 py-3 text-xs text-indigo-950 dark:border-indigo-500/35 dark:bg-indigo-950/45 dark:text-indigo-100">
           <div className="flex items-center justify-between gap-2 font-semibold">
-            <span className="inline-flex items-center gap-1.5">
-              <Wand2 className="h-3.5 w-3.5 text-indigo-500" />
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
               Ajustes aplicados pela 2ª camada ({polishNotes.length})
             </span>
             <button type="button" onClick={() => setPolishNotes([])} className="rounded p-0.5 hover:bg-indigo-500/20">
@@ -391,9 +380,9 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
           <div className="space-y-3 lg:sticky lg:top-16 lg:col-span-5 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto lg:pr-1">
             <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
               <div className="mb-3">
-                <label className="mb-1 block text-xs font-semibold opacity-80">Tema da aula</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Tema da aula</label>
                 <input
-                  className={`w-full rounded-lg border px-3 py-2 text-sm font-medium focus:border-sky-600 focus:outline-none ${inputSurface}`}
+                  className={`w-full rounded-lg border px-3 py-2 text-sm font-medium ${inputSurface}`}
                   value={temaAula}
                   onChange={(e) => setTemaAula(e.target.value)}
                   placeholder="Ex.: CAR 3 - Síndromes Coronarianas"
@@ -402,15 +391,17 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
 
               {liveHeadings.length > 0 && (
                 <div className="mb-3">
-                  <label className="mb-1 block text-xs font-semibold opacity-80">Onde encaixar</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Onde encaixar</label>
                   <select
-                    className={`w-full rounded-lg border px-3 py-1.5 text-xs focus:border-sky-600 focus:outline-none ${inputSurface}`}
+                    className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
                     value={targetHeadingIdx}
                     onChange={(e) => setTargetHeadingIdx(e.target.value)}
                   >
-                    <option value="auto">Automático (IA decide o melhor lugar ou funde seções)</option>
+                    <option value="auto" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
+                      Automático (IA decide o melhor lugar ou funde seções)
+                    </option>
                     {liveHeadings.map((h) => (
-                      <option key={h.idx} value={String(h.idx)}>
+                      <option key={h.idx} value={String(h.idx)} className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
                         Na seção: {h.texto}
                       </option>
                     ))}
@@ -433,7 +424,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               </div>
 
               <input
-                className={`mb-3 w-full rounded-lg border px-3 py-1.5 text-xs focus:border-sky-600 focus:outline-none ${inputSurface}`}
+                className={`mb-3 w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
                 value={extraInstr}
                 onChange={(e) => setExtraInstr(e.target.value)}
                 placeholder="Instrução livre opcional (ex.: fundir com o bloco anterior ou destacar pegadinha)"
@@ -459,7 +450,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     setLiveDoc(prev);
                     setLiveTouched([]);
                   }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium disabled:opacity-40 ${subtleBtn}`}
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium tabular-nums disabled:opacity-40 ${subtleBtn}`}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Desfazer ({undoStack.length})
@@ -488,16 +479,14 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   type="button"
                   disabled={busy || polishing}
                   onClick={() => handlePolishDoc("live")}
-                  className={`mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold disabled:opacity-50 ${
-                    dark
-                      ? "border-indigo-900/70 bg-indigo-950/50 text-indigo-200 hover:bg-indigo-950"
-                      : "border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100"
-                  }`}
+                  className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
                 >
-                  <Wand2 className="h-3.5 w-3.5 text-indigo-500" />
+                  <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
                   {polishing ? "Conferindo e polindo (2ª camada)..." : "Conferir e polir estética (Padrão CAR 3)"}
                 </button>
-                <label className="mb-1 block text-xs font-semibold opacity-80">Página-mãe no Notion (ID ou URL)</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">
+                  Página-mãe no Notion (ID ou URL)
+                </label>
                 <input
                   className={`mb-2.5 w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
                   value={parentId}
@@ -532,8 +521,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     Gerar Cards V4
                   </button>
                 </div>
-                <details className={`mt-3 border-t pt-2.5 ${dark ? "border-slate-800" : "border-slate-100"}`}>
-                  <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium opacity-80">
+                <details className="mt-3 border-t border-slate-100 pt-2.5 dark:border-[rgba(240,246,252,0.12)]">
+                  <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-[#9BA3B0]">
                     <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
                     Anexar imagem do disco (até 5 MiB)
                   </summary>
@@ -544,7 +533,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     placeholder="Legenda opcional"
                   />
                   <input
-                    className="mt-1.5 w-full text-xs opacity-75"
+                    className="mt-1.5 w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     onChange={(e) => attachImage(e.target.files?.[0] || null, setLiveDoc)}
@@ -554,8 +543,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
             )}
 
             <details className={`rounded-2xl border p-3.5 shadow-2xs ${cardSurface}`}>
-              <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold opacity-85">
-                <FolderOpen className="h-3.5 w-3.5 opacity-60" />
+              <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-[#F0F6FC]">
+                <FolderOpen className="h-3.5 w-3.5 text-slate-500 dark:text-[#9BA3B0]" />
                 Rascunhos salvos na nuvem
               </summary>
               <button
@@ -575,13 +564,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 {drafts.map((d, i) => (
                   <div
                     key={i}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
-                      dark ? "border-slate-800 bg-slate-950/60" : "border-slate-100 bg-slate-50/70"
-                    }`}
+                    className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]/70"
                   >
                     <div>
-                      <div className="font-semibold">{d.titulo}</div>
-                      <div className="text-[11px] opacity-55">{d.atualizado_em}</div>
+                      <div className="font-semibold text-slate-900 dark:text-[#F0F6FC]">{d.titulo}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-[#7D8590]">{d.atualizado_em}</div>
                     </div>
                     <button
                       type="button"
@@ -590,7 +577,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         setTemaAula(d.titulo);
                         setLiveTouched([]);
                       }}
-                      className="inline-flex items-center gap-1 font-semibold text-sky-600 hover:text-sky-500"
+                      className="inline-flex items-center gap-1 font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400 dark:hover:text-sky-300"
                     >
                       Abrir <ArrowRight className="h-3 w-3" />
                     </button>
@@ -619,9 +606,9 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
           <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
             <div className="mb-3 flex gap-2">
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 opacity-50" />
+                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400 dark:text-[#7D8590]" />
                 <input
-                  className={`w-full rounded-xl border py-2 pr-3 pl-9 text-sm focus:border-sky-600 focus:outline-none ${inputSurface}`}
+                  className={`w-full rounded-xl border py-2 pr-3 pl-9 text-sm ${inputSurface}`}
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
                   placeholder="Buscar página no Notion..."
@@ -655,7 +642,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 onChange={(e) => setPageInput(e.target.value)}
               >
                 {pages.map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <option key={p.id} value={p.id} className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
                     {p.title} ({p.last_edited_time.slice(0, 10)})
                   </option>
                 ))}
@@ -697,15 +684,15 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
           {origPage && (
             <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
               {!origPage.can_replace_original && (
-                <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
                   Blocos não suportados detectados ({origPage.unsupported_blocks.map((b) => b.type).join(", ")}). A substituição direta foi bloqueada para proteger a página — publique como nova cópia.
                 </div>
               )}
               <details className="mb-3">
-                <summary className="cursor-pointer text-xs font-medium opacity-75">
+                <summary className="cursor-pointer text-xs font-medium text-slate-700 tabular-nums dark:text-[#9BA3B0]">
                   Original: {origPage.title} ({origPage.markdown.length} chars · {origPage.media.length} img)
                 </summary>
-                <pre className={`mt-2 max-h-60 overflow-auto rounded-lg border p-3 text-xs ${inputSurface}`}>
+                <pre className={`mt-2 max-h-60 overflow-auto rounded-lg border p-3 font-mono text-xs ${inputSurface}`}>
                   {origPage.markdown.slice(0, 6000)}
                 </pre>
               </details>
@@ -758,20 +745,22 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
-                  <div className="text-xs opacity-65">Correções (antes:)</div>
-                  <div className="mt-1 text-xl font-bold">{optAudit.correcoes || 0}</div>
+                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Correções (antes:)</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.correcoes || 0}</div>
                 </div>
                 <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
-                  <div className="text-xs opacity-65">Pontos (conferir:)</div>
-                  <div className="mt-1 text-xl font-bold">{optAudit.conferir || 0}</div>
+                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Pontos (conferir:)</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.conferir || 0}</div>
                 </div>
                 <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
-                  <div className="text-xs opacity-65">Blocos REVISAR</div>
-                  <div className="mt-1 text-xl font-bold">{optAudit.revisar || 0}</div>
+                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Blocos REVISAR</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.revisar || 0}</div>
                 </div>
                 <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
-                  <div className="text-xs opacity-65">Imagens protegidas</div>
-                  <div className="mt-1 text-xl font-bold text-sky-600">{origPage.media.length}</div>
+                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Imagens protegidas</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums text-sky-600 dark:text-sky-400">
+                    {origPage.media.length}
+                  </div>
                 </div>
               </div>
 
@@ -786,7 +775,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
 
               <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
                 {origPage.can_replace_original && (
-                  <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs opacity-85">
+                  <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-[#9BA3B0]">
                     <input type="checkbox" checked={confirmReplace} onChange={(e) => setConfirmReplace(e.target.checked)} />
                     Confirmo substituir o conteúdo original (snapshot salvo automaticamente antes de apagar).
                   </label>
@@ -820,13 +809,9 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     type="button"
                     disabled={busy || polishing}
                     onClick={() => handlePolishDoc("optimize")}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold disabled:opacity-50 ${
-                      dark
-                        ? "border-indigo-900/70 bg-indigo-950/50 text-indigo-200 hover:bg-indigo-950"
-                        : "border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100"
-                    }`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
                   >
-                    <Wand2 className="h-3.5 w-3.5 text-indigo-500" />
+                    <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
                     {polishing ? "Polindo..." : "Polir estética (2ª camada)"}
                   </button>
                   {optUndo && (
@@ -867,7 +852,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         <div className="space-y-4">
           <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
             <div className="mb-3">
-              <label className="mb-1 block text-xs font-semibold opacity-80">Tema do resumo</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Tema do resumo</label>
               <input
                 className={`w-full rounded-xl border px-3 py-2 text-sm ${inputSurface}`}
                 value={matTema}
@@ -876,11 +861,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               />
             </div>
             <div className="mb-3">
-              <label className="mb-1 block text-xs font-semibold opacity-80">PDF / slides (opcional)</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">PDF / slides (opcional)</label>
               <input
                 type="file"
                 accept="application/pdf"
-                className="w-full text-xs opacity-80"
+                className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
@@ -978,13 +963,9 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     type="button"
                     disabled={busy || polishing}
                     onClick={() => handlePolishDoc("material")}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold disabled:opacity-50 ${
-                      dark
-                        ? "border-indigo-900/70 bg-indigo-950/50 text-indigo-200 hover:bg-indigo-950"
-                        : "border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100"
-                    }`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
                   >
-                    <Wand2 className="h-3.5 w-3.5 text-indigo-500" />
+                    <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
                     {polishing ? "Polindo..." : "Polir estética (2ª camada)"}
                   </button>
                   {matUndo && (
