@@ -203,20 +203,43 @@ class NotionClient:
     def search_pages(self, query: str = "", *, page_size: int = 50) -> list[dict[str, Any]]:
         body: dict[str, Any] = {
             "filter": {"value": "page", "property": "object"},
+            "sort": {"direction": "descending", "timestamp": "last_edited_time"},
             "page_size": max(1, min(int(page_size), 100)),
         }
         if query.strip():
             body["query"] = query.strip()
         res = self.request("POST", "search", body)
-        return [
-            {
-                "id": item.get("id", ""),
-                "title": extract_page_title(item),
-                "url": item.get("url", ""),
-                "last_edited_time": item.get("last_edited_time", ""),
-            }
-            for item in (res.get("results") or [])
-        ]
+        results = res.get("results") or []
+
+        title_by_id: dict[str, str] = {}
+        for item in results:
+            pid = str(item.get("id", "") or "")
+            title = extract_page_title(item)
+            if pid:
+                norm = format_notion_id(pid)
+                title_by_id[norm] = title
+                _remember_page_title(norm, title)
+
+        out: list[dict[str, Any]] = []
+        for item in results:
+            parent_type, parent_id = extract_parent_info(item)
+            norm_parent = format_notion_id(parent_id) if parent_id else ""
+            parent_title = ""
+            if norm_parent:
+                parent_title = title_by_id.get(norm_parent) or _lookup_cached_title(norm_parent)
+            out.append(
+                {
+                    "id": item.get("id", ""),
+                    "title": extract_page_title(item),
+                    "url": item.get("url", ""),
+                    "last_edited_time": item.get("last_edited_time", ""),
+                    "icon": extract_page_icon(item),
+                    "parent_id": parent_id,
+                    "parent_type": parent_type,
+                    "parent_title": parent_title,
+                }
+            )
+        return out
 
     def get_block_children(
         self, block_id: str, *, recursive: bool = True, max_depth: int = 3
@@ -244,6 +267,7 @@ class NotionClient:
         clean_id = format_notion_id(page_id)
         meta = self.request("GET", f"pages/{clean_id}")
         title = extract_page_title(meta)
+        _remember_page_title(clean_id, title)
         raw_blocks = self.get_block_children(clean_id, recursive=True, max_depth=3)
         md, media = blocks_to_markdown_with_media(raw_blocks)
         unsupported = detect_unsupported_blocks(raw_blocks)
@@ -414,6 +438,56 @@ class NotionClient:
         if remaining:
             self.append_blocks(page_id, remaining)
         return {"id": page_id, "url": created.get("url", ""), "title": title}
+
+
+_PAGE_TITLE_CACHE: dict[str, str] = {}
+_PAGE_TITLE_CACHE_LOCK = threading.Lock()
+
+
+def _remember_page_title(page_id: str, title: str) -> None:
+    norm = format_notion_id(page_id)
+    clean_title = str(title or "").strip()
+    if not norm or not clean_title or clean_title == "Sem título":
+        return
+    with _PAGE_TITLE_CACHE_LOCK:
+        if len(_PAGE_TITLE_CACHE) > 500:
+            _PAGE_TITLE_CACHE.clear()
+        _PAGE_TITLE_CACHE[norm] = clean_title
+
+
+def _lookup_cached_title(page_id: str) -> str:
+    norm = format_notion_id(page_id)
+    if not norm:
+        return ""
+    with _PAGE_TITLE_CACHE_LOCK:
+        return _PAGE_TITLE_CACHE.get(norm, "")
+
+
+def extract_page_icon(page_obj: dict[str, Any]) -> str:
+    icon = page_obj.get("icon")
+    if isinstance(icon, dict):
+        itype = str(icon.get("type") or "")
+        if itype == "emoji":
+            return str(icon.get("emoji") or "").strip()
+        if itype == "external":
+            return str((icon.get("external") or {}).get("url") or "").strip()
+        if itype == "file":
+            return str((icon.get("file") or {}).get("url") or "").strip()
+    return ""
+
+
+def extract_parent_info(page_obj: dict[str, Any]) -> tuple[str, str]:
+    parent = page_obj.get("parent")
+    if isinstance(parent, dict):
+        ptype = str(parent.get("type") or "").strip()
+        if ptype == "page_id":
+            return ptype, str(parent.get("page_id") or "").strip()
+        if ptype == "database_id":
+            return ptype, str(parent.get("database_id") or "").strip()
+        if ptype == "block_id":
+            return ptype, str(parent.get("block_id") or "").strip()
+        return ptype, ""
+    return "", ""
 
 
 def extract_page_title(page_obj: dict[str, Any]) -> str:

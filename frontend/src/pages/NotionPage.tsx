@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
   FilePlus2,
   FolderOpen,
   ImagePlus,
   Layers,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
   Save,
   Search,
@@ -15,9 +19,23 @@ import {
   X,
 } from "lucide-react";
 import { NotionDocPreview } from "../components/NotionDocPreview";
+import { NotionLibraryBrowser } from "../components/NotionLibraryBrowser";
 import { RichNoteComposer } from "../components/RichNoteComposer";
 import { api } from "../lib/api";
-import type { ExtraImageUpload, NotionBlockSpec, NotionDoc, NotionMediaItem } from "../lib/types";
+import {
+  detectNotionSpecialty,
+  enrichNotionPages,
+  extractModuleBadge,
+  filterAndSortNotionPages,
+  loadFormattedNotionIds,
+  loadRecentNotionPages,
+  markNotionPageFormatted,
+  normalizeNotionId,
+  recordRecentNotionPage,
+  SPECIALTY_VISUALS,
+  type RecentNotionPage,
+} from "../lib/notionLibrary";
+import type { ExtraImageUpload, NotionBlockSpec, NotionDoc, NotionMediaItem, NotionPageSummary } from "../lib/types";
 
 type NotionSub = "live" | "optimize" | "material";
 const MAX_IMG_BYTES = 5 * 1024 * 1024;
@@ -123,10 +141,19 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [undoStack, setUndoStack] = useState<NotionDoc[]>([]);
   const [drafts, setDrafts] = useState<Array<{ titulo: string; atualizado_em: string; doc: NotionDoc }>>([]);
 
-  // Optimize
+  // Optimize (Biblioteca Visual + Editor focado)
   const [searchQ, setSearchQ] = useState("");
-  const [pages, setPages] = useState<Array<{ id: string; title: string; last_edited_time: string }>>([]);
-  const [pageInput, setPageInput] = useState("");
+  const [pages, setPages] = useState<NotionPageSummary[]>([]);
+  const [libraryBooted, setLibraryBooted] = useState(false);
+  const [loadingList, setLoadingList] = useState(false);
+  const [loadingPageId, setLoadingPageId] = useState<string | null>(null);
+  const [recentPages, setRecentPages] = useState<RecentNotionPage[]>(() => loadRecentNotionPages());
+  const [formattedIds, setFormattedIds] = useState<Set<string>>(() => loadFormattedNotionIds());
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [switcherQ, setSwitcherQ] = useState("");
+  const switcherRef = useRef<HTMLDivElement | null>(null);
+  const basePagesCacheRef = useRef<NotionPageSummary[]>([]);
   const [origPage, setOrigPage] = useState<{
     page_id: string;
     title: string;
@@ -158,6 +185,54 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     }
   }, [temaAula, liveDoc]);
 
+  const fetchNotionLibrary = useCallback(async (q: string) => {
+    setLoadingList(true);
+    setError("");
+    try {
+      const r = await api.notionSearch(q, 100);
+      setPages(r.pages);
+      if (!q.trim()) {
+        basePagesCacheRef.current = r.pages;
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoadingList(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sub === "optimize" && !libraryBooted) {
+      setLibraryBooted(true);
+      void fetchNotionLibrary("");
+    }
+  }, [sub, libraryBooted, fetchNotionLibrary]);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSwitcherOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [switcherOpen]);
+
+  const handleSearchQueryChange = (q: string) => {
+    setSearchQ(q);
+    if (!q.trim() && basePagesCacheRef.current.length > 0) {
+      setPages(basePagesCacheRef.current);
+    }
+  };
+
   const changeSub = (next: NotionSub) => {
     setSub(next);
     onSubChange(next);
@@ -179,6 +254,74 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       setBusy(false);
     }
   }
+
+  async function openNotionPage(pageOrId: NotionPageSummary | string) {
+    const rawId = typeof pageOrId === "string" ? pageOrId.trim() : pageOrId.id;
+    if (!rawId) return;
+    setLoadingPageId(rawId);
+    await runGuarded(async () => {
+      clearFeedback();
+      try {
+        const data = await api.notionReadPage(rawId);
+        setOrigPage(data);
+        setOptDoc(null);
+        setOptUndo(null);
+        setConfirmReplace(false);
+        setSwitcherOpen(false);
+        setSwitcherQ("");
+
+        const normLoaded = normalizeNotionId(data.page_id);
+        const fromList =
+          typeof pageOrId !== "string"
+            ? pageOrId
+            : pages.find((p) => normalizeNotionId(p.id) === normLoaded) ||
+              basePagesCacheRef.current.find((p) => normalizeNotionId(p.id) === normLoaded);
+
+        const summaryForRecent: NotionPageSummary = fromList
+          ? { ...fromList, id: data.page_id, title: data.title || fromList.title }
+          : {
+              id: data.page_id,
+              title: data.title,
+              url: "",
+              last_edited_time: new Date().toISOString(),
+            };
+        setRecentPages(recordRecentNotionPage(summaryForRecent));
+        setOkMsg(`Carregada: ${data.title} · ${data.media.length} imagem(ns) protegida(s).`);
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setLoadingPageId(null);
+      }
+    });
+  }
+
+  const quickSwitchList = useMemo(() => {
+    const pool = pages.length > 0 ? pages : recentPages;
+    const enriched = enrichNotionPages(pool, formattedIds);
+    return filterAndSortNotionPages(enriched, {
+      query: switcherQ,
+      specialty: "Todas",
+      showFolders: false,
+      sortBy: "recent",
+    }).slice(0, 12);
+  }, [pages, recentPages, formattedIds, switcherQ]);
+
+  const origPageMeta = useMemo(() => {
+    if (!origPage) return null;
+    const norm = normalizeNotionId(origPage.page_id);
+    const match =
+      pages.find((p) => normalizeNotionId(p.id) === norm) ||
+      recentPages.find((p) => normalizeNotionId(p.id) === norm);
+    const parentTitle = match?.parent_title || "";
+    const specialty = detectNotionSpecialty(origPage.title, parentTitle);
+    return {
+      specialty,
+      visual: SPECIALTY_VISUALS[specialty],
+      moduleBadge: extractModuleBadge(origPage.title),
+      parentTitle,
+      isFormatted: formattedIds.has(norm),
+    };
+  }, [origPage, pages, recentPages, formattedIds]);
 
   const mediaPreviewMap: Record<string, string> = {};
   for (const [k, v] of Object.entries(extraImages)) mediaPreviewMap[k] = v.preview_url;
@@ -603,244 +746,336 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
 
       {sub === "optimize" && (
         <div className="space-y-4">
-          <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-            <div className="mb-3 flex gap-2">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400 dark:text-[#7D8590]" />
-                <input
-                  className={`w-full rounded-xl border py-2 pr-3 pl-9 text-sm ${inputSurface}`}
-                  value={searchQ}
-                  onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder="Buscar página no Notion..."
-                />
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  runGuarded(async () => {
-                    clearFeedback();
-                    try {
-                      const r = await api.notionSearch(searchQ);
-                      setPages(r.pages);
-                      if (r.pages.length) setPageInput(r.pages[0].id);
-                    } catch (e) {
-                      setError((e as Error).message);
-                    }
-                  })
-                }
-                className={`rounded-xl border px-4 py-2 text-xs font-semibold ${subtleBtn}`}
-              >
-                Buscar
-              </button>
-            </div>
-
-            {pages.length > 0 && (
-              <select
-                className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
-                value={pageInput}
-                onChange={(e) => setPageInput(e.target.value)}
-              >
-                {pages.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
-                    {p.title} ({p.last_edited_time.slice(0, 10)})
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              <input
-                className={`min-w-[240px] flex-1 rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
-                value={pageInput}
-                onChange={(e) => setPageInput(e.target.value)}
-                placeholder="Ou cole URL / ID da página"
-              />
-              <button
-                type="button"
-                disabled={busy || !pageInput.trim()}
-                onClick={() =>
-                  runGuarded(async () => {
-                    clearFeedback();
-                    try {
-                      const data = await api.notionReadPage(pageInput);
-                      setOrigPage(data);
-                      setOptDoc(null);
-                      setOptUndo(null);
-                      setConfirmReplace(false);
-                      setOkMsg(`Carregada: ${data.title} · ${data.media.length} imagem(ns) protegida(s).`);
-                    } catch (e) {
-                      setError((e as Error).message);
-                    }
-                  })
-                }
-                className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-              >
-                Carregar página
-              </button>
-            </div>
-          </div>
-
-          {origPage && (
-            <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-              {!origPage.can_replace_original && (
-                <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
-                  Blocos não suportados detectados ({origPage.unsupported_blocks.map((b) => b.type).join(", ")}). A substituição direta foi bloqueada para proteger a página — publique como nova cópia.
-                </div>
-              )}
-              <details className="mb-3">
-                <summary className="cursor-pointer text-xs font-medium text-slate-700 tabular-nums dark:text-[#9BA3B0]">
-                  Original: {origPage.title} ({origPage.markdown.length} chars · {origPage.media.length} img)
-                </summary>
-                <pre className={`mt-2 max-h-60 overflow-auto rounded-lg border p-3 font-mono text-xs ${inputSurface}`}>
-                  {origPage.markdown.slice(0, 6000)}
-                </pre>
-              </details>
-              <input
-                className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
-                value={optInstr}
-                onChange={(e) => setOptInstr(e.target.value)}
-                placeholder="O que melhorar? (opcional)"
-              />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    runGuarded(async () => {
-                      clearFeedback();
-                      try {
-                        const env = await api.notionOptimize({
-                          source_markdown: origPage.markdown,
-                          titulo_atual: origPage.title,
-                          instrucao_usuario: optInstr,
-                          media_items: origPage.media,
-                          unsupported_blocks: origPage.unsupported_blocks,
-                        });
-                        setOptDoc(env.dados.doc);
+          {!origPage ? (
+            <NotionLibraryBrowser
+              pages={pages}
+              recentPages={recentPages}
+              formattedIds={formattedIds}
+              loadingList={loadingList}
+              loadingPageId={loadingPageId}
+              searchQuery={searchQ}
+              onSearchQueryChange={handleSearchQueryChange}
+              onRemoteSearch={(q) => void fetchNotionLibrary(q)}
+              onOpenPage={(p) => void openNotionPage(p)}
+            />
+          ) : (
+            <div className="space-y-4">
+              {/* Barra superior compacta em foco total */}
+              <div className={`rounded-2xl border px-3 py-2.5 shadow-2xs ${cardSurface}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrigPage(null);
+                        setOptDoc(null);
                         setOptUndo(null);
-                        setOptAudit(env.dados.audit || {});
-                        setOkMsg(`Otimizado no padrão CAR 3 (${env.telemetria.total_s}s).`);
-                      } catch (e) {
-                        setError((e as Error).message);
-                      }
-                    })
-                  }
-                  className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-                >
-                  {busy ? "Auditando..." : "Otimizar no molde CAR 3"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSendToAnki(origPage.markdown, origPage.title)}
-                  className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}
-                >
-                  Gerar Cards V4 do original
-                </button>
-              </div>
-            </div>
-          )}
+                        setConfirmReplace(false);
+                        setSidebarOpen(false);
+                        setSwitcherOpen(false);
+                      }}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>Biblioteca</span>
+                    </button>
 
-          {optDoc && origPage && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
-                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Correções (antes:)</div>
-                  <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.correcoes || 0}</div>
-                </div>
-                <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
-                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Pontos (conferir:)</div>
-                  <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.conferir || 0}</div>
-                </div>
-                <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
-                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Blocos REVISAR</div>
-                  <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.revisar || 0}</div>
-                </div>
-                <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
-                  <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Imagens protegidas</div>
-                  <div className="mt-1 text-xl font-bold tabular-nums text-sky-600 dark:text-sky-400">
-                    {origPage.media.length}
+                    <button
+                      type="button"
+                      onClick={() => setSidebarOpen((v) => !v)}
+                      title={sidebarOpen ? "Ocultar painel da biblioteca" : "Abrir painel lateral da biblioteca"}
+                      className={`hidden shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition lg:inline-flex ${subtleBtn}`}
+                    >
+                      {sidebarOpen ? (
+                        <PanelLeftClose className="h-3.5 w-3.5 text-sky-500" />
+                      ) : (
+                        <PanelLeftOpen className="h-3.5 w-3.5 text-sky-500" />
+                      )}
+                      <span>{sidebarOpen ? "Foco total" : "Painel"}</span>
+                    </button>
+
+                    <div className="flex min-w-0 items-center gap-2 pl-1">
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                          origPageMeta?.visual.dotColor || "bg-sky-500"
+                        }`}
+                      />
+                      <h2
+                        className="truncate text-sm font-bold tracking-tight text-slate-950 dark:text-[#F0F6FC]"
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        {origPage.title}
+                      </h2>
+                      {origPageMeta?.moduleBadge && (
+                        <span
+                          className={`hidden shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-bold sm:inline-flex ${origPageMeta.visual.badgeClass}`}
+                        >
+                          {origPageMeta.moduleBadge}
+                        </span>
+                      )}
+                      {origPageMeta?.isFormatted && (
+                        <span className="hidden shrink-0 items-center gap-1 rounded-full border border-emerald-300/80 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 sm:inline-flex dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          Formatada
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Seletor rápido de páginas sem sair da leitura/edição */}
+                  <div className="flex shrink-0 items-center gap-2">
+                    <div className="relative" ref={switcherRef}>
+                      <button
+                        type="button"
+                        aria-expanded={switcherOpen}
+                        onClick={() => setSwitcherOpen((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition active:scale-[0.98] ${subtleBtn}`}
+                      >
+                        <span>Trocar resumo</span>
+                        <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                      </button>
+
+                      {switcherOpen && (
+                        <div className="absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl dark:border-[rgba(240,246,252,0.16)] dark:bg-[#161B22]">
+                          <div className="relative mb-2">
+                            <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400 dark:text-[#7D8590]" />
+                            <input
+                              autoFocus
+                              value={switcherQ}
+                              onChange={(e) => setSwitcherQ(e.target.value)}
+                              placeholder="Ir para outro resumo..."
+                              className={`w-full rounded-lg border py-1.5 pr-2.5 pl-8 text-xs ${inputSurface}`}
+                            />
+                          </div>
+                          <div className="max-h-64 space-y-1 overflow-y-auto">
+                            {quickSwitchList.length === 0 ? (
+                              <div className="px-2 py-3 text-center text-xs text-slate-500 dark:text-[#9BA3B0]">
+                                Nenhum resumo correspondente.
+                              </div>
+                            ) : (
+                              quickSwitchList.map((item) => {
+                                const isCurrent =
+                                  normalizeNotionId(item.id) === normalizeNotionId(origPage.page_id);
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void openNotionPage(item)}
+                                    className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition ${
+                                      isCurrent
+                                        ? "bg-sky-50 font-semibold text-sky-900 dark:bg-sky-950/50 dark:text-sky-200"
+                                        : "text-slate-800 hover:bg-slate-100 dark:text-[#F0F6FC] dark:hover:bg-[#1F2630]"
+                                    }`}
+                                  >
+                                    <span className={`h-2 w-2 shrink-0 rounded-full ${item.visual.dotColor}`} />
+                                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                                    {item.moduleBadge && (
+                                      <span className="shrink-0 text-[10px] font-bold text-slate-400 dark:text-[#7D8590]">
+                                        {item.moduleBadge}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <div className={`rounded-2xl border p-5 sm:p-8 shadow-2xs ${cardSurface}`}>
-                <NotionDocPreview
-                  doc={optDoc}
-                  dark={dark}
-                  mediaPreview={mediaPreviewMap}
-                  onRemoveBlock={(idx) => setOptDoc((prev) => (prev ? { ...prev, blocos: prev.blocos.filter((_, i) => i !== idx) } : prev))}
-                />
-              </div>
-
-              <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-                {origPage.can_replace_original && (
-                  <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-[#9BA3B0]">
-                    <input type="checkbox" checked={confirmReplace} onChange={(e) => setConfirmReplace(e.target.checked)} />
-                    Confirmo substituir o conteúdo original (snapshot salvo automaticamente antes de apagar).
-                  </label>
+              {/* Conteúdo: painel lateral recolhível opcional (lg:) + leitura/edição focada (max-w-3xl) */}
+              <div className={sidebarOpen ? "grid grid-cols-1 items-start gap-5 lg:grid-cols-12" : ""}>
+                {sidebarOpen && (
+                  <aside className="hidden lg:sticky lg:top-16 lg:col-span-4 lg:block lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto lg:pr-1">
+                    <NotionLibraryBrowser
+                      compact
+                      pages={pages}
+                      recentPages={recentPages}
+                      formattedIds={formattedIds}
+                      selectedPageId={origPage.page_id}
+                      loadingList={loadingList}
+                      loadingPageId={loadingPageId}
+                      searchQuery={searchQ}
+                      onSearchQueryChange={handleSearchQueryChange}
+                      onRemoteSearch={(q) => void fetchNotionLibrary(q)}
+                      onOpenPage={(p) => void openNotionPage(p)}
+                    />
+                  </aside>
                 )}
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy || polishing || !origPage.can_replace_original || !confirmReplace}
-                    onClick={() =>
-                      runGuarded(async () => {
-                        clearFeedback();
-                        try {
-                          const r = await api.notionReplace({
-                            page_id: origPage.page_id,
-                            doc: optDoc,
-                            media_items: origPage.media,
-                            unsupported_blocks: origPage.unsupported_blocks,
-                            extra_images: extraImages,
-                          });
-                          setOkMsg(`Atualizada: ${r.appended} blocos · ${r.preserved_images} imagem(ns) preservada(s).`);
-                        } catch (e) {
-                          setError((e as Error).message);
-                        }
-                      })
-                    }
-                    className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-40"
-                  >
-                    Atualizar página original
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || polishing}
-                    onClick={() => handlePolishDoc("optimize")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
-                  >
-                    <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
-                    {polishing ? "Polindo..." : "Polir estética (2ª camada)"}
-                  </button>
-                  {optUndo && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOptDoc(optUndo);
-                        setOptUndo(null);
-                      }}
-                      className={`rounded-xl border px-3 py-2 text-xs font-medium ${subtleBtn}`}
-                    >
-                      Desfazer polimento
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy || polishing}
-                    onClick={() => publishNew(optDoc)}
-                    className={`rounded-xl border px-4 py-2 text-xs font-semibold ${subtleBtn}`}
-                  >
-                    Publicar como nova cópia
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSendToAnki(docToMarkdown(optDoc), optDoc.titulo)}
-                    className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}
-                  >
-                    Gerar Cards V4
-                  </button>
+
+                <div className={sidebarOpen ? "lg:col-span-8" : ""}>
+                  <div className="mx-auto w-full max-w-3xl space-y-4">
+                    <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
+                      {!origPage.can_replace_original && (
+                        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
+                          Blocos não suportados detectados ({origPage.unsupported_blocks.map((b) => b.type).join(", ")}). A substituição direta foi bloqueada para proteger a página — publique como nova cópia.
+                        </div>
+                      )}
+                      <details className="mb-3">
+                        <summary className="cursor-pointer text-xs font-medium text-slate-700 tabular-nums dark:text-[#9BA3B0]">
+                          Original: {origPage.title} ({origPage.markdown.length} chars · {origPage.media.length} img)
+                        </summary>
+                        <pre className={`mt-2 max-h-60 overflow-auto rounded-lg border p-3 font-mono text-xs ${inputSurface}`}>
+                          {origPage.markdown.slice(0, 6000)}
+                        </pre>
+                      </details>
+                      <input
+                        className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
+                        value={optInstr}
+                        onChange={(e) => setOptInstr(e.target.value)}
+                        placeholder="O que melhorar? (opcional)"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            runGuarded(async () => {
+                              clearFeedback();
+                              try {
+                                const env = await api.notionOptimize({
+                                  source_markdown: origPage.markdown,
+                                  titulo_atual: origPage.title,
+                                  instrucao_usuario: optInstr,
+                                  media_items: origPage.media,
+                                  unsupported_blocks: origPage.unsupported_blocks,
+                                });
+                                setOptDoc(env.dados.doc);
+                                setOptUndo(null);
+                                setOptAudit(env.dados.audit || {});
+                                setFormattedIds(markNotionPageFormatted(origPage.page_id));
+                                setOkMsg(`Otimizado no padrão CAR 3 (${env.telemetria.total_s}s).`);
+                              } catch (e) {
+                                setError((e as Error).message);
+                              }
+                            })
+                          }
+                          className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                        >
+                          {busy ? "Auditando..." : "Otimizar no molde CAR 3"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSendToAnki(origPage.markdown, origPage.title)}
+                          className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}
+                        >
+                          Gerar Cards V4 do original
+                        </button>
+                      </div>
+                    </div>
+
+                    {optDoc && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                          <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
+                            <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Correções (antes:)</div>
+                            <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.correcoes || 0}</div>
+                          </div>
+                          <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
+                            <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Pontos (conferir:)</div>
+                            <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.conferir || 0}</div>
+                          </div>
+                          <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
+                            <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Blocos REVISAR</div>
+                            <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.revisar || 0}</div>
+                          </div>
+                          <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
+                            <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Imagens protegidas</div>
+                            <div className="mt-1 text-xl font-bold tabular-nums text-sky-600 dark:text-sky-400">
+                              {origPage.media.length}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className={`rounded-2xl border p-5 sm:p-8 shadow-2xs ${cardSurface}`}>
+                          <NotionDocPreview
+                            doc={optDoc}
+                            dark={dark}
+                            mediaPreview={mediaPreviewMap}
+                            onRemoveBlock={(idx) =>
+                              setOptDoc((prev) => (prev ? { ...prev, blocos: prev.blocos.filter((_, i) => i !== idx) } : prev))
+                            }
+                          />
+                        </div>
+
+                        <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
+                          {origPage.can_replace_original && (
+                            <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-[#9BA3B0]">
+                              <input type="checkbox" checked={confirmReplace} onChange={(e) => setConfirmReplace(e.target.checked)} />
+                              Confirmo substituir o conteúdo original (snapshot salvo automaticamente antes de apagar).
+                            </label>
+                          )}
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busy || polishing || !origPage.can_replace_original || !confirmReplace}
+                              onClick={() =>
+                                runGuarded(async () => {
+                                  clearFeedback();
+                                  try {
+                                    const r = await api.notionReplace({
+                                      page_id: origPage.page_id,
+                                      doc: optDoc,
+                                      media_items: origPage.media,
+                                      unsupported_blocks: origPage.unsupported_blocks,
+                                      extra_images: extraImages,
+                                    });
+                                    setFormattedIds(markNotionPageFormatted(origPage.page_id));
+                                    setOkMsg(`Atualizada: ${r.appended} blocos · ${r.preserved_images} imagem(ns) preservada(s).`);
+                                  } catch (e) {
+                                    setError((e as Error).message);
+                                  }
+                                })
+                              }
+                              className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-40"
+                            >
+                              Atualizar página original
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || polishing}
+                              onClick={() => handlePolishDoc("optimize")}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
+                            >
+                              <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+                              {polishing ? "Polindo..." : "Polir estética (2ª camada)"}
+                            </button>
+                            {optUndo && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOptDoc(optUndo);
+                                  setOptUndo(null);
+                                }}
+                                className={`rounded-xl border px-3 py-2 text-xs font-medium ${subtleBtn}`}
+                              >
+                                Desfazer polimento
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busy || polishing}
+                              onClick={() => publishNew(optDoc)}
+                              className={`rounded-xl border px-4 py-2 text-xs font-semibold ${subtleBtn}`}
+                            >
+                              Publicar como nova cópia
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onSendToAnki(docToMarkdown(optDoc), optDoc.titulo)}
+                              className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}
+                            >
+                              Gerar Cards V4
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

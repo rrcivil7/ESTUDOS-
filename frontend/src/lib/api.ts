@@ -6,6 +6,7 @@ import type {
   ExtraImageUpload,
   NotionDoc,
   NotionMediaItem,
+  NotionPageSummary,
   SessionCreds,
   SystemStatus,
   V4Card,
@@ -294,8 +295,10 @@ export const api = {
     return req<{ filename: string; total_chars: number; chunks: Array<{ index: number; title: string; text: string; chars: number }> }>("/api/pdf/chunks", { method: "POST", body: fd }, false, 90000);
   },
 
-  notionSearch: (q: string) =>
-    req<{ pages: Array<{ id: string; title: string; url: string; last_edited_time: string }> }>(`/api/notion/search?q=${encodeURIComponent(q)}`),
+  notionSearch: (q: string, pageSize = 100) =>
+    req<{ pages: NotionPageSummary[] }>(
+      `/api/notion/search?q=${encodeURIComponent(q)}&page_size=${pageSize}`
+    ),
   notionReadPage: (pageId: string) =>
     req<{ page_id: string; title: string; markdown: string; media: NotionMediaItem[]; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>(
       `/api/notion/page/${encodeURIComponent(pageId)}`

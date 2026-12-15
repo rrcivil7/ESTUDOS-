@@ -839,7 +839,7 @@ async def pdf_chunks(file: UploadFile = File(...), max_chars: int = Form(default
 @app.get("/api/notion/search", dependencies=[Depends(require_auth)])
 def notion_search(
     q: str = "",
-    page_size: int = Query(default=30, ge=1, le=100),
+    page_size: int = Query(default=60, ge=1, le=100),
     x_notion_token: str = Header(default=""),
 ) -> dict[str, Any]:
     try:

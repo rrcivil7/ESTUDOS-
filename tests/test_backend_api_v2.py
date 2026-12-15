@@ -276,6 +276,41 @@ class TestBackendApiV2(unittest.TestCase):
             self.assertEqual(mock_edit.call_args.kwargs["trecho_selecionado"], "V1")
             self.assertEqual(mock_edit.call_args.kwargs["instrucao_extra"], "aprofundar critério")
 
+    def test_notion_search_returns_metadata(self) -> None:
+        fake_results = {
+            "results": [
+                {
+                    "id": "11111111-1111-1111-1111-111111111111",
+                    "url": "https://notion.so/1111",
+                    "last_edited_time": "2026-12-15T10:00:00.000Z",
+                    "icon": {"type": "emoji", "emoji": "📁"},
+                    "parent": {"type": "workspace", "workspace": True},
+                    "properties": {"title": {"type": "title", "title": [{"plain_text": "MEDCURSO"}]}},
+                },
+                {
+                    "id": "22222222-2222-2222-2222-222222222222",
+                    "url": "https://notion.so/2222",
+                    "last_edited_time": "2026-12-15T18:00:00.000Z",
+                    "icon": {"type": "emoji", "emoji": "🫀"},
+                    "parent": {"type": "page_id", "page_id": "11111111-1111-1111-1111-111111111111"},
+                    "properties": {"title": {"type": "title", "title": [{"plain_text": "CAR 3 - SCA"}]}},
+                },
+            ]
+        }
+        with patch.object(api_mod.NotionClient, "request", return_value=fake_results) as mock_req:
+            r = self.client.get("/api/notion/search?q=", headers={"X-Notion-Token": "ntn_fake"})
+            self.assertEqual(r.status_code, 200)
+            mock_req.assert_called_once()
+            pages = r.json()["pages"]
+            self.assertEqual(len(pages), 2)
+            self.assertEqual(pages[0]["icon"], "📁")
+            self.assertEqual(pages[0]["parent_title"], "")
+            self.assertEqual(pages[1]["title"], "CAR 3 - SCA")
+            self.assertEqual(pages[1]["icon"], "🫀")
+            self.assertEqual(pages[1]["parent_title"], "MEDCURSO")
+            self.assertEqual(pages[1]["parent_type"], "page_id")
+            self.assertEqual(pages[1]["last_edited_time"], "2026-12-15T18:00:00.000Z")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -171,6 +171,17 @@ export interface NotionMediaItem {
   caption: string;
 }
 
+export interface NotionPageSummary {
+  id: string;
+  title: string;
+  url: string;
+  last_edited_time: string;
+  icon?: string;
+  parent_id?: string;
+  parent_type?: string;
+  parent_title?: string;
+}
+
 export interface ExtraImageUpload {
   filename: string;
   data_b64: string;
