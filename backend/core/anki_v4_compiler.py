@@ -220,24 +220,139 @@ def _render_subcard(sub: dict[str, Any], fg: str, bg: str, pill_bg: str, default
     )
 
 
+_MULTI_NUMBER_RE = re.compile(r"(?:^|\s)\d+[.)]\s+")
+_HAS_MARKER_RE = re.compile(r"^\s*(?:<[^>]+>\s*)*(?:▸|•|\d+[.)])")
+_UL_BLOCK_RE = re.compile(r"<ul\b([^>]*)>(.*?)</ul>", re.IGNORECASE | re.DOTALL)
+_LI_ITEM_RE = re.compile(r"<li\b[^>]*>(.*?)</li>", re.IGNORECASE | re.DOTALL)
+_DIV_TOKEN_RE = re.compile(r"<div\b[^>]*>|</div>", re.IGNORECASE)
+
+
+def _extract_first_top_div(html: str) -> tuple[str, str, str, int] | None:
+    """Retorna (open_tag, inner_body, close_tag, end_idx) do 1º bloco <div> balanceado."""
+    m_open = re.match(r"^\s*(<div\b[^>]*>)", html, flags=re.IGNORECASE)
+    if not m_open:
+        return None
+    open_tag = m_open.group(1)
+    body_start = m_open.end()
+    depth = 1
+    for tok in _DIV_TOKEN_RE.finditer(html, body_start):
+        if tok.group(0).lower().startswith("</"):
+            depth -= 1
+            if depth == 0:
+                return open_tag, html[body_start : tok.start()], tok.group(0), tok.end()
+        else:
+            depth += 1
+    return None
+
+
+def _split_multi_answer_title(raw_title: Any) -> tuple[str, list[str]]:
+    """Se titulo bruto contiver >=2 respostas em linhas/marcadores/numeração, extrai para lista."""
+    raw = str(raw_title or "").strip()
+    if not raw:
+        return "", []
+    if re.search(r"<br\s*/?>|\r?\n|[•▸]", raw, flags=re.IGNORECASE):
+        parts = [
+            _LEADING_BULLET_RE.sub("", p).strip()
+            for p in re.split(r"<br\s*/?>|\r?\n+|\s*[•▸]\s*", raw, flags=re.IGNORECASE)
+            if p and p.strip()
+        ]
+        if len(parts) >= 2:
+            if parts[0].endswith(":") and len(parts) >= 3:
+                return clean_v4_text(parts[0].rstrip(":")), [clean_v4_text(p) for p in parts[1:] if clean_v4_text(p)]
+            return "", [clean_v4_text(p) for p in parts if clean_v4_text(p)]
+    if len(_MULTI_NUMBER_RE.findall(raw)) >= 2:
+        parts = [p.strip() for p in re.split(r"(?:^|\s)\d+[.)]\s+", raw) if p and p.strip()]
+        if len(parts) >= 2:
+            return "", [clean_v4_text(p) for p in parts if clean_v4_text(p)]
+    return clean_v4_text(raw), []
+
+
+def _format_topic_lines_html(items: list[str], *, font_size: str = "14px") -> str:
+    rows = "".join(
+        f'<div style="margin:2px 0; text-align:left;">▸ {it}</div>'
+        for it in items
+    )
+    return f'<div style="text-align:left; font-size:{font_size}; line-height:1.55; margin-top:4px;">{rows}</div>'
+
+
+def enforce_v4_topics_html(verso_html: str) -> str:
+    """Pós-processador HTML determinístico: >= 2 itens viram tópicos alinhados à esquerda com marcador."""
+    out = str(verso_html or "")
+    if not out.strip():
+        return ""
+
+    # 1) Normaliza qualquer <ul> com >= 2 itens para alinhamento à esquerda com marcador visual ▸
+    def _fix_ul(match: re.Match[str]) -> str:
+        inner = match.group(2)
+        items = [it.strip() for it in _LI_ITEM_RE.findall(inner) if it and it.strip()]
+        if len(items) < 2:
+            return match.group(0)
+        fixed_lis = []
+        for it in items:
+            if _HAS_MARKER_RE.match(it):
+                fixed_lis.append(f'<li style="margin:2px 0; text-align:left;">{it}</li>')
+            else:
+                fixed_lis.append(f'<li style="margin:2px 0; text-align:left;">▸ {it}</li>')
+        return (
+            '<ul style="list-style:none; text-align:left; margin:4px 0 0 0; padding:0; font-size:14px; line-height:1.55;">'
+            f'{"".join(fixed_lis)}</ul>'
+        )
+
+    out = _UL_BLOCK_RE.sub(_fix_ul, out)
+
+    # 2) Garante que na primeira caixa (resposta principal) >= 2 linhas soltas separadas por <br> virem tópicos
+    parsed_box = _extract_first_top_div(out)
+    if parsed_box:
+        open_tag, body, close_tag, end_idx = parsed_box
+        # Só atua se ainda não tiver <ul> ou lista ▸ formatada e houver <br> com >= 2 linhas
+        if "<ul" not in body.lower() and "▸" not in body and "•" not in body and re.search(r"<br\s*/?>", body, flags=re.IGNORECASE):
+            # Preserva eventual div de título no topo + converte corpo com <br> em tópicos
+            m_head = re.match(r"^\s*(<div\b[^>]*>.*?</div>)\s*(.*)$", body, flags=re.IGNORECASE | re.DOTALL)
+            head_html = m_head.group(1) if m_head else ""
+            rest = m_head.group(2) if m_head else body
+            # Remove wrapper único se rest for <div ...>linha1<br>linha2</div>
+            m_wrap = re.match(r"^\s*<div\b[^>]*>(.*)</div>\s*$", rest, flags=re.IGNORECASE | re.DOTALL)
+            inner_rest = m_wrap.group(1) if m_wrap else rest
+            lines = [
+                _LEADING_BULLET_RE.sub("", seg).strip()
+                for seg in re.split(r"<br\s*/?>", inner_rest, flags=re.IGNORECASE)
+                if seg and seg.strip()
+            ]
+            if len(lines) >= 2:
+                rows = "".join(f'<div style="margin:2px 0; text-align:left;">▸ {ln}</div>' for ln in lines)
+                new_rest = f'<div style="text-align:left; font-size:14px; line-height:1.55; margin-top:4px;">{rows}</div>'
+                out = f"{open_tag}{head_html}{new_rest}{close_tag}" + out[end_idx:]
+
+    return re.sub(r"[\r\n]+", " ", out).strip()
+
+
 def _render_module(mod: dict[str, Any]) -> str:
     kind = str(mod.get("tipo", "resposta")).strip().lower()
 
     if kind == "resposta":
-        titulo = clean_v4_text(mod.get("titulo", mod.get("texto", "")))
+        raw_titulo = mod.get("titulo", mod.get("texto", ""))
         itens = _normalize_items(mod.get("itens"))
+        if not itens:
+            titulo, extracted = _split_multi_answer_title(raw_titulo)
+            itens = extracted
+        else:
+            titulo = clean_v4_text(raw_titulo)
+
         if not titulo and not itens:
             return ""
         ul = ""
         if len(itens) >= 2:
-            lis = "".join(f"<li>{it}</li>" for it in itens)
-            ul = f'<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;">{lis}</ul>'
+            ul = _format_topic_lines_html(itens, font_size="14px")
         elif len(itens) == 1:
             ul = f'<div style="font-size:14px; line-height:1.5;">{itens[0]}</div>'
+        header_html = (
+            f'<div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:{"5px" if ul else "0"};">{titulo}</div>'
+            if titulo
+            else ""
+        )
         return (
             '<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;">'
-            f'<div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">{titulo}</div>'
-            f"{ul}</div>"
+            f"{header_html}{ul}</div>"
         )
 
     if kind == "tabela":
@@ -269,9 +384,10 @@ def _render_module(mod: dict[str, Any]) -> str:
         resumo = clean_v4_text(mod.get("resumo", mod.get("texto", "")))
         criterios = _normalize_items(mod.get("criterios") or mod.get("itens"))
         crit_html = ""
-        if criterios:
-            lis = "".join(f"<li>{c}</li>" for c in criterios)
-            crit_html = f'<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:12.5px; line-height:1.5;">{lis}</ul>'
+        if len(criterios) >= 2:
+            crit_html = _format_topic_lines_html(criterios, font_size="12.5px")
+        elif len(criterios) == 1:
+            crit_html = f'<div style="font-size:12.5px; line-height:1.5;">{criterios[0]}</div>'
         esq = mod.get("esquerda")
         dir_ = mod.get("direita")
         has_pair = isinstance(esq, dict) and isinstance(dir_, dict)
@@ -326,10 +442,13 @@ def _render_module(mod: dict[str, Any]) -> str:
         passos = _normalize_items(mod.get("passos") or mod.get("itens"))
         if not passos:
             return ""
-        lis = "".join(f"<li>{p}</li>" for p in passos)
+        if len(passos) >= 2:
+            body_html = "".join(f'<div style="margin:2px 0; text-align:left;">▸ <b>{i}.</b> {p}</div>' for i, p in enumerate(passos, start=1))
+        else:
+            body_html = f'<div style="text-align:left;">{passos[0]}</div>'
         return (
             f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">{titulo}</div>'
-            f'<div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><ol style="margin:0; padding-left:18px; line-height:1.5;">{lis}</ol></div>'
+            f'<div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px; line-height:1.55;">{body_html}</div>'
         )
 
     if kind == "mnemonico":
@@ -458,7 +577,7 @@ def compile_v4_card(
     rendered_mods.append(f'<div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">{rodape}</div>')
 
     frente_html = re.sub(r"[\r\n]+", " ", frente_html).strip()
-    verso_html = re.sub(r"[\r\n]+", " ", "".join(rendered_mods)).strip()
+    verso_html = enforce_v4_topics_html(re.sub(r"[\r\n]+", " ", "".join(rendered_mods)).strip())
     tags = sanitize_tags(spec.get("tags"), default_tag=default_tag)
     export_line = f"{frente_html} | {verso_html}"
     violations = list(dict.fromkeys(violations + verify_v4_export_line(export_line, allow_images=allow_images)))

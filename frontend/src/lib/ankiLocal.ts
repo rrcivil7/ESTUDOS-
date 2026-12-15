@@ -120,11 +120,28 @@ export async function syncQueueWithAnki(url: string, queue: AnkiQueue, defaultDe
 
   const respostas = (queue.respostas_pendentes || []).filter((r) => r && r.card_id);
   if (respostas.length) {
-    await ankiCall(url, "answerCards", {
-      answers: respostas.map((r) => ({ cardId: Number(r.card_id), ease: Number(r.ease || 3) })),
-    });
-    for (const r of respostas) applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
-    logs.push(`Respostas aplicadas: ${respostas.length}.`);
+    try {
+      const ansResult = await ankiCall<boolean[] | boolean | null>(url, "answerCards", {
+        answers: respostas.map((r) => ({ cardId: Number(r.card_id), ease: Number(r.ease || 3) })),
+      });
+      if (Array.isArray(ansResult)) {
+        respostas.forEach((r, idx) => {
+          if (ansResult[idx] === true) {
+            applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
+          } else {
+            errors++;
+          }
+        });
+      } else if (ansResult === true) {
+        for (const r of respostas) applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
+      } else {
+        errors += respostas.length;
+      }
+      logs.push(`Respostas confirmadas: ${applied_answers.length}/${respostas.length}.`);
+    } catch (e) {
+      errors += respostas.length;
+      logs.push(`Falha ao aplicar respostas (mantidas na fila): ${(e as Error).message}`);
+    }
   }
 
   const edicoes = (queue.edicoes_pendentes || []).filter((e) => e && e.note_id);
@@ -145,10 +162,15 @@ export async function syncQueueWithAnki(url: string, queue: AnkiQueue, defaultDe
         logs.push(`Nota #${nid} não encontrada ou sem 2 campos (mantida na fila).`);
         continue;
       }
-      await ankiCall(url, "updateNoteFields", {
-        note: { id: nid, fields: { [ordered[0]]: ed.frente || "", [ordered[1]]: ed.verso || "" } },
-      });
-      applied_note_ids.push(nid);
+      try {
+        await ankiCall(url, "updateNoteFields", {
+          note: { id: nid, fields: { [ordered[0]]: ed.frente || "", [ordered[1]]: ed.verso || "" } },
+        });
+        applied_note_ids.push(nid);
+      } catch (e) {
+        errors++;
+        logs.push(`Nota #${nid} falhou ao atualizar (mantida na fila): ${(e as Error).message}`);
+      }
     }
     if (applied_note_ids.length) {
       try {
@@ -157,27 +179,38 @@ export async function syncQueueWithAnki(url: string, queue: AnkiQueue, defaultDe
         // tag opcional
       }
     }
-    logs.push(`Edições aplicadas: ${applied_note_ids.length}/${edicoes.length}.`);
+    logs.push(`Edições confirmadas: ${applied_note_ids.length}/${edicoes.length}.`);
   }
 
   const novos = (queue.novos_pendentes || []).filter((c) => c && c.frente);
   if (novos.length) {
-    const meta = await resolveBasicModel(url);
-    const decks = Array.from(new Set(novos.map((c) => c.deck || defaultDeck)));
-    for (const d of decks) await ankiCall(url, "createDeck", { deck: d });
-    const notes = novos.map((c) => ({
-      deckName: c.deck || defaultDeck,
-      modelName: meta.modelName,
-      fields: { [meta.front]: c.frente, [meta.back]: c.verso || "" },
-      options: { allowDuplicate: false, duplicateScope: "deck" },
-      tags: c.tags || [],
-    }));
-    const ids = (await ankiCall<Array<number | null>>(url, "addNotes", { notes })) || [];
-    ids.forEach((id, i) => {
-      const fp = novos[i]?.fingerprint;
-      if (fp && id !== undefined) applied_new_fingerprints.push(fp);
-    });
-    logs.push(`Novos cards processados: ${ids.filter(Boolean).length}/${novos.length} adicionados.`);
+    try {
+      const meta = await resolveBasicModel(url);
+      const decks = Array.from(new Set(novos.map((c) => c.deck || defaultDeck)));
+      for (const d of decks) await ankiCall(url, "createDeck", { deck: d });
+      const notes = novos.map((c) => ({
+        deckName: c.deck || defaultDeck,
+        modelName: meta.modelName,
+        fields: { [meta.front]: c.frente, [meta.back]: c.verso || "" },
+        options: { allowDuplicate: false, duplicateScope: "deck" },
+        tags: c.tags || [],
+      }));
+      const ids = (await ankiCall<Array<number | null>>(url, "addNotes", { notes })) || [];
+      let addedCount = 0;
+      ids.forEach((id, i) => {
+        const fp = novos[i]?.fingerprint;
+        if (typeof id === "number" && id > 0) {
+          addedCount++;
+          if (fp) applied_new_fingerprints.push(fp);
+        } else {
+          errors++;
+        }
+      });
+      logs.push(`Novos cards confirmados: ${addedCount}/${novos.length} (não confirmados permanecem na fila).`);
+    } catch (e) {
+      errors += novos.length;
+      logs.push(`Falha ao adicionar novos cards (mantidos na fila): ${(e as Error).message}`);
+    }
   }
 
   try {

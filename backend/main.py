@@ -11,9 +11,12 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+import logging
 from pathlib import Path
 
-from backend.core.ai_router import AVAILABLE_MODELS, SPEED_PROFILES, TIER_LITE, AIRouterError, router as ai_router
+from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, router as ai_router
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 from backend.core.anki_client import parse_apkg_bytes
 from backend.core.anki_tools import AnkiSearchIndex, find_duplicates, lint_acervo
 from backend.core.anki_v4_compiler import export_v4_plaintext_strict, extract_img_tags
@@ -211,10 +214,16 @@ def _upload_extra_images(
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
+    pool = get_gemini_keys()
+    snap = ai_router.get_health_snapshot(pool)
+    active_keys = sum(1 for k in snap["keys"] if k["state"] == "active")
     return {
         "status": "ok",
         "storage_mode": get_storage_mode(),
         "auth_required": bool(get_app_password()),
+        "gemini_keys_total": len(pool),
+        "gemini_keys_active": active_keys,
+        "ai": snap,
     }
 
 
@@ -243,8 +252,7 @@ def system_status(
     _, gh_repo, gh_branch = get_github_config()
     return {
         "ai": ai_router.get_health_snapshot(pool),
-        "available_models": AVAILABLE_MODELS,
-        "speed_profiles": SPEED_PROFILES,
+        "available_models": MODEL_CASCADE,
         "storage": {
             "mode": get_storage_mode(),
             "repo": gh_repo if get_storage_mode() == "github" else "",
@@ -266,7 +274,6 @@ def test_gemini(x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:
         resp = ai_router.generate(
             "Responda apenas: OK",
-            tier=TIER_LITE,
             max_output_tokens=16,
             timeout_s=20.0,
             extra_keys=x_gemini_keys,
@@ -318,44 +325,56 @@ def get_anki_queue(refresh: bool = False) -> dict[str, Any]:
 @app.post("/api/anki/queue/answer", dependencies=[Depends(require_auth)])
 def enqueue_anki_answer(body: AnkiAnswerIn) -> dict[str, Any]:
     repo = get_repo()
-    q = repo.load_anki_queue()
     entry = body.model_dump()
     if not entry["data"]:
         entry["data"] = date.today().isoformat()
-    q.setdefault("respostas_pendentes", []).append(entry)
-    repo.save_anki_queue(q)
+
+    def _mutate(q: dict[str, Any]) -> bool:
+        q.setdefault("respostas_pendentes", []).append(entry)
+        return True
+
+    q = repo.mutate_anki_queue(_mutate)
     return {"ok": True, "total_respostas": len(q["respostas_pendentes"])}
 
 
 @app.post("/api/anki/queue/edit", dependencies=[Depends(require_auth)])
 def enqueue_anki_edit(body: AnkiEditIn) -> dict[str, Any]:
     repo = get_repo()
-    q = repo.load_anki_queue()
-    q.setdefault("edicoes_pendentes", []).append(body.model_dump())
-    repo.save_anki_queue(q)
+    entry = body.model_dump()
+
+    def _mutate(q: dict[str, Any]) -> bool:
+        q.setdefault("edicoes_pendentes", []).append(entry)
+        return True
+
+    q = repo.mutate_anki_queue(_mutate)
     return {"ok": True, "total_edicoes": len(q["edicoes_pendentes"])}
 
 
 @app.post("/api/anki/queue/new", dependencies=[Depends(require_auth)])
 def enqueue_anki_new(body: AnkiNewCardsIn) -> dict[str, Any]:
     repo = get_repo()
-    q = repo.load_anki_queue()
-    novos = q.setdefault("novos_pendentes", [])
-    added = 0
+    entries: list[dict[str, Any]] = []
     for c in body.cards:
         if isinstance(c, dict) and str(c.get("frente", "")).strip():
-            entry = {
-                "frente": str(c["frente"]),
-                "verso": str(c.get("verso", "")),
-                "tags": list(c.get("tags") or []),
-                "deck": str(c.get("deck") or body.deck or "Residência Médica"),
-                "origem": str(c.get("origem", "Flashcard V4")),
-            }
-            novos.append(entry)
-            added += 1
-    if added:
-        repo.save_anki_queue(q)
-    return {"ok": True, "added": added, "total_novos": len(novos)}
+            entries.append(
+                {
+                    "frente": str(c["frente"]),
+                    "verso": str(c.get("verso", "")),
+                    "tags": list(c.get("tags") or []),
+                    "deck": str(c.get("deck") or body.deck or "Residência Médica"),
+                    "origem": str(c.get("origem", "Flashcard V4")),
+                }
+            )
+    if not entries:
+        q = repo.load_anki_queue()
+        return {"ok": True, "added": 0, "total_novos": len(q.get("novos_pendentes") or [])}
+
+    def _mutate(q: dict[str, Any]) -> bool:
+        q.setdefault("novos_pendentes", []).extend(entries)
+        return True
+
+    q = repo.mutate_anki_queue(_mutate)
+    return {"ok": True, "added": len(entries), "total_novos": len(q["novos_pendentes"])}
 
 
 @app.post("/api/anki/queue/ack", dependencies=[Depends(require_auth)])
@@ -465,11 +484,13 @@ def acervo_replace(body: AnkiReplaceAcervoCardIn) -> dict[str, Any]:
 
     enqueued = False
     if body.enqueue_edit and nid:
-        q = repo.load_anki_queue()
-        q.setdefault("edicoes_pendentes", []).append(
-            {"note_id": int(nid), "frente": updated["frente"], "verso": updated["verso"], "tipo": "v4_recycle"}
-        )
-        repo.save_anki_queue(q)
+        edit_entry = {"note_id": int(nid), "frente": updated["frente"], "verso": updated["verso"], "tipo": "v4_recycle"}
+
+        def _mutate_edit(q: dict[str, Any]) -> bool:
+            q.setdefault("edicoes_pendentes", []).append(edit_entry)
+            return True
+
+        repo.mutate_anki_queue(_mutate_edit)
         enqueued = True
     return {"ok": True, "index": body.index, "enqueued_edit": enqueued}
 
@@ -499,8 +520,6 @@ def anki_generate(body: AnkiGenerateIn, x_gemini_keys: str = Header(default=""))
             qtd=body.qtd,
             foco_usuario=body.foco_usuario,
             default_tag=body.default_tag,
-            mode=body.mode,
-            model_override=body.model_override,
             extra_keys=x_gemini_keys,
         )
     except Exception as exc:
@@ -516,8 +535,6 @@ async def anki_generate_question(
     default_tag: str = Form(default=""),
     respostas_json: str = Form(default="{}"),
     forcar_continuar: bool = Form(default=False),
-    mode: str = Form(default="turbo"),
-    model_override: str = Form(default=""),
     x_gemini_keys: str = Header(default=""),
 ) -> dict[str, Any]:
     try:
@@ -532,8 +549,6 @@ async def anki_generate_question(
             default_tag=default_tag,
             respostas_usuario=resp_map if isinstance(resp_map, dict) else {},
             forcar_continuar=forcar_continuar,
-            mode=mode,
-            model_override=model_override.strip() or None,
             extra_keys=x_gemini_keys,
         )
     except Exception as exc:
@@ -549,8 +564,6 @@ def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default=""))
             instrucao_pontual=body.instrucao_pontual,
             respostas_usuario=body.respostas_usuario,
             forcar_continuar=body.forcar_continuar,
-            mode=body.mode,
-            model_override=body.model_override,
             extra_keys=x_gemini_keys,
         )
     except Exception as exc:
@@ -563,8 +576,6 @@ def anki_edit_spec(body: AnkiEditSpecIn, x_gemini_keys: str = Header(default="")
         return edit_v4_card_spec(
             body.card,
             body.instruction,
-            mode=body.mode,
-            model_override=body.model_override,
             extra_keys=x_gemini_keys,
         )
     except Exception as exc:
@@ -623,8 +634,6 @@ def notion_live_step(body: NotionLiveStepIn, x_gemini_keys: str = Header(default
             tema_aula=body.tema_aula,
             novo_topico=body.novo_topico,
             instrucao_extra=body.instrucao_extra,
-            mode=body.mode,
-            model_override=body.model_override,
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
@@ -642,8 +651,6 @@ def notion_optimize(body: NotionOptimizeIn, x_gemini_keys: str = Header(default=
             instrucao_usuario=body.instrucao_usuario,
             media_items=body.media_items,
             unsupported_blocks=body.unsupported_blocks,
-            mode=body.mode,
-            model_override=body.model_override,
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
@@ -659,15 +666,12 @@ def notion_generate_material(body: NotionMaterialIn, x_gemini_keys: str = Header
             body.tema,
             material_trecho=body.material_trecho,
             instrucao_usuario=body.instrucao_usuario,
-            mode=body.mode,
-            model_override=body.model_override,
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
         return out
     except Exception as exc:
         _raise_domain_error(exc)
-
 
 
 @app.post("/api/notion/polish", dependencies=[Depends(require_auth)])
@@ -677,8 +681,6 @@ def notion_polish(body: NotionPolishIn, x_gemini_keys: str = Header(default=""))
             body.doc,
             foco_estetico=body.foco_estetico,
             media_items=body.media_items,
-            mode=body.mode,
-            model_override=body.model_override,
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)

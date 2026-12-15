@@ -11,36 +11,75 @@ import type {
   V4Card,
 } from "./types";
 
-const CREDS_KEY = "estudos_v2_session_creds";
+const SESSION_PWD_KEY = "estudos_v2_session_pwd";
+const LEGACY_SESSION_KEY = "estudos_v2_session_creds";
+const LOCAL_CONSOLE_KEY = "estudos_v2_console_config";
 
 export function loadSessionCreds(): SessionCreds {
+  let appPassword = "";
+  let geminiKeys = "";
+  let notionToken = "";
+  let notionParent = "";
+  let ankiUrl = "http://127.0.0.1:8765";
+
   try {
-    const raw = sessionStorage.getItem(CREDS_KEY);
-    if (raw) {
-      const p = JSON.parse(raw);
-      return {
-        appPassword: String(p.appPassword || ""),
-        geminiKeys: String(p.geminiKeys || ""),
-        notionToken: String(p.notionToken || ""),
-        notionParent: String(p.notionParent || ""),
-        ankiUrl: String(p.ankiUrl || "http://127.0.0.1:8765"),
-      };
+    appPassword = sessionStorage.getItem(SESSION_PWD_KEY) || "";
+    const legacyRaw = sessionStorage.getItem(LEGACY_SESSION_KEY);
+    if (legacyRaw) {
+      const p = JSON.parse(legacyRaw);
+      if (!appPassword) appPassword = String(p.appPassword || "");
+      geminiKeys = String(p.geminiKeys || "");
+      notionToken = String(p.notionToken || "");
+      notionParent = String(p.notionParent || "");
+      ankiUrl = String(p.ankiUrl || ankiUrl);
     }
   } catch {
-    // ignora storage indisponivel
+    // ignora sessionStorage indisponivel
   }
-  return {
-    appPassword: "",
-    geminiKeys: "",
-    notionToken: "",
-    notionParent: "",
-    ankiUrl: "http://127.0.0.1:8765",
-  };
+
+  try {
+    const localRaw = localStorage.getItem(LOCAL_CONSOLE_KEY);
+    if (localRaw) {
+      const p = JSON.parse(localRaw);
+      if (p.geminiKeys !== undefined) geminiKeys = String(p.geminiKeys || "");
+      if (p.notionToken !== undefined) notionToken = String(p.notionToken || "");
+      if (p.notionParent !== undefined) notionParent = String(p.notionParent || "");
+      if (p.ankiUrl !== undefined && String(p.ankiUrl).trim()) ankiUrl = String(p.ankiUrl);
+    }
+  } catch {
+    // ignora localStorage indisponivel
+  }
+
+  return { appPassword, geminiKeys, notionToken, notionParent, ankiUrl };
 }
 
 export function saveSessionCreds(creds: SessionCreds): void {
   try {
-    sessionStorage.setItem(CREDS_KEY, JSON.stringify(creds));
+    if (creds.appPassword) sessionStorage.setItem(SESSION_PWD_KEY, creds.appPassword);
+    else sessionStorage.removeItem(SESSION_PWD_KEY);
+    sessionStorage.removeItem(LEGACY_SESSION_KEY);
+  } catch {
+    // ignora
+  }
+
+  try {
+    localStorage.setItem(
+      LOCAL_CONSOLE_KEY,
+      JSON.stringify({
+        geminiKeys: creds.geminiKeys || "",
+        notionToken: creds.notionToken || "",
+        notionParent: creds.notionParent || "",
+        ankiUrl: creds.ankiUrl || "http://127.0.0.1:8765",
+      })
+    );
+  } catch {
+    // ignora
+  }
+}
+
+export function clearLocalConsoleCreds(): void {
+  try {
+    localStorage.removeItem(LOCAL_CONSOLE_KEY);
   } catch {
     // ignora
   }
@@ -87,7 +126,14 @@ function stripPreviewUrls(map: Record<string, ExtraImageUpload>) {
 }
 
 export const api = {
-  health: () => req<{ status: string; storage_mode: string; auth_required: boolean }>("/api/health"),
+  health: () =>
+    req<{
+      status: string;
+      storage_mode: string;
+      auth_required: boolean;
+      gemini_keys_total?: number;
+      gemini_keys_active?: number;
+    }>("/api/health"),
   checkAuth: (password: string) =>
     req<{ ok: boolean }>("/api/auth/check", { method: "POST", body: JSON.stringify({ password }) }),
 
@@ -132,7 +178,7 @@ export const api = {
     return req<{ ok: boolean; count: number }>("/api/anki/acervo/import", { method: "POST", body: fd }, false);
   },
 
-  generateCards: (body: { source_text: string; qtd: number; foco_usuario: string; default_tag: string; mode: string; model_override: string | null }) =>
+  generateCards: (body: { source_text: string; qtd: number; foco_usuario: string; default_tag: string }) =>
     req<Envelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body) }),
   generateQuestion: (fd: FormData) =>
     req<Envelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false),
@@ -142,10 +188,8 @@ export const api = {
     instrucao_pontual: string;
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
-    mode: string;
-    model_override: string | null;
   }) => req<Envelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body) }),
-  editCardSpec: (body: { card: V4Card; instruction: string; mode: string; model_override: string | null }) =>
+  editCardSpec: (body: { card: V4Card; instruction: string }) =>
     req<Envelope<{ card: V4Card }>>("/api/anki/edit-spec", { method: "POST", body: JSON.stringify(body) }),
   exportStrict: (cards: V4Card[], allow_images = false) =>
     req<{ text: string; exported: number; blocked: Array<{ index: number; reasons: string[] }>; avisos: string[] }>("/api/anki/export", { method: "POST", body: JSON.stringify({ cards, allow_images }) }),
@@ -163,7 +207,7 @@ export const api = {
     req<{ page_id: string; title: string; markdown: string; media: NotionMediaItem[]; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>(
       `/api/notion/page/${encodeURIComponent(pageId)}`
     ),
-  notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string; mode: string; model_override: string | null }) =>
+  notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string }) =>
     req<Envelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }),
   notionOptimize: (body: {
     source_markdown: string;
@@ -171,17 +215,13 @@ export const api = {
     instrucao_usuario: string;
     media_items: NotionMediaItem[];
     unsupported_blocks: Array<{ id: string; type: string }>;
-    mode: string;
-    model_override: string | null;
   }) => req<Envelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }),
-  notionFromMaterial: (body: { tema: string; material_trecho: string; instrucao_usuario: string; mode: string; model_override: string | null }) =>
+  notionFromMaterial: (body: { tema: string; material_trecho: string; instrucao_usuario: string }) =>
     req<Envelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }),
   notionPolish: (body: {
     doc: NotionDoc;
     foco_estetico: string;
     media_items: NotionMediaItem[];
-    mode: string;
-    model_override: string | null;
   }) =>
     req<
       Envelope<{

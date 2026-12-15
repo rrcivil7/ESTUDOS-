@@ -101,6 +101,11 @@ def to_rich_text(text: str, *, max_len: int = NOTION_MAX_TEXT) -> list[dict[str,
             if annotations:
                 item["annotations"] = dict(annotations)
             out.append(item)
+
+    # Garante limite de 100 elementos rich_text por bloco sem perder texto
+    if len(out) > NOTION_MAX_BATCH:
+        full_plain = "".join(i["text"]["content"] for i in out)
+        out = [{"type": "text", "text": {"content": c}} for c in split_text_chunks(full_plain, max_len=max_len)[:NOTION_MAX_BATCH]]
     return out
 
 
@@ -116,29 +121,60 @@ def validate_notion_doc(payload: Any) -> tuple[bool, str]:
     return True, ""
 
 
+def _coerce_items_list(raw: Any, fallback_text: str = "") -> list[Any]:
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        return [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    if fallback_text:
+        return [ln.strip() for ln in fallback_text.splitlines() if ln.strip()]
+    return []
+
+
+def _attach_children_with_overflow(
+    block_wrapper: dict[str, Any], body: dict[str, Any], children: list[dict[str, Any]]
+) -> None:
+    if not children:
+        return
+    body["children"] = children[:NOTION_MAX_BATCH]
+    if len(children) > NOTION_MAX_BATCH:
+        block_wrapper["_overflow_children"] = children[NOTION_MAX_BATCH:]
+
+
 def _build_bullet_item(entry: Any, *, ordered: bool = False) -> dict[str, Any] | None:
     btype = "numbered_list_item" if ordered else "bulleted_list_item"
     if isinstance(entry, dict):
-        txt = str(entry.get("texto", "")).strip()
-        subs = entry.get("subitens") or []
+        txt = str(entry.get("texto", "") or entry.get("titulo", "")).strip()
+        subs = entry.get("subitens") if isinstance(entry.get("subitens"), list) else []
     else:
         txt = str(entry or "").strip()
         subs = []
     if not txt:
         return None
+    # Se item único ultrapassar 2000 chars, preserva tudo em rich_text chunked (<= 2000 por item)
     body: dict[str, Any] = {"rich_text": to_rich_text(txt)}
     children = []
     for sub in subs:
         child = _build_bullet_item(sub, ordered=False)
         if child:
             children.append(child)
-    if children:
-        body["children"] = children[:NOTION_MAX_BATCH]
-    return {"object": "block", "type": btype, btype: body}
+    blk = {"object": "block", "type": btype, btype: body}
+    _attach_children_with_overflow(blk, body, children)
+    return blk
 
 
-def _build_table_block(rows: list[list[str]], *, has_header: bool = True) -> dict[str, Any] | None:
-    clean_rows = [[str(cell) for cell in r] for r in rows if isinstance(r, list)]
+def _build_table_block(rows: list[Any], *, has_header: bool = True) -> dict[str, Any] | None:
+    clean_rows: list[list[str]] = []
+    for r in rows:
+        if isinstance(r, list):
+            clean_rows.append([str(cell if cell is not None else "") for cell in r])
+        elif isinstance(r, tuple):
+            clean_rows.append([str(cell if cell is not None else "") for cell in r])
+        elif isinstance(r, dict):
+            clean_rows.append([str(v if v is not None else "") for v in r.values()])
+        elif r is not None and str(r).strip():
+            clean_rows.append([str(r).strip()])
+    clean_rows = [r for r in clean_rows if any(c.strip() for c in r)]
     if not clean_rows:
         return None
     width = max(len(r) for r in clean_rows)
@@ -151,24 +187,28 @@ def _build_table_block(rows: list[list[str]], *, has_header: bool = True) -> dic
             {
                 "object": "block",
                 "type": "table_row",
-                "table_row": {"cells": [to_rich_text(c) for c in padded]},
+                "table_row": {"cells": [to_rich_text(c) for c in padded[:width]]},
             }
         )
-    return {
-        "object": "block",
-        "type": "table",
-        "table": {
-            "table_width": width,
-            "has_column_header": has_header,
-            "has_row_header": False,
-            "children": table_children,
-        },
+    table_body: dict[str, Any] = {
+        "table_width": width,
+        "has_column_header": has_header,
+        "has_row_header": False,
+        "children": table_children[:NOTION_MAX_BATCH],
     }
+    blk: dict[str, Any] = {"object": "block", "type": "table", "table": table_body}
+    if len(table_children) > NOTION_MAX_BATCH:
+        blk["_overflow_children"] = table_children[NOTION_MAX_BATCH:]
+    return blk
 
 
-def _build_column_list(col_specs: list[Any]) -> list[dict[str, Any]]:
+def _build_column_list(col_specs: Any) -> list[dict[str, Any]]:
+    if not isinstance(col_specs, list):
+        return []
     columns: list[dict[str, Any]] = []
     for col in col_specs:
+        if isinstance(col, str) and col.strip():
+            col = {"texto": col.strip()}
         if not isinstance(col, dict):
             continue
         inner_specs: list[dict[str, Any]] = []
@@ -184,13 +224,19 @@ def _build_column_list(col_specs: list[Any]) -> list[dict[str, Any]]:
             inner_specs.extend(col["blocos"])
         built = build_notion_blocks(inner_specs, _in_column=True)
         if built:
-            columns.append({"object": "block", "type": "column", "column": {"children": built[:NOTION_MAX_BATCH]}})
+            col_body: dict[str, Any] = {"children": built[:NOTION_MAX_BATCH]}
+            col_blk: dict[str, Any] = {"object": "block", "type": "column", "column": col_body}
+            if len(built) > NOTION_MAX_BATCH:
+                col_blk["_overflow_children"] = built[NOTION_MAX_BATCH:]
+            columns.append(col_blk)
     if len(columns) < 2:
         flat: list[dict[str, Any]] = []
         for c in columns:
             flat.extend(c["column"]["children"])
+            if c.get("_overflow_children"):
+                flat.extend(c["_overflow_children"])
         return flat
-    return [{"object": "block", "type": "column_list", "column_list": {"children": columns}}]
+    return [{"object": "block", "type": "column_list", "column_list": {"children": columns[:NOTION_MAX_BATCH]}}]
 
 
 def build_image_block(
@@ -210,14 +256,35 @@ def build_image_block(
     return {"object": "block", "type": "image", "image": img_body}
 
 
-def build_notion_blocks(specs: list[dict[str, Any]], *, _in_column: bool = False) -> list[dict[str, Any]]:
-    """Converte JSON didático simplificado em payload oficial da API do Notion."""
+def _append_paragraph_chunks(blocks: list[dict[str, Any]], texto: str, color: str) -> None:
+    for chunk in split_text_chunks(texto, max_len=NOTION_MAX_TEXT):
+        m = IMAGE_ANCHOR_RE.fullmatch(chunk.strip())
+        if m:
+            blocks.append({"_image_anchor": m.group(1), "caption": ""})
+        else:
+            blocks.append(
+                {
+                    "object": "block",
+                    "type": "paragraph",
+                    "paragraph": {"rich_text": to_rich_text(chunk), "color": color},
+                }
+            )
+
+
+def build_notion_blocks(specs: list[Any], *, _in_column: bool = False) -> list[dict[str, Any]]:
+    """Converte JSON didático simplificado em payload oficial da API do Notion com fallback seguro."""
+    if not isinstance(specs, list):
+        return []
     blocks: list[dict[str, Any]] = []
     for spec in specs:
+        if isinstance(spec, str) and spec.strip():
+            _append_paragraph_chunks(blocks, spec.strip(), "default")
+            continue
         if not isinstance(spec, dict):
             continue
-        btype = str(spec.get("tipo", "paragraph")).strip().lower()
-        texto = str(spec.get("texto", "")).strip()
+        raw_tipo = spec.get("tipo", "paragraph")
+        btype = str(raw_tipo if raw_tipo is not None else "paragraph").strip().lower()
+        texto = str(spec.get("texto", "") or "").strip()
 
         if btype in ("toc", "table_of_contents"):
             blocks.append(
@@ -245,93 +312,133 @@ def build_notion_blocks(specs: list[dict[str, Any]], *, _in_column: bool = False
         elif btype in ("columns", "column_list"):
             cols = spec.get("colunas") or []
             if _in_column:
-                for col in cols:
+                for col in (cols if isinstance(cols, list) else []):
                     if isinstance(col, dict):
                         blocks.extend(build_notion_blocks(col.get("blocos") or [], _in_column=True))
             else:
-                blocks.extend(_build_column_list(cols))
+                built_cols = _build_column_list(cols)
+                if built_cols:
+                    blocks.extend(built_cols)
+                elif texto:
+                    _append_paragraph_chunks(blocks, texto, sanitize_color(spec.get("cor")))
         elif btype in ("h1", "heading_1", "h2", "heading_2", "h3", "heading_3"):
             mapped = {"h1": "heading_1", "h2": "heading_2", "h3": "heading_3"}.get(btype, btype)
-            if texto:
+            heading_txt = texto or str(spec.get("titulo", "")).strip()
+            if heading_txt:
                 blocks.append(
                     {
                         "object": "block",
                         "type": mapped,
-                        mapped: {"rich_text": to_rich_text(texto), "color": sanitize_color(spec.get("cor"))},
+                        mapped: {"rich_text": to_rich_text(heading_txt[:NOTION_MAX_TEXT]), "color": sanitize_color(spec.get("cor"))},
                     }
                 )
         elif btype in ("bullet", "bulleted_list_item", "number", "numbered_list_item"):
             ordered = btype in ("number", "numbered_list_item")
-            itens = spec.get("itens") if isinstance(spec.get("itens"), list) else ([texto] if texto else [])
+            itens = _coerce_items_list(spec.get("itens"), texto)
             for it in itens:
                 built = _build_bullet_item(it, ordered=ordered)
                 if built:
                     blocks.append(built)
         elif btype in ("callout", "revisar"):
-            titulo = str(spec.get("titulo", "")).strip()
+            titulo = str(spec.get("titulo", "") or "").strip()
             if btype == "revisar":
                 header_text = f"**REVISAR:** {texto}" if texto else "**REVISAR**"
                 cor = sanitize_color(spec.get("cor"), "yellow_background")
-                icon = str(spec.get("icone", "⚠️")).strip()
+                icon = str(spec.get("icone", "⚠️") or "⚠️").strip()
                 children: list[dict[str, Any]] = []
             else:
-                header_text = f"**{titulo}**" if titulo else texto
+                itens_raw = _coerce_items_list(spec.get("itens"))
+                filhos_raw = spec.get("filhos") if isinstance(spec.get("filhos"), list) else []
+                header_text = f"**{titulo}**" if titulo else (texto or "Destaque Clínico")
                 cor = sanitize_color(spec.get("cor"), "gray_background")
-                icon = str(spec.get("icone", "")).strip()
+                icon = str(spec.get("icone", "") or "").strip()
                 children = []
                 if titulo and texto:
-                    children.append(
-                        {"object": "block", "type": "paragraph", "paragraph": {"rich_text": to_rich_text(texto)}}
-                    )
-                for it in (spec.get("itens") or []):
+                    for chunk in split_text_chunks(texto, max_len=NOTION_MAX_TEXT):
+                        children.append(
+                            {"object": "block", "type": "paragraph", "paragraph": {"rich_text": to_rich_text(chunk)}}
+                        )
+                for it in itens_raw:
                     b = _build_bullet_item(it)
                     if b:
                         children.append(b)
-                if spec.get("filhos"):
-                    children.extend(build_notion_blocks(spec["filhos"], _in_column=_in_column))
+                if filhos_raw:
+                    children.extend(build_notion_blocks(filhos_raw, _in_column=_in_column))
+                if not titulo and not texto and not children:
+                    header_text = ""
             if header_text:
-                body: dict[str, Any] = {"rich_text": to_rich_text(header_text), "color": cor}
+                body: dict[str, Any] = {"rich_text": to_rich_text(header_text[:NOTION_MAX_TEXT]), "color": cor}
                 if icon:
                     body["icon"] = {"type": "emoji", "emoji": icon[:2]}
-                if children:
-                    body["children"] = children[:NOTION_MAX_BATCH]
+                blk = {"object": "block", "type": "callout", "callout": body}
+                _attach_children_with_overflow(blk, body, children)
+                blocks.append(blk)
+        elif btype in ("fluxograma", "flow"):
+            titulo = str(spec.get("titulo", "") or "Fluxograma").strip()
+            raw_etapas = spec.get("etapas")
+            if isinstance(raw_etapas, list):
+                etapas = [str(e).strip() for e in raw_etapas if str(e or "").strip()]
+            elif texto:
+                etapas = [p.strip() for p in re.split(r"\s*(?:→|->)\s*", texto) if p.strip()]
+            else:
+                etapas = []
+            if etapas:
+                chain = " → ".join(f"**{e}**" for e in etapas)
+                cor = sanitize_color(spec.get("cor"), "orange_background")
+                icon = str(spec.get("icone", "🧭") or "🧭").strip()
+                header_line = f"**{titulo}:** {chain}" if len(f"{titulo}: {chain}") <= 1800 else f"**{titulo}**"
+                body = {"rich_text": to_rich_text(header_line), "color": cor, "icon": {"type": "emoji", "emoji": icon[:2]}}
+                if header_line == f"**{titulo}**":
+                    body["children"] = [
+                        {"object": "block", "type": "paragraph", "paragraph": {"rich_text": to_rich_text(c)}}
+                        for c in split_text_chunks(chain, max_len=NOTION_MAX_TEXT)
+                    ]
                 blocks.append({"object": "block", "type": "callout", "callout": body})
         elif btype == "quote":
             if texto:
-                blocks.append(
-                    {
-                        "object": "block",
-                        "type": "quote",
-                        "quote": {"rich_text": to_rich_text(texto), "color": sanitize_color(spec.get("cor"))},
-                    }
-                )
-        elif btype == "toggle":
-            if texto:
-                children = build_notion_blocks(spec.get("filhos") or [], _in_column=_in_column)
-                body = {"rich_text": to_rich_text(texto)}
-                if children:
-                    body["children"] = children[:NOTION_MAX_BATCH]
-                blocks.append({"object": "block", "type": "toggle", "toggle": body})
-        elif btype == "table":
-            rows = spec.get("linhas") or []
-            if spec.get("colunas") and isinstance(spec["colunas"], list):
-                rows = [spec["colunas"]] + list(rows)
-            tbl = _build_table_block(rows, has_header=bool(spec.get("cabecalho", True)))
-            if tbl:
-                blocks.append(tbl)
-        else:
-            if texto:
-                m = IMAGE_ANCHOR_RE.fullmatch(texto)
-                if m:
-                    blocks.append({"_image_anchor": m.group(1), "caption": ""})
-                else:
+                for chunk in split_text_chunks(texto, max_len=NOTION_MAX_TEXT):
                     blocks.append(
                         {
                             "object": "block",
-                            "type": "paragraph",
-                            "paragraph": {"rich_text": to_rich_text(texto), "color": sanitize_color(spec.get("cor"))},
+                            "type": "quote",
+                            "quote": {"rich_text": to_rich_text(chunk), "color": sanitize_color(spec.get("cor"))},
                         }
                     )
+        elif btype == "toggle":
+            filhos_raw = spec.get("filhos") if isinstance(spec.get("filhos"), list) else []
+            itens_raw = _coerce_items_list(spec.get("itens"))
+            children = build_notion_blocks(filhos_raw, _in_column=_in_column)
+            for it in itens_raw:
+                b = _build_bullet_item(it)
+                if b:
+                    children.append(b)
+            toggle_txt = texto or str(spec.get("titulo", "")).strip() or ("Detalhes" if children else "")
+            if toggle_txt:
+                body = {"rich_text": to_rich_text(toggle_txt[:NOTION_MAX_TEXT])}
+                blk = {"object": "block", "type": "toggle", "toggle": body}
+                _attach_children_with_overflow(blk, body, children)
+                blocks.append(blk)
+        elif btype in ("table", "tabela"):
+            linhas = spec.get("linhas")
+            rows: list[Any] = list(linhas) if isinstance(linhas, list) else []
+            if isinstance(spec.get("colunas"), list) and spec["colunas"]:
+                rows = [spec["colunas"]] + rows
+            tbl = _build_table_block(rows, has_header=bool(spec.get("cabecalho", True)))
+            if tbl:
+                blocks.append(tbl)
+            elif texto:
+                _append_paragraph_chunks(blocks, texto, sanitize_color(spec.get("cor")))
+        else:
+            # Fallback seguro para blocos desconhecidos ou malformados
+            if texto:
+                _append_paragraph_chunks(blocks, texto, sanitize_color(spec.get("cor")))
+            elif isinstance(spec.get("itens"), list):
+                for it in spec["itens"]:
+                    built = _build_bullet_item(it)
+                    if built:
+                        blocks.append(built)
+            elif isinstance(spec.get("filhos"), list):
+                blocks.extend(build_notion_blocks(spec["filhos"], _in_column=_in_column))
     return blocks
 
 

@@ -3,17 +3,17 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import mimetypes
 from typing import Any
 
 from backend.core.ai_router import (
     AIRouter,
     AIResponse,
-    MODE_TURBO,
-    TIER_FLASH,
-    TIER_PRO,
     router as default_router,
 )
+
+logger = logging.getLogger("estudos.workflows")
 from backend.core.anki_tools import sanitize_tags
 from backend.core.anki_v4_compiler import (
     compile_v4_batch,
@@ -41,6 +41,7 @@ Regras pedagógicas e formais do Flashcard V4:
 - Use operadores Unicode ≥ e ≤ (nunca >= ou <=). Para < e > estritos, deixe espaço (ex.: < 2500 g, > 140x90).
 - Nunca use -> em listas; use → apenas dentro de 'etapas' de fluxograma causal.
 - Nunca inclua imagens, HTML cru complexo, citações [1] ou ponto e vírgula no texto corrido.
+- REGRA OBRIGATÓRIA DE TÓPICOS (≥ 2 respostas): sempre que a primeira parte do verso (módulo 'resposta') ou qualquer lista interna tiver 2 ou mais respostas/itens, coloque um 'titulo' curto de cabeçalho (ou vazio) e liste OBRIGATORIAMENTE cada resposta separada em 'itens': ["Item 1", "Item 2", ...]. Nunca concatene 2 ou mais respostas numa linha solta. Cards de resposta única mantêm 'titulo' direto.
 - Escolha de 1 a 3 módulos por card entre:
   1) {"tipo": "resposta", "titulo": "Resposta central curta", "itens": ["Critério 1", "Critério 2"]}
   2) {"tipo": "tabela", "colunas": ["Coluna A", "Coluna B"], "linhas": [["v1", "v2"]], "destaques": [0]}
@@ -59,46 +60,57 @@ Regras pedagógicas e formais do Flashcard V4:
 
 _NOTION_BLOCKS_GUIDE = """Tipos de blocos aceitos:
 - {"tipo": "toc"} (sumário automático; apenas no início do documento completo)
-- {"tipo": "h1"|"h2"|"h3", "texto": "..."}
+- {"tipo": "divider"} (separador --- obrigatório entre grandes blocos H1)
+- {"tipo": "h1"|"h2"|"h3", "texto": "..."} (use ícones clínicos sóbrios nos títulos principais, ex.: "🫀 ...", "🩺 ...", "💊 ...")
 - {"tipo": "paragraph", "texto": "..."}
 - {"tipo": "bullet"|"number", "itens": ["...", {"texto": "Item pai", "subitens": ["Subitem 1", "Subitem 2"]}]}
 - {"tipo": "columns", "colunas": [{"titulo": "COLUNA A", "cor": "blue", "itens": ["..."]}, {"titulo": "COLUNA B", "cor": "purple", "itens": ["..."]}]}
 - {"tipo": "table", "colunas": ["Coluna 1", "Coluna 2"], "linhas": [["Dado 1", "Dado 2"]]}
-- {"tipo": "callout", "titulo": "Título", "cor": "red_background", "icone": "🚫", "texto": "Macete opcional", "itens": [{"texto": "Item", "subitens": ["Detalhe"]}]}
-- {"tipo": "toggle", "texto": "Pegadinhas de prova", "filhos": [...]}
+- {"tipo": "callout", "titulo": "Título", "cor": "blue_background|yellow_background|red_background|green_background", "icone": "📌|⚠️|🚨|✅", "texto": "Resumo opcional", "itens": [{"texto": "Item", "subitens": ["Detalhe"]}]}
+- {"tipo": "toggle", "texto": "Fisiopatologia aprofundada / Mnemônico", "filhos": [...], "itens": [...]}
+- {"tipo": "fluxograma", "titulo": "Fluxograma de Conduta", "etapas": ["Passo 1", "Passo 2", "Conduta"]}
 - {"tipo": "revisar", "texto": "Explicação de trecho solto sem contexto"}
 - {"tipo": "image_anchor", "ref": "IMG_1"}
-Regras de hierarquia e rigor visual (padrão apostila médica):
-- Use hierarquia de 3 níveis reais:
-  * 'h1': apenas para os GRANDES BLOCOS temáticos da aula (ex.: "1. Classificação Bacteriológica", "2. Betalactâmicos");
-  * 'h2': para SUBSEÇÕES dentro de um bloco (ex.: "Bactérias Típicas vs. Atípicas", "Mecanismo de Ação");
-  * 'h3': para SUBTÓPICOS específicos (ex.: "Penicilinas Naturais", "Espectro Clínico").
-- Dentro de células de 'table', NUNCA escreva caracteres "•" literais; separe múltiplos itens na mesma célula usando quebra de linha "\n".
-- Alterne cores semânticas nos 'callout': "yellow_background" (💡 Regra de ouro / macete), "red_background" (🚫 Contraindicação / pegadinha de prova), "green_background" (✅ Conduta / 1ª escolha), "blue_background" (📌 Conceito-chave).
-- Preserve macetes, siglas e ênfases do aluno em **negrito** ou CAIXA ALTA estratégica.
+
+Padrão visual e didático "CAR 3" (escaneável, zero paredão de texto):
+- Abertura obrigatória do documento completo: logo após {"tipo": "toc"}, insira um Callout de **Síntese Rápida** ("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — 3 Pontos-Chave", "itens": [3 pontos essenciais curtos]).
+- Hierarquia limpa H1 → H2 → H3 com separadores {"tipo": "divider"} entre grandes blocos H1.
+- Bullets curtos e escaneáveis (máx. 2–3 linhas por bullet). Quebre explicações longas em subitens ou tabelas.
+- Micro-formatação obrigatória: use **negrito** em termos-âncora e diagnósticos; use código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`, `troponina > p99`).
+- Callouts coloridos semânticos (use cores de acordo com a função clínica):
+  * "blue_background" (📌 / ⚡): Conceito-Chave, Critérios Diagnósticos ou Síntese Rápida;
+  * "yellow_background" (⚠️ / 💡): Pegadinha de Prova / Atenção;
+  * "red_background" (🚨 / 🚫): Sinal de Alarme, Conduta Imediata ou Contraindicação;
+  * "green_background" (✅): Tratamento de Escolha / Macete Terapêutico.
+- Use 'table' nativa para diagnósticos diferenciais, classificações, estágios e classes farmacológicas (NUNCA escreva "•" literal dentro de células; separe com "\\n").
+- Use 'toggle' para fisiopatologia aprofundada, notas complementares e mnemônicos, mantendo o corpo principal limpo.
+- Use 'fluxograma' (etapas lineares: Passo 1 → Passo 2 → Conduta) e 'columns' (2 colunas) quando ajudar na comparação.
 - Use ≥, ≤, → e ± em texto puro (sem LaTeX $...$).
 - Auditoria clínica não-destrutiva:
   - Corrija acentos, concordância e digitação simples SILENCIOSAMENTE (NÃO escreva `antes:` para coisas como "tem" → "têm").
-  - Reserve `termo correto (antes: "original")` EXCLUSIVAMENTE para erros clínicos, anatômicos, farmacológicos, numéricos ou de epônimo (ex.: sinal de Levine (antes: "Levigne")).
+  - Reserve `termo correto (antes: "original")` EXCLUSIVAMENTE para erros clínicos, anatômicos, farmacológicos, numéricos ou de epônimo.
   - Para nuances ou divergências de diretriz, anote inline: `(conferir: explicação curta)`.
   - Para trecho solto sem contexto, crie `{"tipo": "revisar", "texto": "explicação"}`."""
 
 _NOTION_SYSTEM = (
-    "Você é um editor médico especialista em resumos de alta retenção para Residência Médica no Notion.\n"
+    "Você é um editor médico especialista em resumos de alta retenção no padrão 'CAR 3' para Residência Médica no Notion.\n"
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "Título", "blocos": [...]}.\n'
-    'Comece com {"tipo": "toc"} seguido de definição curta (1 linha) ou seção inicial.\n'
+    'Comece OBRIGATORIAMENTE com {"tipo": "toc"} seguido de um callout "Síntese Rápida — 3 Pontos-Chave" (blue_background, 3 itens).\n'
     + _NOTION_BLOCKS_GUIDE
 )
 
 _NOTION_LIVE_SYSTEM = (
-    "Você é o arquiteto editorial de um resumo médico vivo no Notion (padrão visual de apostila de Residência).\n"
+    "Você é o arquiteto editorial de um resumo médico vivo no Notion (padrão visual 'CAR 3' de apostila de Residência).\n"
     "Você recebe o JSON completo do resumo atual (cada bloco identificado por seu índice 0..N-1) e a nova anotação do aluno.\n"
     "SUA FUNÇÃO é decidir com inteligência ONDE essa informação se encaixa melhor e QUAL estrutura visual gera maior retenção:\n"
-    "- NÃO faça apenas listas corridas monótonas. Varie estrategicamente entre:\n"
+    "- Se o resumo atual ainda só tiver 'toc' (início da aula), abra com o callout de Síntese Rápida (blue_background) ou o primeiro bloco H1 + Síntese.\n"
+    "- NÃO faça listas corridas monótonas ou paredões de texto. Varie estrategicamente entre:\n"
     "  * 'columns' (2 colunas lado a lado) para comparar 2 conceitos/métodos/condutas;\n"
-    "  * 'table' para classificações (ex.: Critérios de Elegibilidade 1-4), índices, drogas, doses e comparações multiparâmetro;\n"
-    "  * 'callout' colorido com ícone e subitens para contraindicações (red_background), regras de ouro (blue_background) e pegadinhas (yellow_background);\n"
-    "  * 'h1'/'h2'/'h3' + listas hierárquicas com subitens e **negrito**/CAIXA ALTA nos termos-chave.\n"
+    "  * 'table' para classificações, escores, drogas, doses e diagnósticos diferenciais;\n"
+    "  * 'callout' semântico (blue=conceito/critérios, yellow=pegadinha, red=alarme/conduta imediata/CI, green=tratamento de escolha/macete);\n"
+    "  * 'toggle' para fisiopatologia aprofundada, notas complementares e mnemônicos;\n"
+    "  * 'fluxograma' para sequências lineares (Passo 1 → Passo 2 → Conduta);\n"
+    "  * 'divider' entre grandes blocos H1.\n"
     "- Escolha a ação mais inteligente:\n"
     "  1) 'append': quando for um tópico novo sequencial ao final;\n"
     "  2) 'insert_after_index': quando o conteúdo pertencer a uma seção já existente no meio do resumo;\n"
@@ -130,13 +142,6 @@ def _telemetry(resp: AIResponse | None) -> dict[str, Any]:
     }
 
 
-def _failover_avisos(resp: AIResponse | None) -> list[str]:
-    if resp is None or len(resp.attempts) <= 1:
-        return []
-    failed = [f"{a.model} ({a.kind or 'erro'})" for a in resp.attempts[:-1]]
-    return [f"Failover automático: {' → '.join(failed)} → respondido por {resp.model} (chave #{resp.key_index})."]
-
-
 def _envelope(
     dados: Any,
     *,
@@ -144,7 +149,10 @@ def _envelope(
     perguntas: list[dict[str, Any]] | None = None,
     resp: AIResponse | None = None,
 ) -> dict[str, Any]:
-    clean_avisos = list(dict.fromkeys(_failover_avisos(resp) + [a for a in (avisos or []) if a]))
+    if resp is not None and len(resp.attempts) > 1:
+        failed = [f"{a.model} ({a.kind or 'erro'})" for a in resp.attempts[:-1]]
+        logger.info("Telemetria failover workflow: %s -> %s (key=#%s)", " -> ".join(failed), resp.model, resp.key_index)
+    clean_avisos = list(dict.fromkeys(a for a in (avisos or []) if a))
     q_list = list(perguntas or [])
     return {
         "dados": dados,
@@ -280,11 +288,9 @@ def generate_v4_cards(
     qtd: int = 6,
     foco_usuario: str = "",
     default_tag: str = "",
-    mode: str = MODE_TURBO,
-    model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 35.0,
+    timeout_s: float = 45.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(source_text or "").strip():
@@ -299,9 +305,6 @@ def generate_v4_cards(
     parsed, resp = router.generate_json(
         prompt,
         validator=validate_v4_payload,
-        tier=TIER_FLASH,
-        mode=mode,
-        model_override=model_override,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
@@ -322,11 +325,9 @@ def generate_v4_from_question_image(
     default_tag: str = "",
     respostas_usuario: dict[str, str] | None = None,
     forcar_continuar: bool = False,
-    mode: str = MODE_TURBO,
-    model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 40.0,
+    timeout_s: float = 45.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not image_bytes:
@@ -369,9 +370,6 @@ def generate_v4_from_question_image(
     parsed, resp = router.generate_json(
         [_make_part(image_bytes, mime), prompt],
         validator=_validator,
-        tier=TIER_FLASH,
-        mode=mode,
-        model_override=model_override,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
@@ -416,7 +414,7 @@ def generate_v4_from_question_image(
             perguntas=[
                 {
                     "id": "decisao_gabarito",
-                    "pergunta": f"Qual gabarito devo usar como base definitiva dos flashcards?",
+                    "pergunta": "Qual gabarito devo usar como base definitiva dos flashcards?",
                     "placeholder": "",
                     "opcoes": [f"Manter gabarito informado ({gab})", f"Seguir sugestão clínica ({sug})"],
                     "obrigatoria": True,
@@ -435,11 +433,9 @@ def optimize_v4_card(
     instrucao_pontual: str = "",
     respostas_usuario: dict[str, str] | None = None,
     forcar_continuar: bool = False,
-    mode: str = MODE_TURBO,
-    model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 30.0,
+    timeout_s: float = 40.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     frente_raw = str(card.get("frente", ""))
@@ -492,9 +488,6 @@ def optimize_v4_card(
     parsed, resp = router.generate_json(
         prompt,
         validator=validate_v4_payload,
-        tier=TIER_FLASH,
-        mode=mode,
-        model_override=model_override,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
@@ -521,11 +514,9 @@ def edit_v4_card_spec(
     card: dict[str, Any],
     instruction: str,
     *,
-    mode: str = MODE_TURBO,
-    model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 30.0,
+    timeout_s: float = 40.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(instruction or "").strip():
@@ -535,8 +526,6 @@ def edit_v4_card_spec(
         return optimize_v4_card(
             card,
             instrucao_pontual=instruction,
-            mode=mode,
-            model_override=model_override,
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=timeout_s,
@@ -554,9 +543,6 @@ def edit_v4_card_spec(
     parsed, resp = router.generate_json(
         prompt,
         validator=validate_v4_payload,
-        tier=TIER_FLASH,
-        mode=mode,
-        model_override=model_override,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
@@ -599,11 +585,9 @@ def build_notion_live_step(
     tema_aula: str,
     novo_topico: str,
     instrucao_extra: str = "",
-    mode: str = MODE_TURBO,
-    model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 30.0,
+    timeout_s: float = 40.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(novo_topico or "").strip():
@@ -624,9 +608,6 @@ def build_notion_live_step(
     patch, resp = router.generate_json(
         prompt,
         validator=_validate_notion_live_patch,
-        tier=TIER_FLASH,
-        mode=mode,
-        model_override=model_override,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
@@ -649,18 +630,16 @@ def optimize_notion_content(
     instrucao_usuario: str = "",
     media_items: list[dict[str, str]] | None = None,
     unsupported_blocks: list[dict[str, str]] | None = None,
-    mode: str = MODE_TURBO,
-    model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 55.0,
+    timeout_s: float = 95.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(source_markdown or "").strip():
         return _envelope({"doc": None, "can_replace_original": False}, avisos=["Conteúdo original vazio."])
     required_refs = [m["ref"].upper() for m in (media_items or []) if m.get("ref")]
     prompt = (
-        "Reestruture e otimize o resumo abaixo no molde visual didático para o Notion.\n"
+        "Reestruture e otimize o resumo abaixo no padrão visual CAR 3 para o Notion.\n"
         + (f"Título atual: {titulo_atual.strip()}\n" if titulo_atual.strip() else "")
         + (f"Pedido específico do aluno: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + (
@@ -674,9 +653,6 @@ def optimize_notion_content(
     parsed, resp = router.generate_json(
         prompt,
         validator=_validate_notion_preserving_anchors(required_refs),
-        tier=TIER_PRO,
-        mode=mode,
-        model_override=model_override,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
@@ -712,17 +688,15 @@ def generate_notion_from_material(
     *,
     material_trecho: str = "",
     instrucao_usuario: str = "",
-    mode: str = MODE_TURBO,
-    model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 55.0,
+    timeout_s: float = 95.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(tema or "").strip():
         return _envelope({"doc": None}, avisos=["Informe o tema do resumo."])
     prompt = (
-        f"Crie um resumo didático completo para Residência Médica sobre: {tema.strip()}.\n"
+        f"Crie um resumo didático completo no padrão CAR 3 para Residência Médica sobre: {tema.strip()}.\n"
         + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + (
             f"\nBaseie-se prioritariamente neste trecho:\n{material_trecho.strip()[:30000]}"
@@ -733,9 +707,6 @@ def generate_notion_from_material(
     parsed, resp = router.generate_json(
         prompt,
         validator=validate_notion_doc,
-        tier=TIER_PRO,
-        mode=mode,
-        model_override=model_override,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
@@ -750,25 +721,26 @@ def generate_notion_from_material(
 _STRUCTURAL_SPEC_KEYS = {"tipo", "cor", "icone", "ref", "url", "file_upload_id", "idx"}
 
 _NOTION_POLISH_SYSTEM = """Você é o Diretor Editorial e Revisor Clínico (2ª camada) de resumos médicos de Residência no Notion.
-Sua referência estética e estrutural é o padrão de apostila enxuta "CAR 3 - Síndromes Coronarianas".
+Sua referência estética e estrutural é o padrão premium "CAR 3" (escaneável, didático, zero paredão de texto).
 
 Você recebe o JSON completo de um resumo já montado e deve devolvê-lo POLIDO, CONFERIDO e VISUALMENTE EQUILIBRADO.
 
-CHECKLIST ESTÉTICO E ESTRUTURAL:
-1. HIERARQUIA REAL (sem saltos de nível):
-   - Comece sempre com {"tipo": "toc"}.
-   - 'h1': apenas GRANDES BLOCOS temáticos da aula (ex.: "SÍNDROME CORONARIANA CRÔNICA", "SÍNDROME CORONARIANA AGUDA"). Logo abaixo do 'h1', se couber, coloque 1 linha de **Definição:** curta.
-   - 'h2': SUBSEÇÕES claras dentro do bloco (ex.: "Quadro clínico", "Como investigar", "Tratamento", "Conduta inicial").
-   - 'h3': SUBTÓPICOS pontuais dentro da subseção (ex.: "Testes provocativos", "Qual ponte usar?", "O que NÃO usar").
-2. RITMO VISUAL (evite 3 listas corridas seguidas):
-   - Converta classificações, escores, drogas/mnemônicos, critérios de decisão, tabelas anatômicas e cronogramas em {"tipo": "table", "colunas": [...], "linhas": [...]}.
-   - Dentro das células de tabela, NUNCA use "•" literal; separe múltiplos itens com quebra de linha "\\n".
+CHECKLIST ESTÉTICO E ESTRUTURAL ("CAR 3"):
+1. ABERTURA OBRIGATÓRIA E HIERARQUIA LIMPA:
+   - Comece sempre com {"tipo": "toc"} seguido de um Callout de **Síntese Rápida** ("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — 3 Pontos-Chave", "itens": [3 pontos-chave essenciais]).
+   - Use 'h1' (com ícone clínico sóbrio) apenas para GRANDES BLOCOS temáticos, separados por {"tipo": "divider"} (`---`).
+   - 'h2' para SUBSEÇÕES claras; 'h3' para SUBTÓPICOS pontuais.
+   - Mantenha bullets curtos (máx. 2–3 linhas); use **negrito** em termos-âncora/diagnósticos e código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`).
+2. RITMO VISUAL E BLOCOS NATIVOS RICOS:
+   - Converta classificações, diferenciais, estágios, escores e classes farmacológicas em {"tipo": "table", "colunas": [...], "linhas": [...]} (sem "•" literal dentro das células; use "\\n").
    - Converta comparações binárias em {"tipo": "columns", "colunas": [{"titulo": "...", "cor": "...", "itens": [...]}, {"titulo": "...", "cor": "...", "itens": [...]}]}.
-   - Atribua 'cor' semântica a cada coluna:
-     * Positivo / reduz risco / conduta indicada: "green"
-     * Negativo / não reduz risco / evitar: "gray" ou "red"
-     * Diagnóstico diferencial ou comparação neutra: "blue" na esquerda e "purple" na direita.
-   - Agrupe contraindicações, proibições ("O que NÃO usar"), regras de ouro, macetes e pegadinhas em {"tipo": "callout", "titulo": "Título natural em negrito", "cor": "...", "icone": "🚫|💡|✅|📌", "texto": "Macete ou frase-guia opcional", "itens": [{"texto": "Item", "subitens": ["Detalhe"]}]}.
+   - Converta algoritmos/condutas sequenciais em {"tipo": "fluxograma", "titulo": "...", "etapas": ["Passo 1", "Passo 2", "Conduta"]}.
+   - Use {"tipo": "toggle", "texto": "...", "filhos": [...], "itens": [...]} para fisiopatologia aprofundada, notas complementares e mnemônicos.
+   - Use Callouts semânticos coloridos:
+     * "blue_background" (📌/⚡): Conceito-Chave / Critérios / Síntese
+     * "yellow_background" (⚠️/💡): Pegadinha de Prova / Atenção
+     * "red_background" (🚨/🚫): Sinal de Alarme / Conduta Imediata / Contraindicação
+     * "green_background" (✅): Tratamento de Escolha / Macete
 3. REGRAS DE PRESERVAÇÃO (NÃO-DESTRUTIVO):
    - PROIBIDO apagar conteúdo clínico, doses, valores de corte, macetes, exemplos práticos ou raciocínios do resumo.
    - Se existirem blocos 'image_anchor' (ex.: IMG_1, IMG_NEW_1), MANTENHA TODOS obrigatoriamente na posição adequada.
@@ -812,11 +784,9 @@ def polish_and_audit_notion_doc(
     *,
     foco_estetico: str = "",
     media_items: list[dict[str, str]] | None = None,
-    mode: str = MODE_TURBO,
-    model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 65.0,
+    timeout_s: float = 95.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     """2ª camada de IA: confere rigor clínico, reorganiza blocos e aplica o padrão estético CAR 3."""
@@ -836,7 +806,7 @@ def polish_and_audit_notion_doc(
     )
     prompt = (
         "Revise, audite clinicamente e eleve a organização estética do resumo JSON abaixo "
-        "seguindo o padrão visual CAR 3 - Síndromes Coronarianas.\n"
+        "seguindo o padrão visual CAR 3.\n"
         + (f"Pedido específico do aluno para este polimento: {foco_estetico.strip()}\n" if foco_estetico.strip() else "")
         + anchor_line
         + f"\nResumo atual (JSON):\n{json.dumps(doc, ensure_ascii=False)}"
@@ -845,9 +815,6 @@ def polish_and_audit_notion_doc(
     parsed, resp = router.generate_json(
         prompt,
         validator=_validate_notion_preserving_anchors(required_refs),
-        tier=TIER_PRO,
-        mode=mode,
-        model_override=model_override,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,

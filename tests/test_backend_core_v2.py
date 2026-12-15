@@ -216,7 +216,8 @@ class TestFailClosedWorkflows(unittest.TestCase):
         self.assertEqual(merged_cols["dados"]["touched_indices"], [1])
         self.assertEqual(len(merged_cols["dados"]["doc"]["blocos"]), 2)
         self.assertEqual(out["telemetria"]["failovers"], 1)
-        self.assertGreaterEqual(len(out["avisos"]), 2)
+        self.assertEqual(len(out["avisos"]), 1)
+        self.assertFalse(any("Failover" in a for a in out["avisos"]))
 
         opt = optimize_notion_content(
             "Texto",

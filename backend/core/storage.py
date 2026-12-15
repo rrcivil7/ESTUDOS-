@@ -259,12 +259,20 @@ class GitHubBranchStore:
             self._data_cache[path] = (now, copy.deepcopy(data))
         return data
 
-    def write_json(self, path: str, data: Any, message: str) -> bool:
+    def write_json(
+        self,
+        path: str,
+        data: Any,
+        message: str,
+        *,
+        raise_on_conflict: bool = False,
+        max_attempts: int = 5,
+    ) -> bool:
         payload_str = _serialize_json(path, data)
         content_b64 = base64.b64encode(payload_str.encode("utf-8")).decode("ascii")
         quoted = urllib.parse.quote(path)
 
-        for attempt in range(2):
+        for attempt in range(max(1, max_attempts)):
             with self._lock:
                 sha = self._sha_cache.get(path)
             if sha is None:
@@ -286,23 +294,37 @@ class GitHubBranchStore:
                         self._sha_cache[path] = new_sha
                     self._data_cache[path] = (time.time(), copy.deepcopy(data))
                 return True
-            if status in (409, 422) and attempt == 0:
+            if status in (409, 422):
                 with self._lock:
                     self._sha_cache.pop(path, None)
+                    self._data_cache.pop(path, None)
+                if raise_on_conflict:
+                    raise GitHubConflictError(f"Conflito {status} ao salvar {path} em {self.branch}.")
+                if attempt + 1 < max_attempts:
+                    self._fetch_remote_sha(path)
+                    time.sleep(min(0.4, 0.05 * (attempt + 1)))
+                    continue
+            if status >= 500 and attempt + 1 < max_attempts:
+                time.sleep(min(0.6, 0.15 * (attempt + 1)))
                 continue
             msg = resp.get("message", status) if isinstance(resp, dict) else status
             raise RuntimeError(f"Erro ao salvar {path} em {self.branch}: {msg}")
         return False
 
 
+class GitHubConflictError(RuntimeError):
+    """Sinaliza conflito HTTP 409/422 para permitir reload + merge antes de reenviar."""
+
+
 class StudyRepository:
-    """Interface particionada de dados com migração segura e escrita debounced opcional."""
+    """Interface particionada de dados com migração segura, lock de escrita e retry 409."""
 
     def __init__(self, backend: StorageBackend) -> None:
         self.backend = backend
         self._timers: dict[str, threading.Timer] = {}
         self._pending_fns: dict[str, Callable[[], None]] = {}
         self._lock = threading.Lock()
+        self._write_lock = threading.RLock()
 
     def load_config(self, *, force_refresh: bool = False) -> dict[str, Any]:
         base = default_config()
@@ -312,9 +334,10 @@ class StudyRepository:
         return base
 
     def save_config(self, cfg: dict[str, Any]) -> bool:
-        clean = default_config()
-        clean.update(cfg)
-        return self.backend.write_json(PATH_CONFIG, clean, "sync(v2): config")
+        with self._write_lock:
+            clean = default_config()
+            clean.update(cfg)
+            return self.backend.write_json(PATH_CONFIG, clean, "sync(v2): config")
 
     def load_estudos(self, *, force_refresh: bool = False) -> dict[str, Any]:
         base = default_estudos()
@@ -326,9 +349,10 @@ class StudyRepository:
         return base
 
     def save_estudos(self, data: dict[str, Any]) -> bool:
-        clean = default_estudos()
-        clean.update({k: v for k, v in data.items() if k not in ("anki_cloud", "agenda_hoje")})
-        return self.backend.write_json(PATH_ESTUDOS, clean, "sync(v2): estudos")
+        with self._write_lock:
+            clean = default_estudos()
+            clean.update({k: v for k, v in data.items() if k not in ("anki_cloud", "agenda_hoje")})
+            return self.backend.write_json(PATH_ESTUDOS, clean, "sync(v2): estudos")
 
     def load_anki_queue(self, *, force_refresh: bool = False) -> dict[str, Any]:
         base = default_anki_queue()
@@ -339,7 +363,7 @@ class StudyRepository:
                     base[k] = raw[k]
         return base
 
-    def save_anki_queue(self, queue: dict[str, Any]) -> bool:
+    def save_anki_queue(self, queue: dict[str, Any], *, raise_on_conflict: bool = False) -> bool:
         # Trava determinística: agenda_hoje nunca volta para dentro da fila leve.
         clean = {
             "schema_version": 2,
@@ -347,7 +371,37 @@ class StudyRepository:
             "edicoes_pendentes": list(queue.get("edicoes_pendentes", [])),
             "novos_pendentes": list(queue.get("novos_pendentes", [])),
         }
-        return self.backend.write_json(PATH_ANKI_QUEUE, clean, "sync(v2): fila anki")
+        with self._write_lock:
+            if isinstance(self.backend, GitHubBranchStore) or hasattr(self.backend, "write_json"):
+                try:
+                    return self.backend.write_json(
+                        PATH_ANKI_QUEUE,
+                        clean,
+                        "sync(v2): fila anki",
+                        raise_on_conflict=raise_on_conflict,
+                    )
+                except TypeError:
+                    return self.backend.write_json(PATH_ANKI_QUEUE, clean, "sync(v2): fila anki")
+        return False
+
+    def mutate_anki_queue(self, mutator: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
+        """Executa read-modify-write atômico na fila com reload automático em caso de conflito 409."""
+        with self._write_lock:
+            for attempt in range(4):
+                current = self.load_anki_queue(force_refresh=(attempt > 0))
+                working = copy.deepcopy(current)
+                changed = mutator(working)
+                if not changed:
+                    return working
+                try:
+                    self.save_anki_queue(working, raise_on_conflict=True)
+                    return working
+                except GitHubConflictError:
+                    if attempt == 3:
+                        self.save_anki_queue(working, raise_on_conflict=False)
+                        return working
+                    continue
+            return self.load_anki_queue(force_refresh=True)
 
     def ack_anki_queue(
         self,
@@ -357,60 +411,73 @@ class StudyRepository:
         applied_note_ids: list[int] | None = None,
         applied_new_fingerprints: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Remove da fila APENAS os itens confirmados pelo AnkiConnect local."""
-        current = self.load_anki_queue(force_refresh=True)
-        pair_budget: Counter[tuple[int, int]] = Counter()
-        for ans in applied_answers or []:
-            if isinstance(ans, dict) and ans.get("card_id"):
-                pair_budget[(int(ans["card_id"]), int(ans.get("ease", 3)))] += 1
-        cid_budget: Counter[int] = Counter(int(c) for c in (applied_card_ids or []))
-        nid_budget: Counter[int] = Counter(int(n) for n in (applied_note_ids or []))
-        fp_budget: Counter[str] = Counter(str(fp) for fp in (applied_new_fingerprints or []))
+        """Remove da fila APENAS os itens confirmados pelo AnkiConnect local (seguro contra 409)."""
+        summary: dict[str, Any] = {}
 
-        rem_answers, removed_answers = [], 0
-        for item in current.get("respostas_pendentes") or []:
-            cid = int(item["card_id"]) if isinstance(item, dict) and item.get("card_id") else None
-            ease = int(item.get("ease", 3)) if isinstance(item, dict) else 3
-            if cid is not None and pair_budget[(cid, ease)] > 0:
-                pair_budget[(cid, ease)] -= 1
-                removed_answers += 1
-            elif cid is not None and cid_budget[cid] > 0:
-                cid_budget[cid] -= 1
-                removed_answers += 1
-            else:
-                rem_answers.append(item)
+        def _apply_ack(current: dict[str, Any]) -> bool:
+            pair_budget: Counter[tuple[int, int]] = Counter()
+            for ans in applied_answers or []:
+                if isinstance(ans, dict) and ans.get("card_id"):
+                    pair_budget[(int(ans["card_id"]), int(ans.get("ease", 3)))] += 1
+            cid_budget: Counter[int] = Counter(int(c) for c in (applied_card_ids or []))
+            nid_budget: Counter[int] = Counter(int(n) for n in (applied_note_ids or []))
+            fp_budget: Counter[str] = Counter(str(fp) for fp in (applied_new_fingerprints or []))
 
-        rem_edits, removed_edits = [], 0
-        for item in current.get("edicoes_pendentes") or []:
-            nid = int(item["note_id"]) if isinstance(item, dict) and item.get("note_id") else None
-            if nid is not None and nid_budget[nid] > 0:
-                nid_budget[nid] -= 1
-                removed_edits += 1
-            else:
-                rem_edits.append(item)
+            rem_answers, removed_answers = [], 0
+            for item in current.get("respostas_pendentes") or []:
+                cid = int(item["card_id"]) if isinstance(item, dict) and item.get("card_id") else None
+                ease = int(item.get("ease", 3)) if isinstance(item, dict) else 3
+                if cid is not None and pair_budget[(cid, ease)] > 0:
+                    pair_budget[(cid, ease)] -= 1
+                    removed_answers += 1
+                elif cid is not None and cid_budget[cid] > 0:
+                    cid_budget[cid] -= 1
+                    removed_answers += 1
+                else:
+                    rem_answers.append(item)
 
-        rem_new, removed_new = [], 0
-        for item in current.get("novos_pendentes") or []:
-            fp = new_card_fingerprint(item) if isinstance(item, dict) else ""
-            if fp and fp_budget[fp] > 0:
-                fp_budget[fp] -= 1
-                removed_new += 1
-            else:
-                rem_new.append(item)
+            rem_edits, removed_edits = [], 0
+            for item in current.get("edicoes_pendentes") or []:
+                nid = int(item["note_id"]) if isinstance(item, dict) and item.get("note_id") else None
+                if nid is not None and nid_budget[nid] > 0:
+                    nid_budget[nid] -= 1
+                    removed_edits += 1
+                else:
+                    rem_edits.append(item)
 
-        updated = {
-            "schema_version": 2,
-            "respostas_pendentes": rem_answers,
-            "edicoes_pendentes": rem_edits,
-            "novos_pendentes": rem_new,
-        }
-        if removed_answers or removed_edits or removed_new:
-            self.save_anki_queue(updated)
-        return {
-            "removed": {"respostas": removed_answers, "edicoes": removed_edits, "novos": removed_new},
-            "remaining": {"respostas": len(rem_answers), "edicoes": len(rem_edits), "novos": len(rem_new)},
-            "queue": updated,
-        }
+            rem_new, removed_new = [], 0
+            for item in current.get("novos_pendentes") or []:
+                fp = new_card_fingerprint(item) if isinstance(item, dict) else ""
+                if fp and fp_budget[fp] > 0:
+                    fp_budget[fp] -= 1
+                    removed_new += 1
+                else:
+                    rem_new.append(item)
+
+            current["schema_version"] = 2
+            current["respostas_pendentes"] = rem_answers
+            current["edicoes_pendentes"] = rem_edits
+            current["novos_pendentes"] = rem_new
+            summary["removed"] = {"respostas": removed_answers, "edicoes": removed_edits, "novos": removed_new}
+            summary["remaining"] = {"respostas": len(rem_answers), "edicoes": len(rem_edits), "novos": len(rem_new)}
+            return bool(removed_answers or removed_edits or removed_new)
+
+        with self._write_lock:
+            for attempt in range(4):
+                current = self.load_anki_queue(force_refresh=True)
+                working = copy.deepcopy(current)
+                changed = _apply_ack(working)
+                if not changed:
+                    return {**summary, "queue": working}
+                try:
+                    self.save_anki_queue(working, raise_on_conflict=True)
+                    return {**summary, "queue": working}
+                except GitHubConflictError:
+                    if attempt == 3:
+                        self.save_anki_queue(working, raise_on_conflict=False)
+                        return {**summary, "queue": working}
+                    continue
+            return {**summary, "queue": self.load_anki_queue(force_refresh=True)}
 
     def _snapshot_path(self, page_id: str) -> str:
         raw = str(page_id or "").strip()

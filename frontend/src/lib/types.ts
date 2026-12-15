@@ -25,8 +25,6 @@ export interface Envelope<T> {
 export interface AppConfig {
   tema: "light" | "dark";
   cor_destaque: string;
-  modo_ia: string;
-  modelo_ia: string;
 }
 
 export interface SessionCreds {
@@ -92,6 +90,7 @@ export interface NotionBlockSpec {
   icone?: string;
   ref?: string;
   caption?: string;
+  etapas?: string[];
   itens?: Array<string | { texto: string; subitens?: string[] }>;
   colunas?: unknown[];
   linhas?: string[][];
@@ -119,8 +118,19 @@ export interface ExtraImageUpload {
   preview_url: string;
 }
 
+export interface AIRouterEvent {
+  timestamp: number;
+  event: string;
+  model: string;
+  key_index: number;
+  kind: string;
+  detail: string;
+  elapsed_s: number;
+}
+
 export interface SystemStatus {
   ai: {
+    cascade?: string[];
     models: Array<{
       model: string;
       state: string;
@@ -138,9 +148,9 @@ export interface SystemStatus {
       cooldown_remaining_s: number;
     }>;
     last_call: Record<string, unknown>;
+    recent_events?: AIRouterEvent[];
   };
   available_models: string[];
-  speed_profiles: Record<string, { label: string; descricao: string }>;
   storage: { mode: string; repo: string; branch: string; migration: Record<string, unknown> };
   notion: { configured: boolean; has_parent: boolean };
   anki_default_url: string;

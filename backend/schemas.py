@@ -11,8 +11,6 @@ class AuthCheckIn(BaseModel):
 class ConfigUpdateIn(BaseModel):
     tema: str | None = None
     cor_destaque: str | None = None
-    modo_ia: str | None = None
-    modelo_ia: str | None = None
 
 
 class AnkiAnswerIn(BaseModel):
@@ -60,8 +58,6 @@ class AnkiGenerateIn(BaseModel):
     qtd: int = Field(ge=1, le=20, default=6)
     foco_usuario: str = ""
     default_tag: str = ""
-    mode: str = "turbo"
-    model_override: str | None = None
 
 
 class AnkiOptimizeIn(BaseModel):
@@ -70,15 +66,11 @@ class AnkiOptimizeIn(BaseModel):
     instrucao_pontual: str = ""
     respostas_usuario: dict[str, str] = Field(default_factory=dict)
     forcar_continuar: bool = False
-    mode: str = "turbo"
-    model_override: str | None = None
 
 
 class AnkiEditSpecIn(BaseModel):
     card: dict[str, Any]
     instruction: str
-    mode: str = "turbo"
-    model_override: str | None = None
 
 
 class AnkiExportIn(BaseModel):
@@ -98,8 +90,6 @@ class NotionLiveStepIn(BaseModel):
     tema_aula: str = ""
     novo_topico: str
     instrucao_extra: str = ""
-    mode: str = "turbo"
-    model_override: str | None = None
 
 
 class NotionOptimizeIn(BaseModel):
@@ -108,16 +98,12 @@ class NotionOptimizeIn(BaseModel):
     instrucao_usuario: str = ""
     media_items: list[dict[str, str]] = Field(default_factory=list)
     unsupported_blocks: list[dict[str, str]] = Field(default_factory=list)
-    mode: str = "turbo"
-    model_override: str | None = None
 
 
 class NotionMaterialIn(BaseModel):
     tema: str
     material_trecho: str = ""
     instrucao_usuario: str = ""
-    mode: str = "turbo"
-    model_override: str | None = None
 
 
 class NotionPublishNewIn(BaseModel):
@@ -143,5 +129,3 @@ class NotionPolishIn(BaseModel):
     doc: dict[str, Any]
     foco_estetico: str = ""
     media_items: list[dict[str, str]] = Field(default_factory=list)
-    mode: str = "turbo"
-    model_override: str | None = None

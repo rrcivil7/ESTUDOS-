@@ -1,9 +1,11 @@
-"""Roteador Gemini orientado a MODELO com circuit breakers independentes e JSON estrito."""
+"""Roteador Gemini orientado a MODELO com orquestração thread-safe de 4 chaves e parser resiliente."""
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -11,53 +13,21 @@ from typing import Any, Callable, Iterator, Literal
 
 from backend.core.config import get_gemini_keys
 
+logger = logging.getLogger("estudos.ai_router")
+
 TIER_LITE = "lite"
 TIER_FLASH = "flash"
 TIER_PRO = "pro"
 
-MODE_INSTANTANEO = "instantaneo"
-MODE_TURBO = "turbo"
-MODE_PROFUNDO = "profundo"
-
 DEFAULT_MODEL = "gemini-4-hydrogen"
-AVAILABLE_MODELS: list[str] = [
+MODEL_CASCADE: list[str] = [
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
 ]
-
-MODEL_CHAINS: dict[str, list[str]] = {
-    TIER_LITE: [
-        "gemini-3.5-flash-lite",
-        "gemini-4-hydrogen",
-        "gemini-3.8-flash",
-    ],
-    TIER_FLASH: [
-        "gemini-4-hydrogen",
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-    ],
-    TIER_PRO: [
-        "gemini-4-hydrogen",
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-    ],
-}
-
-SPEED_PROFILES: dict[str, dict[str, str]] = {
-    MODE_TURBO: {
-        "label": "Turbo (Padrão)",
-        "descricao": "Hydrogen com raciocínio leve (LOW); equilíbrio entre latência e precisão clínica.",
-    },
-    MODE_PROFUNDO: {
-        "label": "Profundo",
-        "descricao": "Hydrogen com raciocínio estendido (MEDIUM); ideal para capítulos densos e revisão crítica.",
-    },
-    MODE_INSTANTANEO: {
-        "label": "Instantâneo",
-        "descricao": "3.5 Flash-Lite (MINIMAL); menor latência para triagens e rascunhos rápidos.",
-    },
-}
+AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 ErrorKind = Literal[
     "thinking_400",
@@ -68,7 +38,9 @@ ErrorKind = Literal[
     "client_error",
 ]
 
-_FENCE_RE = re.compile(r"```(?:json|JSON)?\s*(.*?)```", re.DOTALL)
+_FENCE_RE = re.compile(r"```(?:json|JSON|html|HTML|[a-zA-Z0-9_-]+)?\s*(.*?)```", re.DOTALL)
+_LEADING_FENCE_RE = re.compile(r"^\s*```(?:json|JSON|html|HTML|[a-zA-Z0-9_-]+)?\s*\n?", re.DOTALL)
+_TRAILING_FENCE_RE = re.compile(r"\n?\s*```\s*$")
 _TRAILING_COMMA_RE = re.compile(r",(\s*[}\]])")
 
 
@@ -192,12 +164,26 @@ def classify_error(msg: str) -> ErrorKind:
     return "model_outage"
 
 
-def resolve_thinking_level(tier: str, mode: str) -> str:
-    if mode == MODE_INSTANTANEO:
+def resolve_thinking_level(model: str) -> str:
+    """Nível de raciocínio fixo por modelo da cascata (sem dependência de seleção manual)."""
+    low = str(model).lower()
+    if any(tok in low for tok in ("lite", "3.5", "3.6")):
         return "MINIMAL"
-    if mode == MODE_PROFUNDO:
-        return "LOW" if tier == TIER_LITE else "MEDIUM"
-    return "MINIMAL" if tier == TIER_LITE else "LOW"
+    return "LOW"
+
+
+def clean_code_fences(raw: str) -> str:
+    """Remove cercas markdown (```html, ```json, ```) mesmo se truncadas no final."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    m = _FENCE_RE.search(s)
+    if m and m.group(1).strip():
+        return m.group(1).strip()
+    if _LEADING_FENCE_RE.match(s):
+        s = _LEADING_FENCE_RE.sub("", s, count=1)
+        s = _TRAILING_FENCE_RE.sub("", s)
+    return s.strip()
 
 
 def _extract_balanced_json(text: str) -> str | None:
@@ -226,11 +212,69 @@ def _extract_balanced_json(text: str) -> str | None:
                 depth -= 1
                 if depth == 0:
                     return text[start : idx + 1]
+        if depth > 0:
+            break
+    return None
+
+
+def _recover_truncated_json(text: str) -> Any | None:
+    """Tenta recuperar JSON parcial/truncado (ex.: MAX_TOKENS) fechando strings e colchetes."""
+    s = text.strip()
+    idx_obj = s.find("{")
+    idx_arr = s.find("[")
+    starts = [i for i in (idx_obj, idx_arr) if i >= 0]
+    if not starts:
+        return None
+    base = s[min(starts) :]
+
+    # Tenta progressivamente: inteiro fechado -> cortando na última vírgula -> último objeto '}' completo
+    cuts: list[str] = [base]
+    last_brace = base.rfind("}")
+    if last_brace > 0:
+        cuts.append(base[: last_brace + 1])
+    last_comma = base.rfind(",")
+    if last_comma > 0:
+        cuts.append(base[:last_comma])
+
+    for candidate in cuts:
+        stack: list[str] = []
+        in_str = False
+        escape = False
+        for ch in candidate:
+            if in_str:
+                if escape:
+                    escape = False
+                elif ch == "\\":
+                    escape = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                stack.append("}")
+            elif ch == "[":
+                stack.append("]")
+            elif ch in ("}", "]") and stack and stack[-1] == ch:
+                stack.pop()
+
+        repaired = candidate.rstrip()
+        if in_str:
+            if repaired.endswith("\\"):
+                repaired = repaired[:-1]
+            repaired += '"'
+        repaired = repaired.rstrip().rstrip(",")
+        repaired = _TRAILING_COMMA_RE.sub(r"\1", repaired)
+        repaired += "".join(reversed(stack))
+        try:
+            return json.loads(repaired, strict=False)
+        except json.JSONDecodeError:
+            continue
     return None
 
 
 def repair_and_parse_json(raw: str) -> Any:
-    """Extrai e corrige ruídos comuns (cercas markdown e vírgulas finais) antes de parsear JSON."""
+    """Extrai e corrige cercas markdown, vírgulas finais e respostas parciais/truncadas."""
     if not raw or not raw.strip():
         raise ValueError("Resposta vazia ao esperar JSON.")
 
@@ -238,9 +282,13 @@ def repair_and_parse_json(raw: str) -> Any:
     stripped = raw.strip()
     candidates.append(stripped)
 
+    cleaned_fence = clean_code_fences(stripped)
+    if cleaned_fence and cleaned_fence not in candidates:
+        candidates.append(cleaned_fence)
+
     for match in _FENCE_RE.findall(stripped):
         inner = match.strip()
-        if inner:
+        if inner and inner not in candidates:
             candidates.append(inner)
 
     for base in list(candidates):
@@ -255,6 +303,12 @@ def repair_and_parse_json(raw: str) -> Any:
                 return json.loads(variant, strict=False)
             except json.JSONDecodeError as exc:
                 last_err = exc
+
+    for cand in candidates:
+        recovered = _recover_truncated_json(cand)
+        if recovered is not None:
+            logger.warning("JSON parcial recuperado deterministicamente após truncamento.")
+            return recovered
 
     raise ValueError(f"JSON inválido após reparo determinístico: {last_err}")
 
@@ -344,12 +398,12 @@ def _build_genai_config(
 
 class AIRouter:
     """
-    Regras de resiliência:
-    - Falha de modelo (5xx/timeout/vazio): abre circuito do MODELO para todas as chaves.
-    - 404: desativa o modelo na sessão.
+    Orquestrador thread-safe com cascata fixa de modelos e rotação de até 4 chaves:
+    - 429/RESOURCE_EXHAUSTED/quota: mantém o mesmo modelo, põe a chave em cooldown de 60s e rotaciona.
+    - 500/502/503/504/UNAVAILABLE/overloaded/timeout/vazio: pula imediatamente para o próximo modelo da cascata.
+    - 400 citando thinking: reenvia imediatamente sem thinking_config e memoriza o modelo em set em memória.
     - 401/403: desativa apenas a chave e segue no mesmo modelo.
-    - 429: cooldown no par (modelo, chave) e tenta no máximo 1 chave extra;
-      se 2 chaves distintas baterem 429 dentro da janela, abre o circuito do MODELO.
+    - 404: desativa o modelo na sessão.
     """
 
     def __init__(
@@ -359,9 +413,7 @@ class AIRouter:
         clock: Callable[[], float] | None = None,
         base_model_cooldown_s: float = 90.0,
         max_model_cooldown_s: float = 600.0,
-        pair_429_cooldown_s: float = 45.0,
-        cross_key_429_window_s: float = 45.0,
-        max_keys_on_429: int = 2,
+        key_429_cooldown_s: float = 60.0,
         auth_cooldown_s: float = 3600.0,
         not_found_cooldown_s: float = 86400.0,
     ) -> None:
@@ -369,9 +421,7 @@ class AIRouter:
         self._clock = clock or time.time
         self._base_model_cooldown_s = base_model_cooldown_s
         self._max_model_cooldown_s = max_model_cooldown_s
-        self._pair_429_cooldown_s = pair_429_cooldown_s
-        self._cross_key_429_window_s = cross_key_429_window_s
-        self._max_keys_on_429 = max(1, max_keys_on_429)
+        self._key_429_cooldown_s = key_429_cooldown_s
         self._auth_cooldown_s = auth_cooldown_s
         self._not_found_cooldown_s = not_found_cooldown_s
 
@@ -382,11 +432,12 @@ class AIRouter:
         self._model_reason: dict[str, str] = {}
         self._model_disabled: set[str] = set()
         self._models_no_thinking: set[str] = set()
-        self._model_429_hits: dict[str, dict[str, float]] = {}
+        self._key_429_until: dict[str, float] = {}
         self._pair_429_until: dict[tuple[str, str], float] = {}
         self._key_dead_until: dict[str, float] = {}
         self._model_stats: dict[str, dict[str, Any]] = {}
         self._last_response_meta: dict[str, Any] = {}
+        self._recent_events: deque[dict[str, Any]] = deque(maxlen=40)
 
     def reset_health(self) -> None:
         with self._lock:
@@ -394,9 +445,32 @@ class AIRouter:
             self._model_strikes.clear()
             self._model_reason.clear()
             self._model_disabled.clear()
-            self._model_429_hits.clear()
+            self._key_429_until.clear()
             self._pair_429_until.clear()
             self._key_dead_until.clear()
+            self._recent_events.clear()
+
+    def _push_event(
+        self,
+        *,
+        event: str,
+        model: str,
+        key_index: int,
+        kind: str = "",
+        detail: str = "",
+        elapsed_s: float = 0.0,
+    ) -> None:
+        entry = {
+            "timestamp": round(self._clock(), 2),
+            "event": event,
+            "model": model,
+            "key_index": key_index,
+            "kind": kind,
+            "detail": detail[:180],
+            "elapsed_s": round(elapsed_s, 2),
+        }
+        with self._lock:
+            self._recent_events.appendleft(entry)
 
     def _get_client(self, api_key: str, timeout_s: float) -> Any:
         cache_key = (key_fingerprint(api_key), int(max(5.0, timeout_s)))
@@ -413,17 +487,8 @@ class AIRouter:
             return [k.strip() for k in keys if k and k.strip()]
         return get_gemini_keys(extra_keys)
 
-    def _build_model_order(
-        self, tier: str, mode: str, model_override: str | None, now: float
-    ) -> list[str]:
-        if mode == MODE_INSTANTANEO:
-            base = list(MODEL_CHAINS[TIER_LITE])
-        else:
-            base = list(MODEL_CHAINS.get(tier, MODEL_CHAINS[TIER_FLASH]))
-
-        if model_override and model_override.strip():
-            base = list(dict.fromkeys([model_override.strip()] + base))
-
+    def _build_model_order(self, now: float) -> list[str]:
+        base = list(MODEL_CASCADE)
         with self._lock:
             active = [m for m in base if m not in self._model_disabled]
             if not active:
@@ -452,24 +517,11 @@ class AIRouter:
             st = self._model_stats.setdefault(model, {"ok": 0, "err": 0, "ttft_sum": 0.0})
             st["err"] += 1
 
-    def _record_rate_limit(self, model: str, kfp: str, now: float, reason: str) -> bool:
-        """Retorna True se >= 2 chaves distintas bateram 429 na janela (saturação do modelo)."""
-        trip_now = False
+    def _mark_key_rate_limited(self, model: str, kfp: str, now: float) -> None:
         with self._lock:
-            self._pair_429_until[(model, kfp)] = now + self._pair_429_cooldown_s
-            hits = self._model_429_hits.setdefault(model, {})
-            cutoff = now - self._cross_key_429_window_s
-            hits = {fp: ts for fp, ts in hits.items() if ts >= cutoff}
-            hits[kfp] = now
-            self._model_429_hits[model] = hits
-            trip_now = len(hits) >= 2
-        if trip_now:
-            self._trip_model(
-                model,
-                now,
-                f"Saturação global 429 ({len(hits)} chaves na janela): {reason}",
-            )
-        return trip_now
+            until = now + self._key_429_cooldown_s
+            self._key_429_until[kfp] = max(self._key_429_until.get(kfp, 0.0), until)
+            self._pair_429_until[(model, kfp)] = until
 
     def _mark_key_dead(self, kfp: str, now: float) -> None:
         with self._lock:
@@ -482,7 +534,6 @@ class AIRouter:
             self._model_strikes.pop(model, None)
             self._model_open_until.pop(model, None)
             self._model_reason.pop(model, None)
-            self._model_429_hits.pop(model, None)
             st = self._model_stats.setdefault(model, {"ok": 0, "err": 0, "ttft_sum": 0.0})
             st["ok"] += 1
             st["ttft_sum"] += ttft_s
@@ -495,47 +546,73 @@ class AIRouter:
                 "last_switch_reason": attempts[-2].detail if len(attempts) >= 2 else "",
                 "timestamp": self._clock(),
             }
+        self._push_event(
+            event="ok",
+            model=model,
+            key_index=key_index,
+            detail=f"failovers={max(0, len(attempts) - 1)}",
+            elapsed_s=total_s,
+        )
+        if len(attempts) > 1:
+            logger.info(
+                "Gemini failover concluído: model=%s key=#%s total=%.2fs failovers=%d",
+                model,
+                key_index,
+                total_s,
+                len(attempts) - 1,
+            )
 
     def _eligible_keys_for_model(
         self, model: str, keys: list[str], now: float
     ) -> list[tuple[int, str, str]]:
+        """Ordena chaves livres primeiro (sem cooldown 429 nem auth), depois por menor cooldown."""
         with self._lock:
             alive = [
                 (idx, raw, key_fingerprint(raw))
                 for idx, raw in enumerate(keys, start=1)
                 if self._key_dead_until.get(key_fingerprint(raw), 0.0) <= now
             ]
-            fresh = [t for t in alive if self._pair_429_until.get((model, t[2]), 0.0) <= now]
+            # 1) Totalmente livres (nem globalmente nem no par modelo+chave)
+            fully_free = [
+                t
+                for t in alive
+                if self._key_429_until.get(t[2], 0.0) <= now
+                and self._pair_429_until.get((model, t[2]), 0.0) <= now
+            ]
+            # 2) Livres para este modelo específico (mesmo se 429 em outro modelo)
+            model_free = [
+                t
+                for t in alive
+                if t not in fully_free and self._pair_429_until.get((model, t[2]), 0.0) <= now
+            ]
+            # 3) Em cooldown neste modelo, ordenadas pelo menor tempo restante
             cooled = sorted(
                 (t for t in alive if self._pair_429_until.get((model, t[2]), 0.0) > now),
                 key=lambda t: self._pair_429_until.get((model, t[2]), 0.0),
             )
-        return fresh + cooled
+        return fully_free + model_free + cooled
 
     def generate(
         self,
         contents: Any,
         *,
-        tier: str = TIER_FLASH,
-        mode: str = MODE_TURBO,
-        model_override: str | None = None,
         keys: list[str] | None = None,
         extra_keys: str = "",
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
-        timeout_s: float = 40.0,
+        timeout_s: float = 45.0,
         response_mime_type: str | None = None,
         response_schema: Any = None,
+        **_ignored: Any,
     ) -> AIResponse:
         pool = self._resolve_keys(keys, extra_keys)
         if not pool:
             raise AIRouterError("auth_error", "Nenhuma chave Gemini configurada.")
 
         now = self._clock()
-        models = self._build_model_order(tier, mode, model_override, now)
+        models = self._build_model_order(now)
         attempts: list[AttemptLog] = []
-        base_thinking = resolve_thinking_level(tier, mode)
 
         for model in models:
             now = self._clock()
@@ -547,11 +624,27 @@ class AIRouter:
                     attempts=attempts,
                 )
 
-            rate_limit_tries = 0
+            base_thinking = resolve_thinking_level(model)
+            tried_fps: set[str] = set()
+
             for key_idx, raw_key, kfp in candidates:
-                client = self._get_client(raw_key, timeout_s)
+                if kfp in tried_fps:
+                    continue
+                tried_fps.add(kfp)
+
                 with self._lock:
-                    use_thinking = model not in self._models_no_thinking
+                    pair_until = self._pair_429_until.get((model, kfp), 0.0)
+                    has_free_left = any(
+                        fp not in tried_fps and self._pair_429_until.get((model, fp), 0.0) <= now
+                        for _, _, fp in candidates
+                    )
+                    use_thinking = bool(base_thinking) and (model not in self._models_no_thinking)
+                if pair_until > now and (has_free_left or model != models[-1]):
+                    continue
+
+                client = self._get_client(raw_key, timeout_s)
+                kind: ErrorKind = "model_outage"
+                safe_msg = ""
 
                 for _retry_thinking in range(2):
                     t0 = self._clock()
@@ -598,32 +691,43 @@ class AIRouter:
                                 elapsed_s=elapsed,
                             )
                         )
+                        self._push_event(
+                            event="error",
+                            model=model,
+                            key_index=key_idx,
+                            kind=kind,
+                            detail=safe_msg,
+                            elapsed_s=elapsed,
+                        )
                         if kind == "thinking_400" and use_thinking:
                             with self._lock:
                                 self._models_no_thinking.add(model)
                             use_thinking = False
+                            logger.warning("Modelo %s rejeitou thinking_config (400); memorizado e reenviado sem thinking.", model)
                             continue
                         break
                 else:
                     continue
 
                 now = self._clock()
-                if kind == "client_error":
-                    raise AIRouterError(kind, f"Requisição rejeitada pela API: {safe_msg}", attempts=attempts)
+                if kind in ("client_error", "thinking_400"):
+                    logger.error("Gemini client_error em %s key=#%s: %s", model, key_idx, safe_msg[:160])
+                    raise AIRouterError("client_error", f"Requisição rejeitada pela API: {safe_msg}", attempts=attempts)
                 if kind == "model_404":
+                    logger.warning("Gemini model_404 em %s; desativando modelo na sessão.", model)
                     self._trip_model(model, now, safe_msg, disable=True)
                     break
                 if kind == "model_outage":
+                    logger.warning("Gemini indisponível (%s) em %s; pulando imediatamente para próximo modelo.", safe_msg[:100], model)
                     self._trip_model(model, now, safe_msg)
                     break
                 if kind == "auth_error":
+                    logger.warning("Chave Gemini #%s inválida/sem permissão (%s); rotacionando.", key_idx, safe_msg[:100])
                     self._mark_key_dead(kfp, now)
                     continue
                 if kind == "rate_limit":
-                    rate_limit_tries += 1
-                    tripped = self._record_rate_limit(model, kfp, now, safe_msg)
-                    if tripped or rate_limit_tries >= self._max_keys_on_429:
-                        break
+                    self._mark_key_rate_limited(model, kfp, now)
+                    logger.warning("Rate limit 429 em %s key=#%s; cooldown %.0fs e rotacionando chave.", model, key_idx, self._key_429_cooldown_s)
                     continue
 
         last = attempts[-1].detail if attempts else "Sem detalhes."
@@ -671,9 +775,7 @@ class AIRouter:
             "Corrija a saída abaixo para retornar APENAS um JSON válido que resolva este erro: "
             f"{err_reason}.\n\nSaída anterior:\n{resp.text[:6000]}"
         )
-        retry_kwargs = dict(kwargs)
-        retry_kwargs.pop("model_override", None)
-        resp2 = self.generate(repair_prompt, **retry_kwargs)
+        resp2 = self.generate(repair_prompt, **kwargs)
         try:
             parsed2 = repair_and_parse_json(resp2.text)
         except ValueError as exc:
@@ -699,24 +801,21 @@ class AIRouter:
         self,
         contents: Any,
         *,
-        tier: str = TIER_FLASH,
-        mode: str = MODE_TURBO,
-        model_override: str | None = None,
         keys: list[str] | None = None,
         extra_keys: str = "",
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
         timeout_s: float = 45.0,
+        **_ignored: Any,
     ) -> Iterator[str]:
         pool = self._resolve_keys(keys, extra_keys)
         if not pool:
             raise AIRouterError("auth_error", "Nenhuma chave Gemini configurada.")
 
         now = self._clock()
-        models = self._build_model_order(tier, mode, model_override, now)
+        models = self._build_model_order(now)
         attempts: list[AttemptLog] = []
-        base_thinking = resolve_thinking_level(tier, mode)
 
         for model in models:
             now = self._clock()
@@ -728,11 +827,27 @@ class AIRouter:
                     attempts=attempts,
                 )
 
-            rate_limit_tries = 0
+            base_thinking = resolve_thinking_level(model)
+            tried_fps: set[str] = set()
+
             for key_idx, raw_key, kfp in candidates:
-                client = self._get_client(raw_key, timeout_s)
+                if kfp in tried_fps:
+                    continue
+                tried_fps.add(kfp)
+
                 with self._lock:
+                    pair_until = self._pair_429_until.get((model, kfp), 0.0)
+                    has_free_left = any(
+                        fp not in tried_fps and self._pair_429_until.get((model, fp), 0.0) <= now
+                        for _, _, fp in candidates
+                    )
                     use_thinking = model not in self._models_no_thinking
+                if pair_until > now and (has_free_left or model != models[-1]):
+                    continue
+
+                client = self._get_client(raw_key, timeout_s)
+                kind: ErrorKind = "model_outage"
+                safe_msg = ""
 
                 for _retry_thinking in range(2):
                     t0 = self._clock()
@@ -781,6 +896,14 @@ class AIRouter:
                                 elapsed_s=elapsed,
                             )
                         )
+                        self._push_event(
+                            event="error",
+                            model=model,
+                            key_index=key_idx,
+                            kind=kind,
+                            detail=safe_msg,
+                            elapsed_s=elapsed,
+                        )
                         if emitted:
                             if kind == "model_outage":
                                 self._trip_model(model, self._clock(), safe_msg)
@@ -800,8 +923,8 @@ class AIRouter:
                     continue
 
                 now = self._clock()
-                if kind == "client_error":
-                    raise AIRouterError(kind, f"Requisição rejeitada pela API: {safe_msg}", attempts=attempts)
+                if kind in ("client_error", "thinking_400"):
+                    raise AIRouterError("client_error", f"Requisição rejeitada pela API: {safe_msg}", attempts=attempts)
                 if kind == "model_404":
                     self._trip_model(model, now, safe_msg, disable=True)
                     break
@@ -812,10 +935,7 @@ class AIRouter:
                     self._mark_key_dead(kfp, now)
                     continue
                 if kind == "rate_limit":
-                    rate_limit_tries += 1
-                    tripped = self._record_rate_limit(model, kfp, now, safe_msg)
-                    if tripped or rate_limit_tries >= self._max_keys_on_429:
-                        break
+                    self._mark_key_rate_limited(model, kfp, now)
                     continue
 
         last = attempts[-1].detail if attempts else "Sem detalhes."
@@ -831,7 +951,7 @@ class AIRouter:
         pool = keys if keys is not None else get_gemini_keys()
         with self._lock:
             models_info = []
-            for m in AVAILABLE_MODELS:
+            for m in MODEL_CASCADE:
                 until = self._model_open_until.get(m, 0.0)
                 rem = max(0, int(round(until - now)))
                 if m in self._model_disabled:
@@ -858,16 +978,33 @@ class AIRouter:
             for idx, raw in enumerate(pool, start=1):
                 fp = key_fingerprint(raw)
                 dead_rem = max(0, int(round(self._key_dead_until.get(fp, 0.0) - now)))
+                rl_rem = max(0, int(round(self._key_429_until.get(fp, 0.0) - now)))
+                if dead_rem > 0:
+                    kstate = "invalid"
+                    rem_s = dead_rem
+                elif rl_rem > 0:
+                    kstate = "cooldown"
+                    rem_s = rl_rem
+                else:
+                    kstate = "active"
+                    rem_s = 0
                 keys_info.append(
                     {
                         "key_index": idx,
                         "fingerprint": fp,
-                        "state": "invalid" if dead_rem > 0 else "active",
-                        "cooldown_remaining_s": dead_rem,
+                        "state": kstate,
+                        "cooldown_remaining_s": rem_s,
                     }
                 )
             last_meta = dict(self._last_response_meta)
-        return {"models": models_info, "keys": keys_info, "last_call": last_meta}
+            events = list(self._recent_events)
+        return {
+            "cascade": list(MODEL_CASCADE),
+            "models": models_info,
+            "keys": keys_info,
+            "last_call": last_meta,
+            "recent_events": events,
+        }
 
 
 router = AIRouter()

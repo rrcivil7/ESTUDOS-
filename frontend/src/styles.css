@@ -2,13 +2,18 @@
 
 @layer base {
   html, body, #root {
-    height: 100%;
+    min-height: 100dvh;
     margin: 0;
   }
   body {
     font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
+}
+
+.anki-html-render {
+  contain: content;
+  isolation: isolate;
 }
 
 .anki-html-render img {

@@ -272,12 +272,34 @@ class NotionClient:
         blocks = self.get_block_children(clean_id, recursive=True, max_depth=2)
         return title, blocks_to_markdown(blocks)
 
+    @staticmethod
+    def _detach_overflow(batch: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+        clean: list[dict[str, Any]] = []
+        overflow: dict[int, list[dict[str, Any]]] = {}
+        for idx, blk in enumerate(batch):
+            if not isinstance(blk, dict):
+                continue
+            cloned = dict(blk)
+            extra = cloned.pop("_overflow_children", None)
+            if isinstance(extra, list) and extra:
+                overflow[len(clean)] = extra
+            clean.append(cloned)
+        return clean, overflow
+
     def append_blocks(self, parent_block_id: str, blocks: list[dict[str, Any]]) -> int:
         clean_id = format_notion_id(parent_block_id)
         sent = 0
         for batch in chunk_blocks(blocks, batch_size=NOTION_MAX_BATCH):
-            self.request("PATCH", f"blocks/{clean_id}/children", {"children": batch})
-            sent += len(batch)
+            clean_batch, overflow = self._detach_overflow(batch)
+            if not clean_batch:
+                continue
+            resp = self.request("PATCH", f"blocks/{clean_id}/children", {"children": clean_batch})
+            sent += len(clean_batch)
+            if overflow and isinstance(resp, dict):
+                results = resp.get("results") or []
+                for idx, extra_children in overflow.items():
+                    if idx < len(results) and isinstance(results[idx], dict) and results[idx].get("id"):
+                        sent += self.append_blocks(results[idx]["id"], extra_children)
         return sent
 
     def replace_page_blocks(self, page_id: str, new_blocks: list[dict[str, Any]]) -> dict[str, int]:
@@ -372,7 +394,9 @@ class NotionClient:
         icon_emoji: str = "",
     ) -> dict[str, Any]:
         clean_parent = format_notion_id(parent_page_id)
-        batches = chunk_blocks(blocks or [], batch_size=NOTION_MAX_BATCH)
+        all_blocks = blocks or []
+        batches = chunk_blocks(all_blocks, batch_size=NOTION_MAX_BATCH)
+        first_has_overflow = bool(batches and any(isinstance(b, dict) and "_overflow_children" in b for b in batches[0]))
         body: dict[str, Any] = {
             "parent": {"page_id": clean_parent},
             "properties": {
@@ -381,12 +405,14 @@ class NotionClient:
         }
         if icon_emoji:
             body["icon"] = {"type": "emoji", "emoji": icon_emoji[:2]}
-        if batches:
-            body["children"] = batches[0]
+        if batches and not first_has_overflow:
+            clean_first, _ = self._detach_overflow(batches[0])
+            body["children"] = clean_first
         created = self.request("POST", "pages", body)
         page_id = created.get("id", "")
-        for extra in batches[1:]:
-            self.append_blocks(page_id, extra)
+        remaining = all_blocks if first_has_overflow else [b for batch in batches[1:] for b in batch]
+        if remaining:
+            self.append_blocks(page_id, remaining)
         return {"id": page_id, "url": created.get("url", ""), "title": title}
 
 
