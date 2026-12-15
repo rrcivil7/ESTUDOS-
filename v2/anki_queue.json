@@ -72,6 +72,14 @@
       "deck": "GO (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Quais vacinas de vírus vivos atenuados são formalmente contraindicadas na gestação?"
+    },
+    {
+      "card_id": 1770308611904,
+      "ease": 4,
+      "data": "2026-12-15",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO A idade materna avançada (≥ 35 anos) aumenta o risco de quais complicações obstétricas?"
     }
   ],
   "edicoes_pendentes": [
