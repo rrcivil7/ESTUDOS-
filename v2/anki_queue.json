@@ -160,6 +160,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Qual o critério laboratorial para definir Recidiva Bioquímica após Prostatectomia Radical ?"
+    },
+    {
+      "card_id": 1773955645376,
+      "ease": 2,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Por que a Hiperventilação no manejo da HIC NÃO deve ser realizada de forma profilática ou prolongada?"
     }
   ],
   "edicoes_pendentes": [
