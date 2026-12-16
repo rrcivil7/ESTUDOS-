@@ -152,6 +152,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Achados do Caso: Dor abdominal + amilase 3x Admissão: Cr 2,5 e oligúria Dia seguinte (pós-hidratação): Diurese normaliza"
+    },
+    {
+      "card_id": 1773873221698,
+      "ease": 2,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Qual o critério laboratorial para definir Recidiva Bioquímica após Prostatectomia Radical ?"
     }
   ],
   "edicoes_pendentes": [
