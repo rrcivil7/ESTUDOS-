@@ -216,6 +216,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Qual a meta de PaCO2 no manejo da Hipertensão Intracraniana (HIC) associada ao TCE?"
+    },
+    {
+      "card_id": 1774051327471,
+      "ease": 4,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "A Contusão Pulmonar (muitas vezes associada ao Tórax Instável) é classificada em qual grupo de letalidade do trauma torá"
     }
   ],
   "edicoes_pendentes": [
