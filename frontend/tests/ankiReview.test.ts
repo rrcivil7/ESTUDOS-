@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   addExtraAllowance,
+  addSessionLapsedKey,
   applyCardOptimizationToAgenda,
   AREA_LIMITS_KEY,
   buildReviewQueue,
@@ -14,16 +15,20 @@ import {
   DEFAULT_AREA_LIMIT,
   enqueueOfflineAnswer,
   enqueueOfflineCardSave,
+  estimateAnswerIntervalDays,
   formatAnkiHistoryBadge,
   formatNextReviewLabel,
+  getAnkiStudyDayKey,
   getCardReviewKey,
   loadAreaLimits,
   loadCachedAgenda,
   loadExtraAllowance,
+  loadFutureScheduled,
   loadOfflineCardSaves,
   loadOfflineOutbox,
   loadRoutineConfig,
   loadTodayProgress,
+  recordFutureScheduled,
   recordTodayAnswer,
   removeOfflineAnswerByCardId,
   removeOfflineAnswers,
@@ -33,6 +38,7 @@ import {
   saveAreaLimits,
   saveCachedAgenda,
   sanitizeCardHtml,
+  syncStudyDayRollover,
   TODAY_PROGRESS_KEY,
   type StorageLike,
 } from "../src/lib/ankiReview.ts";
@@ -383,16 +389,16 @@ describe("ankiReview — áreas, limites diários e fila", () => {
     };
 
     const goQueue = buildReviewQueue(cards, routine, {}, "GO (MEDCURSO)");
-    // GO: new_limit=1 (1 novo), review_limit=3 (1 reaprendizagem + 2 revisões) -> 4 cards no total
-    assert.equal(goQueue.length, 4);
+    // GO: new_limit=1 (1 novo), review_limit=3 (3 revisões) + 1 reaprendizagem (sem limite, não consome cota) -> 5 cards
+    assert.equal(goQueue.length, 5);
     assert.ok(goQueue.every((item) => item.deck === "GO (MEDCURSO)"));
 
     const countsBefore = computeSessionTypeCounts(goQueue, []);
     assert.deepEqual(countsBefore, {
       newRemaining: 1,
       learningRemaining: 1,
-      reviewRemaining: 2,
-      totalRemaining: 4,
+      reviewRemaining: 3,
+      totalRemaining: 5,
     });
 
     // Simula Errei no card 4 (Revisão -> entra em sessionLapsedKeys e vai para Vermelho)
@@ -401,8 +407,8 @@ describe("ankiReview — áreas, limites diários e fila", () => {
     assert.deepEqual(countsAfterLapse, {
       newRemaining: 1,
       learningRemaining: 2,
-      reviewRemaining: 1,
-      totalRemaining: 4,
+      reviewRemaining: 2,
+      totalRemaining: 5,
     });
 
     // Simula Desfazer -> volta exatamente ao estado anterior
@@ -446,5 +452,208 @@ describe("ankiReview — áreas, limites diários e fila", () => {
     assert.equal(pendingSaves.length, 1);
     assert.equal(pendingSaves[0].note_id, 100);
     assert.equal(removeOfflineCardSaves([pendingSaves[0].id], storage).length, 0);
+  });
+
+  it("getAnkiStudyDayKey mantém dia anterior às 02:59:59 e vira às 03:00:00 (incluindo virada de mês e ano)", () => {
+    // Dia comum
+    assert.equal(getAnkiStudyDayKey(new Date(2026, 11, 16, 2, 59, 59)), "2026-12-15");
+    assert.equal(getAnkiStudyDayKey(new Date(2026, 11, 16, 3, 0, 0)), "2026-12-16");
+
+    // Virada de mês (fevereiro -> março, ano não-bissexto)
+    assert.equal(getAnkiStudyDayKey(new Date(2026, 2, 1, 2, 59, 59)), "2026-02-28");
+    assert.equal(getAnkiStudyDayKey(new Date(2026, 2, 1, 3, 0, 0)), "2026-03-01");
+
+    // Virada de ano (31/12 -> 01/01)
+    assert.equal(getAnkiStudyDayKey(new Date(2027, 0, 1, 2, 59, 59)), "2026-12-31");
+    assert.equal(getAnkiStudyDayKey(new Date(2027, 0, 1, 3, 0, 0)), "2027-01-01");
+  });
+
+  it("ao virar o studyDayKey às 03:00, reinicia cotas diárias de Novos e Revisões sem perder outbox e preserva agendamento futuro", () => {
+    const storage = new MemoryStorage();
+    const cards: AgendaCard[] = [
+      // Card 1: revisão respondida com Bom -> intervalo > 1d (deve ficar fora no dia seguinte sem descontar cota)
+      { card_id: 1, deck: "Clínica Médica", frente: "Rev longa", verso: "V1", type: 2, ivl: 10, factor: 2500 },
+      // Card 2: novo respondido com Bom -> graduating_ivl = 1d (vence na virada e volta disponível)
+      { card_id: 2, deck: "Clínica Médica", frente: "Novo 1d", verso: "V2", type: 0 },
+      // Card 3: revisão que levou Errei e não foi concluída (volta disponível como erro sem limite no dia novo)
+      { card_id: 3, deck: "Clínica Médica", frente: "Erro pendente", verso: "V3", type: 2, ivl: 15 },
+      // Card 4: revisão ainda não respondida
+      { card_id: 4, deck: "Clínica Médica", frente: "Rev 2", verso: "V4", type: 2, ivl: 5 },
+    ];
+    const routine: AnkiRoutineConfig = {
+      ...createDefaultRoutineConfig(),
+      by_deck: { "Clínica Médica": { new_limit: 5, review_limit: 10 } },
+    };
+
+    const day1 = new Date(2026, 11, 16, 2, 50, 0); // 2026-12-15
+    const r1 = syncStudyDayRollover(day1, storage);
+    assert.equal(r1.studyDayKey, "2026-12-15");
+
+    // Responde card 1 (Bom, ~25d > 1d) e card 2 (Bom, 1d <= 1d), erra card 3 e salva fila offline
+    const k1 = getCardReviewKey(cards[0], 0);
+    const k2 = getCardReviewKey(cards[1], 1);
+    const k3 = getCardReviewKey(cards[2], 2);
+
+    recordTodayAnswer(r1.studyDayKey, "Clínica Médica", k1, storage);
+    recordFutureScheduled(
+      r1.studyDayKey,
+      k1,
+      "Clínica Médica",
+      estimateAnswerIntervalDays(cards[0], 3),
+      1,
+      storage
+    );
+
+    recordTodayAnswer(r1.studyDayKey, "Clínica Médica", k2, storage);
+    recordFutureScheduled(
+      r1.studyDayKey,
+      k2,
+      "Clínica Médica",
+      estimateAnswerIntervalDays(cards[1], 3),
+      2,
+      storage
+    );
+
+    addSessionLapsedKey(r1.studyDayKey, k3, storage);
+    addExtraAllowance(r1.studyDayKey, "Clínica Médica", 15, storage);
+    enqueueOfflineAnswer({ card_id: 1, ease: 3, deck: "Clínica Médica", frente: "Rev longa" }, storage);
+    enqueueOfflineCardSave(
+      { index: 0, card_id: 1, card: { frente: "Rev longa edit", verso: "V1", tags: [] }, enqueue_edit: true },
+      storage
+    );
+
+    const [sumDay1] = computeAreaSummaries(cards, routine, loadTodayProgress(r1.studyDayKey, storage).doneKeysByDeck, {}, {
+      futureScheduled: loadFutureScheduled(r1.studyDayKey, storage),
+      studyDayKey: r1.studyDayKey,
+    });
+    assert.equal(sumDay1.doneNewToday, 1);
+    assert.equal(sumDay1.doneReviewToday, 1);
+    assert.equal(sumDay1.doneToday, 2);
+
+    // Virada às 03:00:00 para 2026-12-16 sem puxar nova agenda
+    const day2 = new Date(2026, 11, 16, 3, 0, 0);
+    const r2 = syncStudyDayRollover(day2, storage);
+    assert.equal(r2.changed, true);
+    assert.equal(r2.studyDayKey, "2026-12-16");
+    assert.deepEqual(r2.progress.doneKeysByDeck, {});
+    assert.deepEqual(r2.extraAllowance, {});
+
+    // Fila de sincronização pendente permanece intacta
+    assert.equal(loadOfflineOutbox(storage).length, 1);
+    assert.equal(loadOfflineCardSaves(storage).length, 1);
+
+    // Card 1 (> 1d) continua fora até vencer, mas não desconta cota de hoje;
+    // Card 2 (1d) e Card 3 (erro carryover) + Card 4 entram normalmente com cotas zeradas!
+    const [sumDay2] = computeAreaSummaries(cards, routine, r2.progress.doneKeysByDeck, r2.extraAllowance, {
+      lapsedKeys: r2.lapsedState.carryoverKeys,
+      learningDoneKeys: r2.progress.learningDoneKeys,
+      futureScheduled: r2.futureScheduled,
+      studyDayKey: r2.studyDayKey,
+    });
+    assert.equal(sumDay2.doneToday, 0);
+    assert.equal(sumDay2.doneNewToday, 0);
+    assert.equal(sumDay2.doneReviewToday, 0);
+    assert.equal(sumDay2.learningCount, 1); // Card 3 virou erro carryover
+
+    const queueDay2 = buildReviewQueue(cards, routine, r2.progress.doneKeysByDeck, "Clínica Médica", r2.extraAllowance, {
+      lapsedKeys: r2.lapsedState.carryoverKeys,
+      learningDoneKeys: r2.progress.learningDoneKeys,
+      futureScheduled: r2.futureScheduled,
+      studyDayKey: r2.studyDayKey,
+    });
+    assert.deepEqual(
+      queueDay2.map((q) => q.card.card_id),
+      [3, 4, 2]
+    );
+  });
+
+  it("com 15 erros/reaprendizagem + limite de 5 Novos e 10 Revisões, todos os 15 erros entram sem corte e sobram 5 Novos e 10 Revisões", () => {
+    const cards: AgendaCard[] = [
+      // 15 cards de erro / aprendizagem / reaprendizagem (mix de type=1, type=3 e card com Errei)
+      ...Array.from({ length: 7 }, (_, i) => ({
+        card_id: 100 + i,
+        deck: "Pediatria",
+        frente: `Aprend ${i + 1}`,
+        verso: "V",
+        type: 1,
+        due: i + 1,
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        card_id: 200 + i,
+        deck: "Pediatria",
+        frente: `Reaprend ${i + 1}`,
+        verso: "V",
+        type: 3,
+        due: i + 1,
+      })),
+      // 2 cards type=2 que receberam clique em Errei (lapsedKeys)
+      { card_id: 250, deck: "Pediatria", frente: "Lapsed 1", verso: "V", type: 2, due: 1 },
+      { card_id: 251, deck: "Pediatria", frente: "Lapsed 2", verso: "V", type: 2, due: 2 },
+      // 8 Novos (cota = 5)
+      ...Array.from({ length: 8 }, (_, i) => ({
+        card_id: 300 + i,
+        deck: "Pediatria",
+        frente: `Novo ${i + 1}`,
+        verso: "V",
+        type: 0,
+      })),
+      // 14 Revisões (cota = 10)
+      ...Array.from({ length: 14 }, (_, i) => ({
+        card_id: 400 + i,
+        deck: "Pediatria",
+        frente: `Rev ${i + 1}`,
+        verso: "V",
+        type: 2,
+        due: i + 10,
+      })),
+    ];
+
+    const lapsedKeys = [
+      getCardReviewKey(cards[13], 13),
+      getCardReviewKey(cards[14], 14),
+    ];
+
+    const routine: AnkiRoutineConfig = {
+      ...createDefaultRoutineConfig(),
+      by_deck: {
+        Pediatria: { new_limit: 5, review_limit: 10 },
+      },
+    };
+
+    const queue = buildReviewQueue(cards, routine, {}, "Pediatria", {}, { lapsedKeys });
+    assert.equal(queue.length, 30);
+
+    const counts = computeSessionTypeCounts(queue, lapsedKeys);
+    assert.deepEqual(counts, {
+      learningRemaining: 15,
+      newRemaining: 5,
+      reviewRemaining: 10,
+      totalRemaining: 30,
+    });
+
+    // Mesmo respondendo todos os 15 erros/reaprendizagem, as cotas de 5 Novos e 10 Revisões permanecem intactas
+    const storage = new MemoryStorage();
+    for (const item of queue.slice(0, 15)) {
+      recordTodayAnswer("2026-12-16", "Pediatria", item.reviewKey, storage, { asLearning: true });
+    }
+    const prog = loadTodayProgress("2026-12-16", storage);
+    const [sumAfterErrors] = computeAreaSummaries(cards, routine, prog.doneKeysByDeck, {}, {
+      learningDoneKeys: prog.learningDoneKeys,
+    });
+    assert.equal(sumAfterErrors.doneLearningToday, 15);
+    assert.equal(sumAfterErrors.doneNewToday, 0);
+    assert.equal(sumAfterErrors.doneReviewToday, 0);
+    assert.equal(sumAfterErrors.pendingNewInGoal, 5);
+    assert.equal(sumAfterErrors.pendingReviewInGoal, 10);
+
+    const queueAfterErrors = buildReviewQueue(cards, routine, prog.doneKeysByDeck, "Pediatria", {}, {
+      learningDoneKeys: prog.learningDoneKeys,
+    });
+    assert.deepEqual(computeSessionTypeCounts(queueAfterErrors, []), {
+      learningRemaining: 0,
+      newRemaining: 5,
+      reviewRemaining: 10,
+      totalRemaining: 15,
+    });
   });
 });

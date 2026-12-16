@@ -40,41 +40,51 @@ import {
 } from "../lib/ankiLocal";
 import {
   addExtraAllowance,
+  addSessionLapsedKey,
   applyCardOptimizationToAgenda,
   applyCollectionUpdatesToAgenda,
   buildReviewQueue,
   clampNewLimit,
   clampReviewLimit,
+  clearSessionLapsedKeys,
   computeAnkiIntervals,
   computeAreaSummaries,
   computeSessionTypeCounts,
   createDefaultRoutineConfig,
   enqueueOfflineAnswer,
   enqueueOfflineCardSave,
+  estimateAnswerIntervalDays,
+  getAnkiStudyDayKey,
   getAreaVisualMeta,
   getCardReviewKey,
   getEffectiveTypeLimits,
-  getTodayKey,
+  isLearningCard,
   isNewCard,
   loadCachedAcervoEdits,
   loadCachedAgenda,
-  loadExtraAllowance,
   loadOfflineCardSaves,
   loadOfflineOutbox,
   loadRoutineConfig,
-  loadTodayProgress,
   NEW_LIMIT_PRESETS,
+  recordFutureScheduled,
   recordTodayAnswer,
+  removeFutureScheduled,
+  removeLapsedKey,
   removeOfflineAnswerByCardId,
   removeOfflineAnswers,
   removeOfflineCardSaves,
   removeTodayAnswer,
+  restoreFutureScheduledEntry,
   REVIEW_LIMIT_PRESETS,
   sanitizeRoutineConfig,
   saveCachedAcervoEdit,
   saveCachedAgenda,
+  saveLapsedCardsState,
   saveRoutineConfig,
   stripCardHtml,
+  syncStudyDayRollover,
+  type FutureScheduledEntry,
+  type LapsedCardsState,
   type OfflineAnswerItem,
   type UndoHistoryEntry,
 } from "../lib/ankiReview";
@@ -161,11 +171,16 @@ export function AnkiPage({
   const [focusedLimitArea, setFocusedLimitArea] = useState<string | null>(null);
   const [draftRoutine, setDraftRoutine] = useState<AnkiRoutineConfig>(() => createDefaultRoutineConfig());
 
-  const dateKey = useMemo(() => getTodayKey(agendaData), [agendaData]);
-  const [todayProgress, setTodayProgress] = useState(() => loadTodayProgress(getTodayKey("")));
-  const [extraAllowance, setExtraAllowance] = useState<Record<string, number>>(() => loadExtraAllowance(getTodayKey("")));
+  const [initialRollover] = useState(() => syncStudyDayRollover());
+  const [studyDayKey, setStudyDayKey] = useState<string>(initialRollover.studyDayKey);
+  const studyDayKeyRef = useRef<string>(initialRollover.studyDayKey);
+  const [todayProgress, setTodayProgress] = useState(() => initialRollover.progress);
+  const [extraAllowance, setExtraAllowance] = useState<Record<string, number>>(() => initialRollover.extraAllowance);
+  const [lapsedState, setLapsedState] = useState<LapsedCardsState>(() => initialRollover.lapsedState);
+  const [futureScheduled, setFutureScheduled] = useState<Record<string, FutureScheduledEntry>>(
+    () => initialRollover.futureScheduled
+  );
   const [skippedKeys, setSkippedKeys] = useState<string[]>([]);
-  const [sessionLapsedKeys, setSessionLapsedKeys] = useState<string[]>([]);
   const [pinnedUndoKey, setPinnedUndoKey] = useState<string | null>(null);
   const [sessionRandomSeed, setSessionRandomSeed] = useState<number>(() => Date.now());
   const [offlineOutbox, setOfflineOutbox] = useState<OfflineAnswerItem[]>(() => loadOfflineOutbox());
@@ -266,11 +281,42 @@ export function AnkiPage({
     }
   }, [syncedRoutineConfig, syncedAreaLimits]);
 
-  // Atualiza progresso do dia quando dateKey muda
   useEffect(() => {
-    setTodayProgress(loadTodayProgress(dateKey));
-    setExtraAllowance(loadExtraAllowance(dateKey));
-  }, [dateKey]);
+    studyDayKeyRef.current = studyDayKey;
+  }, [studyDayKey]);
+
+  const checkStudyDayRollover = useCallback(() => {
+    const currentKey = getAnkiStudyDayKey();
+    if (currentKey === studyDayKeyRef.current) return;
+    const next = syncStudyDayRollover();
+    studyDayKeyRef.current = next.studyDayKey;
+    setStudyDayKey(next.studyDayKey);
+    setTodayProgress(next.progress);
+    setExtraAllowance(next.extraAllowance);
+    setLapsedState(next.lapsedState);
+    setFutureScheduled(next.futureScheduled);
+    setSkippedKeys([]);
+    setPinnedUndoKey(null);
+    setRevealed(false);
+    setUndoStack([]);
+    setStreak(0);
+  }, []);
+
+  // Detecta virada do dia de estudo às 03:00 (load, retorno de segundo plano e timer leve de 60s)
+  useEffect(() => {
+    checkStudyDayRollover();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") checkStudyDayRollover();
+    };
+    window.addEventListener("focus", checkStudyDayRollover);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = window.setInterval(checkStudyDayRollover, 60_000);
+    return () => {
+      window.removeEventListener("focus", checkStudyDayRollover);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [checkStudyDayRollover]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -424,10 +470,30 @@ export function AnkiPage({
     }
   }
 
+  const allLapsedKeys = useMemo(
+    () => Array.from(new Set([...lapsedState.carryoverKeys, ...lapsedState.sessionKeys])),
+    [lapsedState.carryoverKeys, lapsedState.sessionKeys]
+  );
+
   // Sumário por área e fila de revisão respeitando metas por tipo e ordenação configuradas
   const areaSummaries = useMemo(
-    () => computeAreaSummaries(agendaCards, routineConfig, todayProgress.doneKeysByDeck, extraAllowance),
-    [agendaCards, routineConfig, todayProgress.doneKeysByDeck, extraAllowance]
+    () =>
+      computeAreaSummaries(agendaCards, routineConfig, todayProgress.doneKeysByDeck, extraAllowance, {
+        lapsedKeys: lapsedState.carryoverKeys,
+        learningDoneKeys: todayProgress.learningDoneKeys,
+        futureScheduled,
+        studyDayKey,
+      }),
+    [
+      agendaCards,
+      routineConfig,
+      todayProgress.doneKeysByDeck,
+      todayProgress.learningDoneKeys,
+      extraAllowance,
+      lapsedState.carryoverKeys,
+      futureScheduled,
+      studyDayKey,
+    ]
   );
 
   const totalPendingInGoals = useMemo(
@@ -447,8 +513,23 @@ export function AnkiPage({
     const rng = createSeededRng(sessionRandomSeed);
     return buildReviewQueue(agendaCards, routineConfig, todayProgress.doneKeysByDeck, selectedArea, extraAllowance, {
       randomFn: rng,
+      lapsedKeys: lapsedState.carryoverKeys,
+      learningDoneKeys: todayProgress.learningDoneKeys,
+      futureScheduled,
+      studyDayKey,
     });
-  }, [agendaCards, routineConfig, todayProgress.doneKeysByDeck, selectedArea, extraAllowance, sessionRandomSeed]);
+  }, [
+    agendaCards,
+    routineConfig,
+    todayProgress.doneKeysByDeck,
+    todayProgress.learningDoneKeys,
+    selectedArea,
+    extraAllowance,
+    sessionRandomSeed,
+    lapsedState.carryoverKeys,
+    futureScheduled,
+    studyDayKey,
+  ]);
 
   const orderedReviewQueue = useMemo(() => {
     let list = rawReviewQueue;
@@ -481,8 +562,8 @@ export function AnkiPage({
     [curEntry?.card]
   );
   const sessionTypeCounts = useMemo(
-    () => computeSessionTypeCounts(orderedReviewQueue, sessionLapsedKeys),
-    [orderedReviewQueue, sessionLapsedKeys]
+    () => computeSessionTypeCounts(orderedReviewQueue, allLapsedKeys),
+    [orderedReviewQueue, allLapsedKeys]
   );
   const selectedAreaSummary = useMemo(
     () => (selectedArea === "ALL" ? null : areaSummaries.find((s) => s.deck === selectedArea) || null),
@@ -509,10 +590,10 @@ export function AnkiPage({
   }, []);
 
   const openAreaReview = (deck: string) => {
+    checkStudyDayRollover();
     clearFeedback();
     setSelectedArea(deck);
     setSkippedKeys([]);
-    setSessionLapsedKeys([]);
     setPinnedUndoKey(null);
     setUndoStack([]);
     setStreak(0);
@@ -560,16 +641,17 @@ export function AnkiPage({
   };
 
   const handleStudyMoreInArea = () => {
+    const activeDayKey = getAnkiStudyDayKey();
     if (selectedArea === "ALL") {
       let nextExtra = extraAllowance;
       for (const s of areaSummaries) {
         if (s.pendingTotal > s.pendingInGoal) {
-          nextExtra = addExtraAllowance(dateKey, s.deck, 10);
+          nextExtra = addExtraAllowance(activeDayKey, s.deck, 10);
         }
       }
       setExtraAllowance({ ...nextExtra });
     } else {
-      const nextExtra = addExtraAllowance(dateKey, selectedArea, 15);
+      const nextExtra = addExtraAllowance(activeDayKey, selectedArea, 15);
       setExtraAllowance({ ...nextExtra });
     }
     setRevealed(false);
@@ -583,12 +665,28 @@ export function AnkiPage({
       setBusy(true);
       try {
         clearFeedback();
+        const activeDayKey = getAnkiStudyDayKey();
+        if (activeDayKey !== studyDayKeyRef.current) {
+          const rolled = syncStudyDayRollover(activeDayKey);
+          studyDayKeyRef.current = rolled.studyDayKey;
+          setStudyDayKey(rolled.studyDayKey);
+          setTodayProgress(rolled.progress);
+          setExtraAllowance(rolled.extraAllowance);
+          setLapsedState(rolled.lapsedState);
+          setFutureScheduled(rolled.futureScheduled);
+        }
+
         const { card, deck, reviewKey, origIdx } = curEntry;
         const meta = EASE_META.find((m) => m.ease === ease) || EASE_META[2];
         const prevStreak = streak;
         const isGoodOrEasy = ease === 3 || ease === 4;
         const isLapse = ease === 1;
-        const prevLapsedKeys = [...sessionLapsedKeys];
+        const prevLapsedState: LapsedCardsState = {
+          date: lapsedState.date,
+          sessionKeys: [...lapsedState.sessionKeys],
+          carryoverKeys: [...lapsedState.carryoverKeys],
+        };
+        const prevFutureEntry = futureScheduled[reviewKey] || null;
         const nextStreak = isGoodOrEasy ? prevStreak + 1 : 0;
         setStreak(nextStreak);
         if (isGoodOrEasy) {
@@ -603,14 +701,23 @@ export function AnkiPage({
         setFeedbackFlash({ id: Date.now(), label: flashLabel, tone: meta.tone });
 
         if (isLapse) {
-          // Errei: move para Reaprendizagem/Erros (vermelho) na sessão atual sem encerrar o card hoje
-          setSessionLapsedKeys((prev) => (prev.includes(reviewKey) ? prev : [...prev, reviewKey]));
+          // Errei: move para Reaprendizagem/Erros (vermelho) sem encerrar o card hoje e sem consumir cota
+          const nextLapsed = addSessionLapsedKey(activeDayKey, reviewKey);
+          setLapsedState(nextLapsed);
           setSkippedKeys((prev) => [...prev.filter((k) => k !== reviewKey), reviewKey]);
         } else {
-          // Bom/Difícil/Fácil: conclui o card na agenda do dia e remove de erros da sessão
-          const updatedProgress = recordTodayAnswer(dateKey, deck, reviewKey);
+          // Bom/Difícil/Fácil: conclui o card na agenda do dia, atualiza agendamento futuro e limpa erros
+          const wasCarryoverOrLearning =
+            isLearningCard(card) || lapsedState.carryoverKeys.includes(reviewKey);
+          const updatedProgress = recordTodayAnswer(activeDayKey, deck, reviewKey, undefined, {
+            asLearning: wasCarryoverOrLearning,
+          });
           setTodayProgress({ ...updatedProgress });
-          setSessionLapsedKeys((prev) => prev.filter((k) => k !== reviewKey));
+          const nextLapsed = removeLapsedKey(activeDayKey, reviewKey);
+          setLapsedState(nextLapsed);
+          const intervalDays = estimateAnswerIntervalDays(card, ease, card.deck_config);
+          const nextFuture = recordFutureScheduled(activeDayKey, reviewKey, deck, intervalDays, card.card_id);
+          setFutureScheduled(nextFuture);
           setSkippedKeys((prev) => prev.filter((k) => k !== reviewKey));
         }
 
@@ -668,11 +775,13 @@ export function AnkiPage({
             ease,
             isNew: isNewCard(card),
             wasLapse: isLapse,
-            prevLapsedKeys,
+            prevLapsedKeys: prevLapsedState.sessionKeys,
+            prevLapsedState,
+            prevFutureEntry,
             prevStreak,
             enqueuedOnServer,
             outboxId,
-            answeredAt: dateKey,
+            answeredAt: activeDayKey,
           },
         ]);
       } finally {
@@ -680,7 +789,7 @@ export function AnkiPage({
         setBusy(false);
       }
     },
-    [curEntry, dateKey, flushOfflineOutbox, onQueueChange, sessionLapsedKeys, streak]
+    [curEntry, flushOfflineOutbox, futureScheduled, lapsedState, onQueueChange, streak]
   );
 
   const undoLastAnswer = useCallback(async () => {
@@ -695,8 +804,15 @@ export function AnkiPage({
       if (!last.wasLapse) {
         const updated = removeTodayAnswer(last.answeredAt, last.deck, last.reviewKey);
         setTodayProgress({ ...updated });
+        if (last.prevFutureEntry) {
+          setFutureScheduled(restoreFutureScheduledEntry(last.prevFutureEntry, studyDayKeyRef.current));
+        } else {
+          setFutureScheduled(removeFutureScheduled(last.reviewKey, studyDayKeyRef.current));
+        }
       }
-      setSessionLapsedKeys(last.prevLapsedKeys || []);
+      if (last.prevLapsedState) {
+        setLapsedState(saveLapsedCardsState(last.prevLapsedState));
+      }
       setStreak(last.prevStreak);
       setSkippedKeys((prev) => prev.filter((k) => k !== last.reviewKey));
       setPinnedUndoKey(last.reviewKey);
@@ -721,7 +837,6 @@ export function AnkiPage({
             await api.undoAnswer({
               card_id: last.card.card_id,
               ease: last.ease,
-              data: last.answeredAt,
             });
             onQueueChange();
           } catch (e) {
@@ -1121,7 +1236,7 @@ export function AnkiPage({
           const blob = new Blob([res.text], { type: "text/plain;charset=utf-8" });
           const a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
-          a.download = `flashcards_v4_${new Date().toISOString().slice(0, 10)}.txt`;
+          a.download = `flashcards_v4_${getAnkiStudyDayKey()}.txt`;
           a.click();
         }
         setOkMsg(`${res.exported} card(s) pronto(s) para o AnkiDroid.`);
@@ -1314,7 +1429,7 @@ export function AnkiPage({
         setAgendaOffline(false);
         saveCachedAgenda({ agenda_data: saved.agenda_data, agenda_idx: 0, cards: ag.cards });
         setSkippedKeys([]);
-        setSessionLapsedKeys([]);
+        setLapsedState(clearSessionLapsedKeys(studyDayKeyRef.current));
         setRevealed(false);
         setOkMsg(`Agenda enviada para a nuvem: ${saved.count} card(s) devido(s).`);
       } catch (e) {
@@ -1499,8 +1614,7 @@ export function AnkiPage({
                     <>
                       <strong className="text-slate-800 dark:text-[#F0F6FC]">{totalDoneToday}</strong> feitos hoje ·{" "}
                       <strong className="text-sky-600 dark:text-sky-400">{totalPendingInGoals}</strong> na meta ·{" "}
-                      {totalPendingAgendaAll} disponíveis
-                      {agendaData ? ` · ${agendaData}` : ""}
+                      {totalPendingAgendaAll} disponíveis · {studyDayKey}
                     </>
                   ) : (
                     "Sincronize seus baralhos do Anki Desktop para estudar no celular"
@@ -1595,7 +1709,7 @@ export function AnkiPage({
             <div className="space-y-2.5">
               {areaSummaries.map((area) => {
                 const visual = getAreaVisualMeta(area.deck);
-                const hasBreakdown = area.newCount > 0 || area.reviewCount > 0;
+                const hasBreakdown = area.newCount > 0 || area.reviewCount > 0 || area.learningCount > 0;
                 const revLimitLabel = area.reviewLimit === null ? "∞" : area.reviewLimit;
                 return (
                   <div
@@ -1624,7 +1738,7 @@ export function AnkiPage({
                           </div>
                           <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-[#9BA3B0]">
                             {hasBreakdown
-                              ? `${area.reviewCount + area.learningCount} rev · ${area.newCount} novos · ${area.totalAgenda} disponíveis`
+                              ? `${area.reviewCount} rev${area.learningCount > 0 ? ` · ${area.learningCount} erros` : ""} · ${area.newCount} novos · ${area.totalAgenda} disponíveis`
                               : `${area.totalAgenda} card(s) carregados`}
                           </p>
                         </div>
@@ -1648,12 +1762,21 @@ export function AnkiPage({
                         </div>
                       </div>
 
-                      {/* Badges separados de alto contraste: Novos (azul vivo) + Revisões (esmeralda vivo) */}
+                      {/* Badges separados de alto contraste: Novos (azul) + Erros (vermelho, sem limite) + Revisões (esmeralda) */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="inline-flex items-center rounded-full border border-blue-300 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-blue-700 dark:border-blue-500/45 dark:bg-blue-500/20 dark:text-blue-300">
                             Novos: {area.doneNewToday} / {area.newLimit}
                           </span>
+
+                          {(area.learningCount > 0 || area.doneLearningToday > 0) && (
+                            <span
+                              title="Erros e reaprendizagem entram sem teto diário e não consomem cota"
+                              className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-rose-700 dark:border-rose-500/45 dark:bg-rose-500/20 dark:text-rose-300"
+                            >
+                              Erros: {area.pendingLearningTotal} / ∞
+                            </span>
+                          )}
 
                           <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-emerald-700 dark:border-emerald-500/45 dark:bg-emerald-500/20 dark:text-emerald-300">
                             Rev: {area.doneReviewToday} / {revLimitLabel}
@@ -1746,7 +1869,7 @@ export function AnkiPage({
                   <span
                     className={`text-blue-600 dark:text-blue-400 ${
                       curEntry &&
-                      !sessionLapsedKeys.includes(curEntry.reviewKey) &&
+                      !allLapsedKeys.includes(curEntry.reviewKey) &&
                       curEntry.card.type === 0
                         ? "underline decoration-2 underline-offset-2"
                         : ""
@@ -1758,7 +1881,7 @@ export function AnkiPage({
                   <span
                     className={`text-rose-600 dark:text-rose-400 ${
                       curEntry &&
-                      (sessionLapsedKeys.includes(curEntry.reviewKey) ||
+                      (allLapsedKeys.includes(curEntry.reviewKey) ||
                         curEntry.card.type === 1 ||
                         curEntry.card.type === 3)
                         ? "underline decoration-2 underline-offset-2"
@@ -1771,7 +1894,7 @@ export function AnkiPage({
                   <span
                     className={`text-emerald-600 dark:text-emerald-400 ${
                       curEntry &&
-                      !sessionLapsedKeys.includes(curEntry.reviewKey) &&
+                      !allLapsedKeys.includes(curEntry.reviewKey) &&
                       curEntry.card.type !== 0 &&
                       curEntry.card.type !== 1 &&
                       curEntry.card.type !== 3

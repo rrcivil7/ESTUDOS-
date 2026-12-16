@@ -20,6 +20,9 @@ export const AREA_LIMITS_KEY = "estudos_v2_anki_area_limits";
 export const ROUTINE_CONFIG_KEY = "estudos_v2_anki_routine_v1";
 export const TODAY_PROGRESS_KEY = "estudos_v2_anki_progress_v1";
 export const EXTRA_ALLOWANCE_KEY = "estudos_v2_anki_extra_v1";
+export const STUDY_DAY_KEY = "estudos_v2_anki_study_day_v1";
+export const FUTURE_SCHEDULED_KEY = "estudos_v2_anki_future_scheduled_v1";
+export const LAPSED_CARDS_KEY = "estudos_v2_anki_lapsed_v1";
 export const CACHED_AGENDA_KEY = "estudos_v2_anki_cached_agenda_v1";
 export const CACHED_ACERVO_EDITS_KEY = "estudos_v2_anki_acervo_edits_v1";
 export const OFFLINE_OUTBOX_KEY = "estudos_v2_anki_offline_outbox_v1";
@@ -49,6 +52,10 @@ export function normalizeDeckName(deck?: string | null): string {
 
 export function isNewCard(card: Pick<AgendaCard, "type">): boolean {
   return card?.type === 0;
+}
+
+export function isLearningCard(card?: Pick<AgendaCard, "type"> | null): boolean {
+  return card?.type === 1 || card?.type === 3;
 }
 
 export function isCardSuspended(card?: Partial<AgendaCard | V4Card> | null): boolean {
@@ -504,6 +511,39 @@ export function getAreaVisualMeta(deckName: string): AreaVisualMeta {
 export interface TodayProgressState {
   date: string;
   doneKeysByDeck: Record<string, string[]>;
+  learningDoneKeys?: string[];
+}
+
+export interface FutureScheduledEntry {
+  reviewKey: string;
+  card_id?: number;
+  deck: string;
+  answeredStudyDay: string;
+  dueDate: string;
+  intervalDays: number;
+}
+
+export interface LapsedCardsState {
+  date: string;
+  sessionKeys: string[];
+  carryoverKeys: string[];
+}
+
+export interface StudyDayRolloverResult {
+  studyDayKey: string;
+  changed: boolean;
+  previousStudyDayKey: string | null;
+  progress: TodayProgressState;
+  extraAllowance: Record<string, number>;
+  lapsedState: LapsedCardsState;
+  futureScheduled: Record<string, FutureScheduledEntry>;
+}
+
+export interface ReviewFilterOptions {
+  lapsedKeys?: ReadonlySet<string> | string[];
+  learningDoneKeys?: ReadonlySet<string> | string[];
+  futureScheduled?: Record<string, FutureScheduledEntry>;
+  studyDayKey?: string;
 }
 
 export interface AreaSummary {
@@ -515,6 +555,7 @@ export interface AreaSummary {
   doneToday: number;
   doneNewToday: number;
   doneReviewToday: number;
+  doneLearningToday: number;
   dailyLimit: number;
   newLimit: number;
   reviewLimit: number | null;
@@ -523,6 +564,7 @@ export interface AreaSummary {
   pendingTotal: number;
   pendingNewTotal: number;
   pendingReviewTotal: number;
+  pendingLearningTotal: number;
   pendingInGoal: number;
   pendingNewInGoal: number;
   pendingReviewInGoal: number;
@@ -537,18 +579,140 @@ export interface ReviewQueueItem {
   reviewKey: string;
 }
 
-export function getTodayKey(agendaDate?: string): string {
-  const clean = String(agendaDate || "").trim();
+export function getAnkiStudyDayKey(now: Date = new Date(), rolloverHour: number = 3): string {
+  const base = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const hours = Number.isFinite(rolloverHour) ? rolloverHour : 3;
+  const wholeHours = Math.trunc(hours);
+  const remMinutes = Math.round((hours - wholeHours) * 60);
+  const shifted = new Date(base.getTime());
+  shifted.setHours(shifted.getHours() - wholeHours, shifted.getMinutes() - remMinutes);
+  const year = shifted.getFullYear();
+  const month = String(shifted.getMonth() + 1).padStart(2, "0");
+  const day = String(shifted.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function addDaysToStudyDayKey(dayKey: string, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dayKey || "").trim());
+  if (!m) return dayKey;
+  const baseUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const next = new Date(baseUtc + Math.round(days) * 86_400_000);
+  const y = next.getUTCFullYear();
+  const mo = String(next.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(next.getUTCDate()).padStart(2, "0");
+  return `${y}-${mo}-${d}`;
+}
+
+export function estimateAnswerIntervalDays(
+  card?: Partial<AgendaCard> | null,
+  ease: number = 3,
+  deckConfig?: AnkiDeckConfig | null
+): number {
+  if (ease <= 1) return 0;
+
+  const providedRaw = Array.isArray(card?.next_reviews) ? card!.next_reviews[ease - 1] : undefined;
+  const provided = formatNextReviewLabel(providedRaw);
+  if (provided) {
+    if (/(min|\bh\b)/i.test(provided) && !/\bd\b/i.test(provided)) {
+      return 0;
+    }
+    const m = /([\d.,]+)\s*(anos?|m[eê]s(?:es)?|d\b)/i.exec(provided);
+    if (m) {
+      const num = Number(m[1].replace(",", "."));
+      if (Number.isFinite(num) && num > 0) {
+        const unit = m[2].toLowerCase();
+        if (unit.startsWith("ano")) return Math.max(1, Math.round(num * 365));
+        if (unit.startsWith("m")) return Math.max(1, Math.round(num * 30));
+        return Math.max(1, Math.round(num));
+      }
+    }
+  }
+
+  const cfg = resolveDeckConfig(card, deckConfig);
+  const isNew =
+    !card ||
+    card.type === 0 ||
+    (card.type === undefined && card.interval === undefined && card.ivl === undefined);
+
+  if (isNew) {
+    if (ease === 2) return 0;
+    if (ease === 3) return cfg.graduating_ivl;
+    return Math.max(cfg.graduating_ivl + 1, cfg.easy_ivl);
+  }
+
+  if (card?.type === 1 || card?.type === 3) {
+    if (ease === 2) return 0;
+    const isRelearn = card.type === 3;
+    const steps = isRelearn ? cfg.lapse_delays : cfg.delays;
+    const rawLeft = Number(card.left ?? 0);
+    const remToday =
+      Number.isFinite(rawLeft) && rawLeft > 0
+        ? rawLeft >= 1000
+          ? rawLeft % 1000 || Math.floor(rawLeft / 1000)
+          : rawLeft
+        : steps.length;
+    const curIdx = Math.max(0, Math.min(steps.length - 1, steps.length - remToday));
+    const rawIvl = Number(card.ivl ?? card.interval ?? 0);
+    const gradDays = isRelearn
+      ? rawIvl > 0
+        ? Math.max(cfg.lapse_min_int, Math.round(rawIvl))
+        : Math.max(cfg.lapse_min_int, cfg.graduating_ivl)
+      : cfg.graduating_ivl;
+
+    if (ease === 3) {
+      return curIdx + 1 < steps.length ? 0 : gradDays;
+    }
+    return Math.max(gradDays + 1, cfg.easy_ivl);
+  }
+
+  const rawIvl = Number(card?.ivl ?? card?.interval ?? 1);
+  const interval = Math.max(1, Number.isFinite(rawIvl) ? Math.round(rawIvl) : 1);
+  const rawEase = Number(card?.factor ?? card?.ease ?? 2500);
+  const normalizedEase =
+    Number.isFinite(rawEase) && rawEase > 0 ? (rawEase > 10 ? rawEase / 1000 : rawEase) : 2.5;
+  const easeFactor = Math.max(1.3, Math.min(4.0, normalizedEase));
+
+  const hardDays = Math.max(interval + 1, Math.round(interval * cfg.hard_factor * cfg.interval_modifier));
+  if (ease === 2) return hardDays;
+  const goodDays = Math.max(hardDays + 1, Math.round(interval * easeFactor * cfg.interval_modifier));
+  if (ease === 3) return goodDays;
+  return Math.max(goodDays + 1, Math.round(interval * easeFactor * cfg.easy_bonus * cfg.interval_modifier));
+}
+
+export function isCardDeferredForStudyDay(
+  reviewKey: string,
+  currentStudyDayKey: string,
+  futureScheduled?: Record<string, FutureScheduledEntry> | null
+): boolean {
+  if (!futureScheduled || !currentStudyDayKey) return false;
+  const entry = futureScheduled[reviewKey];
+  if (!entry) return false;
+  return entry.answeredStudyDay !== currentStudyDayKey && entry.dueDate > currentStudyDayKey;
+}
+
+export function getTodayKey(explicitDate?: string): string {
+  const clean = String(explicitDate || "").trim();
   if (clean) return clean;
-  return new Date().toISOString().slice(0, 10);
+  return getAnkiStudyDayKey();
+}
+
+function toStringSet(val?: ReadonlySet<string> | string[]): Set<string> {
+  if (!val) return new Set();
+  return val instanceof Set ? new Set(val) : new Set(val);
 }
 
 export function computeAreaSummaries(
   cards: AgendaCard[],
   limitsOrRoutine: Record<string, number> | AnkiRoutineConfig,
   doneKeysByDeck: Record<string, string[]>,
-  extraAllowanceByDeck: Record<string, number> = {}
+  extraAllowanceByDeck: Record<string, number> = {},
+  options?: ReviewFilterOptions
 ): AreaSummary[] {
+  const lapsedSet = toStringSet(options?.lapsedKeys);
+  const learningDoneSet = toStringSet(options?.learningDoneKeys);
+  const futureScheduled = options?.futureScheduled;
+  const studyDayKey = options?.studyDayKey || getAnkiStudyDayKey();
+
   const grouped = new Map<
     string,
     { cards: Array<{ card: AgendaCard; origIdx: number; key: string }>; newCount: number; reviewCount: number; learningCount: number }
@@ -556,17 +720,19 @@ export function computeAreaSummaries(
 
   cards.forEach((card, origIdx) => {
     if (!card || typeof card !== "object" || isCardSuspended(card)) return;
+    const key = getCardReviewKey(card, origIdx);
+    if (futureScheduled && isCardDeferredForStudyDay(key, studyDayKey, futureScheduled)) return;
+
     const deck = normalizeDeckName(card.deck);
     let bucket = grouped.get(deck);
     if (!bucket) {
       bucket = { cards: [], newCount: 0, reviewCount: 0, learningCount: 0 };
       grouped.set(deck, bucket);
     }
-    const key = getCardReviewKey(card, origIdx);
     bucket.cards.push({ card, origIdx, key });
-    if (card.type === 0) bucket.newCount += 1;
-    else if (card.type === 1 || card.type === 3) bucket.learningCount += 1;
-    else if (card.type === 2) bucket.reviewCount += 1;
+    if (isLearningCard(card) || lapsedSet.has(key)) bucket.learningCount += 1;
+    else if (isNewCard(card)) bucket.newCount += 1;
+    else bucket.reviewCount += 1;
   });
 
   const useRoutine = isRoutineConfig(limitsOrRoutine);
@@ -577,12 +743,36 @@ export function computeAreaSummaries(
     const doneInAgendaItems = bucket.cards.filter((item) => doneSet.has(item.key));
     const doneInAgenda = doneInAgendaItems.length;
     const doneToday = Math.max(doneSet.size, doneInAgenda);
-    const doneNewToday = doneInAgendaItems.filter((item) => isNewCard(item.card)).length;
-    const doneReviewToday = Math.max(0, doneToday - doneNewToday);
 
-    const pendingNewTotal = bucket.cards.filter((item) => !doneSet.has(item.key) && isNewCard(item.card)).length;
-    const pendingReviewTotal = bucket.cards.filter((item) => !doneSet.has(item.key) && !isNewCard(item.card)).length;
-    const pendingTotal = Math.max(0, bucket.cards.length - doneInAgenda);
+    let doneLearningToday = 0;
+    let doneNewToday = 0;
+    let doneReviewInAgenda = 0;
+    for (const item of doneInAgendaItems) {
+      if (isLearningCard(item.card) || learningDoneSet.has(item.key)) {
+        doneLearningToday += 1;
+      } else if (isNewCard(item.card)) {
+        doneNewToday += 1;
+      } else {
+        doneReviewInAgenda += 1;
+      }
+    }
+    const doneExtraCount = Math.max(0, doneSet.size - doneInAgenda);
+    const doneReviewToday = doneReviewInAgenda + doneExtraCount;
+
+    let pendingLearningTotal = 0;
+    let pendingNewTotal = 0;
+    let pendingReviewTotal = 0;
+    for (const item of bucket.cards) {
+      if (doneSet.has(item.key)) continue;
+      if (isLearningCard(item.card) || lapsedSet.has(item.key)) {
+        pendingLearningTotal += 1;
+      } else if (isNewCard(item.card)) {
+        pendingNewTotal += 1;
+      } else {
+        pendingReviewTotal += 1;
+      }
+    }
+    const pendingTotal = pendingLearningTotal + pendingNewTotal + pendingReviewTotal;
     const extraAllowance = Math.max(0, Math.round(Number(extraAllowanceByDeck[deck] || 0)));
 
     if (useRoutine) {
@@ -598,9 +788,14 @@ export function computeAreaSummaries(
 
       const pendingReviewInGoal = Math.min(pendingReviewTotal, baseRevQuota + extraForRev);
       const pendingNewInGoal = Math.min(pendingNewTotal, baseNewQuota + extraForNew);
-      const pendingInGoal = pendingReviewInGoal + pendingNewInGoal;
+      // Erros / Aprendizagem / Reaprendizagem entram sem teto diario e nao consomem Novos nem Revisoes
+      const pendingInGoal = pendingLearningTotal + pendingReviewInGoal + pendingNewInGoal;
 
-      const finiteBase = newLimit + (reviewLimit === null ? pendingReviewTotal + doneReviewToday : reviewLimit);
+      const finiteBase =
+        newLimit +
+        (reviewLimit === null ? pendingReviewTotal + doneReviewToday : reviewLimit) +
+        pendingLearningTotal +
+        doneLearningToday;
       const effectiveLimit = finiteBase + extraAllowance;
       const goalReached = pendingTotal > 0 ? pendingInGoal === 0 : doneToday > 0;
       const targetDenom = doneToday + pendingInGoal;
@@ -615,6 +810,7 @@ export function computeAreaSummaries(
         doneToday,
         doneNewToday,
         doneReviewToday,
+        doneLearningToday,
         dailyLimit: finiteBase,
         newLimit,
         reviewLimit,
@@ -623,6 +819,7 @@ export function computeAreaSummaries(
         pendingTotal,
         pendingNewTotal,
         pendingReviewTotal,
+        pendingLearningTotal,
         pendingInGoal,
         pendingNewInGoal,
         pendingReviewInGoal,
@@ -632,10 +829,12 @@ export function computeAreaSummaries(
     } else {
       const dailyLimit = getEffectiveLimit(deck, limitsOrRoutine);
       const effectiveLimit = dailyLimit + extraAllowance;
-      const remainingQuota = Math.max(0, effectiveLimit - doneToday);
-      const pendingInGoal = Math.min(pendingTotal, remainingQuota);
-      const goalReached = pendingTotal > 0 ? remainingQuota === 0 : doneToday > 0;
-      const progressPct = effectiveLimit > 0 ? Math.min(100, Math.round((doneToday / effectiveLimit) * 100)) : 0;
+      const nonLearningDone = doneNewToday + doneReviewToday;
+      const remainingQuota = Math.max(0, effectiveLimit - nonLearningDone);
+      const pendingCapped = Math.min(pendingNewTotal + pendingReviewTotal, remainingQuota);
+      const pendingInGoal = pendingLearningTotal + pendingCapped;
+      const goalReached = pendingTotal > 0 ? pendingInGoal === 0 : doneToday > 0;
+      const progressPct = effectiveLimit > 0 ? Math.min(100, Math.round((doneToday / (effectiveLimit + pendingLearningTotal + doneLearningToday)) * 100)) : 0;
 
       summaries.push({
         deck,
@@ -646,6 +845,7 @@ export function computeAreaSummaries(
         doneToday,
         doneNewToday,
         doneReviewToday,
+        doneLearningToday,
         dailyLimit,
         newLimit: dailyLimit,
         reviewLimit: dailyLimit,
@@ -654,9 +854,10 @@ export function computeAreaSummaries(
         pendingTotal,
         pendingNewTotal,
         pendingReviewTotal,
+        pendingLearningTotal,
         pendingInGoal,
-        pendingNewInGoal: Math.min(pendingNewTotal, pendingInGoal),
-        pendingReviewInGoal: Math.min(pendingReviewTotal, pendingInGoal),
+        pendingNewInGoal: Math.min(pendingNewTotal, pendingCapped),
+        pendingReviewInGoal: Math.min(pendingReviewTotal, pendingCapped),
         goalReached,
         progressPct,
       });
@@ -701,35 +902,51 @@ export function buildReviewQueue(
   doneKeysByDeck: Record<string, string[]>,
   selectedDeck: string,
   extraAllowanceByDeck: Record<string, number> = {},
-  options?: { randomFn?: () => number }
+  options?: { randomFn?: () => number } & ReviewFilterOptions
 ): ReviewQueueItem[] {
   const targetAll = selectedDeck === "ALL";
+  const lapsedSet = toStringSet(options?.lapsedKeys);
+  const futureScheduled = options?.futureScheduled;
+  const studyDayKey = options?.studyDayKey || getAnkiStudyDayKey();
 
   if (!isRoutineConfig(limitsOrRoutine)) {
     const queue: ReviewQueueItem[] = [];
     const remainingByDeck = new Map<string, number>();
     const decksPresent = new Set<string>();
-    cards.forEach((c) => {
-      if (c && typeof c === "object" && !isCardSuspended(c)) decksPresent.add(normalizeDeckName(c.deck));
+    cards.forEach((c, origIdx) => {
+      if (!c || typeof c !== "object" || isCardSuspended(c)) return;
+      const key = getCardReviewKey(c, origIdx);
+      if (futureScheduled && isCardDeferredForStudyDay(key, studyDayKey, futureScheduled)) return;
+      decksPresent.add(normalizeDeckName(c.deck));
     });
+
+    const summaries = computeAreaSummaries(cards, limitsOrRoutine, doneKeysByDeck, extraAllowanceByDeck, options);
+    const doneNonLearningByDeck = new Map(summaries.map((s) => [s.deck, s.doneNewToday + s.doneReviewToday]));
 
     for (const deck of decksPresent) {
       if (!targetAll && deck !== selectedDeck) continue;
-      const doneCount = (doneKeysByDeck[deck] || []).length;
+      const doneNonLearning = doneNonLearningByDeck.get(deck) ?? (doneKeysByDeck[deck] || []).length;
       const effectiveLimit =
         getEffectiveLimit(deck, limitsOrRoutine) + Math.max(0, Math.round(Number(extraAllowanceByDeck[deck] || 0)));
-      remainingByDeck.set(deck, Math.max(0, effectiveLimit - doneCount));
+      remainingByDeck.set(deck, Math.max(0, effectiveLimit - doneNonLearning));
     }
 
     cards.forEach((card, origIdx) => {
       if (!card || typeof card !== "object" || isCardSuspended(card)) return;
       const deck = normalizeDeckName(card.deck);
       if (!targetAll && deck !== selectedDeck) return;
-      const quota = remainingByDeck.get(deck) ?? 0;
-      if (quota <= 0) return;
       const reviewKey = getCardReviewKey(card, origIdx);
+      if (futureScheduled && isCardDeferredForStudyDay(reviewKey, studyDayKey, futureScheduled)) return;
       const doneSet = new Set(doneKeysByDeck[deck] || []);
       if (doneSet.has(reviewKey)) return;
+
+      if (isLearningCard(card) || lapsedSet.has(reviewKey)) {
+        queue.push({ card, origIdx, deck, reviewKey });
+        return;
+      }
+
+      const quota = remainingByDeck.get(deck) ?? 0;
+      if (quota <= 0) return;
       queue.push({ card, origIdx, deck, reviewKey });
       remainingByDeck.set(deck, quota - 1);
     });
@@ -737,7 +954,7 @@ export function buildReviewQueue(
     return queue;
   }
 
-  const summaries = computeAreaSummaries(cards, limitsOrRoutine, doneKeysByDeck, extraAllowanceByDeck);
+  const summaries = computeAreaSummaries(cards, limitsOrRoutine, doneKeysByDeck, extraAllowanceByDeck, options);
   const newQuotaByDeck = new Map<string, number>();
   const revQuotaByDeck = new Map<string, number>();
 
@@ -747,6 +964,7 @@ export function buildReviewQueue(
     revQuotaByDeck.set(s.deck, s.pendingReviewInGoal);
   }
 
+  const learningItems: ReviewQueueItem[] = [];
   const reviewItems: ReviewQueueItem[] = [];
   const newItems: ReviewQueueItem[] = [];
 
@@ -755,10 +973,14 @@ export function buildReviewQueue(
     const deck = normalizeDeckName(card.deck);
     if (!targetAll && deck !== selectedDeck) return;
     const reviewKey = getCardReviewKey(card, origIdx);
+    if (futureScheduled && isCardDeferredForStudyDay(reviewKey, studyDayKey, futureScheduled)) return;
     const doneSet = new Set(doneKeysByDeck[deck] || []);
     if (doneSet.has(reviewKey)) return;
 
-    if (isNewCard(card)) {
+    // Regra estrita: Erros / Aprendizagem / Reaprendizagem entram sem teto e nunca consomem cota
+    if (isLearningCard(card) || lapsedSet.has(reviewKey)) {
+      learningItems.push({ card, origIdx, deck, reviewKey });
+    } else if (isNewCard(card)) {
       const q = newQuotaByDeck.get(deck) ?? 0;
       if (q <= 0) return;
       newItems.push({ card, origIdx, deck, reviewKey });
@@ -771,26 +993,32 @@ export function buildReviewQueue(
     }
   });
 
+  const sortByDue = (a: ReviewQueueItem, b: ReviewQueueItem) => {
+    const aDue = typeof a.card.due === "number" ? a.card.due : Number.MAX_SAFE_INTEGER;
+    const bDue = typeof b.card.due === "number" ? b.card.due : Number.MAX_SAFE_INTEGER;
+    if (aDue !== bDue) return aDue - bDue;
+    return a.origIdx - b.origIdx;
+  };
+
+  const orderedLearning =
+    limitsOrRoutine.review_order === "random"
+      ? shuffleWithRng(learningItems, options?.randomFn || Math.random)
+      : [...learningItems].sort(sortByDue);
+
   const orderedReviews =
     limitsOrRoutine.review_order === "random"
       ? shuffleWithRng(reviewItems, options?.randomFn || Math.random)
-      : [...reviewItems].sort((a, b) => {
-          const aLearn = a.card.type === 1 || a.card.type === 3 ? 0 : 1;
-          const bLearn = b.card.type === 1 || b.card.type === 3 ? 0 : 1;
-          if (aLearn !== bLearn) return aLearn - bLearn;
-          const aDue = typeof a.card.due === "number" ? a.card.due : Number.MAX_SAFE_INTEGER;
-          const bDue = typeof b.card.due === "number" ? b.card.due : Number.MAX_SAFE_INTEGER;
-          if (aDue !== bDue) return aDue - bDue;
-          return a.origIdx - b.origIdx;
-        });
+      : [...reviewItems].sort(sortByDue);
+
+  const orderedNonNew = [...orderedLearning, ...orderedReviews];
 
   if (limitsOrRoutine.order_mode === "new_first") {
-    return [...newItems, ...orderedReviews];
+    return [...newItems, ...orderedNonNew];
   }
   if (limitsOrRoutine.order_mode === "interleaved") {
-    return interleaveItems(orderedReviews, newItems);
+    return interleaveItems(orderedNonNew, newItems);
   }
-  return [...orderedReviews, ...newItems];
+  return [...orderedNonNew, ...newItems];
 }
 
 // --- Persistência local segura ---
@@ -877,13 +1105,13 @@ export function loadTodayProgress(
   storage: StorageLike | null = getDefaultStorage()
 ): TodayProgressState {
   const targetDate = getTodayKey(dateKey);
-  if (!storage) return { date: targetDate, doneKeysByDeck: {} };
+  if (!storage) return { date: targetDate, doneKeysByDeck: {}, learningDoneKeys: [] };
   try {
     const raw = storage.getItem(TODAY_PROGRESS_KEY);
-    if (!raw) return { date: targetDate, doneKeysByDeck: {} };
+    if (!raw) return { date: targetDate, doneKeysByDeck: {}, learningDoneKeys: [] };
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || parsed.date !== targetDate) {
-      return { date: targetDate, doneKeysByDeck: {} };
+      return { date: targetDate, doneKeysByDeck: {}, learningDoneKeys: [] };
     }
     const map: Record<string, string[]> = {};
     if (parsed.doneKeysByDeck && typeof parsed.doneKeysByDeck === "object") {
@@ -893,9 +1121,12 @@ export function loadTodayProgress(
         }
       }
     }
-    return { date: targetDate, doneKeysByDeck: map };
+    const learningDoneKeys: string[] = Array.isArray(parsed.learningDoneKeys)
+      ? Array.from(new Set<string>(parsed.learningDoneKeys.map((x: unknown) => String(x))))
+      : [];
+    return { date: targetDate, doneKeysByDeck: map, learningDoneKeys };
   } catch {
-    return { date: targetDate, doneKeysByDeck: {} };
+    return { date: targetDate, doneKeysByDeck: {}, learningDoneKeys: [] };
   }
 }
 
@@ -903,7 +1134,8 @@ export function recordTodayAnswer(
   dateKey: string,
   deck: string,
   reviewKey: string,
-  storage: StorageLike | null = getDefaultStorage()
+  storage: StorageLike | null = getDefaultStorage(),
+  options?: { asLearning?: boolean }
 ): TodayProgressState {
   const cur = loadTodayProgress(dateKey, storage);
   const normDeck = normalizeDeckName(deck);
@@ -911,9 +1143,15 @@ export function recordTodayAnswer(
   if (!existing.includes(reviewKey)) {
     cur.doneKeysByDeck[normDeck] = [...existing, reviewKey];
   }
+  const learningSet = new Set(cur.learningDoneKeys || []);
+  if (options?.asLearning) {
+    learningSet.add(reviewKey);
+  }
+  cur.learningDoneKeys = Array.from(learningSet);
   if (storage) {
     try {
       storage.setItem(TODAY_PROGRESS_KEY, JSON.stringify(cur));
+      storage.setItem(STUDY_DAY_KEY, cur.date);
     } catch {
       // ignora quota
     }
@@ -936,6 +1174,7 @@ export function removeTodayAnswer(
   } else {
     delete cur.doneKeysByDeck[normDeck];
   }
+  cur.learningDoneKeys = (cur.learningDoneKeys || []).filter((k) => k !== reviewKey);
   if (storage) {
     try {
       storage.setItem(TODAY_PROGRESS_KEY, JSON.stringify(cur));
@@ -986,6 +1225,256 @@ export function addExtraAllowance(
     }
   }
   return byDeck;
+}
+
+export function loadFutureScheduled(
+  currentStudyDayKey?: string,
+  storage: StorageLike | null = getDefaultStorage()
+): Record<string, FutureScheduledEntry> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(FUTURE_SCHEDULED_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, FutureScheduledEntry> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      if (!val || typeof val !== "object") continue;
+      const e = val as Record<string, unknown>;
+      const dueDate = String(e.dueDate || "").trim();
+      const answeredStudyDay = String(e.answeredStudyDay || "").trim();
+      const intervalDays = Number(e.intervalDays || 0);
+      if (!dueDate || !answeredStudyDay || intervalDays <= 1) continue;
+      if (currentStudyDayKey && dueDate <= currentStudyDayKey) continue;
+      out[key] = {
+        reviewKey: String(e.reviewKey || key),
+        ...(typeof e.card_id === "number" ? { card_id: e.card_id } : {}),
+        deck: normalizeDeckName(String(e.deck || "")),
+        answeredStudyDay,
+        dueDate,
+        intervalDays,
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveFutureScheduled(
+  map: Record<string, FutureScheduledEntry>,
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  if (!storage) return;
+  try {
+    if (Object.keys(map).length === 0) {
+      storage.removeItem(FUTURE_SCHEDULED_KEY);
+    } else {
+      storage.setItem(FUTURE_SCHEDULED_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignora quota
+  }
+}
+
+export function recordFutureScheduled(
+  studyDayKey: string,
+  reviewKey: string,
+  deck: string,
+  intervalDays: number,
+  cardId?: number,
+  storage: StorageLike | null = getDefaultStorage()
+): Record<string, FutureScheduledEntry> {
+  const targetDay = getTodayKey(studyDayKey);
+  const current = loadFutureScheduled(targetDay, storage);
+  if (intervalDays > 1) {
+    current[reviewKey] = {
+      reviewKey,
+      ...(typeof cardId === "number" && cardId > 0 ? { card_id: cardId } : {}),
+      deck: normalizeDeckName(deck),
+      answeredStudyDay: targetDay,
+      dueDate: addDaysToStudyDayKey(targetDay, intervalDays),
+      intervalDays: Math.round(intervalDays),
+    };
+  } else {
+    delete current[reviewKey];
+  }
+  saveFutureScheduled(current, storage);
+  return current;
+}
+
+export function removeFutureScheduled(
+  reviewKey: string,
+  currentStudyDayKey?: string,
+  storage: StorageLike | null = getDefaultStorage()
+): Record<string, FutureScheduledEntry> {
+  const current = loadFutureScheduled(currentStudyDayKey, storage);
+  delete current[reviewKey];
+  saveFutureScheduled(current, storage);
+  return current;
+}
+
+export function restoreFutureScheduledEntry(
+  entry: FutureScheduledEntry | null | undefined,
+  currentStudyDayKey?: string,
+  storage: StorageLike | null = getDefaultStorage()
+): Record<string, FutureScheduledEntry> {
+  const current = loadFutureScheduled(currentStudyDayKey, storage);
+  if (entry && entry.reviewKey && entry.intervalDays > 1) {
+    current[entry.reviewKey] = entry;
+  }
+  saveFutureScheduled(current, storage);
+  return current;
+}
+
+export function loadLapsedCardsState(
+  studyDayKey: string,
+  storage: StorageLike | null = getDefaultStorage()
+): LapsedCardsState {
+  const targetDate = getTodayKey(studyDayKey);
+  if (!storage) return { date: targetDate, sessionKeys: [], carryoverKeys: [] };
+  try {
+    const raw = storage.getItem(LAPSED_CARDS_KEY);
+    if (!raw) return { date: targetDate, sessionKeys: [], carryoverKeys: [] };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      return { date: targetDate, sessionKeys: [], carryoverKeys: [] };
+    }
+    const prevSession: string[] = Array.isArray(parsed.sessionKeys)
+      ? Array.from(new Set<string>(parsed.sessionKeys.map((x: unknown) => String(x))))
+      : [];
+    const prevCarry: string[] = Array.isArray(parsed.carryoverKeys)
+      ? Array.from(new Set<string>(parsed.carryoverKeys.map((x: unknown) => String(x))))
+      : [];
+    if (parsed.date === targetDate) {
+      return { date: targetDate, sessionKeys: prevSession, carryoverKeys: prevCarry };
+    }
+    // Na virada do dia, erros não resolvidos do dia anterior viram carryover sem limite
+    const mergedCarry: string[] = Array.from(new Set<string>([...prevCarry, ...prevSession]));
+    return { date: targetDate, sessionKeys: [], carryoverKeys: mergedCarry };
+  } catch {
+    return { date: targetDate, sessionKeys: [], carryoverKeys: [] };
+  }
+}
+
+export function saveLapsedCardsState(
+  state: LapsedCardsState,
+  storage: StorageLike | null = getDefaultStorage()
+): LapsedCardsState {
+  const clean: LapsedCardsState = {
+    date: getTodayKey(state.date),
+    sessionKeys: Array.from(new Set(state.sessionKeys || [])),
+    carryoverKeys: Array.from(new Set(state.carryoverKeys || [])),
+  };
+  if (storage) {
+    try {
+      if (clean.sessionKeys.length === 0 && clean.carryoverKeys.length === 0) {
+        storage.removeItem(LAPSED_CARDS_KEY);
+      } else {
+        storage.setItem(LAPSED_CARDS_KEY, JSON.stringify(clean));
+      }
+    } catch {
+      // ignora quota
+    }
+  }
+  return clean;
+}
+
+export function addSessionLapsedKey(
+  studyDayKey: string,
+  reviewKey: string,
+  storage: StorageLike | null = getDefaultStorage()
+): LapsedCardsState {
+  const cur = loadLapsedCardsState(studyDayKey, storage);
+  if (cur.carryoverKeys.includes(reviewKey) || cur.sessionKeys.includes(reviewKey)) {
+    return saveLapsedCardsState(cur, storage);
+  }
+  return saveLapsedCardsState(
+    {
+      ...cur,
+      sessionKeys: [...cur.sessionKeys, reviewKey],
+    },
+    storage
+  );
+}
+
+export function removeLapsedKey(
+  studyDayKey: string,
+  reviewKey: string,
+  storage: StorageLike | null = getDefaultStorage()
+): LapsedCardsState {
+  const cur = loadLapsedCardsState(studyDayKey, storage);
+  return saveLapsedCardsState(
+    {
+      ...cur,
+      sessionKeys: cur.sessionKeys.filter((k) => k !== reviewKey),
+      carryoverKeys: cur.carryoverKeys.filter((k) => k !== reviewKey),
+    },
+    storage
+  );
+}
+
+export function clearSessionLapsedKeys(
+  studyDayKey: string,
+  storage: StorageLike | null = getDefaultStorage()
+): LapsedCardsState {
+  const cur = loadLapsedCardsState(studyDayKey, storage);
+  return saveLapsedCardsState({ ...cur, sessionKeys: [] }, storage);
+}
+
+export function syncStudyDayRollover(
+  nowOrDayKey: Date | string = new Date(),
+  storage: StorageLike | null = getDefaultStorage()
+): StudyDayRolloverResult {
+  const studyDayKey =
+    typeof nowOrDayKey === "string" ? getTodayKey(nowOrDayKey) : getAnkiStudyDayKey(nowOrDayKey);
+
+  let previousStudyDayKey: string | null = null;
+  if (storage) {
+    try {
+      previousStudyDayKey = storage.getItem(STUDY_DAY_KEY);
+      if (!previousStudyDayKey) {
+        const rawProg = storage.getItem(TODAY_PROGRESS_KEY);
+        if (rawProg) {
+          const parsed = JSON.parse(rawProg);
+          if (parsed && typeof parsed === "object" && typeof parsed.date === "string" && parsed.date.trim()) {
+            previousStudyDayKey = parsed.date.trim();
+          }
+        }
+      }
+    } catch {
+      previousStudyDayKey = null;
+    }
+  }
+
+  const changed = previousStudyDayKey !== null && previousStudyDayKey !== studyDayKey;
+  const progress = loadTodayProgress(studyDayKey, storage);
+  const extraAllowance = loadExtraAllowance(studyDayKey, storage);
+  const lapsedState = saveLapsedCardsState(loadLapsedCardsState(studyDayKey, storage), storage);
+  const futureScheduled = loadFutureScheduled(studyDayKey, storage);
+  saveFutureScheduled(futureScheduled, storage);
+
+  if (storage) {
+    try {
+      storage.setItem(STUDY_DAY_KEY, studyDayKey);
+      if (changed) {
+        storage.setItem(TODAY_PROGRESS_KEY, JSON.stringify(progress));
+        storage.removeItem(EXTRA_ALLOWANCE_KEY);
+      }
+    } catch {
+      // ignora quota
+    }
+  }
+
+  return {
+    studyDayKey,
+    changed,
+    previousStudyDayKey,
+    progress,
+    extraAllowance,
+    lapsedState,
+    futureScheduled,
+  };
 }
 
 export interface CachedAgendaPayload {
@@ -1099,6 +1588,8 @@ export interface UndoHistoryEntry {
   isNew: boolean;
   wasLapse?: boolean;
   prevLapsedKeys?: string[];
+  prevLapsedState?: LapsedCardsState;
+  prevFutureEntry?: FutureScheduledEntry | null;
   prevStreak: number;
   enqueuedOnServer: boolean;
   outboxId?: string;
