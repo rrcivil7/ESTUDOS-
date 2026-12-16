@@ -72,6 +72,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Qual é a conduta cirúrgica e o timing ideal na pancreatite aguda biliar leve após melhora da dor?"
+    },
+    {
+      "card_id": 1781443846319,
+      "ease": 1,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE Caso: Pancreatite aguda em homem, 65 anos , lúcido, FC 100 , FR 22 , sem derrame pleural e ureia 40 mg/dL . Qual "
     }
   ],
   "edicoes_pendentes": [
