@@ -1,6 +1,15 @@
 {
   "schema_version": 2,
-  "respostas_pendentes": [],
+  "respostas_pendentes": [
+    {
+      "card_id": 1788710586962,
+      "ease": 2,
+      "data": "2026-12-16",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA O que é o esquema de Pritchard , quando é indicado e qual a dose de ataque?"
+    }
+  ],
   "edicoes_pendentes": [
     {
       "note_id": 1788710586961,
