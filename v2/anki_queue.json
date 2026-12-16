@@ -96,6 +96,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
+    },
+    {
+      "card_id": 1774051327468,
+      "ease": 4,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "O Pneumotórax Aberto (ferida soprosa na parede torácica) pertence a qual classificação de letalidade no ATLS?"
     }
   ],
   "edicoes_pendentes": [
