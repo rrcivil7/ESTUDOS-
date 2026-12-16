@@ -88,6 +88,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CIRURGIA PLÁSTICA Qual a indicação clássica do enxerto de pele de espessura parcial quanto à extensão da lesão?"
+    },
+    {
+      "card_id": 1778168918897,
+      "ease": 2,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
     }
   ],
   "edicoes_pendentes": [
