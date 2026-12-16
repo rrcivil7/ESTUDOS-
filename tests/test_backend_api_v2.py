@@ -947,6 +947,71 @@ class TestBackendApiV2(unittest.TestCase):
         )
         self.assertEqual(r_bad.status_code, 400)
 
+    def test_pdf_chunks_and_notion_section_consolidate_routes(self) -> None:
+        import fitz
+
+        doc = fitz.open()
+        page = doc.new_page()
+        body = (
+            "1. Anatomia e Fisiologia\n\n"
+            "• JOD-BASEDOW: hipertireoidismo induzido por iodo em bócio.\n"
+            + ("O transportador Na+/I- capta iodeto para organificação na tireoglobulina (TG).\n" * 60)
+            + "\n\n2. Paratireoides e Cálcio\n\n"
+            + ("Hiperparatireoidismo primário com PTH elevado e cálcio aumentado.\n" * 30)
+        )
+        page.insert_text((40, 40), body, fontsize=8)
+        pdf_bytes = doc.tobytes()
+        doc.close()
+
+        r_chunks = self.client.post(
+            "/api/pdf/chunks",
+            files={"file": ("tireoide.pdf", pdf_bytes, "application/pdf")},
+            data={"max_chars": "10000"},
+        )
+        self.assertEqual(r_chunks.status_code, 200)
+        chunks = r_chunks.json()["chunks"]
+        self.assertTrue(chunks)
+        self.assertTrue(all(c["chars"] <= 6000 for c in chunks))
+        self.assertFalse(any("JOD-BASEDOW" in c["title"] for c in chunks))
+
+        sec_env = {
+            "dados": {"section_title": "1. Anatomia", "blocos": [{"tipo": "h1", "texto": "1. Anatomia"}], "correcoes_tecnicas": []},
+            "avisos": [],
+            "perguntas_pendentes": [],
+            "aguardando_respostas": False,
+            "telemetria": {"model": "gemini-4-hydrogen", "key_index": 1, "ttft_s": 0.1, "total_s": 0.3, "failovers": 0},
+        }
+        cons_env = {
+            "dados": {
+                "doc": {"titulo": "Tireoide CAR 3", "blocos": [{"tipo": "toc"}, {"tipo": "h1", "texto": "1. Anatomia"}]},
+                "api_blocks": [{"type": "table_of_contents"}],
+                "sections_count": 1,
+                "section_titles": ["1. Anatomia"],
+            },
+            "avisos": [],
+            "perguntas_pendentes": [],
+            "aguardando_respostas": False,
+            "telemetria": {"model": "gemini-4-hydrogen", "key_index": 1, "ttft_s": 0.1, "total_s": 0.2, "failovers": 0},
+        }
+        with patch.object(api_mod, "generate_notion_section", return_value=sec_env), patch.object(
+            api_mod, "consolidate_notion_sections", return_value=cons_env
+        ):
+            r_sec = self.client.post(
+                "/api/notion/generate-section",
+                json={"tema": "Tireoide", "section_title": "1. Anatomia", "section_text": "Texto", "section_index": 0, "total_sections": 1},
+            )
+            self.assertEqual(r_sec.status_code, 200)
+            self.assertEqual(r_sec.json()["dados"]["section_title"], "1. Anatomia")
+
+            r_cons = self.client.post(
+                "/api/notion/consolidate",
+                json={"tema": "Tireoide", "sections": [sec_env["dados"]]},
+            )
+            self.assertEqual(r_cons.status_code, 200)
+            self.assertNotIn("api_blocks", r_cons.json()["dados"])
+            self.assertEqual(r_cons.json()["dados"]["doc"]["titulo"], "Tireoide CAR 3")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

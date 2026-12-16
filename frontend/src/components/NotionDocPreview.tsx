@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronRight, FileText, Image as ImageIcon, ListTree, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowRight, ChevronRight, FileText, Image as ImageIcon, ListTree, Trash2 } from "lucide-react";
 import type { NotionBlockSpec, NotionDoc } from "../lib/types";
 
 const CALLOUT_CLASSES: Record<string, string> = {
@@ -58,6 +58,122 @@ function resolveColumnTheme(cor: string | undefined, idx: number) {
   return COLUMN_THEMES[FALLBACK_COL_ORDER[idx % FALLBACK_COL_ORDER.length]];
 }
 
+const SUP_MAP: Record<string, string> = {
+  "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+  "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+  "+": "⁺", "-": "⁻", m: "ᵐ",
+};
+const SUB_MAP: Record<string, string> = {
+  "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄",
+  "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉",
+  "+": "₊", "-": "₋",
+};
+
+function convertLatexInner(raw: string): string {
+  let s = raw;
+  for (let i = 0; i < 3; i += 1) {
+    const next = s
+      .replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1/$2")
+      .replace(/\\(?:text|mathrm|mathbf|textbf|textit|operatorname|mathit)\{([^{}]*)\}/g, "$1");
+    if (next === s) break;
+    s = next;
+  }
+  s = s
+    .replace(/\\left\s*([(\[{|])/g, "$1")
+    .replace(/\\right\s*([)\]}|])/g, "$1")
+    .replace(/\\rightarrow|\\to\b|\\Rightarrow/g, " → ")
+    .replace(/\\leftarrow|\\Leftarrow/g, " ← ")
+    .replace(/\\leftrightarrow|\\Leftrightarrow/g, " ↔ ")
+    .replace(/\\uparrow/g, "↑")
+    .replace(/\\downarrow/g, "↓")
+    .replace(/\\updownarrow/g, "↕")
+    .replace(/\\geq|\\ge\b/g, " ≥ ")
+    .replace(/\\leq|\\le\b/g, " ≤ ")
+    .replace(/\\neq|\\ne\b/g, " ≠ ")
+    .replace(/\\approx\b/g, " ≈ ")
+    .replace(/\\sim\b/g, "~")
+    .replace(/\\pm\b/g, " ± ")
+    .replace(/\\times\b/g, " × ")
+    .replace(/\\cdot\b/g, "·")
+    .replace(/\\infty\b/g, "∞")
+    .replace(/\\degree\b|\^\{\\circ\}|\^\\circ/g, "°")
+    .replace(/\\alpha\b/g, "α")
+    .replace(/\\beta\b/g, "β")
+    .replace(/\\gamma\b/g, "γ")
+    .replace(/\\delta\b/g, "δ")
+    .replace(/\\Delta\b/g, "Δ")
+    .replace(/\\mu\b/g, "μ")
+    .replace(/\\kappa\b/g, "κ")
+    .replace(/\\lambda\b/g, "λ")
+    .replace(/\\sigma\b/g, "σ")
+    .replace(/\\%/g, "%")
+    .replace(/\\[,;:]|\\q?quad\b/g, " ")
+    .replace(/~(?!\d)/g, " ");
+  s = s.replace(/\^\{([^{}]+)\}|\^([0-9+\-m])/g, (_m, g1, g2) => {
+    const val = String(g1 ?? g2 ?? "");
+    return [...val].every((c) => c in SUP_MAP) ? [...val].map((c) => SUP_MAP[c]).join("") : val;
+  });
+  s = s.replace(/_\{([^{}]+)\}|_([0-9+\-])/g, (_m, g1, g2) => {
+    const val = String(g1 ?? g2 ?? "");
+    return [...val].every((c) => c in SUB_MAP) ? [...val].map((c) => SUB_MAP[c]).join("") : val;
+  });
+  return s
+    .replace(/[{}]/g, "")
+    .replace(/\s*([<>])\s*/g, " $1 ")
+    .replace(/(?<=\w)\s*\+\s*(?=\w)/g, " + ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function stripInlineLatexPreview(text: string): string {
+  let out = String(text || "");
+  if (out.includes("\\(") || out.includes("\\[")) {
+    out = out.replace(/\\\((.+?)\\\)|\\\[(.+?)\\\]/gs, (_m, g1, g2) => convertLatexInner(g1 || g2 || ""));
+  }
+  if (!out.includes("$")) return out;
+  out = out.replace(/\$\$([^$\n]{1,320}?)\$\$/g, (_m, g1) => convertLatexInner(g1));
+  out = out.replace(
+    /(?<![A-Za-zÀ-ÖØ-öø-ÿ])\$(?!\s)(?!\d+(?:[.,]\d+)?(?:\s|$|[),.;:!?]))([^$\n]{1,300})(?<!\s)\$/g,
+    (_m, g1) => convertLatexInner(g1)
+  );
+  return out;
+}
+
+function wrapBalancedNoteTags(htmlText: string, prefixRe: RegExp, cls: string): string {
+  let out = "";
+  let pos = 0;
+  const n = htmlText.length;
+  while (pos < n) {
+    prefixRe.lastIndex = pos;
+    const m = prefixRe.exec(htmlText);
+    if (!m) {
+      out += htmlText.slice(pos);
+      break;
+    }
+    const start = m.index;
+    let depth = 0;
+    let end = -1;
+    for (let i = start; i < n; i += 1) {
+      if (htmlText[i] === "(") depth += 1;
+      else if (htmlText[i] === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    if (end === -1) {
+      out += htmlText.slice(pos);
+      break;
+    }
+    out += htmlText.slice(pos, start);
+    out += `<span class="${cls}">${htmlText.slice(start, end + 1)}</span>`;
+    pos = end + 1;
+  }
+  return out;
+}
+
 function inlineHtml(text: string): string {
   const codeCls =
     "rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.86em] font-mono text-sky-900 border border-slate-200/80 dark:bg-slate-800 dark:text-sky-300 dark:border-slate-700/80";
@@ -67,23 +183,65 @@ function inlineHtml(text: string): string {
     "rounded bg-amber-100/90 px-1 py-0.5 text-[0.85em] font-normal text-amber-950 dark:bg-amber-900/60 dark:text-amber-200";
   const antesCls = "text-[0.85em] font-normal text-slate-500 dark:text-[#9BA3B0]";
 
-  return String(text || "")
+  let htmlOut = stripInlineLatexPreview(String(text || ""))
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/`([^`]+)`/g, `<code class="${codeCls}">$1</code>`)
     .replace(/\*\*(.+?)\*\*/g, `<strong class="${boldCls}">$1</strong>`)
-    .replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, `<em class="${emCls}">$1</em>`)
-    .replace(/\((conferir:[^)]+)\)/gi, `<span class="${confCls}">($1)</span>`)
-    .replace(/\((antes:[^)]+)\)/gi, `<span class="${antesCls}">($1)</span>`)
-    .replace(/\n/g, "<br/>");
+    .replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, `<em class="${emCls}">$1</em>`);
+  htmlOut = wrapBalancedNoteTags(htmlOut, /\(conferir:/gi, confCls);
+  htmlOut = wrapBalancedNoteTags(htmlOut, /\(antes:/gi, antesCls);
+  return htmlOut.replace(/\n/g, "<br/>");
+}
+
+function splitOutsideParens(raw: string, arrowMode: boolean): string[] {
+  const out: string[] = [];
+  let buf = "";
+  let depth = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === "(" || ch === "[") {
+      depth += 1;
+      buf += ch;
+      continue;
+    }
+    if ((ch === ")" || ch === "]") && depth > 0) {
+      depth -= 1;
+      buf += ch;
+      continue;
+    }
+    if (depth === 0) {
+      if (arrowMode) {
+        if (ch === "→" || ch === "↓") {
+          const piece = buf.replace(/^[→←↓\s]+|[→←↓\s]+$/g, "").trim();
+          if (piece) out.push(piece);
+          buf = "";
+          continue;
+        }
+        if (raw.startsWith("->", i)) {
+          const piece = buf.replace(/^[→←↓\s]+|[→←↓\s]+$/g, "").trim();
+          if (piece) out.push(piece);
+          buf = "";
+          i += 1;
+          continue;
+        }
+      } else if (ch === "\n" || ch === "•") {
+        const piece = buf.trim();
+        if (piece) out.push(piece);
+        buf = "";
+        continue;
+      }
+    }
+    buf += ch;
+  }
+  const tail = arrowMode ? buf.replace(/^[→←↓\s]+|[→←↓\s]+$/g, "").trim() : buf.trim();
+  if (tail) out.push(tail);
+  return out;
 }
 
 function renderCellContent(raw: string) {
-  const parts = String(raw || "")
-    .split(/\r?\n|\s*•\s*/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const parts = splitOutsideParens(String(raw || "").replace(/\r\n/g, "\n"), false);
   if (parts.length <= 1) {
     return <span dangerouslySetInnerHTML={{ __html: inlineHtml(parts[0] || "") }} />;
   }
@@ -307,29 +465,73 @@ function renderBlock(blk: NotionBlockSpec, doc: NotionDoc, mediaPreview: Record<
     );
   }
   if (bt === "fluxograma" || bt === "flow") {
-    const etapas =
-      Array.isArray(blk.etapas) && blk.etapas.length
-        ? blk.etapas.map((e) => String(e).trim()).filter(Boolean)
-        : txt
-        ? txt.split(/\s*(?:→|->)\s*/).filter(Boolean)
-        : [];
+    const rawBlk = blk as unknown as Record<string, unknown>;
+    const rawList = Array.isArray(blk.etapas)
+      ? blk.etapas
+      : Array.isArray(rawBlk.passos)
+      ? (rawBlk.passos as unknown[])
+      : Array.isArray(blk.itens)
+      ? blk.itens
+      : null;
+    const etapas: string[] = rawList
+      ? rawList
+          .map((e) => {
+            if (typeof e === "string") return e;
+            if (e && typeof e === "object") {
+              const obj = e as Record<string, unknown>;
+              return String(obj.texto ?? obj.titulo ?? obj.label ?? "");
+            }
+            return String(e ?? "");
+          })
+          .map((s) => s.replace(/\s*(?:←|<-)\s*/g, " → ").replace(/^[→←↓\s]+|[→←↓\s]+$/g, "").trim())
+          .filter(Boolean)
+      : txt
+      ? splitOutsideParens(txt.replace(/\s*(?:←|<-)\s*/g, " → "), true)
+      : [];
     if (!etapas.length) return null;
+    const totalChars = etapas.reduce((acc, s) => acc + s.length, 0);
+    const useHorizontal = etapas.length <= 3 && totalChars <= 70;
     return (
-      <div className="my-4 rounded-xl border border-orange-200/80 border-l-4 border-l-orange-500 bg-orange-50/70 px-4 py-3.5 text-slate-900 dark:border-orange-500/35 dark:border-l-orange-400 dark:bg-orange-950/35 dark:text-orange-100">
+      <div className="my-4 break-inside-avoid rounded-xl border border-orange-200/80 border-l-4 border-l-orange-500 bg-orange-50/70 px-4 py-3.5 text-slate-900 dark:border-orange-500/35 dark:border-l-orange-400 dark:bg-orange-950/35 dark:text-orange-100">
         {blk.titulo && (
-          <div className="mb-2 text-xs font-bold uppercase tracking-wider text-orange-800 dark:text-orange-300">
-            🧭 {blk.titulo}
-          </div>
+          <div
+            className="mb-2.5 text-xs font-bold uppercase tracking-wider text-orange-800 dark:text-orange-300"
+            dangerouslySetInnerHTML={{ __html: `🧭 ${inlineHtml(blk.titulo)}` }}
+          />
         )}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div
+          className={
+            useHorizontal
+              ? "flex flex-col items-stretch gap-1.5 sm:flex-row sm:items-center print:flex-row print:items-center"
+              : "flex flex-col items-stretch gap-1.5"
+          }
+        >
           {etapas.map((et, idx) => (
-            <div key={idx} className="flex items-center gap-1.5">
-              <span
-                className="rounded-lg border border-orange-200 bg-white px-2.5 py-1 text-[13px] font-semibold text-slate-900 shadow-2xs dark:border-orange-400/40 dark:bg-[#1F2630] dark:text-orange-100"
-                dangerouslySetInnerHTML={{ __html: inlineHtml(et) }}
-              />
+            <div
+              key={idx}
+              className={
+                useHorizontal
+                  ? "flex min-w-0 flex-1 flex-col items-stretch gap-1.5 sm:flex-row sm:items-center print:flex-row print:items-center"
+                  : "flex min-w-0 flex-col items-stretch gap-1.5"
+              }
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-2 break-inside-avoid rounded-lg border border-orange-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-900 shadow-2xs dark:border-orange-400/40 dark:bg-[#1F2630] dark:text-orange-100">
+                <span className="mt-0.5 inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-orange-100 px-1 text-[11px] font-bold text-orange-800 tabular-nums dark:bg-orange-500/25 dark:text-orange-200">
+                  {idx + 1}
+                </span>
+                <span className="min-w-0 flex-1 break-words leading-snug" dangerouslySetInnerHTML={{ __html: inlineHtml(et) }} />
+              </div>
               {idx < etapas.length - 1 && (
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
+                useHorizontal ? (
+                  <div className="flex shrink-0 items-center justify-center text-orange-600 dark:text-orange-400">
+                    <ArrowDown className="h-3.5 w-3.5 sm:hidden print:hidden" aria-label="↓" />
+                    <ArrowRight className="hidden h-3.5 w-3.5 sm:block print:block" aria-label="→" />
+                  </div>
+                ) : (
+                  <div className="flex shrink-0 items-center justify-center text-orange-600 dark:text-orange-400">
+                    <ArrowDown className="h-3.5 w-3.5" aria-label="↓" />
+                  </div>
+                )
               )}
             </div>
           ))}

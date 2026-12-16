@@ -5,6 +5,7 @@ from collections import Counter
 import html
 from html.parser import HTMLParser
 import io
+import math
 from pathlib import Path
 import re
 import unicodedata
@@ -19,10 +20,25 @@ _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 _HYPHEN_BREAK_RE = re.compile(r"([A-Za-zÀ-ÖØ-öø-ÿ])-\n([a-zà-öø-ÿ])")
 _INLINE_WRAP_RE = re.compile(r"(?<![.!?:;\n])\n(?=[a-zà-öø-ÿ])")
-_HEADING_RE = re.compile(
-    r"^(?:#{1,4}\s+.+|\d+(?:\.\d+){0,2}\s+[A-ZÀ-ÖØ-Þ][^\n]{2,90}|[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ0-9\s\-/()]{4,80})$"
-)
 _PAGE_NUM_RE = re.compile(r"^(?:p[áa]g(?:ina)?\.?\s*)?\d+(?:\s*(?:/|de)\s*\d+)?$", re.IGNORECASE)
+
+_MD_HEADING_RE = re.compile(r"^#{1,4}\s+(.+)$")
+_STRUCT_HEADING_RE = re.compile(
+    r"^(?:cap[íi]tulo|cap\.?|m[óo]dulo|se[çc][ãa]o|parte|bloco|tema|unidade|aula)\s+(?:\d+|[IVXLCDM]+)\b.*$",
+    re.IGNORECASE,
+)
+_NUM_HEADING_RE = re.compile(r"^(\d+(?:\.\d+){0,2})\.\s+([A-ZÀ-ÖØ-Þ][^\n]{2,85})$")
+_ROMAN_HEADING_RE = re.compile(r"^([IVX]{1,5})\s*[-–.)]\s+([A-ZÀ-ÖØ-Þ][^\n]{2,85})$")
+_LIST_OR_BRACKET_START_RE = re.compile(r"^(?:[-*•◦▸‣–—>|(\[]|\d+\)\s)")
+_NUMBERED_ITEM_RE = re.compile(r"^\d+(?:\.\d+){0,2}[.)]\s")
+_UNIT_TOKEN_RE = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|ug|g|kg|ml|mL|L|mUI|UI|mmHg|cm|mm|kcal|mEq|h|min|d|dias|semanas|meses|anos)\b",
+    re.IGNORECASE,
+)
+_PT_STOPWORDS = {
+    "a", "o", "as", "os", "e", "ou", "de", "da", "do", "das", "dos",
+    "em", "na", "no", "nas", "nos", "com", "para", "por", "sem", "sob", "vs", "vs.",
+}
 
 _UNICODE_SUBS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?<![<>=!])>=(?!=)"), "≥"),
@@ -74,19 +90,33 @@ def html_to_text(raw_html: str) -> str:
 
 
 def clean_pdf_pages(pages: list[str], *, min_repeat_ratio: float = 0.5) -> str:
-    """Remove cabeçalhos/rodapés repetitivos, numeração de página e corrige quebras com hífen."""
+    """Remove cabeçalhos/rodapés repetitivos, numeração de página e corrige quebras preservando parágrafos."""
     non_empty = [p.replace("\r\n", "\n").replace("\r", "\n").strip() for p in pages if p and p.strip()]
     if not non_empty:
         return ""
 
-    split_pages = [[ln.strip() for ln in p.splitlines() if ln.strip()] for p in non_empty]
-    repeated_edges: set[str] = set()
+    split_pages: list[list[str]] = []
+    for p in non_empty:
+        compact: list[str] = []
+        for raw_ln in p.splitlines():
+            ln = raw_ln.strip()
+            if not ln:
+                if compact and compact[-1] != "":
+                    compact.append("")
+            else:
+                compact.append(ln)
+        while compact and compact[-1] == "":
+            compact.pop()
+        if compact:
+            split_pages.append(compact)
 
+    repeated_edges: set[str] = set()
     if len(split_pages) >= 3:
         threshold = max(2, int(len(split_pages) * min_repeat_ratio))
         edge_counter: Counter[str] = Counter()
         for lines in split_pages:
-            edges = set(lines[:2] + lines[-2:])
+            nb = [ln for ln in lines if ln]
+            edges = set(nb[:2] + nb[-2:])
             for edge in edges:
                 if len(edge) <= 120:
                     edge_counter[edge] += 1
@@ -94,13 +124,19 @@ def clean_pdf_pages(pages: list[str], *, min_repeat_ratio: float = 0.5) -> str:
 
     cleaned_pages: list[str] = []
     for lines in split_pages:
+        non_blank_idxs = [i for i, ln in enumerate(lines) if ln]
+        edge_idxs = set(non_blank_idxs[:2] + non_blank_idxs[-2:])
         kept: list[str] = []
-        total = len(lines)
         for idx, ln in enumerate(lines):
-            is_edge = idx < 2 or idx >= total - 2
-            if is_edge and (ln in repeated_edges or _PAGE_NUM_RE.match(ln)):
+            if not ln:
+                if kept and kept[-1] != "":
+                    kept.append("")
+                continue
+            if idx in edge_idxs and (ln in repeated_edges or _PAGE_NUM_RE.match(ln)):
                 continue
             kept.append(ln)
+        while kept and kept[-1] == "":
+            kept.pop()
         page_text = "\n".join(kept)
         page_text = _HYPHEN_BREAK_RE.sub(r"\1\2", page_text)
         page_text = _INLINE_WRAP_RE.sub(" ", page_text)
@@ -546,74 +582,317 @@ def extract_document_text(filename: str, data: bytes) -> str:
     return _decode_text_bytes(data).replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
-def chunk_text_by_headings(text: str, *, max_chars: int = 8000) -> list[dict[str, Any]]:
-    """Divide texto longo em blocos coerentes por título/seção respeitando max_chars."""
+def _is_real_heading(lines: list[str], idx: int) -> str | None:
+    """Detecta apenas títulos reais de capítulo/seção, nunca termos em caixa alta no meio de frases/bullets."""
+    s = lines[idx].strip()
+    if not s or len(s) < 3 or len(s) > 100:
+        return None
+
+    md_m = _MD_HEADING_RE.match(s)
+    if md_m:
+        title = md_m.group(1).strip()
+        if title and not title.endswith((",", ";")):
+            return title
+        return None
+
+    if _LIST_OR_BRACKET_START_RE.match(s):
+        return None
+    if s[0].islower():
+        return None
+    if s.endswith((",", ";", ".")):
+        return None
+    if any(ch in s for ch in ("=", "≥", "≤", "≠", "<", ">", "%", "~", "→", "←", "↔")):
+        return None
+    if _UNIT_TOKEN_RE.search(s):
+        return None
+
+    prev_blank = idx == 0 or not lines[idx - 1].strip()
+    next_blank = idx == len(lines) - 1 or not lines[idx + 1].strip()
+
+    prev_ne = ""
+    for j in range(idx - 1, -1, -1):
+        if lines[j].strip():
+            prev_ne = lines[j].strip()
+            break
+
+    next_ne = ""
+    for j in range(idx + 1, len(lines)):
+        if lines[j].strip():
+            next_ne = lines[j].strip()
+            break
+
+    if not prev_blank and prev_ne:
+        if prev_ne.endswith((",", ";", ":", "-", "(")) or not prev_ne.endswith((".", "!", "?", ")")):
+            return None
+    if not next_blank and next_ne:
+        if next_ne[0].islower() or next_ne[0] in (",", ";", ")", "]"):
+            return None
+
+    if _STRUCT_HEADING_RE.match(s):
+        return s.rstrip(":").strip()
+
+    if s.endswith(":"):
+        return None
+
+    num_m = _NUM_HEADING_RE.match(s)
+    if num_m:
+        title_part = num_m.group(2).strip()
+        words = title_part.split()
+        if len(words) > 10:
+            return None
+        if not prev_blank and prev_ne and _NUMBERED_ITEM_RE.match(prev_ne):
+            return None
+        if not next_blank and next_ne and _NUMBERED_ITEM_RE.match(next_ne):
+            return None
+        if next_ne and _NUMBERED_ITEM_RE.match(next_ne):
+            return None
+        return s
+
+    roman_m = _ROMAN_HEADING_RE.match(s)
+    if roman_m and (prev_blank or idx == 0):
+        if len(roman_m.group(2).split()) <= 10:
+            return s
+
+    alpha_chars = [ch for ch in s if ch.isalpha()]
+    words = s.split()
+    if len(alpha_chars) >= 5 and all(ch.isupper() for ch in alpha_chars):
+        if (prev_blank or idx == 0) and 2 <= len(words) <= 10:
+            if next_blank or (next_ne and len(next_ne) >= 20 and not _LIST_OR_BRACKET_START_RE.match(next_ne)):
+                return s
+        return None
+
+    if prev_blank and next_blank and 2 <= len(words) <= 9 and len(s) <= 75:
+        content_words = [w.strip("()[]\"'") for w in words]
+        sig_words = [w for w in content_words if w and w.lower() not in _PT_STOPWORDS]
+        if len(sig_words) >= 2 and all(w[0].isupper() for w in sig_words if w[0].isalpha()):
+            return s
+
+    return None
+
+
+def _split_oversized_unit(unit: str, limit: int) -> list[str]:
+    if len(unit) <= limit:
+        return [unit]
+    out: list[str] = []
+    lines = [ln.strip() for ln in unit.splitlines() if ln.strip()]
+    if len(lines) > 1:
+        buf: list[str] = []
+        buf_len = 0
+        for ln in lines:
+            extra = len(ln) + (1 if buf else 0)
+            if buf and buf_len + extra > limit:
+                out.append("\n".join(buf))
+                buf, buf_len = [ln], len(ln)
+            elif len(ln) > limit:
+                if buf:
+                    out.append("\n".join(buf))
+                    buf, buf_len = [], 0
+                out.extend(_split_oversized_unit(ln, limit))
+            else:
+                buf.append(ln)
+                buf_len += extra
+        if buf:
+            out.append("\n".join(buf))
+        return out
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", unit) if s.strip()]
+    if len(sentences) > 1:
+        buf = []
+        buf_len = 0
+        for sent in sentences:
+            extra = len(sent) + (1 if buf else 0)
+            if buf and buf_len + extra > limit:
+                out.append(" ".join(buf))
+                buf, buf_len = [sent], len(sent)
+            elif len(sent) > limit:
+                if buf:
+                    out.append(" ".join(buf))
+                    buf, buf_len = [], 0
+                out.extend(_split_oversized_unit(sent, limit))
+            else:
+                buf.append(sent)
+                buf_len += extra
+        if buf:
+            out.append(" ".join(buf))
+        return out
+
+    remaining = unit
+    while len(remaining) > limit:
+        cut = remaining.rfind(" ", 0, limit)
+        if cut <= limit // 3:
+            cut = limit
+        out.append(remaining[:cut].strip())
+        remaining = remaining[cut:].strip()
+    if remaining:
+        out.append(remaining)
+    return out
+
+
+def _tail_overlap(prev_text: str, target_chars: int) -> str:
+    if target_chars <= 0 or not prev_text:
+        return ""
+    if len(prev_text) <= target_chars:
+        return prev_text.strip()
+    raw = prev_text[-target_chars:]
+    m = re.search(r"\s+", raw)
+    if m and m.end() < len(raw) - 40:
+        return raw[m.end() :].strip()
+    return raw.strip()
+
+
+def _split_section_with_overlap(
+    title: str,
+    body: str,
+    *,
+    soft_min: int,
+    soft_max: int,
+    hard_max: int,
+    overlap_chars: int,
+) -> list[dict[str, Any]]:
+    if len(body) <= hard_max:
+        return [{"title": title, "text": body, "chars": len(body)}]
+
+    max_core = max(120, soft_max - overlap_chars) if overlap_chars > 0 else soft_max
+    raw_paras = [p.strip() for p in re.split(r"\n{2,}", body) if p.strip()]
+    units: list[str] = []
+    for p in raw_paras:
+        units.extend(_split_oversized_unit(p, max_core))
+
+    n_parts = max(2, math.ceil(len(body) / max(1, max_core)))
+    part_target = min(max_core, max(soft_min, math.ceil(len(body) / n_parts)))
+
+    parts_raw: list[str] = []
+    buf: list[str] = []
+    buf_len = 0
+    for idx_u, unit in enumerate(units):
+        extra = len(unit) + (2 if buf else 0)
+        if buf and (buf_len + extra > hard_max - overlap_chars or (buf_len >= soft_min and buf_len + extra > part_target)):
+            remaining_chars = sum(len(u) + 2 for u in units[idx_u:])
+            if remaining_chars <= max(0, hard_max - overlap_chars - buf_len) and remaining_chars < max(400, soft_min // 3):
+                buf.append(unit)
+                buf_len += extra
+                continue
+            parts_raw.append("\n\n".join(buf))
+            buf, buf_len = [unit], len(unit)
+        else:
+            buf.append(unit)
+            buf_len += extra
+    if buf:
+        parts_raw.append("\n\n".join(buf))
+
+    total_parts = len(parts_raw)
+    out: list[dict[str, Any]] = []
+    for i, part_body in enumerate(parts_raw):
+        if i > 0 and overlap_chars > 0:
+            allowed_ov = min(overlap_chars, max(0, hard_max - len(part_body) - 2))
+            ov = _tail_overlap(parts_raw[i - 1], allowed_ov)
+            full_text = f"{ov}\n\n{part_body}".strip() if ov else part_body
+        else:
+            full_text = part_body
+        label = f"{title} (parte {i + 1}/{total_parts})" if total_parts > 1 else title
+        out.append({"title": label, "text": full_text, "chars": len(full_text)})
+    return out
+
+
+def chunk_text_by_headings(
+    text: str,
+    *,
+    max_chars: int = 5500,
+    min_chars: int = 3500,
+    hard_max_chars: int = 6000,
+    overlap_chars: int = 250,
+) -> list[dict[str, Any]]:
+    """Divide texto longo por seções reais do documento entre 3.500 e 5.500 chars (teto 6.000) com sobreposição."""
     clean = (text or "").strip()
     if not clean:
         return []
 
-    sections: list[tuple[str, list[str]]] = []
+    if max_chars >= 3500:
+        eff_hard_max = hard_max_chars
+        eff_soft_max = min(5500, eff_hard_max)
+        eff_soft_min = min(min_chars, eff_soft_max)
+        eff_overlap = max(0, overlap_chars)
+    elif max_chars >= 1000:
+        eff_hard_max = max_chars
+        eff_soft_max = max_chars
+        eff_soft_min = int(max_chars * 0.65)
+        eff_overlap = min(max(0, overlap_chars), max_chars // 10)
+    else:
+        eff_hard_max = max(100, max_chars)
+        eff_soft_max = eff_hard_max
+        eff_soft_min = int(eff_hard_max * 0.5)
+        eff_overlap = 0
+
+    lines = clean.splitlines()
+    sections: list[tuple[str, str]] = []
     current_title = "Introdução"
     current_lines: list[str] = []
 
-    for line in clean.splitlines():
-        stripped = line.strip()
-        if stripped and _HEADING_RE.match(stripped) and not stripped.endswith("."):
-            if current_lines:
-                sections.append((current_title, current_lines))
+    for idx, line in enumerate(lines):
+        heading = _is_real_heading(lines, idx)
+        if heading:
+            body_prev = "\n".join(current_lines).strip()
+            if body_prev:
+                sections.append((current_title, body_prev))
                 current_lines = []
-            current_title = stripped.lstrip("#").strip()
+            elif current_title != "Introdução" and not current_lines:
+                pass
+            current_title = heading
+            current_lines = [heading]
         else:
             current_lines.append(line)
 
-    if current_lines:
-        sections.append((current_title, current_lines))
+    tail_body = "\n".join(current_lines).strip()
+    if tail_body:
+        sections.append((current_title, tail_body))
+
+    if not sections:
+        sections = [("Introdução", clean)]
+
+    # Agrupa seções pequenas adjacentes para manter chunks na faixa 3.500-5.500 chars sem perder títulos reais
+    grouped: list[tuple[str, str]] = []
+    grp_titles: list[str] = []
+    grp_bodies: list[str] = []
+    grp_len = 0
+
+    for title, body in sections:
+        if grp_bodies and (grp_len >= eff_soft_min or grp_len + 2 + len(body) > eff_soft_max):
+            grouped.append((" · ".join(dict.fromkeys(grp_titles)), "\n\n".join(grp_bodies)))
+            grp_titles, grp_bodies, grp_len = [], [], 0
+        if len(body) > eff_soft_max:
+            if grp_bodies:
+                grouped.append((" · ".join(dict.fromkeys(grp_titles)), "\n\n".join(grp_bodies)))
+                grp_titles, grp_bodies, grp_len = [], [], 0
+            grouped.append((title, body))
+        else:
+            grp_titles.append(title)
+            grp_bodies.append(body)
+            grp_len += len(body) + (2 if len(grp_bodies) > 1 else 0)
+
+    if grp_bodies:
+        grouped.append((" · ".join(dict.fromkeys(grp_titles)), "\n\n".join(grp_bodies)))
+
+    # Se o último grupo ficou muito curto (< 1200) e cabe no grupo anterior respeitando teto rígido, absorve
+    if len(grouped) >= 2 and len(grouped[-1][1]) < min(1200, eff_soft_min // 2):
+        prev_t, prev_b = grouped[-2]
+        last_t, last_b = grouped[-1]
+        if len(prev_b) + 2 + len(last_b) <= eff_hard_max:
+            combined_t = " · ".join(dict.fromkeys([t for t in (prev_t, last_t) if t]))
+            grouped[-2] = (combined_t, f"{prev_b}\n\n{last_b}")
+            grouped.pop()
 
     chunks: list[dict[str, Any]] = []
-    for title, lines in sections:
-        body = "\n".join(lines).strip()
-        if not body:
-            continue
-        if len(body) <= max_chars:
-            chunks.append({"index": len(chunks), "title": title, "text": body, "chars": len(body)})
-            continue
-
-        paragraphs = [p.strip() for p in re.split(r"\n{2,}", body) if p.strip()]
-        buf: list[str] = []
-        buf_len = 0
-        part = 1
-        for para in paragraphs:
-            if len(para) > max_chars:
-                if buf:
-                    joined = "\n\n".join(buf)
-                    chunks.append(
-                        {"index": len(chunks), "title": f"{title} (parte {part})", "text": joined, "chars": len(joined)}
-                    )
-                    buf, buf_len = [], 0
-                    part += 1
-                for start in range(0, len(para), max_chars):
-                    piece = para[start : start + max_chars].strip()
-                    chunks.append(
-                        {"index": len(chunks), "title": f"{title} (parte {part})", "text": piece, "chars": len(piece)}
-                    )
-                    part += 1
-                continue
-
-            extra = len(para) + (2 if buf else 0)
-            if buf and buf_len + extra > max_chars:
-                joined = "\n\n".join(buf)
-                chunks.append(
-                    {"index": len(chunks), "title": f"{title} (parte {part})", "text": joined, "chars": len(joined)}
-                )
-                buf, buf_len = [para], len(para)
-                part += 1
-            else:
-                buf.append(para)
-                buf_len += extra
-
-        if buf:
-            joined = "\n\n".join(buf)
-            label = f"{title} (parte {part})" if part > 1 else title
-            chunks.append({"index": len(chunks), "title": label, "text": joined, "chars": len(joined)})
+    for title, body in grouped:
+        parts = _split_section_with_overlap(
+            title,
+            body,
+            soft_min=eff_soft_min,
+            soft_max=eff_soft_max,
+            hard_max=eff_hard_max,
+            overlap_chars=eff_overlap,
+        )
+        for p in parts:
+            chunks.append({"index": len(chunks), "title": p["title"], "text": p["text"], "chars": p["chars"]})
 
     return chunks
+

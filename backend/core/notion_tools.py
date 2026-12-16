@@ -73,6 +73,51 @@ def split_text_chunks(text: str, max_len: int = NOTION_MAX_TEXT) -> list[str]:
     return chunks
 
 
+def split_flow_steps(text: str) -> list[str]:
+    """Divide passos de fluxograma por → / -> / ↓ somente fora de parênteses/colchetes."""
+    s = str(text or "").strip()
+    if not s:
+        return []
+    steps: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if ch in "([":
+            depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch in ")]" and depth > 0:
+            depth -= 1
+            buf.append(ch)
+            i += 1
+            continue
+        if depth == 0:
+            if ch in ("→", "↓"):
+                piece = "".join(buf).strip("→←↓ \t\r\n")
+                if piece:
+                    steps.append(piece)
+                buf = []
+                i += 1
+                continue
+            if s.startswith("->", i):
+                piece = "".join(buf).strip("→←↓ \t\r\n")
+                if piece:
+                    steps.append(piece)
+                buf = []
+                i += 2
+                continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip("→←↓ \t\r\n")
+    if tail:
+        steps.append(tail)
+    return steps
+
+
 def to_rich_text(text: str, *, max_len: int = NOTION_MAX_TEXT) -> list[dict[str, Any]]:
     """Converte **negrito**, *itálico*, `código` e LaTeX simples para rich_text <= 2000 chars."""
     cleaned = strip_inline_latex(str(text or ""))
@@ -375,11 +420,21 @@ def build_notion_blocks(specs: list[Any], *, _in_column: bool = False) -> list[d
                 blocks.append(blk)
         elif btype in ("fluxograma", "flow"):
             titulo = str(spec.get("titulo", "") or "Fluxograma").strip()
-            raw_etapas = spec.get("etapas")
+            raw_etapas = spec.get("etapas") if isinstance(spec.get("etapas"), list) else (
+                spec.get("passos") if isinstance(spec.get("passos"), list) else spec.get("itens")
+            )
             if isinstance(raw_etapas, list):
-                etapas = [str(e).strip() for e in raw_etapas if str(e or "").strip()]
+                etapas = []
+                for e in raw_etapas:
+                    if isinstance(e, dict):
+                        val = str(e.get("texto") or e.get("titulo") or e.get("label") or "").strip()
+                    else:
+                        val = str(e or "").strip()
+                    val = val.strip("→←↓ ").strip()
+                    if val:
+                        etapas.append(val)
             elif texto:
-                etapas = [p.strip() for p in re.split(r"\s*(?:→|->)\s*", texto) if p.strip()]
+                etapas = split_flow_steps(texto)
             else:
                 etapas = []
             if etapas:

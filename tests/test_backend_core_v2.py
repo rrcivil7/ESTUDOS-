@@ -586,5 +586,165 @@ class TestMultiFormatExtractor(unittest.TestCase):
             extract_document_text("planilha.xlsx", b"abc")
 
 
+class TestPdfChunkerAndCar3Sanitizer(unittest.TestCase):
+    def test_pdf_chunker_ignores_uppercase_bullet_terms_and_respects_ceiling_and_tail(self) -> None:
+        from backend.core.text_tools import chunk_text_by_headings, clean_pdf_pages
+
+        sec1 = (
+            "1. Anatomia e Fisiologia\n\n"
+            + ("O transportador NIS (Na+/I-) capta iodeto; a TPO promove organificação na tireoglobulina (TG) (~85% T4).\n\n" * 36)
+        )
+        sec2 = (
+            "2. Hipertireoidismo e Graves\n\n"
+            "• JOD-BASEDOW: hipertireoidismo induzido por sobrecarga de iodo em bócio nodular.\n"
+            "Em pacientes com autonomia nodular, o fenômeno de\n"
+            "JOD-BASEDOW\n"
+            "pode ser desencadeado após contraste iodado ou amiodarona.\n\n"
+            "• WOLFF-CHAIKOFF: excesso agudo de iodo inibe a TPO temporariamente.\n\n"
+            "TRAB:\n"
+            "Anticorpo estimulador do receptor de TSH.\n\n"
+            + ("Quadro clínico com taquicardia, exoftalmia e mixedema pré-tibial; tratar com metimazol ou PTU.\n\n" * 82)
+        )
+        sec3 = (
+            "3. Hipotireoidismo e Tireoidites\n\n"
+            + ("Tireoidite de Hashimoto com anti-TPO positivo; levotiroxina em jejum; ajuste na gestação (+30%).\n\n" * 38)
+        )
+        sec4 = (
+            "4. Nódulo e Câncer\n\n"
+            + ("USG cervical, PAAF conforme TIRADS e Bethesda; carcinoma papilífero com corpos psamomatosos e 131I.\n\n" * 38)
+        )
+        sec5 = (
+            "5. Paratireoides e Cálcio\n\n"
+            + ("Hiperparatireoidismo primário por adenoma: PTH elevado, Ca2+ alto, fósforo baixo.\n\n" * 42)
+            + "Marcador final obrigatório: PARATIREOIDES_FIM_INTEGRAL_CALCIO."
+        )
+
+        cleaned = clean_pdf_pages(["APOSTILA ENDOCRINO 2026\n" + sec1 + "\n1", "APOSTILA ENDOCRINO 2026\n" + sec2 + "\n2", "APOSTILA ENDOCRINO 2026\n" + sec3 + sec4 + sec5 + "\n3"])
+        chunks = chunk_text_by_headings(cleaned, max_chars=9500)
+
+        self.assertGreaterEqual(len(chunks), 6)
+        titles = [c["title"] for c in chunks]
+        self.assertFalse(any("JOD-BASEDOW" in t for t in titles), titles)
+        self.assertFalse(any("WOLFF-CHAIKOFF" in t for t in titles), titles)
+        self.assertFalse(any(t.startswith("TRAB") for t in titles), titles)
+        self.assertTrue(any("1. Anatomia e Fisiologia" in t for t in titles), titles)
+        self.assertTrue(any("2. Hipertireoidismo e Graves" in t for t in titles), titles)
+        self.assertTrue(any("3. Hipotireoidismo e Tireoidites" in t for t in titles), titles)
+        self.assertTrue(any("4. Nódulo e Câncer" in t for t in titles), titles)
+        self.assertTrue(any("5. Paratireoides e Cálcio" in t for t in titles), titles)
+        self.assertTrue(all(3500 <= c["chars"] <= 6000 for c in chunks), [c["chars"] for c in chunks])
+        self.assertTrue(all(len(c["text"]) == c["chars"] for c in chunks))
+        self.assertIn("PARATIREOIDES_FIM_INTEGRAL_CALCIO", chunks[-1]["text"])
+
+        # Verifica sobreposição (~250 chars) entre partes da seção longa
+        graves_parts = [c for c in chunks if "2. Hipertireoidismo e Graves" in c["title"]]
+        self.assertGreaterEqual(len(graves_parts), 2)
+        tail_words = graves_parts[0]["text"][-120:].strip()
+        self.assertIn(tail_words[-40:], graves_parts[1]["text"])
+
+    def test_car3_sanitizer_preserves_parentheses_and_converts_latex_safely(self) -> None:
+        from backend.core.anki_v4_compiler import strip_inline_latex
+        from backend.core.notion_tools import split_flow_steps
+        from backend.core.workflows import generate_notion_from_material, sanitize_car3_doc
+
+        raw = (
+            "Captação $Na^+/I^-$ na tireoglobulina (TG), bloqueio (Wolff-Chaikoff: inibe a TPO) "
+            "com $TSH \\ge 10~mUI/L$, radioiodo $^{131}I$, $500/mm^3$, $Ca^{2+}$ (~85%), "
+            "e custo R$ 50 ou R$100/US$250 e $$FC > 110$$."
+        )
+        converted = strip_inline_latex(raw)
+        self.assertIn("(TG)", converted)
+        self.assertIn("(Wolff-Chaikoff: inibe a TPO)", converted)
+        self.assertIn("(~85%),", converted)
+        self.assertIn("Na⁺/I⁻", converted)
+        self.assertIn("TSH ≥ 10 mUI/L", converted)
+        self.assertIn("¹³¹I", converted)
+        self.assertIn("500/mm³", converted)
+        self.assertIn("Ca²⁺", converted)
+        self.assertIn("R$ 50", converted)
+        self.assertIn("R$100/US$250", converted)
+        self.assertIn("FC > 110", converted)
+        self.assertNotIn("$", converted.replace("R$", "").replace("US$", ""))
+        self.assertEqual(converted.count("("), converted.count(")"))
+
+        # Split de fluxograma preserva parênteses e ordem exata
+        steps = split_flow_steps("Triagem (TG → inibe a TPO) → Dosar $TSH \\ge 10$ → Conduta (~85%)")
+        self.assertEqual(len(steps), 3)
+        self.assertEqual(steps[0], "Triagem (TG → inibe a TPO)")
+        self.assertEqual(steps[2], "Conduta (~85%)")
+
+        sanitized = sanitize_car3_doc(
+            {
+                "titulo": "Tireoide $TSH \\ge 10$",
+                "blocos": [
+                    {
+                        "tipo": "fluxograma",
+                        "titulo": "Manejo",
+                        "etapas": ["Passo 1 (TG)", "Passo 2 <- Passo 1B", "Passo 3 (~85%),"],
+                    }
+                ],
+            }
+        )
+        self.assertEqual(sanitized["titulo"], "Tireoide TSH ≥ 10")
+        etapas = sanitized["blocos"][0]["etapas"]
+        self.assertEqual(len(etapas), 3)
+        self.assertNotIn("←", " ".join(etapas))
+        self.assertEqual(etapas[0], "Passo 1 (TG)")
+        self.assertEqual(etapas[2], "Passo 3 (~85%),")
+
+        # Pipeline multi-seção + consolidação CAR 3 com errata limpa sem quebrar parênteses
+        seen_sys: list[str] = []
+
+        def handler(model, contents, cfg):
+            sys_txt = cfg.get("system_instruction", "") if isinstance(cfg, dict) else getattr(cfg, "system_instruction", "")
+            seen_sys.append(str(sys_txt))
+            if "CONSOLIDAÇÃO FINAL" in str(sys_txt):
+                return json.dumps(
+                    {
+                        "titulo": "Tireoide e Paratireoides CAR 3",
+                        "sintese_rapida": {
+                            "tipo": "callout",
+                            "cor": "blue_background",
+                            "icone": "⚡",
+                            "titulo": "Síntese Rápida — Pontos-Chave",
+                            "itens": ["Fisiologia NIS/TPO", "Conduta final paratireoides"],
+                        },
+                        "correcoes_tecnicas": [],
+                    }
+                )
+            return json.dumps(
+                {
+                    "titulo_secao": "Seção",
+                    "blocos": [
+                        {"tipo": "h1", "texto": "Seção"},
+                        {
+                            "tipo": "paragraph",
+                            "texto": "Organificação na (TG (antes: \"Tg errada\") e inibe a TPO) com $Na^+/I^-$ em (~85%),",
+                        },
+                    ],
+                    "correcoes_tecnicas": ["Ajustado termo técnico da fonte."],
+                }
+            )
+
+        long_pdf_txt = (
+            "1. Anatomia e Fisiologia\n\n" + ("Conteúdo de fisiologia tireoidiana com NIS e TPO. " * 90)
+            + "\n\n2. Paratireoides e Cálcio\n\n" + ("Conteúdo final de paratireoides e cálcio sérico. " * 90)
+        )
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(handler), clock=lambda: 1000.0)
+        out = generate_notion_from_material("Tireoide", material_trecho=long_pdf_txt, keys=["k1_xxxx"], router=r)
+        doc = out["dados"]["doc"]
+        self.assertEqual(doc["blocos"][0]["tipo"], "toc")
+        self.assertTrue(any("FIDELIDADE MÁXIMA" in s for s in seen_sys))
+        # Errata inline removida sem desbalancear (TG ... e inibe a TPO)
+        para_texts = [b.get("texto", "") for b in doc["blocos"] if b.get("tipo") == "paragraph"]
+        self.assertTrue(any("(TG e inibe a TPO)" in t and "Na⁺/I⁻" in t and "(~85%)," in t for t in para_texts), para_texts)
+        self.assertFalse(any("(antes:" in t.lower() for t in para_texts), para_texts)
+        # Callout único ao final com Correções técnicas aplicadas à fonte
+        last_blk = doc["blocos"][-1]
+        self.assertEqual(last_blk["tipo"], "callout")
+        self.assertEqual(last_blk["titulo"], "Correções técnicas aplicadas à fonte")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

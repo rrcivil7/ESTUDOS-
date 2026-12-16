@@ -60,8 +60,10 @@ from backend.core.study_math import compute_acervo_stats
 from backend.core.text_tools import chunk_text_by_headings, extract_document_text, html_to_text, normalize_for_search
 from backend.core.workflows import (
     build_notion_live_step,
+    consolidate_notion_sections,
     edit_v4_card_spec,
     generate_notion_from_material,
+    generate_notion_section,
     generate_v4_cards,
     generate_v4_from_question_image,
     optimize_notion_content,
@@ -87,6 +89,7 @@ from backend.schemas import (
     AuthCheckIn,
     ConfigUpdateIn,
     ExtraImageIn,
+    NotionConsolidateIn,
     NotionDraftSaveIn,
     NotionLiveStepIn,
     NotionMaterialIn,
@@ -94,6 +97,7 @@ from backend.schemas import (
     NotionPolishIn,
     NotionPublishNewIn,
     NotionReplaceIn,
+    NotionSectionIn,
 )
 
 app = FastAPI(title="Estudos API v2", version="2.0.0")
@@ -1531,11 +1535,11 @@ def anki_export(body: AnkiExportIn) -> dict[str, Any]:
 # --- PDF ---
 
 @app.post("/api/pdf/chunks", dependencies=[Depends(require_auth)])
-async def pdf_chunks(file: UploadFile = File(...), max_chars: int = Form(default=9500)) -> dict[str, Any]:
+async def pdf_chunks(file: UploadFile = File(...), max_chars: int = Form(default=5500)) -> dict[str, Any]:
     try:
         raw = await file.read()
         cleaned = extract_document_text(file.filename or "", raw)
-        chunks = chunk_text_by_headings(cleaned, max_chars=max(1000, min(max_chars, 25000)))
+        chunks = chunk_text_by_headings(cleaned, max_chars=max(1000, min(max_chars, 6000)))
         return {"filename": file.filename, "total_chars": len(cleaned), "chunks": chunks}
     except Exception as exc:
         _raise_domain_error(exc)
@@ -1645,6 +1649,37 @@ def notion_generate_material(body: NotionMaterialIn, x_gemini_keys: str = Header
         out = generate_notion_from_material(
             body.tema,
             material_trecho=body.material_trecho,
+            instrucao_usuario=body.instrucao_usuario,
+            extra_keys=x_gemini_keys,
+        )
+        out["dados"].pop("api_blocks", None)
+        return out
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+@app.post("/api/notion/generate-section", dependencies=[Depends(require_auth)])
+def notion_generate_section(body: NotionSectionIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    try:
+        return generate_notion_section(
+            body.tema,
+            section_title=body.section_title,
+            section_text=body.section_text,
+            section_index=body.section_index,
+            total_sections=body.total_sections,
+            instrucao_usuario=body.instrucao_usuario,
+            extra_keys=x_gemini_keys,
+        )
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+@app.post("/api/notion/consolidate", dependencies=[Depends(require_auth)])
+def notion_consolidate(body: NotionConsolidateIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    try:
+        out = consolidate_notion_sections(
+            body.tema,
+            sections=body.sections,
             instrucao_usuario=body.instrucao_usuario,
             extra_keys=x_gemini_keys,
         )

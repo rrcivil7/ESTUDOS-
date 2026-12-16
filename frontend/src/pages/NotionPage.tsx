@@ -188,6 +188,10 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [matInstr, setMatInstr] = useState("");
   const [matChunks, setMatChunks] = useState<Array<{ index: number; title: string; text: string; chars: number }>>([]);
   const [matSelected, setMatSelected] = useState<number[]>([]);
+  const [matProgress, setMatProgress] = useState<
+    Array<{ index: number; title: string; status: "pending" | "running" | "done" | "error" }>
+  >([]);
+  const [matConsolidating, setMatConsolidating] = useState(false);
   const [matDoc, setMatDoc] = useState<NotionDoc | null>(null);
   const [matUndo, setMatUndo] = useState<NotionDoc | null>(null);
 
@@ -1170,9 +1174,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   if (!f) return;
                   await runGuarded(async () => {
                     try {
-                      const r = await api.pdfChunks(f, 10000);
+                      const r = await api.pdfChunks(f, 5500);
                       setMatChunks(r.chunks);
-                      setMatSelected(r.chunks.slice(0, 2).map((c) => c.index));
+                      setMatSelected(r.chunks.map((c) => c.index));
+                      setMatProgress([]);
+                      setMatConsolidating(false);
                     } catch (err) {
                       setError((err as Error).message);
                     }
@@ -1181,17 +1187,43 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               />
             </div>
             {matChunks.length > 0 ? (
-              <div className={`mb-3 max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2.5 ${inputSurface}`}>
-                {matChunks.map((c) => (
-                  <label key={c.index} className="flex cursor-pointer items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={matSelected.includes(c.index)}
-                      onChange={(e) => setMatSelected((prev) => (e.target.checked ? [...prev, c.index] : prev.filter((x) => x !== c.index)))}
-                    />
-                    {c.index + 1}. {c.title} ({c.chars} chars)
-                  </label>
-                ))}
+              <div className="mb-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-[#9BA3B0]">
+                  <span className="tabular-nums">
+                    {matSelected.length}/{matChunks.length} seção(ões) selecionada(s)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMatSelected((prev) =>
+                        prev.length === matChunks.length ? [] : matChunks.map((c) => c.index)
+                      )
+                    }
+                    className="font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400"
+                  >
+                    {matSelected.length === matChunks.length ? "Desmarcar todas" : "Selecionar todas"}
+                  </button>
+                </div>
+                <div className={`max-h-48 space-y-1 overflow-y-auto rounded-lg border p-2.5 ${inputSurface}`}>
+                  {matChunks.map((c) => {
+                    const label = /^\d+(?:\.\d+)*[.)]\s/.test(c.title.trim()) ? c.title : `${c.index + 1}. ${c.title}`;
+                    return (
+                      <label key={c.index} className="flex cursor-pointer items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={matSelected.includes(c.index)}
+                          onChange={(e) =>
+                            setMatSelected((prev) =>
+                              e.target.checked ? [...prev, c.index] : prev.filter((x) => x !== c.index)
+                            )
+                          }
+                        />
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        <span className="shrink-0 text-[11px] text-slate-400 tabular-nums">({c.chars} chars)</span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             ) : (
               <textarea
@@ -1208,32 +1240,145 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               onChange={(e) => setMatInstr(e.target.value)}
               placeholder="Foco específico (opcional)"
             />
+            {matProgress.length > 0 && (
+              <div className="mb-3 rounded-xl border border-sky-200/80 bg-sky-50/70 p-3 text-xs dark:border-sky-500/30 dark:bg-sky-950/35">
+                <div className="mb-2 font-semibold text-sky-900 dark:text-sky-200">
+                  Progresso das seções (CAR 3 · Fidelidade Máxima)
+                </div>
+                <div className="space-y-1">
+                  {matProgress.map((p) => {
+                    const label = /^\d+(?:\.\d+)*[.)]\s/.test(p.title.trim()) ? p.title : `${p.index + 1}. ${p.title}`;
+                    return (
+                      <div key={p.index} className="flex items-center gap-2">
+                        {p.status === "running" ? (
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-600 dark:text-sky-400" />
+                        ) : p.status === "done" ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600" />
+                        )}
+                        <span
+                          className={`min-w-0 flex-1 truncate ${
+                            p.status === "running"
+                              ? "font-semibold text-sky-950 dark:text-sky-100"
+                              : p.status === "done"
+                              ? "text-slate-700 dark:text-[#D1D9E0]"
+                              : "text-slate-500 dark:text-[#9BA3B0]"
+                          }`}
+                        >
+                          {label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {matConsolidating && (
+                    <div className="mt-1.5 flex items-center gap-2 border-t border-sky-200/70 pt-1.5 font-semibold text-indigo-800 dark:border-sky-500/25 dark:text-indigo-300">
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      <span>Consolidando síntese geral e estrutura CAR 3...</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             <button
               type="button"
-              disabled={busy || !matTema.trim()}
+              disabled={busy || !matTema.trim() || (matChunks.length > 0 && matSelected.length === 0)}
               onClick={() =>
                 runGuarded(async () => {
                   clearFeedback();
                   try {
-                    const trecho = matChunks.length
-                      ? matChunks.filter((c) => matSelected.includes(c.index)).map((c) => c.text).join("\n\n")
-                      : matText;
-                    const env = await api.notionFromMaterial({
-                      tema: matTema,
-                      material_trecho: trecho,
-                      instrucao_usuario: matInstr,
-                    });
-                    setMatDoc(env.dados.doc);
-                    setMatUndo(null);
-                    setOkMsg(`Resumo CAR 3 gerado (${env.telemetria.total_s}s).`);
+                    const chosen = matChunks.filter((c) => matSelected.includes(c.index));
+                    if (chosen.length >= 2) {
+                      setMatProgress(
+                        chosen.map((c) => ({ index: c.index, title: c.title, status: "pending" }))
+                      );
+                      setMatConsolidating(false);
+                      const generatedSections: Array<{
+                        section_title: string;
+                        blocos: NotionDoc["blocos"];
+                        correcoes_tecnicas?: string[];
+                      }> = [];
+                      const previewBlocos: NotionDoc["blocos"] = [];
+                      let totalSecs = 0;
+
+                      for (let i = 0; i < chosen.length; i += 1) {
+                        const c = chosen[i];
+                        setMatProgress((prev) =>
+                          prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
+                        );
+                        const secEnv = await api.notionGenerateSection({
+                          tema: matTema,
+                          section_title: c.title,
+                          section_text: c.text,
+                          section_index: i,
+                          total_sections: chosen.length,
+                          instrucao_usuario: matInstr,
+                        });
+                        totalSecs += secEnv.telemetria.total_s || 0;
+                        const secData = secEnv.dados;
+                        generatedSections.push({
+                          section_title: secData.section_title || c.title,
+                          blocos: secData.blocos || [],
+                          correcoes_tecnicas: secData.correcoes_tecnicas || [],
+                        });
+                        if (previewBlocos.length > 0) previewBlocos.push({ tipo: "divider" });
+                        previewBlocos.push(...(secData.blocos || []));
+                        setMatDoc({ titulo: matTema, blocos: [...previewBlocos] });
+                        setMatProgress((prev) =>
+                          prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
+                        );
+                      }
+
+                      setMatConsolidating(true);
+                      const consEnv = await api.notionConsolidate({
+                        tema: matTema,
+                        sections: generatedSections,
+                        instrucao_usuario: matInstr,
+                      });
+                      totalSecs += consEnv.telemetria.total_s || 0;
+                      setMatConsolidating(false);
+                      setMatDoc(consEnv.dados.doc);
+                      setMatUndo(null);
+                      setOkMsg(
+                        `Resumo CAR 3 consolidado (${chosen.length} seções · ${totalSecs.toFixed(1)}s).`
+                      );
+                    } else {
+                      const trecho = chosen.length === 1 ? chosen[0].text : matText;
+                      if (chosen.length === 1) {
+                        setMatProgress([{ index: chosen[0].index, title: chosen[0].title, status: "running" }]);
+                      } else {
+                        setMatProgress([]);
+                      }
+                      const env = await api.notionFromMaterial({
+                        tema: matTema,
+                        material_trecho: trecho,
+                        instrucao_usuario: matInstr,
+                      });
+                      if (chosen.length === 1) {
+                        setMatProgress([{ index: chosen[0].index, title: chosen[0].title, status: "done" }]);
+                      }
+                      setMatDoc(env.dados.doc);
+                      setMatUndo(null);
+                      setOkMsg(`Resumo CAR 3 gerado (${env.telemetria.total_s}s).`);
+                    }
                   } catch (e) {
+                    setMatConsolidating(false);
+                    setMatProgress((prev) =>
+                      prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
+                    );
                     setError((e as Error).message);
                   }
                 })
               }
               className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
             >
-              {busy ? "Gerando resumo..." : "Gerar resumo completo"}
+              {busy
+                ? matConsolidating
+                  ? "Consolidando resumo CAR 3..."
+                  : matProgress.find((p) => p.status === "running")
+                  ? `Gerando: ${matProgress.find((p) => p.status === "running")?.title}...`
+                  : "Gerando resumo..."
+                : "Gerar resumo completo"}
             </button>
           </div>
 

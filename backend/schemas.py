@@ -202,3 +202,19 @@ class NotionPolishIn(BaseModel):
     doc: dict[str, Any]
     foco_estetico: str = ""
     media_items: list[dict[str, str]] = Field(default_factory=list)
+
+
+class NotionSectionIn(BaseModel):
+    tema: str
+    section_title: str
+    section_text: str
+    section_index: int = Field(default=0, ge=0)
+    total_sections: int = Field(default=1, ge=1)
+    instrucao_usuario: str = ""
+
+
+class NotionConsolidateIn(BaseModel):
+    tema: str
+    sections: list[dict[str, Any]] = Field(default_factory=list)
+    instrucao_usuario: str = ""
+

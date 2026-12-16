@@ -13,7 +13,12 @@ _IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 _ANY_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 _STYLE_ATTR_RE = re.compile(r'style="[^"]*"')
 _ENTITY_SEMI_RE = re.compile(r"&[a-zA-Z#0-9]+;")
-_INLINE_LATEX_RE = re.compile(r"\$(?!\s)([^$\n]{1,140})(?<!\s)\$")
+_DISPLAY_LATEX_RE = re.compile(r"\$\$([^$\n]{1,320}?)\$\$")
+_PAREN_LATEX_RE = re.compile(r"\\\((.+?)\\\)|\\\[(.+?)\\\]", re.DOTALL)
+_INLINE_LATEX_RE = re.compile(
+    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ])\$(?!\s)(?!\d+(?:[.,]\d+)?(?:\s|$|[),.;:!?]))([^$\n]{1,300})(?<!\s)\$"
+)
+_UNCLOSED_LATEX_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ])\$(?=[^\n$]{1,120}\\[A-Za-z]+)")
 _CITATION_RE = re.compile(r"\[\d+(?:\s*[,;-]\s*\d+)*\]")
 _BOLD_MD_RE = re.compile(r"\*\*(.+?)\*\*")
 _ITALIC_MD_RE = re.compile(r"(?<!\w)\*(?!\s)(.+?)(?<!\s)\*(?!\w)")
@@ -27,22 +32,46 @@ _PROTECT_MAP: list[tuple[str, str]] = [
     ("<br>", "\ue005"),
 ]
 
+_SUPERSCRIPT_MAP = str.maketrans("0123456789+-m", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ᵐ")
+_SUBSCRIPT_MAP = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+_SUP_RE = re.compile(r"\^\{([^{}]+)\}|\^([0-9+\-m])")
+_SUB_RE = re.compile(r"_\{([^{}]+)\}|_([0-9+\-])")
+_FRAC_RE = re.compile(r"\\d?frac\{([^{}]+)\}\{([^{}]+)\}")
+_TEXT_WRAP_RE = re.compile(r"\\(?:text|mathrm|mathbf|textbf|textit|operatorname|mathit)\{([^{}]*)\}")
+
 _LATEX_TOKENS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\\rightarrow|\\to\b"), " → "),
-    (re.compile(r"\\leftarrow"), " ← "),
-    (re.compile(r"\\leftrightarrow"), " ↔ "),
+    (re.compile(r"\\left\s*([(\[{|])"), r"\1"),
+    (re.compile(r"\\right\s*([)\]}|])"), r"\1"),
+    (re.compile(r"\\rightarrow|\\to\b|\\Rightarrow"), " → "),
+    (re.compile(r"\\leftarrow|\\Leftarrow"), " ← "),
+    (re.compile(r"\\leftrightarrow|\\Leftrightarrow"), " ↔ "),
+    (re.compile(r"\\uparrow"), "↑"),
+    (re.compile(r"\\downarrow"), "↓"),
+    (re.compile(r"\\updownarrow"), "↕"),
     (re.compile(r"\\geq|\\ge\b"), " ≥ "),
     (re.compile(r"\\leq|\\le\b"), " ≤ "),
     (re.compile(r"\\neq|\\ne\b"), " ≠ "),
+    (re.compile(r"\\approx\b"), " ≈ "),
+    (re.compile(r"\\sim\b"), "~"),
     (re.compile(r"\\pm\b"), " ± "),
     (re.compile(r"\\times\b"), " × "),
-    (re.compile(r"\\beta\b"), "β"),
+    (re.compile(r"\\cdot\b"), "·"),
+    (re.compile(r"\\infty\b"), "∞"),
+    (re.compile(r"\\degree\b|\^\{\\circ\}|\^\\circ"), "°"),
     (re.compile(r"\\alpha\b"), "α"),
+    (re.compile(r"\\beta\b"), "β"),
+    (re.compile(r"\\gamma\b"), "γ"),
+    (re.compile(r"\\delta\b"), "δ"),
     (re.compile(r"\\Delta\b"), "Δ"),
     (re.compile(r"\\mu\b"), "μ"),
+    (re.compile(r"\\kappa\b"), "κ"),
+    (re.compile(r"\\lambda\b"), "λ"),
+    (re.compile(r"\\sigma\b"), "σ"),
     (re.compile(r"\^\{\\prime\\prime\}"), '"'),
     (re.compile(r"\^\{\\prime\}"), "'"),
-    (re.compile(r"~"), " "),
+    (re.compile(r"\\%"), "%"),
+    (re.compile(r"\\[,;:]|\\q?quad\b"), " "),
+    (re.compile(r"~(?!\d)"), " "),
 ]
 
 _BADGE_COLORS: dict[str, tuple[str, str]] = {
@@ -55,20 +84,54 @@ _BADGE_COLORS: dict[str, tuple[str, str]] = {
 }
 
 
+def _convert_latex_inner(inner: str) -> str:
+    for _ in range(3):
+        updated = _FRAC_RE.sub(r"\1/\2", inner)
+        updated = _TEXT_WRAP_RE.sub(r"\1", updated)
+        if updated == inner:
+            break
+        inner = updated
+    for pat, rep in _LATEX_TOKENS:
+        inner = pat.sub(rep, inner)
+
+    def _sup_repl(m: re.Match[str]) -> str:
+        val = m.group(1) if m.group(1) is not None else m.group(2)
+        if val and all(ch in "0123456789+-m" for ch in val):
+            return val.translate(_SUPERSCRIPT_MAP)
+        return val or ""
+
+    def _sub_repl(m: re.Match[str]) -> str:
+        val = m.group(1) if m.group(1) is not None else m.group(2)
+        if val and all(ch in "0123456789+-" for ch in val):
+            return val.translate(_SUBSCRIPT_MAP)
+        return val or ""
+
+    inner = _SUP_RE.sub(_sup_repl, inner)
+    inner = _SUB_RE.sub(_sub_repl, inner)
+    inner = inner.replace("{", "").replace("}", "")
+    inner = re.sub(r"\s*([<>])\s*", r" \1 ", inner)
+    inner = re.sub(r"(?<=\w)\s*\+\s*(?=\w)", " + ", inner)
+    return re.sub(r"\s{2,}", " ", inner).strip()
+
+
 def strip_inline_latex(text: str) -> str:
-    """Converte trechos curtos $...$ em Unicode limpo sem alterar valores em R$."""
-    if not text or "$" not in text:
-        return text or ""
-
-    def _repl(match: re.Match[str]) -> str:
-        inner = match.group(1)
+    """Converte trechos $...$, $$...$$ e \\(...\\) em Unicode limpo sem alterar R$/US$ nem quebrar parênteses."""
+    if not text:
+        return ""
+    out = text
+    if "\\(" in out or "\\[" in out:
+        out = _PAREN_LATEX_RE.sub(lambda m: _convert_latex_inner(m.group(1) or m.group(2) or ""), out)
+    if "$" not in out:
+        return out
+    out = _DISPLAY_LATEX_RE.sub(lambda m: _convert_latex_inner(m.group(1)), out)
+    out = _INLINE_LATEX_RE.sub(lambda m: _convert_latex_inner(m.group(1)), out)
+    if "$" in out and _UNCLOSED_LATEX_RE.search(out):
+        out = _UNCLOSED_LATEX_RE.sub("", out)
         for pat, rep in _LATEX_TOKENS:
-            inner = pat.sub(rep, inner)
-        inner = inner.replace("{", "").replace("}", "")
-        inner = re.sub(r"\s*([<>+])\s*", r" \1 ", inner)
-        return re.sub(r"\s{2,}", " ", inner).strip()
+            if pat.pattern.startswith(r"\\"):
+                out = pat.sub(rep, out)
+    return out
 
-    return _INLINE_LATEX_RE.sub(_repl, text)
 
 
 def extract_img_tags(raw_html: str) -> list[str]:

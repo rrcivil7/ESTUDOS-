@@ -14,6 +14,7 @@ from backend.core.ai_router import (
 )
 
 logger = logging.getLogger("estudos.workflows")
+import re
 from backend.core.anki_tools import sanitize_tags
 from backend.core.anki_v4_compiler import (
     compile_v4_batch,
@@ -26,10 +27,11 @@ from backend.core.notion_tools import (
     build_notion_blocks,
     count_audit_markers,
     find_image_anchors,
+    split_flow_steps,
     summarize_unsupported_blocks,
     validate_notion_doc,
 )
-from backend.core.text_tools import html_to_text, normalize_clinical_unicode, normalize_for_search
+from backend.core.text_tools import chunk_text_by_headings, html_to_text, normalize_clinical_unicode, normalize_for_search
 
 _NO_INFO_TOKENS = {"nao tenho", "nao sei", "continuar", "pular", "seguir assim", "ignorar"}
 
@@ -61,7 +63,14 @@ Regras rígidas de tipografia e HTML:
 - Zero parágrafos longos (máx. 2 linhas por item), zero Markdown (não use **, *, # ou __), zero <img>, zero citações [1], zero ';' ou '|' no texto.
 - Contrato JSON: {"cards": [{"frente": {...}, "modulos": [...], "rodape": "Especialidade / Subtema", "tags": ["Area::Subtema"]}]}"""
 
-_NOTION_BLOCKS_GUIDE = """Tipos de blocos aceitos:
+_CAR3_FIDELITY_RULES = """MODO "FIDELIDADE MÁXIMA PARA RESIDÊNCIA (ZERO PERDA)":
+- PROIBIDO omitir ou resumir conteúdo de prova presente no PDF/material-fonte: preserve 100% dos mecanismos de fisiologia e fisiopatologia (receptores, transportadores, enzimas, cascatas hormonais, mecanismos hemodinâmicos), valores de corte numéricos, faixas laboratoriais, critérios diagnósticos, exceções de subgrupos (idosos, gestantes, cardiopatas, pediátricos, renais), variantes histológicas, exames de localização/seguimento e condutas agudas e crônicas (doses, vias, metas e contraindicações).
+- O objetivo ao receber um PDF do usuário é ESTRUTURAR, ORGANIZAR VISUALMENTE (tabelas, callouts, fluxogramas, columns, toggles, listas hierárquicas) e ENRIQUECER DIDATICAMENTE SEM ENXUGAR NEM APAGAR SUBTEMAS — cada seção, doença e entidade do PDF original deve aparecer com cobertura completa até a última linha (NUNCA suprimir o final do documento).
+- ERRATAS SEM POLUIÇÃO INLINE: se detectar erro factual inequívoco no PDF original, corrija de forma limpa diretamente no texto SEM escrever `(antes: "...")` no meio das frases; se houver correções relevantes, registre-as em `"correcoes_tecnicas": [...]` para serem agrupadas em um único callout discreto `Correções técnicas aplicadas à fonte` ao final do documento.
+- ZERO LaTeX PARA TEXTO/UNIDADES CLÍNICAS: é PROIBIDO usar `$...$` ou `$$...$$` para valores laboratoriais, íons, isótopos, fórmulas ou unidades; use sempre Unicode limpo (`≥`, `≤`, `→`, `↓`, `↑`, `±`, `Na⁺/I⁻`, `¹³¹I`, `500/mm³`, `TSH ≥ 10 mUI/L`, `Ca²⁺`, `β`).
+- FLUXOGRAMAS SEQUENCIAIS: em `{"tipo": "fluxograma", "titulo": "...", "etapas": ["Passo 1", "Passo 2", ...]}`, liste todos os passos na ordem exata de execução/cascata (nunca use `←` entre etapas)."""
+
+_NOTION_BLOCKS_SHARED = """Tipos de blocos aceitos:
 - {"tipo": "toc"} (sumário automático; apenas no início do documento completo)
 - {"tipo": "divider"} (separador --- obrigatório entre grandes blocos H1)
 - {"tipo": "h1"|"h2"|"h3", "texto": "..."} (use ícones clínicos sóbrios nos títulos principais, ex.: "🫀 ...", "🩺 ...", "💊 ...")
@@ -69,37 +78,76 @@ _NOTION_BLOCKS_GUIDE = """Tipos de blocos aceitos:
 - {"tipo": "bullet"|"number", "itens": ["...", {"texto": "Item pai", "subitens": ["Subitem 1", "Subitem 2"]}]}
 - {"tipo": "columns", "colunas": [{"titulo": "COLUNA A", "cor": "blue", "itens": ["..."]}, {"titulo": "COLUNA B", "cor": "purple", "itens": ["..."]}]}
 - {"tipo": "table", "colunas": ["Coluna 1", "Coluna 2"], "linhas": [["Dado 1", "Dado 2"]]}
-- {"tipo": "callout", "titulo": "Título", "cor": "blue_background|yellow_background|red_background|green_background", "icone": "📌|⚠️|🚨|✅", "texto": "Resumo opcional", "itens": [{"texto": "Item", "subitens": ["Detalhe"]}]}
+- {"tipo": "callout", "titulo": "Título", "cor": "blue_background|yellow_background|red_background|green_background|gray_background", "icone": "📌|⚠️|🚨|✅|📝", "texto": "Resumo opcional", "itens": [{"texto": "Item", "subitens": ["Detalhe"]}]}
 - {"tipo": "toggle", "texto": "Fisiopatologia aprofundada / Mnemônico", "filhos": [...], "itens": [...]}
 - {"tipo": "fluxograma", "titulo": "Fluxograma de Conduta", "etapas": ["Passo 1", "Passo 2", "Conduta"]}
 - {"tipo": "revisar", "texto": "Explicação de trecho solto sem contexto"}
 - {"tipo": "image_anchor", "ref": "IMG_1"}
 
 Padrão visual e didático "CAR 3" (escaneável, zero paredão de texto):
-- Abertura obrigatória do documento completo: logo após {"tipo": "toc"}, insira um Callout de **Síntese Rápida** ("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — 3 Pontos-Chave", "itens": [3 pontos essenciais curtos]).
 - Hierarquia limpa H1 → H2 → H3 com separadores {"tipo": "divider"} entre grandes blocos H1.
-- Bullets curtos e escaneáveis (máx. 2–3 linhas por bullet). Quebre explicações longas em subitens ou tabelas.
-- Micro-formatação obrigatória: use **negrito** em termos-âncora e diagnósticos; use código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`, `troponina > p99`).
+- Quebre explicações longas em subitens estruturados, tabelas comparativas, callouts ou toggles (sem cortar detalhes clínicos).
+- Micro-formatação obrigatória: use **negrito** em termos-âncora e diagnósticos; use código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`, `TSH ≥ 10 mUI/L`).
 - Callouts coloridos semânticos (use cores de acordo com a função clínica):
   * "blue_background" (📌 / ⚡): Conceito-Chave, Critérios Diagnósticos ou Síntese Rápida;
-  * "yellow_background" (⚠️ / 💡): Pegadinha de Prova / Atenção;
+  * "yellow_background" (⚠️ / 💡): Pegadinha de Prova / Atenção / Exceção de Subgrupo;
   * "red_background" (🚨 / 🚫): Sinal de Alarme, Conduta Imediata ou Contraindicação;
   * "green_background" (✅): Tratamento de Escolha / Macete Terapêutico.
 - Use 'table' nativa para diagnósticos diferenciais, classificações, estágios e classes farmacológicas (NUNCA escreva "•" literal dentro de células; separe com "\\n").
-- Use 'toggle' para fisiopatologia aprofundada, notas complementares e mnemônicos, mantendo o corpo principal limpo.
-- Use 'fluxograma' (etapas lineares: Passo 1 → Passo 2 → Conduta) e 'columns' (2 colunas) quando ajudar na comparação.
-- Use ≥, ≤, → e ± em texto puro (sem LaTeX $...$).
+- Use 'toggle' para fisiopatologia aprofundada, notas complementares e mnemônicos sem omitir mecanismos.
+- Use 'fluxograma' (etapas ordenadas: Passo 1 → Passo 2 → Conduta) e 'columns' (2 colunas) quando ajudar na comparação.
+- Use Unicode limpo: ≥, ≤, →, ↓, ↑, ±, Na⁺/I⁻, ¹³¹I, β (JAMAIS escreva LaTeX $...$)."""
+
+_NOTION_BLOCKS_GUIDE = (
+    'Padrão de abertura do documento completo: logo após {"tipo": "toc"}, insira um Callout de **Síntese Rápida** '
+    '("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — 3 Pontos-Chave", "itens": [3 pontos essenciais curtos]).\n'
+    + _NOTION_BLOCKS_SHARED
+    + """
 - Auditoria clínica não-destrutiva:
   - Corrija acentos, concordância e digitação simples SILENCIOSAMENTE (NÃO escreva `antes:` para coisas como "tem" → "têm").
   - Reserve `termo correto (antes: "original")` EXCLUSIVAMENTE para erros clínicos, anatômicos, farmacológicos, numéricos ou de epônimo.
   - Para nuances ou divergências de diretriz, anote inline: `(conferir: explicação curta)`.
   - Para trecho solto sem contexto, crie `{"tipo": "revisar", "texto": "explicação"}`."""
+)
 
 _NOTION_SYSTEM = (
     "Você é um editor médico especialista em resumos de alta retenção no padrão 'CAR 3' para Residência Médica no Notion.\n"
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "Título", "blocos": [...]}.\n'
     'Comece OBRIGATORIAMENTE com {"tipo": "toc"} seguido de um callout "Síntese Rápida — 3 Pontos-Chave" (blue_background, 3 itens).\n'
     + _NOTION_BLOCKS_GUIDE
+)
+
+_NOTION_PDF_MATERIAL_SYSTEM = (
+    "Você é um editor médico especialista em apostilas de Residência Médica no padrão 'CAR 3' (Notion).\n"
+    + _CAR3_FIDELITY_RULES
+    + "\n"
+    + _NOTION_BLOCKS_SHARED
+    + '\nComece o documento com {"tipo": "toc"} seguido do callout "Síntese Rápida — Pontos-Chave" (blue_background) cobrindo do início ao fim do material.\n'
+    'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "Título", "blocos": [...], "correcoes_tecnicas": ["opcional: correção factual aplicada silenciosamente ao texto"]}.'
+)
+
+_NOTION_PDF_SECTION_SYSTEM = (
+    "Você é um editor médico especialista em apostilas de Residência Médica no padrão 'CAR 3' (Notion).\n"
+    "Você está gerando UMA SEÇÃO específica de um PDF longo. Outro passo fará a consolidação final.\n"
+    + _CAR3_FIDELITY_RULES
+    + "\n"
+    + _NOTION_BLOCKS_SHARED
+    + "\nREGRAS ESPECÍFICAS DA SEÇÃO:\n"
+    '- NÃO inclua bloco {"tipo": "toc"} nem callout global de "Síntese Rápida" nesta seção.\n'
+    '- Abra diretamente com {"tipo": "h1", "texto": "<Ícone> <Título da Seção>"} e estruture 100% do conteúdo da seção (sem cortar o final).\n'
+    "- Se o início do trecho repetir algumas linhas de contexto de sobreposição da seção anterior, faça transição natural sem duplicar blocos inteiros nem perder conteúdo novo.\n"
+    'Responda EXCLUSIVAMENTE com JSON válido: {"titulo_secao": "Título da Seção", "blocos": [...], "correcoes_tecnicas": ["opcional: erro factual corrigido diretamente no texto"]}.'
+)
+
+_NOTION_PDF_CONSOLIDATE_SYSTEM = (
+    "Você é o Diretor Editorial CAR 3 responsável pela CONSOLIDAÇÃO FINAL de um resumo médico gerado seção por seção a partir de um PDF.\n"
+    + _CAR3_FIDELITY_RULES
+    + "\nVocê recebe o tema, os títulos reais de todas as seções processadas, um mapa do conteúdo de cada seção e eventuais correções técnicas levantadas.\n"
+    "Sua função é gerar a camada editorial unificadora do documento completo garantindo cobertura integral da 1ª à última seção (nunca suprimir o final do PDF):\n"
+    '- "titulo": título claro, médico e profissional no padrão CAR 3;\n'
+    '- "sintese_rapida": {"tipo": "callout", "cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 6 pontos essenciais cobrindo TODAS as seções do início ao fim]};\n'
+    '- "correcoes_tecnicas": lista consolidada (sem duplicatas) apenas das correções factuais relevantes feitas à fonte (ou [] se não houver).\n'
+    'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "...", "sintese_rapida": {...}, "correcoes_tecnicas": [...]}.'
 )
 
 _NOTION_LIVE_SYSTEM = (
@@ -679,6 +727,7 @@ def build_notion_live_step(
         system_instruction=_NOTION_LIVE_SYSTEM,
     )
     merged, touched, acao_real, merge_avisos = _merge_notion_live_patch(base_doc, patch, tema_aula)
+    merged = _sanitize_doc_spec(merged)
     api_blocks = build_notion_blocks(merged["blocos"])
     return _envelope(
         {"doc": merged, "api_blocks": api_blocks, "touched_indices": touched, "acao_aplicada": acao_real},
@@ -720,11 +769,12 @@ def optimize_notion_content(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=8192,
+        max_output_tokens=16384,
         system_instruction=_NOTION_SYSTEM,
     )
     if not parsed.get("titulo") and titulo_atual.strip():
         parsed["titulo"] = titulo_atual.strip()
+    parsed = _sanitize_doc_spec(parsed)
     api_blocks = build_notion_blocks(parsed["blocos"])
     audit = count_audit_markers(parsed["blocos"])
     unsup = list(unsupported_blocks or [])
@@ -747,6 +797,322 @@ def optimize_notion_content(
     )
 
 
+def _validate_notion_section(payload: Any) -> tuple[bool, str]:
+    if not isinstance(payload, dict):
+        return False, "Seção deve ser um objeto JSON."
+    blocks = payload.get("blocos")
+    if not isinstance(blocks, list) or not blocks:
+        return False, "Seção precisa de lista não vazia em 'blocos'."
+    for idx, blk in enumerate(blocks, start=1):
+        if not isinstance(blk, dict) or not blk.get("tipo"):
+            return False, f"Bloco #{idx} da seção precisa de campo 'tipo'."
+    return True, ""
+
+
+def _validate_notion_consolidation(payload: Any) -> tuple[bool, str]:
+    if not isinstance(payload, dict):
+        return False, "Consolidação deve ser um objeto JSON."
+    if not str(payload.get("titulo", "")).strip():
+        return False, "Consolidação precisa de campo 'titulo'."
+    sr = payload.get("sintese_rapida")
+    if not isinstance(sr, dict) or not (sr.get("itens") or sr.get("texto")):
+        return False, "Consolidação precisa de objeto 'sintese_rapida' com 'itens'."
+    return True, ""
+
+
+def _strip_inline_antes_balanced(text: str) -> tuple[str, list[str]]:
+    """Remove ocorrências inline '(antes: ...)' com contagem balanceada de parênteses sem corromper outros parênteses."""
+    if not text or "antes" not in text.lower():
+        return text, []
+    out_parts: list[str] = []
+    extracted: list[str] = []
+    pos = 0
+    n = len(text)
+    pat = re.compile(r"\(\s*antes\s*:", re.IGNORECASE)
+    while pos < n:
+        m = pat.search(text, pos)
+        if not m:
+            out_parts.append(text[pos:])
+            break
+        start = m.start()
+        depth = 0
+        end = -1
+        for i in range(start, n):
+            ch = text[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    end = i
+                    break
+        if end == -1:
+            out_parts.append(text[pos:])
+            break
+        before = text[pos:start]
+        if before.endswith(" ") and end + 1 < n and text[end + 1] in (" ", ",", ".", ";", ":", ")", "\n"):
+            before = before[:-1]
+        out_parts.append(before)
+        inner_note = text[start + 1 : end].strip()
+        if inner_note:
+            extracted.append(inner_note)
+        pos = end + 1
+    cleaned = re.sub(r"[ \t]{2,}", " ", "".join(out_parts)).strip()
+    return cleaned, extracted
+
+
+def _extract_inline_erratas(node: Any, erratas: list[str]) -> Any:
+    if isinstance(node, str):
+        cleaned, found = _strip_inline_antes_balanced(node)
+        erratas.extend(found)
+        return cleaned
+    if isinstance(node, list):
+        return [_extract_inline_erratas(item, erratas) for item in node]
+    if isinstance(node, dict):
+        return {
+            k: (v if k in _STRUCTURAL_SPEC_KEYS else _extract_inline_erratas(v, erratas))
+            for k, v in node.items()
+        }
+    return node
+
+
+def _append_errata_callout(blocos: list[dict[str, Any]], correcoes: list[str]) -> list[dict[str, Any]]:
+    clean_notes = list(dict.fromkeys(str(c).strip() for c in correcoes if str(c).strip()))
+    if not clean_notes:
+        return blocos
+    filtered: list[dict[str, Any]] = []
+    for blk in blocos:
+        if (
+            isinstance(blk, dict)
+            and str(blk.get("tipo", "")).lower() == "callout"
+            and "correções técnicas" in str(blk.get("titulo", "")).lower()
+        ):
+            for it in blk.get("itens") or []:
+                txt = str(it.get("texto") if isinstance(it, dict) else it).strip()
+                if txt and txt not in clean_notes:
+                    clean_notes.append(txt)
+            continue
+        filtered.append(blk)
+    filtered.append(
+        {
+            "tipo": "callout",
+            "titulo": "Correções técnicas aplicadas à fonte",
+            "cor": "gray_background",
+            "icone": "📝",
+            "itens": clean_notes,
+        }
+    )
+    return filtered
+
+
+def _block_signature(blk: dict[str, Any]) -> str:
+    raw = json.dumps(
+        {k: v for k, v in blk.items() if k not in _STRUCTURAL_SPEC_KEYS},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return normalize_for_search(raw)
+
+
+def _section_digest(sec_title: str, blocos: list[dict[str, Any]]) -> str:
+    headings = [
+        str(b.get("texto", "")).strip()
+        for b in blocos
+        if isinstance(b, dict) and str(b.get("tipo", "")).lower() in ("h1", "h2", "heading_1", "heading_2") and b.get("texto")
+    ]
+    sample_items: list[str] = []
+    for b in blocos:
+        if not isinstance(b, dict):
+            continue
+        bt = str(b.get("tipo", "")).lower()
+        if bt in ("paragraph", "callout", "fluxograma") and (b.get("texto") or b.get("titulo") or b.get("etapas")):
+            txt = str(b.get("titulo") or b.get("texto") or " → ".join(b.get("etapas") or [])).strip()
+            if txt:
+                sample_items.append(txt[:140])
+        elif bt in ("bullet", "number") and isinstance(b.get("itens"), list):
+            for it in b["itens"][:3]:
+                t = str(it.get("texto") if isinstance(it, dict) else it).strip()
+                if t:
+                    sample_items.append(t[:120])
+        if len(sample_items) >= 5:
+            break
+    return f"- Seção '{sec_title}': tópicos={headings[:6]} | destaques={sample_items[:5]}"
+
+
+def generate_notion_section(
+    tema: str,
+    *,
+    section_title: str,
+    section_text: str,
+    section_index: int = 0,
+    total_sections: int = 1,
+    instrucao_usuario: str = "",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    timeout_s: float = 95.0,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    if not str(section_text or "").strip():
+        return _envelope(
+            {"section_title": section_title, "blocos": [], "correcoes_tecnicas": []},
+            avisos=[f"Seção '{section_title}' vazia."],
+        )
+    prompt = (
+        f"Tema geral do resumo: {tema.strip() or section_title.strip()}\n"
+        f"Seção atual ({section_index + 1} de {max(1, total_sections)}): {section_title.strip()}\n"
+        + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
+        + "\nEstruture 100% do conteúdo deste trecho no padrão CAR 3 sem omitir mecanismos, valores de corte, exceções de subgrupos, histologia, exames ou condutas (do início até a última linha):\n"
+        + f"\n{section_text.strip()[:9000]}"
+    )
+    parsed, resp = router.generate_json(
+        prompt,
+        validator=_validate_notion_section,
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=timeout_s,
+        max_output_tokens=16384,
+        system_instruction=_NOTION_PDF_SECTION_SYSTEM,
+    )
+    raw_blocos = [
+        b
+        for b in (parsed.get("blocos") or [])
+        if isinstance(b, dict) and str(b.get("tipo", "")).lower() not in ("toc", "table_of_contents")
+    ]
+    raw_corr = parsed.get("correcoes_tecnicas")
+    correcoes = [str(c).strip() for c in raw_corr if str(c).strip()] if isinstance(raw_corr, list) else []
+    inline_erratas: list[str] = []
+    clean_blocos = _extract_inline_antes_balanced_list(raw_blocos, inline_erratas)
+    sanitized_blocos = _sanitize_doc_spec(clean_blocos)
+    all_corr = list(dict.fromkeys(correcoes + inline_erratas))
+    sec_title_out = normalize_clinical_unicode(
+        strip_inline_latex(str(parsed.get("titulo_secao") or section_title).strip())
+    )
+    return _envelope(
+        {
+            "section_title": sec_title_out,
+            "blocos": sanitized_blocos,
+            "correcoes_tecnicas": _sanitize_doc_spec(all_corr),
+        },
+        resp=resp,
+    )
+
+
+def _extract_inline_antes_balanced_list(blocos: list[dict[str, Any]], erratas: list[str]) -> list[dict[str, Any]]:
+    return _extract_inline_erratas(blocos, erratas)
+
+
+def consolidate_notion_sections(
+    tema: str,
+    *,
+    sections: list[dict[str, Any]],
+    instrucao_usuario: str = "",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    timeout_s: float = 95.0,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    valid_sections = [s for s in (sections or []) if isinstance(s, dict) and (s.get("blocos") or [])]
+    if not valid_sections:
+        return _envelope({"doc": None}, avisos=["Nenhuma seção gerada para consolidar."])
+
+    merged_blocks: list[dict[str, Any]] = []
+    all_correcoes: list[str] = []
+    digests: list[str] = []
+    section_titles: list[str] = []
+
+    for idx_s, sec in enumerate(valid_sections):
+        sec_title = str(sec.get("section_title") or sec.get("title") or f"Seção {idx_s + 1}").strip()
+        section_titles.append(sec_title)
+        sec_blocos = [
+            b
+            for b in (sec.get("blocos") or [])
+            if isinstance(b, dict) and str(b.get("tipo", "")).lower() not in ("toc", "table_of_contents")
+        ]
+        for c in sec.get("correcoes_tecnicas") or []:
+            if str(c).strip():
+                all_correcoes.append(str(c).strip())
+        digests.append(_section_digest(sec_title, sec_blocos))
+
+        if idx_s > 0 and merged_blocks and str(merged_blocks[-1].get("tipo", "")).lower() != "divider":
+            merged_blocks.append({"tipo": "divider"})
+
+        recent_sigs = {
+            _block_signature(b)
+            for b in merged_blocks[-4:]
+            if isinstance(b, dict) and str(b.get("tipo", "")).lower() not in ("divider", "h1", "heading_1")
+        }
+        for b in sec_blocos:
+            bt = str(b.get("tipo", "")).lower()
+            if idx_s > 0 and bt not in ("divider", "h1", "heading_1", "h2", "heading_2"):
+                sig = _block_signature(b)
+                if sig and len(sig) > 25 and sig in recent_sigs:
+                    continue
+            merged_blocks.append(b)
+
+    prompt = (
+        f"Tema do resumo CAR 3: {tema.strip() or section_titles[0]}\n"
+        + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
+        + f"\nSeções geradas ({len(valid_sections)}, da 1ª à última):\n"
+        + "\n".join(digests)
+        + (
+            "\n\nCorreções técnicas levantadas nas seções:\n" + "\n".join(f"- {c}" for c in dict.fromkeys(all_correcoes))
+            if all_correcoes
+            else ""
+        )
+    )
+    parsed, resp = router.generate_json(
+        prompt,
+        validator=_validate_notion_consolidation,
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=timeout_s,
+        max_output_tokens=4096,
+        system_instruction=_NOTION_PDF_CONSOLIDATE_SYSTEM,
+    )
+
+    final_title = str(parsed.get("titulo") or tema).strip() or "Resumo Médico CAR 3"
+    sr = parsed.get("sintese_rapida")
+    if not isinstance(sr, dict):
+        sr = {
+            "tipo": "callout",
+            "cor": "blue_background",
+            "icone": "⚡",
+            "titulo": "Síntese Rápida — Pontos-Chave",
+            "itens": section_titles[:5],
+        }
+    else:
+        sr = {
+            "tipo": "callout",
+            "cor": sr.get("cor") or "blue_background",
+            "icone": sr.get("icone") or "⚡",
+            "titulo": sr.get("titulo") or "Síntese Rápida — Pontos-Chave",
+            "itens": sr.get("itens") or section_titles[:5],
+            **({"texto": sr["texto"]} if sr.get("texto") else {}),
+        }
+
+    cons_corr = parsed.get("correcoes_tecnicas")
+    if isinstance(cons_corr, list):
+        all_correcoes.extend(str(c).strip() for c in cons_corr if str(c).strip())
+
+    inline_erratas: list[str] = []
+    clean_merged = _extract_inline_erratas(merged_blocks, inline_erratas)
+    all_correcoes.extend(inline_erratas)
+
+    final_blocos = [{"tipo": "toc"}, sr, *clean_merged]
+    final_blocos = _append_errata_callout(final_blocos, all_correcoes)
+    doc = sanitize_car3_doc({"titulo": final_title, "blocos": final_blocos})
+
+    return _envelope(
+        {
+            "doc": doc,
+            "api_blocks": build_notion_blocks(doc["blocos"]),
+            "sections_count": len(valid_sections),
+            "section_titles": section_titles,
+        },
+        resp=resp,
+    )
+
+
 def generate_notion_from_material(
     tema: str,
     *,
@@ -759,12 +1125,42 @@ def generate_notion_from_material(
 ) -> dict[str, Any]:
     if not str(tema or "").strip():
         return _envelope({"doc": None}, avisos=["Informe o tema do resumo."])
+
+    raw_material = material_trecho.strip()
+    if len(raw_material) > 6000:
+        chunks = chunk_text_by_headings(raw_material, max_chars=5500)
+        if len(chunks) > 1:
+            sec_results: list[dict[str, Any]] = []
+            for ch in chunks:
+                sec_env = generate_notion_section(
+                    tema,
+                    section_title=ch["title"],
+                    section_text=ch["text"],
+                    section_index=ch["index"],
+                    total_sections=len(chunks),
+                    instrucao_usuario=instrucao_usuario,
+                    keys=keys,
+                    extra_keys=extra_keys,
+                    timeout_s=timeout_s,
+                    router=router,
+                )
+                sec_results.append(sec_env["dados"])
+            return consolidate_notion_sections(
+                tema,
+                sections=sec_results,
+                instrucao_usuario=instrucao_usuario,
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=timeout_s,
+                router=router,
+            )
+
     prompt = (
         f"Crie um resumo didático completo no padrão CAR 3 para Residência Médica sobre: {tema.strip()}.\n"
         + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + (
-            f"\nBaseie-se prioritariamente neste trecho:\n{material_trecho.strip()[:30000]}"
-            if material_trecho.strip()
+            f"\nBaseie-se integralmente neste material (sem omitir detalhes do início ao fim):\n{raw_material}"
+            if raw_material
             else "\nUse as diretrizes médicas atuais cobradas nas provas de Residência no Brasil."
         )
     )
@@ -774,63 +1170,102 @@ def generate_notion_from_material(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=8192,
-        system_instruction=_NOTION_SYSTEM,
+        max_output_tokens=16384,
+        system_instruction=_NOTION_PDF_MATERIAL_SYSTEM,
     )
     if not parsed.get("titulo"):
         parsed["titulo"] = tema.strip()
-    return _envelope({"doc": parsed, "api_blocks": build_notion_blocks(parsed["blocos"])}, resp=resp)
+    raw_corr = parsed.pop("correcoes_tecnicas", None)
+    correcoes = [str(c).strip() for c in raw_corr if str(c).strip()] if isinstance(raw_corr, list) else []
+    inline_erratas: list[str] = []
+    clean_blocos = _extract_inline_erratas(parsed.get("blocos") or [], inline_erratas)
+    final_blocos = _append_errata_callout(clean_blocos, correcoes + inline_erratas)
+    doc = sanitize_car3_doc({"titulo": parsed["titulo"], "blocos": final_blocos})
+    return _envelope({"doc": doc, "api_blocks": build_notion_blocks(doc["blocos"])}, resp=resp)
 
 
 _STRUCTURAL_SPEC_KEYS = {"tipo", "cor", "icone", "ref", "url", "file_upload_id", "idx"}
 
 _NOTION_POLISH_SYSTEM = """Você é o Diretor Editorial e Revisor Clínico (2ª camada) de resumos médicos de Residência no Notion.
-Sua referência estética e estrutural é o padrão premium "CAR 3" (escaneável, didático, zero paredão de texto).
+Sua referência estética e estrutural é o padrão premium "CAR 3" (escaneável, didático, fidelidade máxima).
 
 Você recebe o JSON completo de um resumo já montado e deve devolvê-lo POLIDO, CONFERIDO e VISUALMENTE EQUILIBRADO.
 
-CHECKLIST ESTÉTICO E ESTRUTURAL ("CAR 3"):
+CHECKLIST ESTÉTICO E ESTRUTURAL ("CAR 3" — FIDELIDADE MÁXIMA / ZERO PERDA):
 1. ABERTURA OBRIGATÓRIA E HIERARQUIA LIMPA:
-   - Comece sempre com {"tipo": "toc"} seguido de um Callout de **Síntese Rápida** ("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — 3 Pontos-Chave", "itens": [3 pontos-chave essenciais]).
+   - Comece sempre com {"tipo": "toc"} seguido de um Callout de **Síntese Rápida** ("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 5 pontos-chave essenciais cobrindo do início ao fim]).
    - Use 'h1' (com ícone clínico sóbrio) apenas para GRANDES BLOCOS temáticos, separados por {"tipo": "divider"} (`---`).
    - 'h2' para SUBSEÇÕES claras; 'h3' para SUBTÓPICOS pontuais.
-   - Mantenha bullets curtos (máx. 2–3 linhas); use **negrito** em termos-âncora/diagnósticos e código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`).
+   - Use **negrito** em termos-âncora/diagnósticos e código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`, `TSH ≥ 10 mUI/L`).
 2. RITMO VISUAL E BLOCOS NATIVOS RICOS:
    - Converta classificações, diferenciais, estágios, escores e classes farmacológicas em {"tipo": "table", "colunas": [...], "linhas": [...]} (sem "•" literal dentro das células; use "\\n").
    - Converta comparações binárias em {"tipo": "columns", "colunas": [{"titulo": "...", "cor": "...", "itens": [...]}, {"titulo": "...", "cor": "...", "itens": [...]}]}.
-   - Converta algoritmos/condutas sequenciais em {"tipo": "fluxograma", "titulo": "...", "etapas": ["Passo 1", "Passo 2", "Conduta"]}.
+   - Converta algoritmos/condutas sequenciais em {"tipo": "fluxograma", "titulo": "...", "etapas": ["Passo 1", "Passo 2", "Conduta"]} na ordem exata (nunca use `←` entre etapas).
    - Use {"tipo": "toggle", "texto": "...", "filhos": [...], "itens": [...]} para fisiopatologia aprofundada, notas complementares e mnemônicos.
    - Use Callouts semânticos coloridos:
      * "blue_background" (📌/⚡): Conceito-Chave / Critérios / Síntese
-     * "yellow_background" (⚠️/💡): Pegadinha de Prova / Atenção
+     * "yellow_background" (⚠️/💡): Pegadinha de Prova / Atenção / Exceção de Subgrupo
      * "red_background" (🚨/🚫): Sinal de Alarme / Conduta Imediata / Contraindicação
      * "green_background" (✅): Tratamento de Escolha / Macete
-3. REGRAS DE PRESERVAÇÃO (NÃO-DESTRUTIVO):
-   - PROIBIDO apagar conteúdo clínico, doses, valores de corte, macetes, exemplos práticos ou raciocínios do resumo.
+3. REGRAS DE PRESERVAÇÃO (PROIBIDO OMITIR CONTEÚDO DE PROVA):
+   - PROIBIDO apagar ou resumir mecanismos fisiopatológicos, valores de corte, critérios diagnósticos, exceções de subgrupos, variantes histológicas, exames de localização/seguimento, condutas agudas/crônicas ou o final do documento.
    - Se existirem blocos 'image_anchor' (ex.: IMG_1, IMG_NEW_1), MANTENHA TODOS obrigatoriamente na posição adequada.
-   - Use texto limpo com ≥, ≤, →, ± e β (NUNCA escreva LaTeX $...$).
-4. AUDITORIA CLÍNICA:
-   - Corrija acentos, concordância e digitação simples SILENCIOSAMENTE (nunca crie 'antes:' para acento).
-   - Para erros clínicos, anatômicos, farmacológicos, numéricos ou de epônimo: corrija mantendo termo correto (antes: "original").
-   - Para nuances/divergências de diretriz: preserve a anotação e adicione (conferir: explicação curta).
-   - Para trechos soltos sem contexto: mova para {"tipo": "revisar", "texto": "explicação"}.
+   - Use texto limpo com Unicode (`≥`, `≤`, `→`, `↓`, `↑`, `±`, `Na⁺/I⁻`, `¹³¹I`, `500/mm³`, `TSH ≥ 10 mUI/L`, `β`) — JAMAIS escreva LaTeX `$...$`.
+4. AUDITORIA CLÍNICA LIMPA:
+   - Corrija acentos, concordância, digitação e erros factuais diretamente no texto de forma limpa, SEM escrever `(antes: "...")` inline no meio das frases.
+   - Se houver correções técnicas relevantes aplicadas à fonte original, agrupe-as em um único callout discreto `Correções técnicas aplicadas à fonte` (`cor: "gray_background"`, `icone: "📝"`) ao final do documento.
 
 Responda EXCLUSIVAMENTE com JSON válido:
 {"titulo": "Título do Resumo", "blocos": [...], "melhorias_aplicadas": ["Descrição curta da melhoria 1", "Descrição curta da melhoria 2"]}"""
 
 
+def _coerce_flow_etapas(blk: dict[str, Any]) -> list[str]:
+    raw = blk.get("etapas") if isinstance(blk.get("etapas"), list) else (
+        blk.get("passos") if isinstance(blk.get("passos"), list) else blk.get("itens")
+    )
+    items: list[str] = []
+    if isinstance(raw, list):
+        for entry in raw:
+            if isinstance(entry, dict):
+                val = str(entry.get("texto") or entry.get("titulo") or entry.get("label") or "").strip()
+            else:
+                val = str(entry or "").strip()
+            val = normalize_clinical_unicode(strip_inline_latex(val)).strip("→←↓ \t\r\n")
+            val = re.sub(r"\s*(?:←|<-)\s*", " → ", val)
+            if val:
+                items.append(val)
+    elif isinstance(blk.get("texto"), str) and blk["texto"].strip():
+        cleaned_txt = normalize_clinical_unicode(strip_inline_latex(blk["texto"]))
+        for piece in split_flow_steps(cleaned_txt):
+            p = re.sub(r"\s*(?:←|<-)\s*", " → ", piece).strip("→←↓ \t\r\n")
+            if p:
+                items.append(p)
+    return items
+
+
 def _sanitize_doc_spec(node: Any) -> Any:
-    """Remove LaTeX inline simples e normaliza símbolos clínicos Unicode no spec JSON."""
+    """Remove LaTeX inline simples e normaliza símbolos clínicos Unicode no spec JSON sem quebrar parênteses."""
     if isinstance(node, str):
         return normalize_clinical_unicode(strip_inline_latex(node))
     if isinstance(node, list):
         return [_sanitize_doc_spec(item) for item in node]
     if isinstance(node, dict):
-        return {
+        sanitized = {
             k: (v if k in _STRUCTURAL_SPEC_KEYS else _sanitize_doc_spec(v))
             for k, v in node.items()
         }
+        if str(sanitized.get("tipo", "")).strip().lower() in ("fluxograma", "flow"):
+            etapas = _coerce_flow_etapas(sanitized)
+            if etapas:
+                sanitized["etapas"] = etapas
+                sanitized.pop("passos", None)
+        return sanitized
     return node
+
+
+def sanitize_car3_doc(doc: dict[str, Any]) -> dict[str, Any]:
+    """Sanitizador público de saída CAR 3 (LaTeX -> Unicode limpo, fluxogramas ordenados, parênteses intactos)."""
+    return _sanitize_doc_spec(doc)
 
 
 def _doc_text_length(node: Any) -> int:
@@ -882,7 +1317,7 @@ def polish_and_audit_notion_doc(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=8192,
+        max_output_tokens=16384,
         system_instruction=_NOTION_POLISH_SYSTEM,
     )
 

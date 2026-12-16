@@ -407,7 +407,7 @@ export const api = {
   exportStrict: (cards: V4Card[], allow_images = false) =>
     req<{ text: string; exported: number; blocked: Array<{ index: number; reasons: string[] }>; avisos: string[] }>("/api/anki/export", { method: "POST", body: JSON.stringify({ cards, allow_images }) }),
 
-  pdfChunks: (file: File, maxChars = 9500) => {
+  pdfChunks: (file: File, maxChars = 5500) => {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("max_chars", String(maxChars));
@@ -461,6 +461,31 @@ export const api = {
   }) => req<Envelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   notionFromMaterial: (body: { tema: string; material_trecho: string; instrucao_usuario: string }) =>
     req<Envelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+  notionGenerateSection: (body: {
+    tema: string;
+    section_title: string;
+    section_text: string;
+    section_index: number;
+    total_sections: number;
+    instrucao_usuario: string;
+  }) =>
+    req<Envelope<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas: string[] }>>(
+      "/api/notion/generate-section",
+      { method: "POST", body: JSON.stringify(body) },
+      true,
+      90000
+    ),
+  notionConsolidate: (body: {
+    tema: string;
+    sections: Array<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }>;
+    instrucao_usuario: string;
+  }) =>
+    req<Envelope<{ doc: NotionDoc; sections_count: number; section_titles: string[] }>>(
+      "/api/notion/consolidate",
+      { method: "POST", body: JSON.stringify(body) },
+      true,
+      90000
+    ),
   notionPolish: (body: {
     doc: NotionDoc;
     foco_estetico: string;
