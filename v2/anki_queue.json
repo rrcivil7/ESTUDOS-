@@ -112,6 +112,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Achados do Caso: Dor abdominal + amilase 3x Admissão: Cr 2,5 e oligúria Dia seguinte (pós-hidratação): Diurese normaliza"
+    },
+    {
+      "card_id": 1770759789973,
+      "ease": 2,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Paciente comatoso, FC 150 e PA 60/30 mmHg. Qual a classe do choque e a conduta volêmica inicial segundo o ATLS 1"
     }
   ],
   "edicoes_pendentes": [
