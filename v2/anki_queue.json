@@ -56,6 +56,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Qual a conduta no 7º dia de evolução para uma grande coleção necrótica aguda estéril na pancreatite aguda grave?"
+    },
+    {
+      "card_id": 1781443846334,
+      "ease": 1,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Paciente na terceira semana de internação por Pancreatite Aguda grave começa a apresentar febre alta, piora clínica e le"
     }
   ],
   "edicoes_pendentes": [
