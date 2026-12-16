@@ -76,6 +76,7 @@ export interface V4Card {
   note_id?: number;
   card_id?: number;
   deck?: string;
+  suspended?: boolean;
   type?: number;
   queue?: number;
   due?: number;
@@ -97,6 +98,7 @@ export interface AgendaCard {
   card_id?: number;
   note_id?: number;
   deck?: string;
+  suspended?: boolean;
   frente: string;
   verso: string;
   tags?: string[];
@@ -117,6 +119,18 @@ export interface AgendaCard {
   deck_config?: AnkiDeckConfig;
 }
 
+export interface AnkiQueueEditItem {
+  note_id?: number;
+  card_id?: number;
+  frente?: string;
+  verso?: string;
+  new_deck?: string;
+  tags?: string[];
+  suspended?: boolean;
+  tipo?: string;
+  updated_at?: number;
+}
+
 export interface AnkiQueue {
   schema_version: number;
   respostas_pendentes: Array<{
@@ -127,12 +141,7 @@ export interface AnkiQueue {
     eh_novo?: boolean;
     frente?: string;
   }>;
-  edicoes_pendentes: Array<{
-    note_id: number;
-    frente: string;
-    verso: string;
-    tipo?: string;
-  }>;
+  edicoes_pendentes: AnkiQueueEditItem[];
   novos_pendentes: Array<{
     frente: string;
     verso: string;
@@ -141,6 +150,24 @@ export interface AnkiQueue {
     origem?: string;
     fingerprint?: string;
   }>;
+}
+
+export interface AnkiCollectionItem {
+  index: number | null;
+  in_agenda: boolean;
+  suspended: boolean;
+  card: V4Card;
+}
+
+export interface AnkiCollectionResponse {
+  total_collection: number;
+  active_count: number;
+  suspended_count: number;
+  filtered_total: number;
+  returned: number;
+  decks: string[];
+  tags: string[];
+  items: AnkiCollectionItem[];
 }
 
 export interface NotionBlockSpec {

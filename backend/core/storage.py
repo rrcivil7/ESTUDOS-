@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import base64
 from collections import Counter
-import hashlib
-import re
 import copy
+import hashlib
+import html
 import json
 from pathlib import Path
+import re
 import threading
 import time
 from typing import Any, Callable, Protocol
@@ -29,6 +30,250 @@ PATH_SNAPSHOT_PREFIX = "v2/notion_snapshots/"
 def new_card_fingerprint(card: dict[str, Any]) -> str:
     raw = f"{card.get('frente', '')}\x1f{card.get('verso', '')}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+
+
+SCHEDULING_META_FIELDS = (
+    "card_id",
+    "note_id",
+    "type",
+    "queue",
+    "due",
+    "ivl",
+    "interval",
+    "factor",
+    "ease",
+    "reps",
+    "lapses",
+    "left",
+    "deck_config",
+    "next_reviews",
+    "model",
+)
+
+_IMG_TAG_RE = re.compile(r"<img\b", re.IGNORECASE)
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def normalize_deck_path(deck: Any) -> str:
+    if deck is None:
+        return ""
+    if not isinstance(deck, str):
+        raise ValueError("Baralho deve ser uma string.")
+    parts = [p.strip() for p in deck.strip().split("::") if p.strip()]
+    return "::".join(parts)
+
+
+def normalize_anki_tags(tags: Any) -> list[str]:
+    if tags is None:
+        return []
+    if isinstance(tags, str):
+        raw_items = [t for t in re.split(r"[,;\s]+", tags) if t.strip()]
+    elif isinstance(tags, list):
+        raw_items = []
+        for item in tags:
+            if not isinstance(item, str):
+                raise ValueError("Cada tag deve ser uma string.")
+            raw_items.append(item)
+    else:
+        raise ValueError("Campo 'tags' deve ser uma lista de strings.")
+
+    out: list[str] = []
+    seen_lower: set[str] = set()
+    for raw in raw_items:
+        cleaned = re.sub(r"\s+", "_", raw.strip())
+        if not cleaned:
+            continue
+        low = cleaned.lower()
+        if low not in seen_lower:
+            seen_lower.add(low)
+            out.append(cleaned)
+    return out
+
+
+def validate_nonempty_front(frente: Any) -> str:
+    if not isinstance(frente, str):
+        raise ValueError("Frente do card deve ser texto.")
+    plain = html.unescape(_HTML_TAG_RE.sub(" ", frente)).replace("\xa0", " ").strip()
+    has_img = bool(_IMG_TAG_RE.search(frente))
+    if not plain and not has_img:
+        raise ValueError("Frente do card não pode ser vazia.")
+    return frente
+
+
+def merge_card_partial(orig: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """Mescla edição parcial preservando obrigatoriamente todos os campos de agendamento SM-2/FSRS."""
+    merged = copy.deepcopy(orig)
+
+    # Normaliza tags legadas se armazenadas como string
+    if isinstance(merged.get("tags"), str):
+        merged["tags"] = normalize_anki_tags(merged["tags"])
+
+    # Preserva estritamente campos de agendamento existentes (só preenche card_id/note_id se faltavam)
+    for id_key in ("card_id", "note_id"):
+        if not merged.get(id_key) and patch.get(id_key):
+            try:
+                val = int(patch[id_key])
+                if val > 0:
+                    merged[id_key] = val
+            except (TypeError, ValueError):
+                pass
+    for meta_key in SCHEDULING_META_FIELDS:
+        if meta_key in ("card_id", "note_id"):
+            continue
+        if meta_key in orig:
+            merged[meta_key] = copy.deepcopy(orig[meta_key])
+        elif meta_key in patch and patch[meta_key] is not None:
+            merged[meta_key] = copy.deepcopy(patch[meta_key])
+
+    if "frente" in patch and patch["frente"] is not None:
+        merged["frente"] = validate_nonempty_front(patch["frente"])
+
+    if "verso" in patch and patch["verso"] is not None:
+        if not isinstance(patch["verso"], str):
+            raise ValueError("Verso do card deve ser texto.")
+        merged["verso"] = patch["verso"]
+
+    has_new_deck = "new_deck" in patch and patch["new_deck"] is not None
+    has_deck = "deck" in patch and patch["deck"] is not None
+    if has_new_deck or has_deck:
+        raw_deck = patch["new_deck"] if has_new_deck else patch["deck"]
+        norm_deck = normalize_deck_path(raw_deck)
+        if not norm_deck:
+            raise ValueError("Baralho não pode ser vazio.")
+        merged["deck"] = norm_deck
+
+    if "tags" in patch and patch["tags"] is not None:
+        merged["tags"] = normalize_anki_tags(patch["tags"])
+
+    if "suspended" in patch and patch["suspended"] is not None:
+        merged["suspended"] = bool(patch["suspended"])
+
+    if patch.get("origem"):
+        merged["origem"] = str(patch["origem"])
+    if "rodape" in patch and patch["rodape"] is not None:
+        merged["rodape"] = str(patch["rodape"])
+    if isinstance(patch.get("spec"), dict):
+        merged["spec"] = copy.deepcopy(patch["spec"])
+
+    return merged
+
+
+def _prepare_edit_entry(raw: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError("Entrada de edição inválida.")
+    nid: int | None = None
+    cid: int | None = None
+    if raw.get("note_id") is not None:
+        try:
+            val = int(raw["note_id"])
+            if val > 0:
+                nid = val
+        except (TypeError, ValueError) as exc:
+            raise ValueError("note_id inválido.") from exc
+    if raw.get("card_id") is not None:
+        try:
+            val = int(raw["card_id"])
+            if val > 0:
+                cid = val
+        except (TypeError, ValueError) as exc:
+            raise ValueError("card_id inválido.") from exc
+    if nid is None and cid is None:
+        raise ValueError("Edição deve informar note_id ou card_id.")
+
+    entry: dict[str, Any] = {}
+    if nid is not None:
+        entry["note_id"] = nid
+    if cid is not None:
+        entry["card_id"] = cid
+
+    if "frente" in raw and raw["frente"] is not None:
+        entry["frente"] = validate_nonempty_front(raw["frente"])
+    if "verso" in raw and raw["verso"] is not None:
+        if not isinstance(raw["verso"], str):
+            raise ValueError("Verso do card deve ser texto.")
+        entry["verso"] = raw["verso"]
+
+    has_new_deck = "new_deck" in raw and raw["new_deck"] is not None
+    has_deck = "deck" in raw and raw["deck"] is not None
+    if has_new_deck or has_deck:
+        raw_deck = raw["new_deck"] if has_new_deck else raw["deck"]
+        norm_deck = normalize_deck_path(raw_deck)
+        if not norm_deck:
+            raise ValueError("Baralho não pode ser vazio.")
+        entry["new_deck"] = norm_deck
+
+    if "tags" in raw and raw["tags"] is not None:
+        entry["tags"] = normalize_anki_tags(raw["tags"])
+
+    if "suspended" in raw and raw["suspended"] is not None:
+        entry["suspended"] = bool(raw["suspended"])
+
+    if raw.get("tipo"):
+        entry["tipo"] = str(raw["tipo"])
+    entry["updated_at"] = int(time.time())
+    return entry
+
+
+def _edit_entries_match(existing: dict[str, Any], incoming_nid: int | None, incoming_cid: int | None) -> bool:
+    ex_nid = int(existing["note_id"]) if existing.get("note_id") else None
+    ex_cid = int(existing["card_id"]) if existing.get("card_id") else None
+    if incoming_nid and ex_nid and incoming_nid == ex_nid:
+        if not incoming_cid or not ex_cid or incoming_cid == ex_cid:
+            return True
+        return False
+    if incoming_cid and ex_cid and incoming_cid == ex_cid:
+        return True
+    return False
+
+
+def _merge_into_edit_queue(edicoes: list[dict[str, Any]], clean_entry: dict[str, Any]) -> list[dict[str, Any]]:
+    in_nid = clean_entry.get("note_id")
+    in_cid = clean_entry.get("card_id")
+
+    matched_indices: list[int] = []
+    for idx, item in enumerate(edicoes):
+        if isinstance(item, dict) and _edit_entries_match(item, in_nid, in_cid):
+            matched_indices.append(idx)
+
+    result: list[dict[str, Any]] = []
+    if matched_indices:
+        merged: dict[str, Any] = {}
+        for m_idx in matched_indices:
+            base_item = edicoes[m_idx]
+            for k, v in base_item.items():
+                if v is not None:
+                    merged[k] = copy.deepcopy(v)
+        for k, v in clean_entry.items():
+            if v is not None:
+                merged[k] = copy.deepcopy(v)
+
+        first_idx = matched_indices[0]
+        matched_set = set(matched_indices)
+        for idx, item in enumerate(edicoes):
+            if idx == first_idx:
+                result.append(merged)
+            elif idx not in matched_set:
+                result.append(item)
+    else:
+        result = list(edicoes)
+        result.append(clean_entry)
+
+    # Se alterou campos de nota (frente/verso/tags) e existem outros cards da mesma nota na fila, propaga
+    if in_nid:
+        note_level_keys = [k for k in ("frente", "verso", "tags") if k in clean_entry]
+        if note_level_keys:
+            for item in result:
+                if not isinstance(item, dict):
+                    continue
+                ex_nid = int(item["note_id"]) if item.get("note_id") else None
+                ex_cid = int(item["card_id"]) if item.get("card_id") else None
+                if ex_nid == in_nid and (not in_cid or ex_cid != in_cid):
+                    for k in note_level_keys:
+                        item[k] = copy.deepcopy(clean_entry[k])
+                    item["updated_at"] = clean_entry["updated_at"]
+
+    return result
+
 
 _COMPACT_PATHS = {PATH_ACERVO, PATH_AGENDA}
 _PROTECTED_BRANCHES = {"main", "master"}
@@ -409,6 +654,7 @@ class StudyRepository:
         applied_answers: list[dict[str, Any]] | None = None,
         applied_card_ids: list[int] | None = None,
         applied_note_ids: list[int] | None = None,
+        applied_edit_card_ids: list[int] | None = None,
         applied_new_fingerprints: list[str] | None = None,
     ) -> dict[str, Any]:
         """Remove da fila APENAS os itens confirmados pelo AnkiConnect local (seguro contra 409)."""
@@ -421,6 +667,7 @@ class StudyRepository:
                     pair_budget[(int(ans["card_id"]), int(ans.get("ease", 3)))] += 1
             cid_budget: Counter[int] = Counter(int(c) for c in (applied_card_ids or []))
             nid_budget: Counter[int] = Counter(int(n) for n in (applied_note_ids or []))
+            edit_cid_budget: Counter[int] = Counter(int(c) for c in (applied_edit_card_ids or []))
             fp_budget: Counter[str] = Counter(str(fp) for fp in (applied_new_fingerprints or []))
 
             rem_answers, removed_answers = [], 0
@@ -439,7 +686,13 @@ class StudyRepository:
             rem_edits, removed_edits = [], 0
             for item in current.get("edicoes_pendentes") or []:
                 nid = int(item["note_id"]) if isinstance(item, dict) and item.get("note_id") else None
-                if nid is not None and nid_budget[nid] > 0:
+                cid = int(item["card_id"]) if isinstance(item, dict) and item.get("card_id") else None
+                if cid is not None and edit_cid_budget[cid] > 0:
+                    edit_cid_budget[cid] -= 1
+                    if nid is not None and nid_budget[nid] > 0:
+                        nid_budget[nid] -= 1
+                    removed_edits += 1
+                elif nid is not None and nid_budget[nid] > 0:
                     nid_budget[nid] -= 1
                     removed_edits += 1
                 else:
@@ -579,18 +832,26 @@ class StudyRepository:
             return self.load_acervo(force_refresh=True)
 
     def upsert_anki_edit(self, edit_entry: dict[str, Any]) -> dict[str, Any]:
-        """Adiciona ou substitui edição pendente do mesmo note_id para evitar duplicatas na fila."""
-        nid = edit_entry.get("note_id")
+        """Mescla edição pendente do mesmo note_id/card_id preservando alterações anteriores."""
+        clean_entry = _prepare_edit_entry(edit_entry)
 
         def _mutate(q: dict[str, Any]) -> bool:
             edicoes = list(q.get("edicoes_pendentes") or [])
-            if nid:
-                edicoes = [
-                    item
-                    for item in edicoes
-                    if not (isinstance(item, dict) and int(item.get("note_id") or 0) == int(nid))
-                ]
-            edicoes.append(edit_entry)
+            q["edicoes_pendentes"] = _merge_into_edit_queue(edicoes, clean_entry)
+            return True
+
+        return self.mutate_anki_queue(_mutate)
+
+    def upsert_anki_edits_bulk(self, edit_entries: list[dict[str, Any]]) -> dict[str, Any]:
+        """Mescla um lote de edições pendentes em uma única mutação atômica da fila."""
+        clean_entries = [_prepare_edit_entry(e) for e in edit_entries]
+        if not clean_entries:
+            return self.load_anki_queue()
+
+        def _mutate(q: dict[str, Any]) -> bool:
+            edicoes = list(q.get("edicoes_pendentes") or [])
+            for clean_entry in clean_entries:
+                edicoes = _merge_into_edit_queue(edicoes, clean_entry)
             q["edicoes_pendentes"] = edicoes
             return True
 

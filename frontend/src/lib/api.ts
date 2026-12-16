@@ -1,5 +1,6 @@
 import type {
   AgendaCard,
+  AnkiCollectionResponse,
   AnkiQueue,
   AppConfig,
   Envelope,
@@ -211,6 +212,7 @@ export const api = {
   ackQueue: (payload: {
     applied_answers: Array<{ card_id: number; ease: number }>;
     applied_note_ids: number[];
+    applied_edit_card_ids?: number[];
     applied_new_fingerprints: string[];
   }) => req<{ removed: Record<string, number>; remaining: Record<string, number>; queue: AnkiQueue }>("/api/anki/queue/ack", { method: "POST", body: JSON.stringify(payload) }),
 
@@ -227,6 +229,87 @@ export const api = {
     req<{ ok: boolean; card: AgendaCard; enqueued_edit: boolean; acervo_updated?: boolean }>("/api/anki/agenda/card", {
       method: "PUT",
       body: JSON.stringify(payload),
+    }),
+
+  getCollection: (params: {
+    q?: string;
+    deck?: string;
+    tag?: string;
+    status?: "all" | "active" | "suspended";
+    limit?: number;
+    offset?: number;
+    refresh?: boolean;
+  } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.deck) qs.set("deck", params.deck);
+    if (params.tag) qs.set("tag", params.tag);
+    if (params.status) qs.set("status", params.status);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    if (params.refresh) qs.set("refresh", "true");
+    return req<AnkiCollectionResponse>(`/api/anki/collection?${qs.toString()}`);
+  },
+  syncCollectionSnapshot: (cards: V4Card[]) =>
+    req<{ ok: boolean; count: number }>("/api/anki/collection/snapshot", {
+      method: "POST",
+      body: JSON.stringify({ cards }),
+    }),
+  updateCollectionCard: (payload: {
+    card_id?: number;
+    note_id?: number;
+    index?: number | null;
+    frente?: string;
+    verso?: string;
+    deck?: string;
+    new_deck?: string;
+    tags?: string[];
+    suspended?: boolean;
+    enqueue_edit?: boolean;
+  }) =>
+    req<{
+      ok: boolean;
+      card: AgendaCard;
+      acervo_updated: boolean;
+      agenda_updated: boolean;
+      enqueued_edit: boolean;
+      total_edicoes?: number;
+    }>("/api/anki/collection/card", {
+      method: "PUT",
+      body: JSON.stringify({
+        ...payload,
+        index: payload.index ?? undefined,
+      }),
+    }),
+  collectionBulk: (payload: {
+    targets: Array<{ card_id?: number; note_id?: number; index?: number | null }>;
+    action: "move_deck" | "add_tags" | "remove_tags" | "set_tags" | "suspend" | "unsuspend" | "update";
+    deck?: string;
+    new_deck?: string;
+    tags?: string[];
+    add_tags?: string[];
+    remove_tags?: string[];
+    suspended?: boolean;
+    enqueue_edit?: boolean;
+  }) =>
+    req<{
+      ok: boolean;
+      updated_count: number;
+      updated_cards: AgendaCard[];
+      acervo_updated: boolean;
+      agenda_updated: boolean;
+      enqueued_edits: number;
+      total_edicoes?: number;
+    }>("/api/anki/collection/bulk", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        targets: payload.targets.map((t) => ({
+          ...(t.card_id !== undefined ? { card_id: t.card_id } : {}),
+          ...(t.note_id !== undefined ? { note_id: t.note_id } : {}),
+          ...(typeof t.index === "number" ? { index: t.index } : {}),
+        })),
+      }),
     }),
 
   acervoSummary: (refresh = false) =>

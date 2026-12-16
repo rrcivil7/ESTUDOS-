@@ -41,9 +41,17 @@ from backend.core.notion_tools import (
     format_notion_id,
     resolve_image_anchors,
 )
-from backend.core.storage import StudyRepository, create_default_repository, new_card_fingerprint
+from backend.core.storage import (
+    StudyRepository,
+    create_default_repository,
+    merge_card_partial,
+    new_card_fingerprint,
+    normalize_anki_tags,
+    normalize_deck_path,
+    validate_nonempty_front,
+)
 from backend.core.study_math import compute_acervo_stats
-from backend.core.text_tools import chunk_text_by_headings, extract_clean_pdf, html_to_text
+from backend.core.text_tools import chunk_text_by_headings, extract_clean_pdf, html_to_text, normalize_for_search
 from backend.core.workflows import (
     build_notion_live_step,
     edit_v4_card_spec,
@@ -59,6 +67,9 @@ from backend.schemas import (
     AnkiAgendaIn,
     AnkiAnswerIn,
     AnkiAnswerUndoIn,
+    AnkiCollectionBulkIn,
+    AnkiCollectionCardUpdateIn,
+    AnkiCollectionSnapshotIn,
     AnkiEditIn,
     AnkiEditSpecIn,
     AnkiExportIn,
@@ -427,10 +438,13 @@ def undo_anki_answer(body: AnkiAnswerUndoIn) -> dict[str, Any]:
 
 @app.post("/api/anki/queue/edit", dependencies=[Depends(require_auth)])
 def enqueue_anki_edit(body: AnkiEditIn) -> dict[str, Any]:
-    repo = get_repo()
-    entry = body.model_dump()
-    q = repo.upsert_anki_edit(entry)
-    return {"ok": True, "total_edicoes": len(q["edicoes_pendentes"])}
+    try:
+        repo = get_repo()
+        entry = body.model_dump(exclude_none=True)
+        q = repo.upsert_anki_edit(entry)
+        return {"ok": True, "total_edicoes": len(q["edicoes_pendentes"])}
+    except Exception as exc:
+        _raise_domain_error(exc)
 
 
 @app.post("/api/anki/queue/new", dependencies=[Depends(require_auth)])
@@ -467,6 +481,7 @@ def ack_anki_queue_route(body: AnkiQueueAckIn) -> dict[str, Any]:
             applied_answers=body.applied_answers,
             applied_card_ids=body.applied_card_ids,
             applied_note_ids=body.applied_note_ids,
+            applied_edit_card_ids=body.applied_edit_card_ids,
             applied_new_fingerprints=body.applied_new_fingerprints,
         )
     except Exception as exc:
@@ -504,103 +519,677 @@ def save_anki_agenda(body: AnkiAgendaIn) -> dict[str, Any]:
 
 
 def _merge_card_content(orig: dict[str, Any], incoming: dict[str, Any], *, default_origem: str = "") -> dict[str, Any]:
-    merged = dict(orig)
-    merged["frente"] = str(incoming.get("frente", orig.get("frente", "")))
-    merged["verso"] = str(incoming.get("verso", orig.get("verso", "")))
+    patch: dict[str, Any] = {}
+    if "frente" in incoming and incoming["frente"] is not None:
+        patch["frente"] = str(incoming["frente"])
+    if "verso" in incoming and incoming["verso"] is not None:
+        patch["verso"] = str(incoming["verso"])
     if "tags" in incoming and isinstance(incoming.get("tags"), list) and (incoming.get("tags") or not orig.get("tags")):
-        merged["tags"] = list(incoming["tags"])
-    elif "tags" not in merged and isinstance(orig.get("tags"), list):
-        merged["tags"] = list(orig["tags"])
+        patch["tags"] = list(incoming["tags"])
     if incoming.get("origem"):
-        merged["origem"] = str(incoming["origem"])
-    elif default_origem and not merged.get("origem"):
-        merged["origem"] = default_origem
-    if incoming.get("rodape"):
-        merged["rodape"] = str(incoming["rodape"])
+        patch["origem"] = str(incoming["origem"])
+    elif default_origem and not orig.get("origem"):
+        patch["origem"] = default_origem
+    if incoming.get("rodape") is not None and incoming.get("rodape") != "":
+        patch["rodape"] = str(incoming["rodape"])
     if isinstance(incoming.get("spec"), dict):
-        merged["spec"] = incoming["spec"]
-    for key in ("note_id", "card_id", "deck"):
-        if incoming.get(key) and not merged.get(key):
-            merged[key] = incoming[key]
-    return merged
+        patch["spec"] = incoming["spec"]
+    if incoming.get("note_id") and not orig.get("note_id"):
+        patch["note_id"] = incoming["note_id"]
+    if incoming.get("card_id") and not orig.get("card_id"):
+        patch["card_id"] = incoming["card_id"]
+    if incoming.get("deck") and str(incoming.get("deck")).strip() and not orig.get("deck"):
+        patch["deck"] = str(incoming["deck"])
+    if "suspended" in incoming and incoming.get("suspended") is not None:
+        patch["suspended"] = bool(incoming["suspended"])
+    return merge_card_partial(orig, patch)
 
 
 @app.put("/api/anki/agenda/card", dependencies=[Depends(require_auth)])
 @app.post("/api/anki/agenda/card", dependencies=[Depends(require_auth)])
 def save_anki_agenda_card(body: AnkiAgendaCardSaveIn) -> dict[str, Any]:
-    repo = get_repo()
-    target_cid = body.card_id or body.card.get("card_id")
-    target_nid = body.note_id or body.card.get("note_id")
-    holder: dict[str, Any] = {"card": None}
+    try:
+        repo = get_repo()
+        target_cid = body.card_id or body.card.get("card_id")
+        target_nid = body.note_id or body.card.get("note_id")
+        holder: dict[str, Any] = {"card": None}
 
-    def _mutate_ag(agenda: dict[str, Any]) -> bool:
-        cards = list(agenda.get("cards") or [])
-        match_idx: int | None = None
-        if target_cid is not None:
-            for i, item in enumerate(cards):
-                if isinstance(item, dict) and item.get("card_id") is not None and int(item["card_id"]) == int(target_cid):
-                    match_idx = i
-                    break
-        if match_idx is None and target_nid is not None:
-            for i, item in enumerate(cards):
-                if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(target_nid):
-                    match_idx = i
-                    break
-        if match_idx is None and body.index is not None and 0 <= body.index < len(cards):
-            match_idx = body.index
-        if match_idx is None or not isinstance(cards[match_idx], dict):
-            return False
+        def _mutate_ag(agenda: dict[str, Any]) -> bool:
+            cards = list(agenda.get("cards") or [])
+            match_idx: int | None = None
+            if target_cid is not None:
+                for i, item in enumerate(cards):
+                    if isinstance(item, dict) and item.get("card_id") is not None and int(item["card_id"]) == int(target_cid):
+                        match_idx = i
+                        break
+            if match_idx is None and target_nid is not None:
+                for i, item in enumerate(cards):
+                    if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(target_nid):
+                        match_idx = i
+                        break
+            if match_idx is None and body.index is not None and 0 <= body.index < len(cards):
+                match_idx = body.index
+            if match_idx is None or not isinstance(cards[match_idx], dict):
+                return False
 
-        updated = _merge_card_content(cards[match_idx], body.card, default_origem="Reciclado V4")
-        cards[match_idx] = updated
-        agenda["cards"] = cards
-        holder["card"] = updated
-        return True
+            updated = _merge_card_content(cards[match_idx], body.card, default_origem="Reciclado V4")
+            cards[match_idx] = updated
+            agenda["cards"] = cards
+            holder["card"] = updated
+            return True
 
-    repo.mutate_agenda(_mutate_ag)
-    if holder["card"] is None:
-        raise HTTPException(status_code=404, detail="Card não encontrado na agenda.")
+        repo.mutate_agenda(_mutate_ag)
+        if holder["card"] is None:
+            raise HTTPException(status_code=404, detail="Card não encontrado na agenda.")
 
-    saved_card = holder["card"]
-    nid = saved_card.get("note_id") or target_nid
+        saved_card = holder["card"]
+        nid = saved_card.get("note_id") or target_nid
+        cid = saved_card.get("card_id") or target_cid
 
-    acervo_updated = False
-    if nid is not None:
-        def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
-            changed = False
-            for i, item in enumerate(acervo):
-                if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(nid):
-                    acervo[i] = _merge_card_content(item, saved_card, default_origem="Reciclado V4")
-                    changed = True
-            return changed
+        acervo_updated = False
+        if nid is not None:
+            def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
+                changed = False
+                for i, item in enumerate(acervo):
+                    if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(nid):
+                        acervo[i] = _merge_card_content(item, saved_card, default_origem="Reciclado V4")
+                        changed = True
+                return changed
 
-        updated_acervo = repo.mutate_acervo(_mutate_ac)
-        acervo_updated = any(
-            isinstance(it, dict) and it.get("note_id") is not None and int(it["note_id"]) == int(nid)
-            and str(it.get("frente", "")) == saved_card["frente"]
-            for it in updated_acervo
-        )
-        if acervo_updated:
-            _invalidate_acervo_cache(updated_acervo)
+            updated_acervo = repo.mutate_acervo(_mutate_ac)
+            acervo_updated = any(
+                isinstance(it, dict) and it.get("note_id") is not None and int(it["note_id"]) == int(nid)
+                and str(it.get("frente", "")) == saved_card["frente"]
+                for it in updated_acervo
+            )
+            if acervo_updated:
+                _invalidate_acervo_cache(updated_acervo)
 
-    enqueued = False
-    if body.enqueue_edit and nid:
-        repo.upsert_anki_edit(
-            {
+        enqueued = False
+        if body.enqueue_edit and nid:
+            edit_payload: dict[str, Any] = {
                 "note_id": int(nid),
                 "frente": saved_card["frente"],
                 "verso": saved_card["verso"],
                 "tipo": "v4_recycle",
             }
-        )
-        enqueued = True
+            if cid:
+                edit_payload["card_id"] = int(cid)
+            repo.upsert_anki_edit(edit_payload)
+            enqueued = True
 
+        return {
+            "ok": True,
+            "card": saved_card,
+            "enqueued_edit": enqueued,
+            "acervo_updated": acervo_updated,
+        }
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+def _is_card_suspended(card: dict[str, Any]) -> bool:
+    if "suspended" in card and card["suspended"] is not None:
+        return bool(card["suspended"])
+    return card.get("queue") == -1
+
+
+def _build_collection_items(repo: StudyRepository, *, force_refresh: bool = False) -> list[dict[str, Any]]:
+    acervo, _, _, _ = _get_acervo_bundle(force_refresh=force_refresh)
+    agenda = repo.load_agenda(force_refresh=force_refresh)
+    ag_cards = [c for c in (agenda.get("cards") or []) if isinstance(c, dict)]
+
+    ag_by_cid: dict[int, dict[str, Any]] = {}
+    ag_by_nid: dict[int, dict[str, Any]] = {}
+    for c in ag_cards:
+        if c.get("card_id"):
+            ag_by_cid[int(c["card_id"])] = c
+        if c.get("note_id"):
+            ag_by_nid.setdefault(int(c["note_id"]), c)
+
+    seen_cids: set[int] = set()
+    seen_nids: set[int] = set()
+    items: list[dict[str, Any]] = []
+
+    for idx, raw_card in enumerate(acervo):
+        if not isinstance(raw_card, dict):
+            continue
+        card = dict(raw_card)
+        cid = int(card["card_id"]) if card.get("card_id") else None
+        nid = int(card["note_id"]) if card.get("note_id") else None
+        ag_match = (ag_by_cid.get(cid) if cid else None) or (ag_by_nid.get(nid) if nid else None)
+        if ag_match:
+            for meta_key in (
+                "card_id",
+                "note_id",
+                "deck",
+                "type",
+                "queue",
+                "due",
+                "ivl",
+                "interval",
+                "factor",
+                "ease",
+                "reps",
+                "lapses",
+                "left",
+                "deck_config",
+                "next_reviews",
+                "model",
+            ):
+                if card.get(meta_key) is None and ag_match.get(meta_key) is not None:
+                    card[meta_key] = ag_match[meta_key]
+            if "suspended" not in card and "suspended" in ag_match:
+                card["suspended"] = bool(ag_match["suspended"])
+        if isinstance(card.get("tags"), str):
+            card["tags"] = normalize_anki_tags(card["tags"])
+        elif not isinstance(card.get("tags"), list):
+            card["tags"] = []
+
+        if cid:
+            seen_cids.add(cid)
+        if nid:
+            seen_nids.add(nid)
+        items.append(
+            {
+                "index": idx,
+                "in_agenda": bool(ag_match),
+                "suspended": _is_card_suspended(card),
+                "card": card,
+            }
+        )
+
+    for ag_card in ag_cards:
+        cid = int(ag_card["card_id"]) if ag_card.get("card_id") else None
+        nid = int(ag_card["note_id"]) if ag_card.get("note_id") else None
+        if (cid and cid in seen_cids) or (not cid and nid and nid in seen_nids):
+            continue
+        card = dict(ag_card)
+        if isinstance(card.get("tags"), str):
+            card["tags"] = normalize_anki_tags(card["tags"])
+        elif not isinstance(card.get("tags"), list):
+            card["tags"] = []
+        items.append(
+            {
+                "index": None,
+                "in_agenda": True,
+                "suspended": _is_card_suspended(card),
+                "card": card,
+            }
+        )
+
+    return items
+
+
+@app.get("/api/anki/collection", dependencies=[Depends(require_auth)])
+def get_anki_collection(
+    q: str = "",
+    deck: str = "",
+    tag: str = "",
+    status: str = "all",
+    limit: int = Query(default=80, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    refresh: bool = False,
+) -> dict[str, Any]:
+    repo = get_repo()
+    all_items = _build_collection_items(repo, force_refresh=refresh)
+
+    decks_set: set[str] = set()
+    tags_set: set[str] = set()
+    suspended_count = 0
+    for it in all_items:
+        c = it["card"]
+        d = normalize_deck_path(c.get("deck") or "")
+        if d:
+            decks_set.add(d)
+        for t in c.get("tags") or []:
+            if isinstance(t, str) and t.strip():
+                tags_set.add(t.strip())
+        if it["suspended"]:
+            suspended_count += 1
+
+    norm_q = normalize_for_search(q)
+    q_tokens = [tok for tok in norm_q.split() if tok]
+    norm_deck_filter = normalize_deck_path(deck) if deck and deck.upper() != "ALL" else ""
+    norm_tag_filter = tag.strip().lower() if tag else ""
+
+    filtered: list[dict[str, Any]] = []
+    for it in all_items:
+        c = it["card"]
+        if status == "active" and it["suspended"]:
+            continue
+        if status == "suspended" and not it["suspended"]:
+            continue
+        if norm_deck_filter:
+            c_deck = normalize_deck_path(c.get("deck") or "")
+            if c_deck != norm_deck_filter and not c_deck.startswith(f"{norm_deck_filter}::"):
+                continue
+        if norm_tag_filter:
+            c_tags = [str(t).strip().lower() for t in (c.get("tags") or [])]
+            if not any(t == norm_tag_filter or t.startswith(f"{norm_tag_filter}::") for t in c_tags):
+                continue
+        if q_tokens:
+            blob = normalize_for_search(
+                " ".join(
+                    [
+                        html_to_text(str(c.get("frente", ""))),
+                        html_to_text(str(c.get("verso", ""))),
+                        str(c.get("deck", "")),
+                        " ".join(str(t) for t in (c.get("tags") or [])),
+                    ]
+                )
+            )
+            if not all(tok in blob for tok in q_tokens):
+                continue
+        filtered.append(it)
+
+    sliced = filtered[offset : offset + limit]
     return {
-        "ok": True,
-        "card": saved_card,
-        "enqueued_edit": enqueued,
-        "acervo_updated": acervo_updated,
+        "total_collection": len(all_items),
+        "active_count": len(all_items) - suspended_count,
+        "suspended_count": suspended_count,
+        "filtered_total": len(filtered),
+        "returned": len(sliced),
+        "decks": sorted(decks_set),
+        "tags": sorted(tags_set, key=lambda s: s.lower()),
+        "items": sliced,
     }
+
+
+@app.post("/api/anki/collection/snapshot", dependencies=[Depends(require_auth)])
+def sync_collection_snapshot(body: AnkiCollectionSnapshotIn) -> dict[str, Any]:
+    try:
+        repo = get_repo()
+        incoming = [c for c in body.cards if isinstance(c, dict)]
+        if not incoming:
+            raise ValueError("Nenhum card enviado no snapshot.")
+
+        def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
+            by_cid: dict[int, int] = {}
+            by_nid: dict[int, list[int]] = {}
+            for i, c in enumerate(acervo):
+                if not isinstance(c, dict):
+                    continue
+                if c.get("card_id"):
+                    by_cid[int(c["card_id"])] = i
+                if c.get("note_id"):
+                    by_nid.setdefault(int(c["note_id"]), []).append(i)
+
+            for raw in incoming:
+                cid = int(raw["card_id"]) if raw.get("card_id") else None
+                nid = int(raw["note_id"]) if raw.get("note_id") else None
+                clean_card = dict(raw)
+                if "tags" in clean_card:
+                    clean_card["tags"] = normalize_anki_tags(clean_card.get("tags"))
+                if "deck" in clean_card and clean_card["deck"]:
+                    clean_card["deck"] = normalize_deck_path(str(clean_card["deck"]))
+
+                match_idx = by_cid.get(cid) if cid else None
+                if match_idx is None and nid and nid in by_nid and len(by_nid[nid]) == 1 and not acervo[by_nid[nid][0]].get("card_id"):
+                    match_idx = by_nid[nid][0]
+
+                if match_idx is not None:
+                    existing = acervo[match_idx]
+                    merged = {**existing, **clean_card}
+                    # Preserva spec V4 caso o conteúdo textual ainda seja compatível
+                    if existing.get("spec") and not clean_card.get("spec"):
+                        merged["spec"] = existing["spec"]
+                    if existing.get("origem") and "Reciclado" in str(existing.get("origem")):
+                        merged["origem"] = existing["origem"]
+                    acervo[match_idx] = merged
+                else:
+                    acervo.append(clean_card)
+                    new_idx = len(acervo) - 1
+                    if cid:
+                        by_cid[cid] = new_idx
+                    if nid:
+                        by_nid.setdefault(nid, []).append(new_idx)
+            return True
+
+        updated = repo.mutate_acervo(_mutate_ac)
+        _invalidate_acervo_cache(updated)
+        return {"ok": True, "count": len(updated)}
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+def _match_card_target(
+    item: dict[str, Any],
+    *,
+    idx: int,
+    target_cid: int | None,
+    target_nid: int | None,
+    target_idx: int | None,
+) -> bool:
+    if target_cid is not None and item.get("card_id") is not None:
+        return int(item["card_id"]) == int(target_cid)
+    if target_nid is not None and item.get("note_id") is not None:
+        return int(item["note_id"]) == int(target_nid)
+    if target_idx is not None and target_cid is None and target_nid is None:
+        return idx == target_idx
+    return False
+
+
+@app.put("/api/anki/collection/card", dependencies=[Depends(require_auth)])
+@app.post("/api/anki/collection/card", dependencies=[Depends(require_auth)])
+def update_anki_collection_card(body: AnkiCollectionCardUpdateIn) -> dict[str, Any]:
+    try:
+        repo = get_repo()
+        raw_card = body.card if isinstance(body.card, dict) else {}
+        target_cid = body.card_id if body.card_id is not None else raw_card.get("card_id")
+        target_nid = body.note_id if body.note_id is not None else raw_card.get("note_id")
+        target_idx = body.index
+
+        if target_cid is None and target_nid is None and target_idx is None:
+            raise ValueError("Informe card_id, note_id ou index do card.")
+
+        patch: dict[str, Any] = {}
+        for k in ("frente", "verso", "deck", "new_deck", "tags", "suspended", "origem", "rodape", "spec"):
+            val = getattr(body, k)
+            if val is not None:
+                patch[k] = val
+            elif k in raw_card and raw_card[k] is not None:
+                patch[k] = raw_card[k]
+
+        if not patch:
+            raise ValueError("Nenhum campo para atualizar foi informado.")
+
+        # Validação fail-closed antes de qualquer escrita
+        if "frente" in patch:
+            patch["frente"] = validate_nonempty_front(patch["frente"])
+        if "verso" in patch and not isinstance(patch["verso"], str):
+            raise ValueError("Verso do card deve ser texto.")
+        if "new_deck" in patch or "deck" in patch:
+            raw_d = patch.get("new_deck") if "new_deck" in patch else patch.get("deck")
+            norm_d = normalize_deck_path(raw_d)
+            if not norm_d:
+                raise ValueError("Baralho não pode ser vazio.")
+            patch["deck"] = norm_d
+            patch.pop("new_deck", None)
+        if "tags" in patch:
+            patch["tags"] = normalize_anki_tags(patch["tags"])
+
+        note_level_patch: dict[str, Any] = {}
+        for nk in ("frente", "verso", "tags", "origem", "rodape", "spec"):
+            if nk in patch:
+                note_level_patch[nk] = patch[nk]
+
+        holder: dict[str, Any] = {"card": None, "acervo_updated": False, "agenda_updated": False}
+
+        def _apply_list_mutation(cards: list[dict[str, Any]], *, allow_index: bool) -> tuple[bool, dict[str, Any] | None]:
+            changed = False
+            primary: dict[str, Any] | None = None
+            matched_nid: int | None = int(target_nid) if target_nid is not None else None
+            for i, item in enumerate(cards):
+                if not isinstance(item, dict):
+                    continue
+                if _match_card_target(
+                    item,
+                    idx=i,
+                    target_cid=int(target_cid) if target_cid is not None else None,
+                    target_nid=int(target_nid) if target_nid is not None else None,
+                    target_idx=target_idx if allow_index else None,
+                ):
+                    updated = merge_card_partial(item, patch)
+                    cards[i] = updated
+                    changed = True
+                    if primary is None:
+                        primary = updated
+                    if updated.get("note_id") and matched_nid is None:
+                        matched_nid = int(updated["note_id"])
+
+            # Propaga alterações a nível de nota (frente/verso/tags) para cards irmãos do mesmo note_id
+            if changed and matched_nid is not None and note_level_patch:
+                for i, item in enumerate(cards):
+                    if not isinstance(item, dict):
+                        continue
+                    if item.get("note_id") and int(item["note_id"]) == matched_nid:
+                        if target_cid is not None and item.get("card_id") and int(item["card_id"]) == int(target_cid):
+                            continue
+                        cards[i] = merge_card_partial(item, note_level_patch)
+            return changed, primary
+
+        def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
+            changed, primary = _apply_list_mutation(acervo, allow_index=True)
+            if changed:
+                holder["acervo_updated"] = True
+                if primary is not None:
+                    holder["card"] = primary
+            return changed
+
+        updated_acervo = repo.mutate_acervo(_mutate_ac)
+        if holder["acervo_updated"]:
+            _invalidate_acervo_cache(updated_acervo)
+
+        def _mutate_ag(agenda: dict[str, Any]) -> bool:
+            ag_cards = list(agenda.get("cards") or [])
+            changed, primary = _apply_list_mutation(ag_cards, allow_index=False)
+            if changed:
+                agenda["cards"] = ag_cards
+                holder["agenda_updated"] = True
+                if holder["card"] is None and primary is not None:
+                    holder["card"] = primary
+            return changed
+
+        repo.mutate_agenda(_mutate_ag)
+
+        if holder["card"] is None:
+            raise HTTPException(status_code=404, detail="Card não encontrado na coleção nem na agenda.")
+
+        saved_card = holder["card"]
+        eff_nid = saved_card.get("note_id") or target_nid
+        eff_cid = saved_card.get("card_id") or target_cid
+
+        enqueued = False
+        total_edicoes = None
+        if body.enqueue_edit and (eff_nid or eff_cid):
+            edit_entry: dict[str, Any] = {"tipo": "collection_edit"}
+            if eff_nid:
+                edit_entry["note_id"] = int(eff_nid)
+            if eff_cid:
+                edit_entry["card_id"] = int(eff_cid)
+            if "frente" in patch:
+                edit_entry["frente"] = saved_card["frente"]
+            if "verso" in patch:
+                edit_entry["verso"] = saved_card["verso"]
+            if "deck" in patch:
+                edit_entry["new_deck"] = saved_card["deck"]
+            if "tags" in patch:
+                edit_entry["tags"] = list(saved_card.get("tags") or [])
+            if "suspended" in patch:
+                edit_entry["suspended"] = bool(saved_card.get("suspended"))
+            q = repo.upsert_anki_edit(edit_entry)
+            enqueued = True
+            total_edicoes = len(q.get("edicoes_pendentes") or [])
+
+        return {
+            "ok": True,
+            "card": saved_card,
+            "acervo_updated": holder["acervo_updated"],
+            "agenda_updated": holder["agenda_updated"],
+            "enqueued_edit": enqueued,
+            **({"total_edicoes": total_edicoes} if total_edicoes is not None else {}),
+        }
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+@app.post("/api/anki/collection/bulk", dependencies=[Depends(require_auth)])
+def bulk_update_anki_collection(body: AnkiCollectionBulkIn) -> dict[str, Any]:
+    try:
+        repo = get_repo()
+        targets: list[dict[str, int | None]] = []
+        for t in body.targets:
+            if t.card_id is not None or t.note_id is not None or t.index is not None:
+                targets.append({"card_id": t.card_id, "note_id": t.note_id, "index": t.index})
+        for cid in body.card_ids:
+            targets.append({"card_id": int(cid), "note_id": None, "index": None})
+        for nid in body.note_ids:
+            targets.append({"card_id": None, "note_id": int(nid), "index": None})
+
+        if not targets:
+            raise ValueError("Nenhum card selecionado para ação em lote.")
+
+        action = (body.action or "").strip().lower()
+        target_deck: str | None = None
+        if body.new_deck is not None or body.deck is not None or action == "move_deck":
+            raw_d = body.new_deck if body.new_deck is not None else body.deck
+            target_deck = normalize_deck_path(raw_d)
+            if not target_deck:
+                raise ValueError("Baralho de destino não pode ser vazio.")
+
+        target_suspended: bool | None = body.suspended
+        if action == "suspend":
+            target_suspended = True
+        elif action == "unsuspend":
+            target_suspended = False
+
+        set_tags: list[str] | None = normalize_anki_tags(body.tags) if body.tags is not None else None
+        add_tags: list[str] = normalize_anki_tags(body.add_tags) if body.add_tags is not None else []
+        rem_tags_lower: set[str] = (
+            {t.lower() for t in normalize_anki_tags(body.remove_tags)}
+            if body.remove_tags is not None
+            else set()
+        )
+
+        if target_deck is None and target_suspended is None and set_tags is None and not add_tags and not rem_tags_lower:
+            raise ValueError("Nenhuma alteração válida especificada para o lote.")
+
+        def _build_card_patch(orig: dict[str, Any]) -> dict[str, Any]:
+            p: dict[str, Any] = {}
+            if target_deck is not None:
+                p["deck"] = target_deck
+            if target_suspended is not None:
+                p["suspended"] = target_suspended
+            if set_tags is not None:
+                p["tags"] = list(set_tags)
+            elif add_tags or rem_tags_lower:
+                cur_tags = normalize_anki_tags(orig.get("tags"))
+                kept = [t for t in cur_tags if t.lower() not in rem_tags_lower]
+                p["tags"] = normalize_anki_tags([*kept, *add_tags])
+            return p
+
+        def _matches_any(item: dict[str, Any], idx: int, *, allow_index: bool) -> bool:
+            return any(
+                _match_card_target(
+                    item,
+                    idx=idx,
+                    target_cid=t["card_id"],
+                    target_nid=t["note_id"],
+                    target_idx=t["index"] if allow_index else None,
+                )
+                for t in targets
+            )
+
+        updated_by_key: dict[str, dict[str, Any]] = {}
+        holder: dict[str, Any] = {"acervo_updated": False, "agenda_updated": False}
+
+        def _record_updated(card: dict[str, Any], idx: int | None) -> None:
+            if card.get("card_id"):
+                k = f"cid:{int(card['card_id'])}"
+            elif card.get("note_id"):
+                k = f"nid:{int(card['note_id'])}"
+            else:
+                k = f"idx:{idx}"
+            updated_by_key[k] = card
+
+        def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
+            changed = False
+            touched_nids: dict[int, list[str]] = {}
+            for i, item in enumerate(acervo):
+                if not isinstance(item, dict):
+                    continue
+                if _matches_any(item, i, allow_index=True):
+                    p = _build_card_patch(item)
+                    updated = merge_card_partial(item, p)
+                    acervo[i] = updated
+                    changed = True
+                    _record_updated(updated, i)
+                    if "tags" in p and updated.get("note_id"):
+                        touched_nids[int(updated["note_id"])] = list(updated.get("tags") or [])
+            if touched_nids:
+                for i, item in enumerate(acervo):
+                    if isinstance(item, dict) and item.get("note_id") and int(item["note_id"]) in touched_nids:
+                        new_t = touched_nids[int(item["note_id"])]
+                        if item.get("tags") != new_t:
+                            acervo[i] = merge_card_partial(item, {"tags": new_t})
+            if changed:
+                holder["acervo_updated"] = True
+            return changed
+
+        updated_acervo = repo.mutate_acervo(_mutate_ac)
+        if holder["acervo_updated"]:
+            _invalidate_acervo_cache(updated_acervo)
+
+        def _mutate_ag(agenda: dict[str, Any]) -> bool:
+            ag_cards = list(agenda.get("cards") or [])
+            changed = False
+            touched_nids: dict[int, list[str]] = {}
+            for i, item in enumerate(ag_cards):
+                if not isinstance(item, dict):
+                    continue
+                if _matches_any(item, i, allow_index=False):
+                    p = _build_card_patch(item)
+                    updated = merge_card_partial(item, p)
+                    ag_cards[i] = updated
+                    changed = True
+                    _record_updated(updated, None)
+                    if "tags" in p and updated.get("note_id"):
+                        touched_nids[int(updated["note_id"])] = list(updated.get("tags") or [])
+            if touched_nids:
+                for i, item in enumerate(ag_cards):
+                    if isinstance(item, dict) and item.get("note_id") and int(item["note_id"]) in touched_nids:
+                        new_t = touched_nids[int(item["note_id"])]
+                        if item.get("tags") != new_t:
+                            ag_cards[i] = merge_card_partial(item, {"tags": new_t})
+            if changed:
+                agenda["cards"] = ag_cards
+                holder["agenda_updated"] = True
+            return changed
+
+        repo.mutate_agenda(_mutate_ag)
+
+        updated_cards = list(updated_by_key.values())
+        if not updated_cards:
+            raise HTTPException(status_code=404, detail="Nenhum dos cards selecionados foi encontrado.")
+
+        enqueued_edits = 0
+        total_edicoes = None
+        if body.enqueue_edit:
+            edit_entries: list[dict[str, Any]] = []
+            for card in updated_cards:
+                nid = card.get("note_id")
+                cid = card.get("card_id")
+                if not nid and not cid:
+                    continue
+                entry: dict[str, Any] = {"tipo": "bulk_edit"}
+                if nid:
+                    entry["note_id"] = int(nid)
+                if cid:
+                    entry["card_id"] = int(cid)
+                if target_deck is not None:
+                    entry["new_deck"] = target_deck
+                if target_suspended is not None:
+                    entry["suspended"] = target_suspended
+                if set_tags is not None or add_tags or rem_tags_lower:
+                    entry["tags"] = list(card.get("tags") or [])
+                edit_entries.append(entry)
+            if edit_entries:
+                q = repo.upsert_anki_edits_bulk(edit_entries)
+                enqueued_edits = len(edit_entries)
+                total_edicoes = len(q.get("edicoes_pendentes") or [])
+
+        return {
+            "ok": True,
+            "updated_count": len(updated_cards),
+            "updated_cards": updated_cards,
+            "acervo_updated": holder["acervo_updated"],
+            "agenda_updated": holder["agenda_updated"],
+            "enqueued_edits": enqueued_edits,
+            **({"total_edicoes": total_edicoes} if total_edicoes is not None else {}),
+        }
+    except Exception as exc:
+        _raise_domain_error(exc)
 
 
 @app.get("/api/anki/acervo/summary", dependencies=[Depends(require_auth)])
@@ -663,47 +1252,57 @@ def acervo_duplicates(
 
 @app.post("/api/anki/acervo/replace", dependencies=[Depends(require_auth)])
 def acervo_replace(body: AnkiReplaceAcervoCardIn) -> dict[str, Any]:
-    repo = get_repo()
-    holder: dict[str, Any] = {"updated": None, "found": False}
+    try:
+        repo = get_repo()
+        holder: dict[str, Any] = {"updated": None, "found": False}
 
-    def _mutate_ac(cards: list[dict[str, Any]]) -> bool:
-        if body.index >= len(cards):
-            return False
-        holder["found"] = True
-        orig = cards[body.index]
-        updated = _merge_card_content(orig, body.card, default_origem="Reciclado V4")
-        cards[body.index] = updated
-        holder["updated"] = updated
-        return True
+        def _mutate_ac(cards: list[dict[str, Any]]) -> bool:
+            if body.index >= len(cards):
+                return False
+            holder["found"] = True
+            orig = cards[body.index]
+            updated = _merge_card_content(orig, body.card, default_origem="Reciclado V4")
+            cards[body.index] = updated
+            holder["updated"] = updated
+            return True
 
-    updated_cards = repo.mutate_acervo(_mutate_ac)
-    if not holder["found"]:
-        raise HTTPException(status_code=404, detail="Índice de card fora do acervo.")
-    updated = holder["updated"]
-    _invalidate_acervo_cache(updated_cards)
+        updated_cards = repo.mutate_acervo(_mutate_ac)
+        if not holder["found"]:
+            raise HTTPException(status_code=404, detail="Índice de card fora do acervo.")
+        updated = holder["updated"]
+        _invalidate_acervo_cache(updated_cards)
 
-    nid = updated.get("note_id")
-    if nid is not None:
-        def _mutate_ag(agenda: dict[str, Any]) -> bool:
-            ag_cards = list(agenda.get("cards") or [])
-            changed = False
-            for i, item in enumerate(ag_cards):
-                if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(nid):
-                    ag_cards[i] = _merge_card_content(item, updated, default_origem="Reciclado V4")
-                    changed = True
-            if changed:
-                agenda["cards"] = ag_cards
-            return changed
+        nid = updated.get("note_id")
+        cid = updated.get("card_id")
+        if nid is not None:
+            def _mutate_ag(agenda: dict[str, Any]) -> bool:
+                ag_cards = list(agenda.get("cards") or [])
+                changed = False
+                for i, item in enumerate(ag_cards):
+                    if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(nid):
+                        ag_cards[i] = _merge_card_content(item, updated, default_origem="Reciclado V4")
+                        changed = True
+                if changed:
+                    agenda["cards"] = ag_cards
+                return changed
 
-        repo.mutate_agenda(_mutate_ag)
+            repo.mutate_agenda(_mutate_ag)
 
-    enqueued = False
-    if body.enqueue_edit and nid:
-        repo.upsert_anki_edit(
-            {"note_id": int(nid), "frente": updated["frente"], "verso": updated["verso"], "tipo": "v4_recycle"}
-        )
-        enqueued = True
-    return {"ok": True, "index": body.index, "enqueued_edit": enqueued, "card": updated}
+        enqueued = False
+        if body.enqueue_edit and nid:
+            edit_payload: dict[str, Any] = {
+                "note_id": int(nid),
+                "frente": updated["frente"],
+                "verso": updated["verso"],
+                "tipo": "v4_recycle",
+            }
+            if cid:
+                edit_payload["card_id"] = int(cid)
+            repo.upsert_anki_edit(edit_payload)
+            enqueued = True
+        return {"ok": True, "index": body.index, "enqueued_edit": enqueued, "card": updated}
+    except Exception as exc:
+        _raise_domain_error(exc)
 
 
 @app.post("/api/anki/acervo/import", dependencies=[Depends(require_auth)])

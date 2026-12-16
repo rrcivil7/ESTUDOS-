@@ -311,6 +311,215 @@ class TestBackendApiV2(unittest.TestCase):
             self.assertEqual(pages[1]["parent_type"], "page_id")
             self.assertEqual(pages[1]["last_edited_time"], "2026-12-15T18:00:00.000Z")
 
+    def test_collection_sequential_edits_merge_and_preserve_scheduling_metadata(self) -> None:
+        base_card = {
+            "card_id": 901,
+            "note_id": 1901,
+            "deck": "Clínica::Cardio",
+            "frente": "Frente original",
+            "verso": "Verso original",
+            "tags": ["Cardio"],
+            "type": 2,
+            "queue": 2,
+            "due": 120,
+            "ivl": 45,
+            "interval": 45,
+            "factor": 2650,
+            "reps": 14,
+            "lapses": 2,
+            "left": 0,
+            "deck_config": {"graduating_ivl": 2, "easy_ivl": 5},
+        }
+        self.repo.save_acervo([dict(base_card)])
+        self.repo.save_agenda({"agenda_data": "2026-12-15", "cards": [dict(base_card)]})
+
+        # 1) Troca baralho
+        r1 = self.client.put(
+            "/api/anki/collection/card",
+            json={"card_id": 901, "note_id": 1901, "deck": " Cirurgia :: Trauma "},
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json()["card"]["deck"], "Cirurgia::Trauma")
+
+        # 2) Atualiza tags (com espacos internos e duplicatas)
+        r2 = self.client.put(
+            "/api/anki/collection/card",
+            json={
+                "card_id": 901,
+                "note_id": 1901,
+                "tags": ["Trauma Toracico", "ATLS", "trauma_toracico", "SUS  SP"],
+            },
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()["card"]["tags"], ["Trauma_Toracico", "ATLS", "SUS_SP"])
+
+        # 3) Edita texto frente/verso
+        r3 = self.client.put(
+            "/api/anki/collection/card",
+            json={"card_id": 901, "note_id": 1901, "frente": "Nova pergunta?", "verso": "Nova resposta!"},
+        )
+        self.assertEqual(r3.status_code, 200)
+
+        # 4) Suspende o card
+        r4 = self.client.put(
+            "/api/anki/collection/card",
+            json={"card_id": 901, "note_id": 1901, "suspended": True},
+        )
+        self.assertEqual(r4.status_code, 200)
+        card_out = r4.json()["card"]
+
+        # Todos os campos SM-2/FSRS preservados intactos
+        for key, expected in (
+            ("card_id", 901),
+            ("note_id", 1901),
+            ("type", 2),
+            ("queue", 2),
+            ("due", 120),
+            ("ivl", 45),
+            ("factor", 2650),
+            ("reps", 14),
+            ("lapses", 2),
+            ("left", 0),
+            ("deck_config", {"graduating_ivl": 2, "easy_ivl": 5}),
+        ):
+            self.assertEqual(card_out[key], expected)
+
+        # Acervo e Agenda atualizados atomicamente sem perda de histórico
+        ac = self.repo.load_acervo(force_refresh=True)[0]
+        ag = self.repo.load_agenda(force_refresh=True)["cards"][0]
+        for store_card in (ac, ag):
+            self.assertEqual(store_card["deck"], "Cirurgia::Trauma")
+            self.assertEqual(store_card["tags"], ["Trauma_Toracico", "ATLS", "SUS_SP"])
+            self.assertEqual(store_card["frente"], "Nova pergunta?")
+            self.assertEqual(store_card["verso"], "Nova resposta!")
+            self.assertTrue(store_card["suspended"])
+            self.assertEqual(store_card["ivl"], 45)
+            self.assertEqual(store_card["factor"], 2650)
+            self.assertEqual(store_card["lapses"], 2)
+
+        # edicoes_pendentes fundiu tudo em 1 único item sem descartar nada
+        q = self.client.get("/api/anki/queue?refresh=true").json()
+        self.assertEqual(len(q["edicoes_pendentes"]), 1)
+        ed = q["edicoes_pendentes"][0]
+        self.assertEqual(ed["note_id"], 1901)
+        self.assertEqual(ed["card_id"], 901)
+        self.assertEqual(ed["new_deck"], "Cirurgia::Trauma")
+        self.assertEqual(ed["tags"], ["Trauma_Toracico", "ATLS", "SUS_SP"])
+        self.assertEqual(ed["frente"], "Nova pergunta?")
+        self.assertEqual(ed["verso"], "Nova resposta!")
+        self.assertTrue(ed["suspended"])
+
+    def test_collection_validation_bulk_and_safe_ack(self) -> None:
+        c1 = {
+            "card_id": 1001,
+            "note_id": 2001,
+            "deck": "Pediatria",
+            "frente": "P1",
+            "verso": "R1",
+            "tags": ["Ped Geral"],
+            "type": 2,
+            "queue": 2,
+            "ivl": 12,
+            "factor": 2400,
+            "lapses": 1,
+        }
+        c2 = {
+            "card_id": 1002,
+            "note_id": 2002,
+            "deck": "Pediatria",
+            "frente": "P2",
+            "verso": "R2",
+            "tags": ["Neonatologia"],
+            "type": 0,
+            "queue": 0,
+            "ivl": 0,
+            "factor": 2500,
+            "lapses": 0,
+        }
+        self.repo.save_acervo([c1, c2])
+        self.repo.save_agenda({"agenda_data": "2026-12-15", "cards": [c1, c2]})
+
+        # Payloads inválidos devem falhar com HTTP 400
+        self.assertEqual(
+            self.client.put("/api/anki/collection/card", json={"card_id": 1001, "deck": "   "}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.put("/api/anki/collection/card", json={"card_id": 1001, "deck": "::"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.put("/api/anki/collection/card", json={"card_id": 1001, "frente": "<div>  </div>"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post("/api/anki/collection/bulk", json={"targets": [], "action": "suspend"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/anki/collection/bulk",
+                json={"targets": [{"card_id": 1001}], "action": "move_deck", "new_deck": ""},
+            ).status_code,
+            400,
+        )
+
+        # Frente só com imagem continua válida
+        img_ok = self.client.put(
+            "/api/anki/collection/card",
+            json={"card_id": 1001, "frente": '<img src="rx.png">'},
+        )
+        self.assertEqual(img_ok.status_code, 200)
+
+        # Bulk move + add_tags + suspend em lote
+        b1 = self.client.post(
+            "/api/anki/collection/bulk",
+            json={
+                "targets": [{"card_id": 1001}, {"card_id": 1002}],
+                "action": "move_deck",
+                "new_deck": "Pediatria :: Neo",
+                "add_tags": ["Prova  SUS", "prova_sus", "Neo"],
+            },
+        )
+        self.assertEqual(b1.status_code, 200)
+        self.assertEqual(b1.json()["updated_count"], 2)
+
+        b2 = self.client.post(
+            "/api/anki/collection/bulk",
+            json={"targets": [{"card_id": 1001}, {"card_id": 1002}], "action": "suspend"},
+        )
+        self.assertEqual(b2.status_code, 200)
+
+        # Resposta confirmada de card_id=1001 NÃO deve remover a edição pendente de card_id=1001
+        self.client.post("/api/anki/queue/answer", json={"card_id": 1001, "ease": 3})
+        ack_ans = self.client.post(
+            "/api/anki/queue/ack",
+            json={"applied_answers": [{"card_id": 1001, "ease": 3}], "applied_card_ids": [1001]},
+        )
+        self.assertEqual(ack_ans.status_code, 200)
+        self.assertEqual(ack_ans.json()["remaining"], {"respostas": 0, "edicoes": 2, "novos": 0})
+
+        # Confirmar apenas card_id=1001 nas edições mantém card_id=1002 na fila
+        ack_ed = self.client.post(
+            "/api/anki/queue/ack",
+            json={"applied_edit_card_ids": [1001]},
+        )
+        self.assertEqual(ack_ed.status_code, 200)
+        self.assertEqual(ack_ed.json()["remaining"]["edicoes"], 1)
+        rem_ed = ack_ed.json()["queue"]["edicoes_pendentes"][0]
+        self.assertEqual(rem_ed["card_id"], 1002)
+        self.assertEqual(rem_ed["new_deck"], "Pediatria::Neo")
+        self.assertEqual(rem_ed["tags"], ["Neonatologia", "Prova_SUS", "Neo"])
+        self.assertTrue(rem_ed["suspended"])
+
+        # Coleção filtrada por status=suspended retorna ambos e preserva ivl/factor/lapses
+        col = self.client.get("/api/anki/collection?status=suspended").json()
+        self.assertEqual(col["suspended_count"], 2)
+        c1_out = next(it["card"] for it in col["items"] if it["card"]["card_id"] == 1001)
+        self.assertEqual(c1_out["ivl"], 12)
+        self.assertEqual(c1_out["factor"], 2400)
+        self.assertEqual(c1_out["lapses"], 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

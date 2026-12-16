@@ -51,6 +51,12 @@ export function isNewCard(card: Pick<AgendaCard, "type">): boolean {
   return card?.type === 0;
 }
 
+export function isCardSuspended(card?: Partial<AgendaCard | V4Card> | null): boolean {
+  if (!card) return false;
+  if (typeof card.suspended === "boolean") return card.suspended;
+  return card.queue === -1;
+}
+
 export function stripCardHtml(raw: unknown): string {
   return String(raw || "")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
@@ -509,7 +515,7 @@ export function computeAreaSummaries(
   >();
 
   cards.forEach((card, origIdx) => {
-    if (!card || typeof card !== "object") return;
+    if (!card || typeof card !== "object" || isCardSuspended(card)) return;
     const deck = normalizeDeckName(card.deck);
     let bucket = grouped.get(deck);
     if (!bucket) {
@@ -664,7 +670,7 @@ export function buildReviewQueue(
     const remainingByDeck = new Map<string, number>();
     const decksPresent = new Set<string>();
     cards.forEach((c) => {
-      if (c && typeof c === "object") decksPresent.add(normalizeDeckName(c.deck));
+      if (c && typeof c === "object" && !isCardSuspended(c)) decksPresent.add(normalizeDeckName(c.deck));
     });
 
     for (const deck of decksPresent) {
@@ -676,7 +682,7 @@ export function buildReviewQueue(
     }
 
     cards.forEach((card, origIdx) => {
-      if (!card || typeof card !== "object") return;
+      if (!card || typeof card !== "object" || isCardSuspended(card)) return;
       const deck = normalizeDeckName(card.deck);
       if (!targetAll && deck !== selectedDeck) return;
       const quota = remainingByDeck.get(deck) ?? 0;
@@ -705,7 +711,7 @@ export function buildReviewQueue(
   const newItems: ReviewQueueItem[] = [];
 
   cards.forEach((card, origIdx) => {
-    if (!card || typeof card !== "object") return;
+    if (!card || typeof card !== "object" || isCardSuspended(card)) return;
     const deck = normalizeDeckName(card.deck);
     if (!targetAll && deck !== selectedDeck) return;
     const reviewKey = getCardReviewKey(card, origIdx);
@@ -1126,10 +1132,57 @@ export function applyCardOptimizationToAgenda(
       ...item,
       frente: updated.frente,
       verso: updated.verso,
+      ...(updated.deck !== undefined && updated.deck !== "" ? { deck: updated.deck } : {}),
+      ...(typeof updated.suspended === "boolean" ? { suspended: updated.suspended } : {}),
       ...(Array.isArray(updated.tags) && updated.tags.length ? { tags: updated.tags } : {}),
       ...(updated.origem ? { origem: updated.origem } : {}),
       ...(updated.rodape ? { rodape: updated.rodape } : {}),
       ...(updated.spec ? { spec: updated.spec } : {}),
+    };
+  });
+}
+
+export function applyCollectionUpdatesToAgenda(
+  cards: AgendaCard[],
+  updatedCards: Array<Partial<AgendaCard | V4Card>>
+): AgendaCard[] {
+  if (!updatedCards.length) return cards;
+  const byCardId = new Map<number, Partial<AgendaCard | V4Card>>();
+  const byNoteId = new Map<number, Partial<AgendaCard | V4Card>>();
+  for (const u of updatedCards) {
+    if (!u || typeof u !== "object") continue;
+    if (typeof u.card_id === "number" && u.card_id > 0) {
+      byCardId.set(u.card_id, u);
+    }
+    if (typeof u.note_id === "number" && u.note_id > 0) {
+      byNoteId.set(u.note_id, u);
+    }
+  }
+
+  return cards.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const matchByCard = typeof item.card_id === "number" ? byCardId.get(item.card_id) : undefined;
+    const matchByNote = typeof item.note_id === "number" ? byNoteId.get(item.note_id) : undefined;
+    const u = matchByCard || matchByNote;
+    if (!u) return item;
+
+    const noteSrc = matchByNote || matchByCard;
+    return {
+      ...item,
+      ...(noteSrc?.frente !== undefined ? { frente: noteSrc.frente } : {}),
+      ...(noteSrc?.verso !== undefined ? { verso: noteSrc.verso } : {}),
+      ...(Array.isArray(noteSrc?.tags) ? { tags: [...noteSrc.tags] } : {}),
+      ...(matchByCard ? (matchByCard.deck !== undefined ? { deck: matchByCard.deck } : {}) : u.deck !== undefined ? { deck: u.deck } : {}),
+      ...(matchByCard
+        ? typeof matchByCard.suspended === "boolean"
+          ? { suspended: matchByCard.suspended }
+          : {}
+        : typeof u.suspended === "boolean"
+        ? { suspended: u.suspended }
+        : {}),
+      ...(u.origem ? { origem: u.origem } : {}),
+      ...(u.rodape !== undefined ? { rodape: u.rodape } : {}),
+      ...(u.spec ? { spec: u.spec } : {}),
     };
   });
 }

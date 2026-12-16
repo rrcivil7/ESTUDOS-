@@ -1,9 +1,10 @@
-import type { AgendaCard, AnkiQueue, V4Card } from "./types";
+import type { AgendaCard, AnkiQueue, AnkiQueueEditItem, V4Card } from "./types";
 
 const SAFE_ACTIONS = new Set([
   "version",
   "deckNames",
   "createDeck",
+  "changeDeck",
   "modelNames",
   "modelFieldNames",
   "addNotes",
@@ -12,11 +13,22 @@ const SAFE_ACTIONS = new Set([
   "notesInfo",
   "updateNoteFields",
   "addTags",
+  "removeTags",
+  "suspend",
+  "unsuspend",
+  "areSuspended",
   "answerCards",
   "sync",
 ]);
 
-async function ankiCall<T>(
+export type AnkiCallFn = <T>(
+  url: string,
+  action: string,
+  params?: Record<string, unknown>,
+  timeoutMs?: number
+) => Promise<T>;
+
+export async function ankiCall<T>(
   url: string,
   action: string,
   params: Record<string, unknown> = {},
@@ -25,7 +37,7 @@ async function ankiCall<T>(
   if (!SAFE_ACTIONS.has(action)) throw new Error(`Ação bloqueada: ${action}`);
   const target = url.replace(/\/+$/, "");
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(target, {
       method: "POST",
@@ -37,12 +49,119 @@ async function ankiCall<T>(
     if (data.error) throw new Error(data.error);
     return data.result;
   } finally {
-    window.clearTimeout(timer);
+    globalThis.clearTimeout(timer);
   }
 }
 
-async function resolveBasicModel(url: string): Promise<{ modelName: string; front: string; back: string }> {
-  const models = await ankiCall<string[]>(url, "modelNames");
+export function normalizeDeckPath(deck: string): string {
+  return String(deck || "")
+    .split("::")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("::");
+}
+
+export function normalizeTagName(tag: string): string {
+  return String(tag || "")
+    .trim()
+    .replace(/\s+/g, "_");
+}
+
+export function normalizeTagList(tags?: string[] | null): string[] {
+  if (!Array.isArray(tags)) return [];
+  const out: string[] = [];
+  const seenLower = new Set<string>();
+  for (const raw of tags) {
+    const clean = normalizeTagName(String(raw ?? ""));
+    if (!clean) continue;
+    const low = clean.toLowerCase();
+    if (!seenLower.has(low)) {
+      seenLower.add(low);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+export function computeTagDiff(
+  currentTags: string[],
+  desiredTags: string[]
+): { toAdd: string[]; toRemove: string[]; desiredNormalized: string[] } {
+  const desiredNormalized = normalizeTagList(desiredTags);
+  const desiredLower = new Set(desiredNormalized.map((t) => t.toLowerCase()));
+  const currentClean = (currentTags || []).map((t) => String(t ?? "").trim()).filter(Boolean);
+  const currentLower = new Set(currentClean.map((t) => t.toLowerCase()));
+
+  const toRemove = currentClean.filter((t) => !desiredLower.has(t.toLowerCase()));
+  const toAdd = desiredNormalized.filter((t) => !currentLower.has(t.toLowerCase()));
+  return { toAdd, toRemove, desiredNormalized };
+}
+
+function foldFieldKey(raw: string): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+export type AnkiNoteFieldMap = Record<string, { value?: string; order?: number }>;
+
+export function resolveNoteFieldMapping(fields?: AnkiNoteFieldMap | null): {
+  frontField: string | null;
+  backField: string | null;
+  orderedNames: string[];
+} {
+  if (!fields || typeof fields !== "object") {
+    return { frontField: null, backField: null, orderedNames: [] };
+  }
+  const orderedNames = Object.entries(fields)
+    .map(([name, meta], idx) => ({ name, order: meta?.order ?? idx }))
+    .sort((a, b) => a.order - b.order)
+    .map((x) => x.name);
+
+  if (orderedNames.length === 0) {
+    return { frontField: null, backField: null, orderedNames: [] };
+  }
+
+  const frontExactPriority = ["frente", "front", "pergunta", "question", "texto", "text"];
+  const backExactPriority = ["verso", "back", "resposta", "answer", "extra", "comentario"];
+
+  let frontField: string | null = null;
+  for (const target of frontExactPriority) {
+    const found = orderedNames.find((name) => foldFieldKey(name) === target);
+    if (found) {
+      frontField = found;
+      break;
+    }
+  }
+  if (!frontField) {
+    frontField =
+      orderedNames.find((name) => /^(frente|front|pergunta|questao|texto|text|enunciado)\b/i.test(foldFieldKey(name))) ||
+      orderedNames[0];
+  }
+
+  const remaining = orderedNames.filter((name) => name !== frontField);
+  let backField: string | null = null;
+  for (const target of backExactPriority) {
+    const found = remaining.find((name) => foldFieldKey(name) === target);
+    if (found) {
+      backField = found;
+      break;
+    }
+  }
+  if (!backField) {
+    backField =
+      remaining.find((name) => /^(verso|back|resposta|answer|extra|comentario|explicacao)\b/i.test(foldFieldKey(name))) ||
+      remaining[0] ||
+      null;
+  }
+
+  return { frontField, backField, orderedNames };
+}
+
+async function resolveBasicModel(url: string, call: AnkiCallFn = ankiCall): Promise<{ modelName: string; front: string; back: string }> {
+  const models = await call<string[]>(url, "modelNames");
   const modelName =
     models.find((m) => /^b[aá]sico$/i.test(m)) ||
     models.find((m) => /^basic$/i.test(m)) ||
@@ -51,7 +170,7 @@ async function resolveBasicModel(url: string): Promise<{ modelName: string; fron
   if (!modelName) throw new Error("Nenhum tipo de nota encontrado no Anki.");
   let fields: string[] = [];
   try {
-    fields = await ankiCall<string[]>(url, "modelFieldNames", { modelName });
+    fields = await call<string[]>(url, "modelFieldNames", { modelName });
   } catch {
     // fallback abaixo
   }
@@ -74,14 +193,15 @@ export async function getAnkiDecks(url: string): Promise<string[]> {
 }
 
 export async function sendCardsToAnki(url: string, cards: V4Card[], deckName: string): Promise<{ added: number; skipped: number; synced: boolean }> {
-  await ankiCall(url, "createDeck", { deck: deckName });
+  const cleanDeck = normalizeDeckPath(deckName) || "Residência Médica";
+  await ankiCall(url, "createDeck", { deck: cleanDeck });
   const meta = await resolveBasicModel(url);
   const notes = cards.map((c) => ({
-    deckName,
+    deckName: cleanDeck,
     modelName: meta.modelName,
     fields: { [meta.front]: c.frente, [meta.back]: c.verso },
     options: { allowDuplicate: false, duplicateScope: "deck" },
-    tags: c.tags || [],
+    tags: normalizeTagList(c.tags),
   }));
   const ids = (await ankiCall<Array<number | null>>(url, "addNotes", { notes })) || [];
   const added = ids.filter(Boolean).length;
@@ -95,10 +215,11 @@ export async function sendCardsToAnki(url: string, cards: V4Card[], deckName: st
   return { added, skipped: notes.length - added, synced };
 }
 
-type AnkiCardInfo = {
+export type AnkiCardInfo = {
   cardId: number;
   note: number;
   deckName?: string;
+  modelName?: string;
   type?: number;
   queue?: number;
   due?: number;
@@ -108,6 +229,14 @@ type AnkiCardInfo = {
   lapses?: number;
   left?: number;
   nextReviews?: string[];
+  fields?: Record<string, { value: string; order?: number }>;
+};
+
+export type AnkiNoteInfo = {
+  noteId: number;
+  modelName?: string;
+  tags?: string[];
+  cards?: number[];
   fields?: Record<string, { value: string; order?: number }>;
 };
 
@@ -157,30 +286,47 @@ function resolveAreasFromDecks(allDecks: string[]): { areas: string[]; depth: 1 
 }
 
 function cardPriority(ci: AnkiCardInfo): number {
-  // 0: relearning/learning, 1: due reviews, 2: new/other
   if (ci.type === 3 || ci.type === 1 || ci.queue === 1 || ci.queue === 3) return 0;
   if (ci.type === 2 || ci.queue === 2) return 1;
   return 2;
 }
 
-async function fetchCardsInfoBatched(url: string, ids: number[]): Promise<AnkiCardInfo[]> {
+async function fetchCardsInfoBatched(url: string, ids: number[], call: AnkiCallFn = ankiCall): Promise<AnkiCardInfo[]> {
   const all: AnkiCardInfo[] = [];
   for (let i = 0; i < ids.length; i += CARDS_INFO_BATCH_SIZE) {
     const chunk = ids.slice(i, i + CARDS_INFO_BATCH_SIZE);
-    const infos = (await ankiCall<AnkiCardInfo[]>(url, "cardsInfo", { cards: chunk })) || [];
-    all.push(...infos);
+    const infos = (await call<AnkiCardInfo[]>(url, "cardsInfo", { cards: chunk })) || [];
+    all.push(...infos.filter(Boolean));
   }
   return all;
 }
 
-function toAgendaCard(ci: AnkiCardInfo): AgendaCard {
-  const ordered = Object.values(ci.fields || {}).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+async function fetchNotesInfoBatched(url: string, noteIds: number[], call: AnkiCallFn = ankiCall): Promise<Map<number, AnkiNoteInfo>> {
+  const map = new Map<number, AnkiNoteInfo>();
+  const unique = Array.from(new Set(noteIds.filter((n) => Number.isFinite(n) && n > 0)));
+  for (let i = 0; i < unique.length; i += CARDS_INFO_BATCH_SIZE) {
+    const chunk = unique.slice(i, i + CARDS_INFO_BATCH_SIZE);
+    const infos = (await call<AnkiNoteInfo[]>(url, "notesInfo", { notes: chunk })) || [];
+    for (const n of infos) {
+      if (n && n.noteId) map.set(Number(n.noteId), n);
+    }
+  }
+  return map;
+}
+
+function toAgendaCard(ci: AnkiCardInfo, noteInfo?: AnkiNoteInfo): AgendaCard {
+  const fieldSource = ci.fields && Object.keys(ci.fields).length ? ci.fields : noteInfo?.fields;
+  const { frontField, backField } = resolveNoteFieldMapping(fieldSource);
+  const frente = frontField && fieldSource?.[frontField]?.value ? fieldSource[frontField].value || "" : "";
+  const verso = backField && fieldSource?.[backField]?.value ? fieldSource[backField].value || "" : "";
   return {
     card_id: ci.cardId,
     note_id: ci.note,
     deck: ci.deckName || "",
-    frente: ordered[0]?.value || "",
-    verso: ordered[1]?.value || "",
+    frente,
+    verso,
+    ...(Array.isArray(noteInfo?.tags) ? { tags: noteInfo!.tags } : {}),
+    ...(ci.queue === -1 ? { suspended: true } : { suspended: false }),
     ...(typeof ci.type === "number" ? { type: ci.type } : {}),
     ...(typeof ci.queue === "number" ? { queue: ci.queue } : {}),
     ...(typeof ci.due === "number" ? { due: ci.due } : {}),
@@ -213,7 +359,14 @@ export async function pullDueTodayFromAnki(
     if (!ids.length) return { agenda_data: today, agenda_idx: 0, cards: [] };
     const infos = await fetchCardsInfoBatched(url, ids);
     infos.sort((a, b) => cardPriority(a) - cardPriority(b) || (a.due ?? 0) - (b.due ?? 0));
-    return { agenda_data: today, agenda_idx: 0, cards: infos.slice(0, globalLimit).map(toAgendaCard) };
+    const sliced = infos.slice(0, globalLimit);
+    let notesMap = new Map<number, AnkiNoteInfo>();
+    try {
+      notesMap = await fetchNotesInfoBatched(url, sliced.map((c) => c.note));
+    } catch {
+      // tags opcionais se notesInfo falhar
+    }
+    return { agenda_data: today, agenda_idx: 0, cards: sliced.map((ci) => toAgendaCard(ci, notesMap.get(Number(ci.note)))) };
   }
 
   let areas: string[] = [];
@@ -284,7 +437,6 @@ export async function pullDueTodayFromAnki(
     }
   }
 
-  // Round-robin entre áreas para garantir todas representadas dentro do teto global
   const selected: AnkiCardInfo[] = [];
   const seenCardIds = new Set<number>();
   const queues = Array.from(perAreaBuckets.values()).filter((q) => q.length > 0);
@@ -305,23 +457,81 @@ export async function pullDueTodayFromAnki(
     idx++;
   }
 
-  return { agenda_data: today, agenda_idx: 0, cards: selected.map(toAgendaCard) };
+  let notesMap = new Map<number, AnkiNoteInfo>();
+  try {
+    notesMap = await fetchNotesInfoBatched(url, selected.map((c) => c.note));
+  } catch {
+    // tags opcionais se notesInfo falhar
+  }
+
+  return {
+    agenda_data: today,
+    agenda_idx: 0,
+    cards: selected.map((ci) => toAgendaCard(ci, notesMap.get(Number(ci.note)))),
+  };
 }
 
-export async function syncQueueWithAnki(url: string, queue: AnkiQueue, defaultDeck: string) {
+export async function pullCollectionFromAnki(url: string, maxCards = 5000): Promise<V4Card[]> {
+  const ids = ((await ankiCall<number[]>(url, "findCards", { query: "deck:*" })) || []).slice(0, maxCards);
+  if (!ids.length) return [];
+  const cardInfos = await fetchCardsInfoBatched(url, ids);
+  const notesMap = await fetchNotesInfoBatched(url, cardInfos.map((c) => c.note));
+  return cardInfos.map((ci) => {
+    const base = toAgendaCard(ci, notesMap.get(Number(ci.note)));
+    return {
+      ...base,
+      tags: base.tags || [],
+      origem: "Anki Desktop",
+    };
+  });
+}
+
+export interface SyncFailureDetail {
+  scope: "answer" | "edit" | "new";
+  label: string;
+  note_id?: number;
+  card_id?: number;
+  reason: string;
+}
+
+export interface SyncQueueResult {
+  ackPayload: {
+    applied_answers: Array<{ card_id: number; ease: number }>;
+    applied_note_ids: number[];
+    applied_edit_card_ids: number[];
+    applied_new_fingerprints: string[];
+  };
+  logs: string[];
+  errors: number;
+  confirmedCount: number;
+  failedCount: number;
+  summaryLine: string;
+  failures: SyncFailureDetail[];
+}
+
+export async function syncQueueWithAnki(
+  url: string,
+  queue: AnkiQueue,
+  defaultDeck: string,
+  options?: { call?: AnkiCallFn }
+): Promise<SyncQueueResult> {
+  const call = options?.call || ankiCall;
   const logs: string[] = [];
+  const failures: SyncFailureDetail[] = [];
   let errors = 0;
+
   const applied_answers: Array<{ card_id: number; ease: number }> = [];
   const applied_note_ids: number[] = [];
+  const applied_edit_card_ids: number[] = [];
   const applied_new_fingerprints: string[] = [];
 
-  const ver = await ankiCall<number>(url, "version");
+  const ver = await call<number>(url, "version");
   logs.push(`Conectado ao AnkiConnect v${ver}.`);
 
   const respostas = (queue.respostas_pendentes || []).filter((r) => r && r.card_id);
   if (respostas.length) {
     try {
-      const ansResult = await ankiCall<boolean[] | boolean | null>(url, "answerCards", {
+      const ansResult = await call<boolean[] | boolean | null>(url, "answerCards", {
         answers: respostas.map((r) => ({ cardId: Number(r.card_id), ease: Number(r.ease || 3) })),
       });
       if (Array.isArray(ansResult)) {
@@ -330,95 +540,324 @@ export async function syncQueueWithAnki(url: string, queue: AnkiQueue, defaultDe
             applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
           } else {
             errors++;
+            failures.push({
+              scope: "answer",
+              label: `Card #${r.card_id}`,
+              card_id: Number(r.card_id),
+              reason: "AnkiConnect não confirmou a resposta do card.",
+            });
           }
         });
       } else if (ansResult === true) {
         for (const r of respostas) applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
       } else {
         errors += respostas.length;
+        for (const r of respostas) {
+          failures.push({
+            scope: "answer",
+            label: `Card #${r.card_id}`,
+            card_id: Number(r.card_id),
+            reason: "AnkiConnect recusou o lote de respostas.",
+          });
+        }
       }
       logs.push(`Respostas confirmadas: ${applied_answers.length}/${respostas.length}.`);
     } catch (e) {
       errors += respostas.length;
-      logs.push(`Falha ao aplicar respostas (mantidas na fila): ${(e as Error).message}`);
-    }
-  }
-
-  const edicoes = (queue.edicoes_pendentes || []).filter((e) => e && e.note_id);
-  if (edicoes.length) {
-    type NoteInfo = { noteId: number; fields?: Record<string, { order?: number }> };
-    const infos = (await ankiCall<NoteInfo[]>(url, "notesInfo", { notes: edicoes.map((e) => Number(e.note_id)) })) || [];
-    const byId = new Map(infos.map((n) => [Number(n.noteId), n]));
-    for (const ed of edicoes) {
-      const nid = Number(ed.note_id);
-      const info = byId.get(nid);
-      const ordered = info?.fields
-        ? Object.entries(info.fields)
-            .sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0))
-            .map(([k]) => k)
-        : [];
-      if (ordered.length < 2) {
-        errors++;
-        logs.push(`Nota #${nid} não encontrada ou sem 2 campos (mantida na fila).`);
-        continue;
-      }
-      try {
-        await ankiCall(url, "updateNoteFields", {
-          note: { id: nid, fields: { [ordered[0]]: ed.frente || "", [ordered[1]]: ed.verso || "" } },
+      const msg = (e as Error).message;
+      for (const r of respostas) {
+        failures.push({
+          scope: "answer",
+          label: `Card #${r.card_id}`,
+          card_id: Number(r.card_id),
+          reason: msg,
         });
-        applied_note_ids.push(nid);
-      } catch (e) {
-        errors++;
-        logs.push(`Nota #${nid} falhou ao atualizar (mantida na fila): ${(e as Error).message}`);
       }
+      logs.push(`Falha ao aplicar respostas (mantidas na fila): ${msg}`);
     }
-    if (applied_note_ids.length) {
-      try {
-        await ankiCall(url, "addTags", { notes: applied_note_ids, tags: "Reciclado_V4" });
-      } catch {
-        // tag opcional
-      }
-    }
-    logs.push(`Edições confirmadas: ${applied_note_ids.length}/${edicoes.length}.`);
   }
 
+  const edicoes = (queue.edicoes_pendentes || []).filter((e): e is AnkiQueueEditItem => Boolean(e && (e.note_id || e.card_id)));
+  let confirmedEdits = 0;
+
+  if (edicoes.length) {
+    // Conta quantas edições existem por note_id para proteger cards irmãos em notas multi-card
+    const noteEditTotals = new Map<number, number>();
+    const editOutcomes: Array<{
+      ed: AnkiQueueEditItem;
+      nid: number;
+      cid: number;
+      confirmed: boolean;
+    }> = [];
+
+    for (const ed of edicoes) {
+      let nid = ed.note_id ? Number(ed.note_id) : 0;
+      const cid = ed.card_id ? Number(ed.card_id) : 0;
+      const labelBase = nid ? `Nota #${nid}` : `Card #${cid}`;
+
+      const recordFailure = (reason: string) => {
+        errors++;
+        failures.push({
+          scope: "edit",
+          label: labelBase,
+          ...(nid ? { note_id: nid } : {}),
+          ...(cid ? { card_id: cid } : {}),
+          reason,
+        });
+        logs.push(`${labelBase} falhou (mantida na fila): ${reason}`);
+        if (nid) noteEditTotals.set(nid, (noteEditTotals.get(nid) || 0) + 1);
+        editOutcomes.push({ ed, nid, cid, confirmed: false });
+      };
+
+      try {
+        // 1. Resolução garantida de note_id quando faltar
+        if (!nid && cid) {
+          const cInfos = (await call<AnkiCardInfo[]>(url, "cardsInfo", { cards: [cid] })) || [];
+          const found = cInfos.find((c) => c && Number(c.cardId) === cid) || cInfos[0];
+          if (!found || !found.note) {
+            recordFailure(`Card #${cid} não encontrado no Anki Desktop.`);
+            continue;
+          }
+          nid = Number(found.note);
+        }
+
+        // 2. Consulta notesInfo antes de atualizar
+        const noteInfos = (await call<AnkiNoteInfo[]>(url, "notesInfo", { notes: [nid] })) || [];
+        const noteInfo = noteInfos.find((n) => n && Number(n.noteId) === nid) || noteInfos[0];
+        if (!noteInfo || !noteInfo.noteId || !noteInfo.fields) {
+          recordFailure(`Nota #${nid} não existe mais no Anki Desktop.`);
+          continue;
+        }
+
+        // 3. Resolução garantida de card_id(s) quando necessário ou ausente
+        let targetCardIds: number[] = [];
+        if (cid) {
+          targetCardIds = [cid];
+        } else if (ed.new_deck !== undefined || typeof ed.suspended === "boolean") {
+          const foundCards = (await call<number[]>(url, "findCards", { query: `nid:${nid}` })) || [];
+          if (foundCards.length > 0) {
+            targetCardIds = Array.from(new Set(foundCards.map(Number)));
+          } else if (Array.isArray(noteInfo.cards) && noteInfo.cards.length > 0) {
+            targetCardIds = Array.from(new Set(noteInfo.cards.map(Number)));
+          }
+        }
+
+        if ((ed.new_deck !== undefined || typeof ed.suspended === "boolean") && targetCardIds.length === 0) {
+          recordFailure(`Nenhum card associado à nota #${nid} encontrado no Anki Desktop.`);
+          continue;
+        }
+
+        // 4. Atualização de campos usando nomes reais do modelo da nota
+        const wantsFieldsUpdate = ed.frente !== undefined || ed.verso !== undefined;
+        let resolvedFrontField: string | null = null;
+        let resolvedBackField: string | null = null;
+        if (wantsFieldsUpdate) {
+          const mapping = resolveNoteFieldMapping(noteInfo.fields);
+          resolvedFrontField = mapping.frontField;
+          resolvedBackField = mapping.backField;
+          if (!resolvedFrontField) {
+            recordFailure(`Modelo da nota #${nid} sem campo identificável para Frente.`);
+            continue;
+          }
+          const fieldsPayload: Record<string, string> = {};
+          if (ed.frente !== undefined) {
+            fieldsPayload[resolvedFrontField] = ed.frente;
+          }
+          if (ed.verso !== undefined && resolvedBackField) {
+            fieldsPayload[resolvedBackField] = ed.verso;
+          }
+          if (Object.keys(fieldsPayload).length > 0) {
+            await call(url, "updateNoteFields", {
+              note: { id: nid, fields: fieldsPayload },
+            });
+          }
+        }
+
+        // 5. Mudança de baralho segura (normaliza :: e chama createDeck antes de changeDeck)
+        let targetDeck = "";
+        if (ed.new_deck !== undefined) {
+          targetDeck = normalizeDeckPath(ed.new_deck);
+          if (!targetDeck) {
+            recordFailure("Baralho de destino vazio após normalização.");
+            continue;
+          }
+          await call(url, "createDeck", { deck: targetDeck });
+          await call(url, "changeDeck", { cards: targetCardIds, deck: targetDeck });
+        }
+
+        // 6. Tags confiáveis via diff exato (removeTags + addTags)
+        let desiredTagsNormalized: string[] | null = null;
+        if (Array.isArray(ed.tags)) {
+          const diff = computeTagDiff(noteInfo.tags || [], ed.tags);
+          desiredTagsNormalized = diff.desiredNormalized;
+          if (diff.toRemove.length > 0) {
+            await call(url, "removeTags", { notes: [nid], tags: diff.toRemove.join(" ") });
+          }
+          if (diff.toAdd.length > 0) {
+            await call(url, "addTags", { notes: [nid], tags: diff.toAdd.join(" ") });
+          }
+        } else if (ed.tipo === "v4_recycle") {
+          try {
+            await call(url, "addTags", { notes: [nid], tags: "Reciclado_V4" });
+          } catch {
+            // tag decorativa opcional em reciclagem V4
+          }
+        }
+
+        // 7. Suspensão / reativação real sobre todos os card_ids resolvidos
+        if (typeof ed.suspended === "boolean") {
+          await call(url, ed.suspended ? "suspend" : "unsuspend", { cards: targetCardIds });
+        }
+
+        // 8. Verificação pós-aplicação (Read-Back)
+        if (wantsFieldsUpdate || desiredTagsNormalized !== null) {
+          const readNotes = (await call<AnkiNoteInfo[]>(url, "notesInfo", { notes: [nid] })) || [];
+          const readNote = readNotes.find((n) => n && Number(n.noteId) === nid) || readNotes[0];
+          if (!readNote || !readNote.fields) {
+            recordFailure(`Read-back de notesInfo falhou para nota #${nid}.`);
+            continue;
+          }
+          if (ed.frente !== undefined && resolvedFrontField) {
+            const actualFront = String(readNote.fields[resolvedFrontField]?.value ?? "").trim();
+            if (actualFront !== String(ed.frente).trim()) {
+              recordFailure(`Campo '${resolvedFrontField}' não persistiu no Anki Desktop após updateNoteFields.`);
+              continue;
+            }
+          }
+          if (ed.verso !== undefined && resolvedBackField) {
+            const actualBack = String(readNote.fields[resolvedBackField]?.value ?? "").trim();
+            if (actualBack !== String(ed.verso).trim()) {
+              recordFailure(`Campo '${resolvedBackField}' não persistiu no Anki Desktop após updateNoteFields.`);
+              continue;
+            }
+          }
+          if (desiredTagsNormalized !== null) {
+            const remainingDiff = computeTagDiff(readNote.tags || [], desiredTagsNormalized);
+            if (remainingDiff.toAdd.length > 0 || remainingDiff.toRemove.length > 0) {
+              recordFailure(`Tags divergiram no read-back (faltando: ${remainingDiff.toAdd.join(", ") || "-"}; sobrando: ${remainingDiff.toRemove.join(", ") || "-"}).`);
+              continue;
+            }
+          }
+        }
+
+        if (ed.new_deck !== undefined || typeof ed.suspended === "boolean") {
+          const readCards = (await call<AnkiCardInfo[]>(url, "cardsInfo", { cards: targetCardIds })) || [];
+          if (readCards.length < targetCardIds.length) {
+            recordFailure(`Read-back de cardsInfo retornou ${readCards.length}/${targetCardIds.length} card(s).`);
+            continue;
+          }
+          if (ed.new_deck !== undefined) {
+            const mismatchDeck = readCards.find((c) => normalizeDeckPath(c.deckName || "") !== targetDeck);
+            if (mismatchDeck) {
+              recordFailure(`Baralho após changeDeck permaneceu '${mismatchDeck.deckName || ""}' em vez de '${targetDeck}'.`);
+              continue;
+            }
+          }
+          if (typeof ed.suspended === "boolean") {
+            let suspendedStates: boolean[] = [];
+            if (readCards.every((c) => typeof c.queue === "number")) {
+              suspendedStates = readCards.map((c) => c.queue === -1);
+            } else {
+              const areSusp = (await call<boolean[]>(url, "areSuspended", { cards: targetCardIds })) || [];
+              suspendedStates = areSusp.map(Boolean);
+            }
+            if (suspendedStates.length !== targetCardIds.length || suspendedStates.some((s) => s !== ed.suspended)) {
+              recordFailure(`Estado de suspensão não foi confirmado pelo Anki Desktop.`);
+              continue;
+            }
+          }
+        }
+
+        // Tudo confirmado pelo Read-Back!
+        confirmedEdits++;
+        if (nid) noteEditTotals.set(nid, (noteEditTotals.get(nid) || 0) + 1);
+        editOutcomes.push({ ed, nid, cid, confirmed: true });
+      } catch (e) {
+        recordFailure((e as Error).message);
+      }
+    }
+
+    const failedNoteIds = new Set(editOutcomes.filter((o) => !o.confirmed && o.nid).map((o) => o.nid));
+    for (const o of editOutcomes) {
+      if (!o.confirmed) continue;
+      if (o.ed.card_id) {
+        applied_edit_card_ids.push(Number(o.ed.card_id));
+      }
+      if (o.ed.note_id && (!o.ed.card_id || !failedNoteIds.has(Number(o.ed.note_id)))) {
+        applied_note_ids.push(Number(o.ed.note_id));
+      }
+    }
+    logs.push(`Edições confirmadas: ${confirmedEdits}/${edicoes.length}.`);
+  }
+
+  let addedNewCount = 0;
   const novos = (queue.novos_pendentes || []).filter((c) => c && c.frente);
   if (novos.length) {
     try {
-      const meta = await resolveBasicModel(url);
-      const decks = Array.from(new Set(novos.map((c) => c.deck || defaultDeck)));
-      for (const d of decks) await ankiCall(url, "createDeck", { deck: d });
+      const meta = await resolveBasicModel(url, call);
+      const decks = Array.from(new Set(novos.map((c) => normalizeDeckPath(c.deck || defaultDeck) || defaultDeck)));
+      for (const d of decks) await call(url, "createDeck", { deck: d });
       const notes = novos.map((c) => ({
-        deckName: c.deck || defaultDeck,
+        deckName: normalizeDeckPath(c.deck || defaultDeck) || defaultDeck,
         modelName: meta.modelName,
         fields: { [meta.front]: c.frente, [meta.back]: c.verso || "" },
         options: { allowDuplicate: false, duplicateScope: "deck" },
-        tags: c.tags || [],
+        tags: normalizeTagList(c.tags),
       }));
-      const ids = (await ankiCall<Array<number | null>>(url, "addNotes", { notes })) || [];
-      let addedCount = 0;
+      const ids = (await call<Array<number | null>>(url, "addNotes", { notes })) || [];
       ids.forEach((id, i) => {
         const fp = novos[i]?.fingerprint;
         if (typeof id === "number" && id > 0) {
-          addedCount++;
+          addedNewCount++;
           if (fp) applied_new_fingerprints.push(fp);
         } else {
           errors++;
+          failures.push({
+            scope: "new",
+            label: `Novo card #${i + 1}`,
+            reason: "AnkiConnect rejeitou adição (duplicata ou nota inválida).",
+          });
         }
       });
-      logs.push(`Novos cards confirmados: ${addedCount}/${novos.length} (não confirmados permanecem na fila).`);
+      logs.push(`Novos cards confirmados: ${addedNewCount}/${novos.length} (não confirmados permanecem na fila).`);
     } catch (e) {
       errors += novos.length;
-      logs.push(`Falha ao adicionar novos cards (mantidos na fila): ${(e as Error).message}`);
+      const msg = (e as Error).message;
+      novos.forEach((_, i) => {
+        failures.push({
+          scope: "new",
+          label: `Novo card #${i + 1}`,
+          reason: msg,
+        });
+      });
+      logs.push(`Falha ao adicionar novos cards (mantidos na fila): ${msg}`);
     }
   }
 
   try {
-    await ankiCall(url, "sync");
+    await call(url, "sync");
     logs.push("AnkiWeb sincronizado.");
   } catch (e) {
     logs.push(`Aviso: sync AnkiWeb não concluído (${(e as Error).message}).`);
   }
 
-  return { ackPayload: { applied_answers, applied_note_ids, applied_new_fingerprints }, logs, errors };
+  const confirmedCount = applied_answers.length + confirmedEdits + addedNewCount;
+  const failedCount = errors;
+  const summaryLine = `Aplicados e confirmados: ${confirmedCount} | Falhas mantidas na fila: ${failedCount}`;
+  logs.push(summaryLine);
+
+  return {
+    ackPayload: {
+      applied_answers,
+      applied_note_ids,
+      applied_edit_card_ids,
+      applied_new_fingerprints,
+    },
+    logs,
+    errors,
+    confirmedCount,
+    failedCount,
+    summaryLine,
+    failures,
+  };
 }

@@ -30,9 +30,14 @@ class AnkiAnswerUndoIn(BaseModel):
 
 
 class AnkiEditIn(BaseModel):
-    note_id: int
-    frente: str
-    verso: str
+    note_id: int | None = None
+    card_id: int | None = None
+    frente: str | None = None
+    verso: str | None = None
+    new_deck: str | None = None
+    deck: str | None = None
+    tags: list[str] | None = None
+    suspended: bool | None = None
     tipo: str = "v4_recycle"
 
 
@@ -45,6 +50,7 @@ class AnkiQueueAckIn(BaseModel):
     applied_answers: list[dict[str, Any]] = Field(default_factory=list)
     applied_card_ids: list[int] = Field(default_factory=list)
     applied_note_ids: list[int] = Field(default_factory=list)
+    applied_edit_card_ids: list[int] = Field(default_factory=list)
     applied_new_fingerprints: list[str] = Field(default_factory=list)
 
 
@@ -66,6 +72,47 @@ class AnkiReplaceAcervoCardIn(BaseModel):
     index: int = Field(ge=0)
     card: dict[str, Any]
     enqueue_edit: bool = True
+
+
+class AnkiCollectionCardUpdateIn(BaseModel):
+    card_id: int | None = None
+    note_id: int | None = None
+    index: int | None = Field(default=None, ge=0)
+    frente: str | None = None
+    verso: str | None = None
+    deck: str | None = None
+    new_deck: str | None = None
+    tags: list[str] | None = None
+    suspended: bool | None = None
+    origem: str | None = None
+    rodape: str | None = None
+    spec: dict[str, Any] | None = None
+    card: dict[str, Any] | None = None
+    enqueue_edit: bool = True
+
+
+class AnkiCollectionBulkTarget(BaseModel):
+    card_id: int | None = None
+    note_id: int | None = None
+    index: int | None = Field(default=None, ge=0)
+
+
+class AnkiCollectionBulkIn(BaseModel):
+    targets: list[AnkiCollectionBulkTarget] = Field(default_factory=list)
+    card_ids: list[int] = Field(default_factory=list)
+    note_ids: list[int] = Field(default_factory=list)
+    action: str = ""
+    deck: str | None = None
+    new_deck: str | None = None
+    tags: list[str] | None = None
+    add_tags: list[str] | None = None
+    remove_tags: list[str] | None = None
+    suspended: bool | None = None
+    enqueue_edit: bool = True
+
+
+class AnkiCollectionSnapshotIn(BaseModel):
+    cards: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AnkiGenerateIn(BaseModel):

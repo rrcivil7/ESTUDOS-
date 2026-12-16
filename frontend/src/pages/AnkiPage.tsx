@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Clipboard,
   CloudOff,
   Download,
+  Edit3,
   Image as ImageIcon,
   Layers,
+  Loader2,
   Moon,
   MoreHorizontal,
+  PauseCircle,
   Plus,
   RefreshCw,
   Search,
@@ -22,12 +26,22 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
 import { FlashcardV4Compare, FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
 import { PerguntasCard } from "../components/PerguntasCard";
-import { getAnkiDecks, pullDueTodayFromAnki, sendCardsToAnki, syncQueueWithAnki } from "../lib/ankiLocal";
+import {
+  getAnkiDecks,
+  normalizeDeckPath,
+  normalizeTagList,
+  pullDueTodayFromAnki,
+  sendCardsToAnki,
+  syncQueueWithAnki,
+  type SyncFailureDetail,
+} from "../lib/ankiLocal";
 import {
   addExtraAllowance,
   applyCardOptimizationToAgenda,
+  applyCollectionUpdatesToAgenda,
   buildReviewQueue,
   clampNewLimit,
   clampReviewLimit,
@@ -75,7 +89,7 @@ import type {
   V4Card,
 } from "../lib/types";
 
-type SubTab = "revisar" | "criar" | "reciclar" | "sync";
+type SubTab = "revisar" | "criar" | "colecao" | "reciclar" | "sync";
 type CreateMode = "foto" | "texto" | "tema" | "pdf";
 type ReviewView = "decks" | "session";
 
@@ -173,6 +187,13 @@ export function AnkiPage({
   const [revDraftRefineInstr, setRevDraftRefineInstr] = useState("");
   const [revDraftSnippetMode, setRevDraftSnippetMode] = useState(false);
   const [revDraftSnippet, setRevDraftSnippet] = useState("");
+  const [revEditOpen, setRevEditOpen] = useState(false);
+  const [revEditDeck, setRevEditDeck] = useState("");
+  const [revEditTags, setRevEditTags] = useState("");
+  const [revEditFront, setRevEditFront] = useState("");
+  const [revEditBack, setRevEditBack] = useState("");
+  const [revEditSaving, setRevEditSaving] = useState(false);
+  const [revEditError, setRevEditError] = useState("");
 
   // Criar V4
   const [createMode, setCreateMode] = useState<CreateMode>("foto");
@@ -217,6 +238,12 @@ export function AnkiPage({
   const [localDecks, setLocalDecks] = useState<string[]>([]);
   const [pullDeck, setPullDeck] = useState("ALL");
   const [syncLogs, setSyncLogs] = useState<string[]>([]);
+  const [syncReport, setSyncReport] = useState<{
+    summaryLine: string;
+    confirmedCount: number;
+    failedCount: number;
+    failures: SyncFailureDetail[];
+  } | null>(null);
 
   useEffect(() => {
     setCardDark(dark);
@@ -821,10 +848,125 @@ export function AnkiPage({
     });
   }
 
+  const handleCollectionCardsUpdated = useCallback(
+    (updatedCards: AgendaCard[]) => {
+      if (!updatedCards.length) return;
+      setAgendaCards((prev) => {
+        const next = applyCollectionUpdatesToAgenda(prev, updatedCards);
+        saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
+        return next;
+      });
+      setUndoStack((prev) =>
+        prev.map((u) => {
+          const match = updatedCards.find(
+            (uc) =>
+              (uc.card_id && u.card.card_id === uc.card_id) ||
+              (uc.note_id && u.card.note_id === uc.note_id)
+          );
+          if (!match) return u;
+          return {
+            ...u,
+            deck: match.deck || u.deck,
+            card: {
+              ...u.card,
+              ...match,
+            },
+          };
+        })
+      );
+    },
+    [agendaData]
+  );
+
+  function openRevCardEditor() {
+    if (!curEntry) return;
+    setRevEditDeck(curEntry.card.deck || "");
+    setRevEditTags((curEntry.card.tags || []).join(", "));
+    setRevEditFront(curEntry.card.frente || "");
+    setRevEditBack(curEntry.card.verso || "");
+    setRevEditError("");
+    setRevEditOpen(true);
+  }
+
+  async function saveRevCardEditor() {
+    if (!curEntry || revEditSaving) return;
+    const normDeck = normalizeDeckPath(revEditDeck);
+    if (!normDeck) {
+      setRevEditError("Baralho não pode ficar vazio.");
+      return;
+    }
+    if (!stripCardHtml(revEditFront) && !/<img\b/i.test(revEditFront)) {
+      setRevEditError("Frente do card não pode ficar vazia.");
+      return;
+    }
+    const cleanTags = normalizeTagList(
+      revEditTags
+        .split(/[,;\n]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+    );
+    setRevEditSaving(true);
+    setRevEditError("");
+    clearFeedback();
+    try {
+      const res = await api.updateCollectionCard({
+        card_id: curEntry.card.card_id,
+        note_id: curEntry.card.note_id,
+        index: curEntry.origIdx,
+        frente: revEditFront,
+        verso: revEditBack,
+        deck: normDeck,
+        tags: cleanTags,
+        enqueue_edit: true,
+      });
+      if (!res.ok || !res.card) {
+        throw new Error("Servidor não confirmou a edição do card.");
+      }
+      handleCollectionCardsUpdated([res.card]);
+      onQueueChange();
+      setRevEditOpen(false);
+      if (selectedArea !== "ALL" && normDeck !== selectedArea) {
+        setRevealed(false);
+      }
+      setOkMsg(`Card atualizado (${normDeck}) e enfileirado para o Anki Desktop.`);
+    } catch (e) {
+      setRevEditError((e as Error).message);
+    } finally {
+      setRevEditSaving(false);
+    }
+  }
+
+  async function suspendCurrentReviewCard() {
+    if (!curEntry) return;
+    await runGuarded(async () => {
+      clearFeedback();
+      try {
+        const res = await api.updateCollectionCard({
+          card_id: curEntry.card.card_id,
+          note_id: curEntry.card.note_id,
+          index: curEntry.origIdx,
+          suspended: true,
+          enqueue_edit: true,
+        });
+        if (!res.ok || !res.card) {
+          throw new Error("Servidor não confirmou a suspensão do card.");
+        }
+        handleCollectionCardsUpdated([res.card]);
+        onQueueChange();
+        setRevealed(false);
+        setRevOptDraft(null);
+        setOkMsg("Card suspenso e removido imediatamente da fila de revisão.");
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    });
+  }
+
   async function approveRevOptimize() {
     if (!curEntry || !revOptDraft) return;
     await runGuarded(async () => {
       clearFeedback();
+      const prevAgenda = agendaCards;
       const mergedCard: V4Card = {
         ...revOptDraft,
         card_id: curEntry.card.card_id,
@@ -832,27 +974,6 @@ export function AnkiPage({
         deck: curEntry.card.deck,
         tags: revOptDraft.tags?.length ? revOptDraft.tags : curEntry.card.tags || [],
       };
-      const next = applyCardOptimizationToAgenda(agendaCards, curEntry.origIdx, mergedCard);
-      setAgendaCards(next);
-      setUndoStack((prev) =>
-        prev.map((u) =>
-          u.origIdx === curEntry.origIdx ||
-          (curEntry.card.card_id && u.card.card_id === curEntry.card.card_id)
-            ? {
-                ...u,
-                card: {
-                  ...u.card,
-                  frente: mergedCard.frente,
-                  verso: mergedCard.verso,
-                  spec: mergedCard.spec,
-                  rodape: mergedCard.rodape,
-                  origem: mergedCard.origem,
-                },
-              }
-            : u
-        )
-      );
-      saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
 
       try {
         const res = await api.saveAgendaCard({
@@ -862,6 +983,28 @@ export function AnkiPage({
           card: mergedCard,
           enqueue_edit: true,
         });
+        const confirmedCard = res.card || mergedCard;
+        const next = applyCardOptimizationToAgenda(prevAgenda, curEntry.origIdx, confirmedCard);
+        setAgendaCards(next);
+        setUndoStack((prev) =>
+          prev.map((u) =>
+            u.origIdx === curEntry.origIdx ||
+            (curEntry.card.card_id && u.card.card_id === curEntry.card.card_id)
+              ? {
+                  ...u,
+                  card: {
+                    ...u.card,
+                    frente: confirmedCard.frente,
+                    verso: confirmedCard.verso,
+                    spec: confirmedCard.spec,
+                    rodape: confirmedCard.rodape,
+                    origem: confirmedCard.origem,
+                  },
+                }
+              : u
+          )
+        );
+        saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
         if (res.enqueued_edit) onQueueChange();
         setOkMsg(
           res.enqueued_edit
@@ -870,6 +1013,9 @@ export function AnkiPage({
         );
       } catch (e) {
         if (isTransientNetworkError(e)) {
+          const next = applyCardOptimizationToAgenda(prevAgenda, curEntry.origIdx, mergedCard);
+          setAgendaCards(next);
+          saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
           enqueueOfflineCardSave({
             index: curEntry.origIdx,
             card_id: curEntry.card.card_id,
@@ -1114,6 +1260,7 @@ export function AnkiPage({
     if (!queue) return;
     await runGuarded(async () => {
       clearFeedback();
+      setSyncReport(null);
       setSyncLogs(["Iniciando sincronização com AnkiConnect local..."]);
       try {
         if (loadOfflineOutbox().length > 0 || loadOfflineCardSaves().length > 0) {
@@ -1122,8 +1269,13 @@ export function AnkiPage({
         const freshQueue = await api.getQueue(true);
         const res = await syncQueueWithAnki(ankiUrl, freshQueue, syncDeck);
         const nextLogs = [...res.logs];
-        const { applied_answers, applied_note_ids, applied_new_fingerprints } = res.ackPayload;
-        if (applied_answers.length || applied_note_ids.length || applied_new_fingerprints.length) {
+        const { applied_answers, applied_note_ids, applied_edit_card_ids, applied_new_fingerprints } = res.ackPayload;
+        if (
+          applied_answers.length ||
+          applied_note_ids.length ||
+          applied_edit_card_ids.length ||
+          applied_new_fingerprints.length
+        ) {
           const ack = await api.ackQueue(res.ackPayload);
           setQueue(ack.queue);
           onQueueChange();
@@ -1131,11 +1283,17 @@ export function AnkiPage({
             `Fila confirmada no servidor: removidos ${ack.removed.respostas} resp., ${ack.removed.edicoes} ed., ${ack.removed.novos} novos.`
           );
         }
+        setSyncReport({
+          summaryLine: res.summaryLine,
+          confirmedCount: res.confirmedCount,
+          failedCount: res.failedCount,
+          failures: res.failures,
+        });
         if (res.errors > 0) {
           nextLogs.push(`ATENÇÃO: ${res.errors} item(ns) não confirmados permaneceram na fila.`);
-          setError(`${res.errors} item(ns) não confirmados pelo Anki permaneceram na fila.`);
+          setError(`${res.summaryLine} — Verifique os motivos abaixo.`);
         } else {
-          setOkMsg("Sincronização concluída sem erros.");
+          setOkMsg(`Sincronização concluída: ${res.summaryLine}`);
         }
         setSyncLogs(nextLogs);
       } catch (e) {
@@ -1211,6 +1369,17 @@ export function AnkiPage({
               }`}
             >
               Criar V4
+            </button>
+            <button
+              type="button"
+              onClick={() => setSub("colecao")}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                sub === "colecao"
+                  ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
+              }`}
+            >
+              Coleção
             </button>
 
             <div className="relative" ref={moreMenuRef}>
@@ -1721,6 +1890,113 @@ export function AnkiPage({
                   onFlipRequest={() => setRevealed(true)}
                   onTextSelect={(txt) => setRevSnippet(txt)}
                 />
+
+                <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={openRevCardEditor}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
+                  >
+                    <Edit3 className="h-3 w-3 text-sky-500" />
+                    <span>Editar / Baralho / Tags</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={suspendCurrentReviewCard}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
+                  >
+                    <PauseCircle className="h-3 w-3 text-amber-500" />
+                    <span>Suspender</span>
+                  </button>
+                </div>
+
+                {revEditOpen && (
+                  <div
+                    className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+                    onClick={() => !revEditSaving && setRevEditOpen(false)}
+                  >
+                    <div
+                      className="flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
+                        <h3 className="text-sm font-bold">Editar card da revisão</h3>
+                        <button
+                          type="button"
+                          disabled={revEditSaving}
+                          onClick={() => setRevEditOpen(false)}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1F2630]"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="flex-1 space-y-3 overflow-y-auto p-5">
+                        {revEditError && (
+                          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-200">
+                            {revEditError}
+                          </div>
+                        )}
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold">Baralho</label>
+                          <input
+                            value={revEditDeck}
+                            onChange={(e) => setRevEditDeck(e.target.value)}
+                            placeholder="Ex.: Cirurgia::Trauma"
+                            className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold">Tags (separadas por vírgula)</label>
+                          <input
+                            value={revEditTags}
+                            onChange={(e) => setRevEditTags(e.target.value)}
+                            placeholder="Ex.: ATLS, Trauma"
+                            className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold">Frente</label>
+                          <textarea
+                            rows={3}
+                            value={revEditFront}
+                            onChange={(e) => setRevEditFront(e.target.value)}
+                            className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold">Verso</label>
+                          <textarea
+                            rows={4}
+                            value={revEditBack}
+                            onChange={(e) => setRevEditBack(e.target.value)}
+                            className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
+                        <button
+                          type="button"
+                          disabled={revEditSaving}
+                          onClick={() => setRevEditOpen(false)}
+                          className={`rounded-xl border px-4 py-2 text-xs font-semibold disabled:opacity-50 ${subtleBtn}`}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={revEditSaving}
+                          onClick={saveRevCardEditor}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50"
+                        >
+                          {revEditSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                          <span>{revEditSaving ? "Salvando..." : "Salvar"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Melhoria 1-clique para V4 + Edição Cirúrgica por Trecho */}
                 {revealed && (
@@ -2567,6 +2843,15 @@ export function AnkiPage({
         </div>
       )}
 
+      {sub === "colecao" && (
+        <AnkiCollectionBrowser
+          dark={cardDark}
+          ankiUrl={ankiUrl}
+          onCardsUpdated={handleCollectionCardsUpdated}
+          onQueueChange={onQueueChange}
+        />
+      )}
+
       {sub === "reciclar" && (
         <div className="space-y-4">
           {!acervoSummary ? (
@@ -2905,6 +3190,33 @@ export function AnkiPage({
                 {busy ? "Sincronizando..." : "Sincronizar fila agora"}
               </button>
             </div>
+            {syncReport && (
+              <div
+                className={`mt-3 rounded-xl border p-3 text-xs ${
+                  syncReport.failedCount > 0
+                    ? "border-amber-300 bg-amber-50/90 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100"
+                    : "border-emerald-300 bg-emerald-50/90 text-emerald-950 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-100"
+                }`}
+              >
+                <div className="flex items-center gap-2 font-bold">
+                  {syncReport.failedCount > 0 ? (
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  )}
+                  <span>{syncReport.summaryLine}</span>
+                </div>
+                {syncReport.failures.length > 0 && (
+                  <ul className="mt-2 space-y-1 pl-6 text-[11px] list-disc">
+                    {syncReport.failures.map((f, i) => (
+                      <li key={i}>
+                        <strong>{f.label}:</strong> {f.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {syncLogs.length > 0 && <pre className={`mt-3 rounded-lg border p-3 font-mono text-xs ${inputSurface}`}>{syncLogs.join("\n")}</pre>}
           </div>
 
