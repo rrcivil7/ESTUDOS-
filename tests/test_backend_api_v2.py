@@ -647,6 +647,124 @@ class TestBackendApiV2(unittest.TestCase):
             self.assertEqual(items[1]["parent_type"], "page_id")
             self.assertEqual(items[1]["parent_title"], "MEDCURSO")
 
+    def test_collection_snapshot_chunked_replace_dedup_and_placeholder_filter(self) -> None:
+        self.repo.save_acervo(
+            [
+                {"card_id": 9001, "note_id": 9001, "deck": "Lixo", "frente": "Card antigo 1", "verso": "V1"},
+                {"card_id": 9002, "note_id": 9002, "deck": "Lixo", "frente": "Card antigo 2", "verso": "V2"},
+                {
+                    "card_id": 9003,
+                    "note_id": 9003,
+                    "deck": "Padrão",
+                    "frente": "Atualize para a versão mais recente do Anki para visualizar este cartão.",
+                    "verso": "",
+                },
+            ]
+        )
+
+        # Lote 0 com replace=True elimina lixo antigo, deduplica card_id=101 e descarta placeholder EN
+        r0 = self.client.post(
+            "/api/anki/collection/snapshot",
+            json={
+                "chunk_index": 0,
+                "total_chunks": 2,
+                "replace": True,
+                "cards": [
+                    {"card_id": 101, "note_id": 1001, "deck": "Clínica", "frente": "Q1", "verso": "A1"},
+                    {"card_id": 101, "note_id": 1001, "deck": "Clínica", "frente": "Q1 dup", "verso": "A1"},
+                    {"card_id": 102, "note_id": 1002, "deck": "Cirurgia", "frente": "Q2", "verso": "A2"},
+                    {
+                        "card_id": 103,
+                        "note_id": 1003,
+                        "deck": "Padrão",
+                        "frente": "<p>Please update to the latest Anki version</p>",
+                        "verso": "",
+                    },
+                ],
+            },
+        )
+        self.assertEqual(r0.status_code, 200)
+        self.assertEqual(r0.json()["count"], 2)
+
+        # Lote 1 com replace=False anexa novos deduplicando por card_id
+        r1 = self.client.post(
+            "/api/anki/collection/snapshot",
+            json={
+                "chunk_index": 1,
+                "total_chunks": 2,
+                "replace": False,
+                "cards": [
+                    {"card_id": 102, "note_id": 1002, "deck": "Cirurgia", "frente": "Q2", "verso": "A2"},
+                    {"card_id": 104, "note_id": 1004, "deck": "Pediatria", "frente": "Q4", "verso": "A4"},
+                ],
+            },
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json()["count"], 3)
+
+        col = self.client.get("/api/anki/collection?refresh=true").json()
+        self.assertEqual(col["total_collection"], 3)
+        self.assertEqual([it["card"]["card_id"] for it in col["items"]], [101, 102, 104])
+
+    def test_collection_sorting_ivl_due_lapses_and_char_counts(self) -> None:
+        self.repo.save_acervo(
+            [
+                {
+                    "card_id": 1,
+                    "note_id": 11,
+                    "deck": "Clínica",
+                    "frente": "<div><b>Curto</b></div>",
+                    "verso": "<span>Resposta bem longa com detalhes extras</span>",
+                    "ivl": 10,
+                    "due": 500,
+                    "lapses": 1,
+                    "factor": 2500,
+                },
+                {
+                    "card_id": 2,
+                    "note_id": 12,
+                    "deck": "Clínica",
+                    "frente": "<p>Pergunta muito extensa para testar frente</p>",
+                    "verso": "<i>Ok</i>",
+                    "ivl": 90,
+                    "due": 120,
+                    "lapses": 7,
+                    "factor": 2100,
+                },
+                {
+                    "card_id": 3,
+                    "note_id": 13,
+                    "deck": "Clínica",
+                    "frente": "Médio texto",
+                    "verso": "Verso médio aqui",
+                    "ivl": 30,
+                    "due": 300,
+                    "lapses": 0,
+                    "factor": 2800,
+                },
+            ]
+        )
+
+        ivl_desc = self.client.get("/api/anki/collection?sort_by=ivl&sort_dir=desc").json()["items"]
+        self.assertEqual([it["card"]["card_id"] for it in ivl_desc], [2, 3, 1])
+
+        due_asc = self.client.get("/api/anki/collection?sort_by=due&sort_dir=asc").json()["items"]
+        self.assertEqual([it["card"]["card_id"] for it in due_asc], [2, 3, 1])
+
+        lapses_desc = self.client.get("/api/anki/collection?sort_by=lapses&sort_dir=desc").json()["items"]
+        self.assertEqual([it["card"]["card_id"] for it in lapses_desc], [2, 1, 3])
+
+        front_desc = self.client.get("/api/anki/collection?sort_by=front_len&sort_dir=desc").json()["items"]
+        self.assertEqual([it["card"]["card_id"] for it in front_desc], [2, 3, 1])
+        self.assertEqual(front_desc[-1]["front_len"], 5)  # "Curto" sem contar <div><b>
+
+        back_desc = self.client.get("/api/anki/collection?sort_by=back_len&sort_dir=desc").json()["items"]
+        self.assertEqual([it["card"]["card_id"] for it in back_desc], [1, 3, 2])
+        self.assertEqual(back_desc[-1]["back_len"], 2)  # "Ok" sem contar <i>
+
+        total_desc = self.client.get("/api/anki/collection?sort_by=total_len&sort_dir=desc").json()["items"]
+        self.assertEqual([it["card"]["card_id"] for it in total_desc], [1, 2, 3])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

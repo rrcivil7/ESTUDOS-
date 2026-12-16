@@ -100,6 +100,25 @@ def validate_nonempty_front(frente: Any) -> str:
     return frente
 
 
+_PLACEHOLDER_PREFIXES = (
+    "atualize para a versão mais recente do anki",
+    "atualize para a versao mais recente do anki",
+    "please update to the latest anki version",
+)
+
+
+def is_anki_placeholder_card(card: dict[str, Any]) -> bool:
+    if not isinstance(card, dict):
+        return False
+    for key in ("frente", "verso"):
+        raw = str(card.get(key) or "")
+        plain = html.unescape(_HTML_TAG_RE.sub(" ", raw)).replace("\xa0", " ")
+        plain = re.sub(r"\s+", " ", plain).strip().lower()
+        if any(plain.startswith(prefix) for prefix in _PLACEHOLDER_PREFIXES):
+            return True
+    return False
+
+
 def merge_card_partial(orig: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """Mescla edição parcial preservando obrigatoriamente todos os campos de agendamento SM-2/FSRS."""
     merged = copy.deepcopy(orig)
@@ -811,6 +830,21 @@ class StudyRepository:
                 return self.backend.write_json(
                     PATH_ACERVO, cards, f"sync(v2): acervo anki ({len(cards)} cards)"
                 )
+
+    def replace_acervo(self, cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Substitui o acervo_anki.json do zero de forma atômica (sem carregar lixo antigo)."""
+        clean_cards = [copy.deepcopy(c) for c in cards if isinstance(c, dict) and not is_anki_placeholder_card(c)]
+        with self._write_lock:
+            for attempt in range(4):
+                try:
+                    self.save_acervo(clean_cards, raise_on_conflict=True)
+                    return clean_cards
+                except GitHubConflictError:
+                    if attempt == 3:
+                        self.save_acervo(clean_cards, raise_on_conflict=False)
+                        return clean_cards
+                    continue
+            return clean_cards
 
     def mutate_acervo(self, mutator: Callable[[list[dict[str, Any]]], bool]) -> list[dict[str, Any]]:
         """Executa read-modify-write atômico no acervo com reload automático em conflito 409."""

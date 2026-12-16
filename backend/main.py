@@ -45,6 +45,7 @@ from backend.core.notion_tools import (
 from backend.core.storage import (
     StudyRepository,
     create_default_repository,
+    is_anki_placeholder_card,
     merge_card_partial,
     new_card_fingerprint,
     normalize_anki_tags,
@@ -654,7 +655,7 @@ def _build_collection_items(repo: StudyRepository, *, force_refresh: bool = Fals
     items: list[dict[str, Any]] = []
 
     for idx, raw_card in enumerate(acervo):
-        if not isinstance(raw_card, dict):
+        if not isinstance(raw_card, dict) or is_anki_placeholder_card(raw_card):
             continue
         card = dict(raw_card)
         cid = int(card["card_id"]) if card.get("card_id") else None
@@ -702,6 +703,8 @@ def _build_collection_items(repo: StudyRepository, *, force_refresh: bool = Fals
         )
 
     for ag_card in ag_cards:
+        if is_anki_placeholder_card(ag_card):
+            continue
         cid = int(ag_card["card_id"]) if ag_card.get("card_id") else None
         nid = int(ag_card["note_id"]) if ag_card.get("note_id") else None
         if (cid and cid in seen_cids) or (not cid and nid and nid in seen_nids):
@@ -723,12 +726,27 @@ def _build_collection_items(repo: StudyRepository, *, force_refresh: bool = Fals
     return items
 
 
+def _ensure_item_char_counts(it: dict[str, Any]) -> tuple[int, int, int]:
+    if "front_len" in it and "back_len" in it and "total_len" in it:
+        return int(it["front_len"]), int(it["back_len"]), int(it["total_len"])
+    c = it["card"]
+    f_len = len(html_to_text(str(c.get("frente", ""))))
+    b_len = len(html_to_text(str(c.get("verso", ""))))
+    t_len = f_len + b_len
+    it["front_len"] = f_len
+    it["back_len"] = b_len
+    it["total_len"] = t_len
+    return f_len, b_len, t_len
+
+
 @app.get("/api/anki/collection", dependencies=[Depends(require_auth)])
 def get_anki_collection(
     q: str = "",
     deck: str = "",
     tag: str = "",
     status: str = "all",
+    sort_by: str = "default",
+    sort_dir: str = "desc",
     limit: int = Query(default=80, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     refresh: bool = False,
@@ -785,7 +803,42 @@ def get_anki_collection(
                 continue
         filtered.append(it)
 
+    clean_sort_by = (sort_by or "default").strip().lower()
+    is_asc = (sort_dir or "desc").strip().lower() == "asc"
+    if clean_sort_by in ("ivl", "due", "lapses", "front_len", "back_len", "total_len"):
+        def _sort_metric(it: dict[str, Any]) -> float | None:
+            c = it["card"]
+            if clean_sort_by == "ivl":
+                raw = c.get("ivl") if c.get("ivl") is not None else c.get("interval")
+                return float(raw) if raw is not None else None
+            if clean_sort_by == "due":
+                raw = c.get("due")
+                return float(raw) if raw is not None else None
+            if clean_sort_by == "lapses":
+                raw = c.get("lapses")
+                return float(raw) if raw is not None else None
+            f_len, b_len, t_len = _ensure_item_char_counts(it)
+            if clean_sort_by == "front_len":
+                return float(f_len)
+            if clean_sort_by == "back_len":
+                return float(b_len)
+            return float(t_len)
+
+        with_vals: list[tuple[float, int, dict[str, Any]]] = []
+        without_vals: list[dict[str, Any]] = []
+        for idx_pos, it in enumerate(filtered):
+            val = _sort_metric(it)
+            if val is None:
+                without_vals.append(it)
+            else:
+                with_vals.append((val, idx_pos, it))
+        with_vals.sort(key=lambda x: (x[0], x[1]) if is_asc else (-x[0], x[1]))
+        filtered = [x[2] for x in with_vals] + without_vals
+
     sliced = filtered[offset : offset + limit]
+    for it in sliced:
+        _ensure_item_char_counts(it)
+
     return {
         "total_collection": len(all_items),
         "active_count": len(all_items) - suspended_count,
@@ -806,25 +859,66 @@ def sync_collection_snapshot(body: AnkiCollectionSnapshotIn) -> dict[str, Any]:
         if not incoming:
             raise ValueError("Nenhum card enviado no snapshot.")
 
+        cleaned_incoming: list[dict[str, Any]] = []
+        seen_incoming_cids: set[int] = set()
+        for raw in incoming:
+            if is_anki_placeholder_card(raw):
+                continue
+            clean_card = dict(raw)
+            if "tags" in clean_card:
+                clean_card["tags"] = normalize_anki_tags(clean_card.get("tags"))
+            if "deck" in clean_card and clean_card["deck"]:
+                clean_card["deck"] = normalize_deck_path(str(clean_card["deck"]))
+            cid = int(clean_card["card_id"]) if clean_card.get("card_id") else None
+            if cid:
+                if cid in seen_incoming_cids:
+                    continue
+                seen_incoming_cids.add(cid)
+            cleaned_incoming.append(clean_card)
+
+        if body.replace:
+            updated = repo.replace_acervo(cleaned_incoming)
+            _invalidate_acervo_cache(updated)
+            return {
+                "ok": True,
+                "count": len(updated),
+                "chunk_index": body.chunk_index,
+                "total_chunks": body.total_chunks,
+                "replaced": True,
+            }
+
+        if not cleaned_incoming:
+            current = repo.load_acervo()
+            return {
+                "ok": True,
+                "count": len(current),
+                "chunk_index": body.chunk_index,
+                "total_chunks": body.total_chunks,
+                "replaced": False,
+            }
+
         def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
+            deduped: list[dict[str, Any]] = []
             by_cid: dict[int, int] = {}
             by_nid: dict[int, list[int]] = {}
-            for i, c in enumerate(acervo):
-                if not isinstance(c, dict):
+            for c in acervo:
+                if not isinstance(c, dict) or is_anki_placeholder_card(c):
                     continue
-                if c.get("card_id"):
-                    by_cid[int(c["card_id"])] = i
+                c_cid = int(c["card_id"]) if c.get("card_id") else None
+                if c_cid and c_cid in by_cid:
+                    continue
+                idx = len(deduped)
+                deduped.append(c)
+                if c_cid:
+                    by_cid[c_cid] = idx
                 if c.get("note_id"):
-                    by_nid.setdefault(int(c["note_id"]), []).append(i)
+                    by_nid.setdefault(int(c["note_id"]), []).append(idx)
 
-            for raw in incoming:
-                cid = int(raw["card_id"]) if raw.get("card_id") else None
-                nid = int(raw["note_id"]) if raw.get("note_id") else None
-                clean_card = dict(raw)
-                if "tags" in clean_card:
-                    clean_card["tags"] = normalize_anki_tags(clean_card.get("tags"))
-                if "deck" in clean_card and clean_card["deck"]:
-                    clean_card["deck"] = normalize_deck_path(str(clean_card["deck"]))
+            acervo[:] = deduped
+
+            for clean_card in cleaned_incoming:
+                cid = int(clean_card["card_id"]) if clean_card.get("card_id") else None
+                nid = int(clean_card["note_id"]) if clean_card.get("note_id") else None
 
                 match_idx = by_cid.get(cid) if cid else None
                 if match_idx is None and nid and nid in by_nid and len(by_nid[nid]) == 1 and not acervo[by_nid[nid][0]].get("card_id"):
@@ -833,7 +927,6 @@ def sync_collection_snapshot(body: AnkiCollectionSnapshotIn) -> dict[str, Any]:
                 if match_idx is not None:
                     existing = acervo[match_idx]
                     merged = {**existing, **clean_card}
-                    # Preserva spec V4 caso o conteúdo textual ainda seja compatível
                     if existing.get("spec") and not clean_card.get("spec"):
                         merged["spec"] = existing["spec"]
                     if existing.get("origem") and "Reciclado" in str(existing.get("origem")):
@@ -850,7 +943,13 @@ def sync_collection_snapshot(body: AnkiCollectionSnapshotIn) -> dict[str, Any]:
 
         updated = repo.mutate_acervo(_mutate_ac)
         _invalidate_acervo_cache(updated)
-        return {"ok": True, "count": len(updated)}
+        return {
+            "ok": True,
+            "count": len(updated),
+            "chunk_index": body.chunk_index,
+            "total_chunks": body.total_chunks,
+            "replaced": False,
+        }
     except Exception as exc:
         _raise_domain_error(exc)
 

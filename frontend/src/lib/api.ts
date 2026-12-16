@@ -3,6 +3,7 @@ import type {
   AnkiCollectionResponse,
   AnkiQueue,
   AppConfig,
+  CollectionSortBy,
   Envelope,
   ExtraImageUpload,
   NotionChildPageRef,
@@ -88,7 +89,7 @@ export function clearLocalConsoleCreds(): void {
   }
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/+$/, "");
+const API_BASE = (import.meta.env?.VITE_API_BASE || "").replace(/\/+$/, "");
 
 function authHeaders(isJson = true): Record<string, string> {
   const c = loadSessionCreds();
@@ -170,11 +171,26 @@ async function req<T>(
     data = { detail: text };
   }
   if (!res.ok) {
-    const detail = (data as { detail?: string } | null)?.detail || `Erro HTTP ${res.status}`;
+    const rawDetail = (data as { detail?: string } | null)?.detail;
+    const detail = formatHttpErrorDetail(res.status, text, rawDetail);
     const transient = res.status >= 500 || res.status === 429;
     throw new ApiError(detail, res.status, transient);
   }
   return data as T;
+}
+
+export function formatHttpErrorDetail(status: number, rawText: string, parsedDetail?: string): string {
+  const trimmed = String(rawText || "").trimStart().toLowerCase();
+  const trimmedDetail = String(parsedDetail || "").trimStart().toLowerCase();
+  const isHtmlBody =
+    trimmed.startsWith("<!doctype") ||
+    trimmed.startsWith("<html") ||
+    trimmedDetail.startsWith("<!doctype") ||
+    trimmedDetail.startsWith("<html");
+  if (status === 502 || status === 503 || status === 504 || isHtmlBody) {
+    return `O servidor reiniciou ou atingiu o limite temporário (HTTP ${status}). Aguarde alguns segundos e tente novamente.`;
+  }
+  return parsedDetail || `Erro HTTP ${status}`;
 }
 
 function stripPreviewUrls(map: Record<string, ExtraImageUpload>) {
@@ -241,6 +257,8 @@ export const api = {
     deck?: string;
     tag?: string;
     status?: "all" | "active" | "suspended";
+    sort_by?: CollectionSortBy;
+    sort_dir?: "asc" | "desc";
     limit?: number;
     offset?: number;
     refresh?: boolean;
@@ -250,16 +268,29 @@ export const api = {
     if (params.deck) qs.set("deck", params.deck);
     if (params.tag) qs.set("tag", params.tag);
     if (params.status) qs.set("status", params.status);
+    if (params.sort_by && params.sort_by !== "default") qs.set("sort_by", params.sort_by);
+    if (params.sort_dir) qs.set("sort_dir", params.sort_dir);
     if (params.limit !== undefined) qs.set("limit", String(params.limit));
     if (params.offset !== undefined) qs.set("offset", String(params.offset));
     if (params.refresh) qs.set("refresh", "true");
     return req<AnkiCollectionResponse>(`/api/anki/collection?${qs.toString()}`);
   },
-  syncCollectionSnapshot: (cards: V4Card[]) =>
-    req<{ ok: boolean; count: number }>("/api/anki/collection/snapshot", {
-      method: "POST",
-      body: JSON.stringify({ cards }),
-    }),
+  syncCollectionSnapshot: (
+    payload:
+      | V4Card[]
+      | { cards: V4Card[]; chunk_index?: number; total_chunks?: number; replace?: boolean }
+  ) => {
+    const body = Array.isArray(payload) ? { cards: payload } : payload;
+    return req<{ ok: boolean; count: number; chunk_index?: number; total_chunks?: number; replaced?: boolean }>(
+      "/api/anki/collection/snapshot",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      true,
+      60000
+    );
+  },
   updateCollectionCard: (payload: {
     card_id?: number;
     note_id?: number;

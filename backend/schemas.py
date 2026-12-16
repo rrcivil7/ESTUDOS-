@@ -113,6 +113,9 @@ class AnkiCollectionBulkIn(BaseModel):
 
 class AnkiCollectionSnapshotIn(BaseModel):
     cards: list[dict[str, Any]] = Field(default_factory=list)
+    chunk_index: int = Field(default=0, ge=0)
+    total_chunks: int = Field(default=1, ge=1)
+    replace: bool = False
 
 
 class AnkiGenerateIn(BaseModel):

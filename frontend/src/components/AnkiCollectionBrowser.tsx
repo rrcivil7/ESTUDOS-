@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckSquare,
   Download,
   Edit3,
@@ -14,10 +16,15 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { normalizeDeckPath, normalizeTagList, pullCollectionFromAnki } from "../lib/ankiLocal";
-import { formatAnkiHistoryBadge, stripCardHtml } from "../lib/ankiReview";
+import { normalizeDeckPath, normalizeTagList, pullCollectionFromAnki, sendCollectionInChunks } from "../lib/ankiLocal";
+import {
+  formatAnkiHistoryBadge,
+  formatCollectionStatusBadge,
+  getCardCharCounts,
+  stripCardHtml,
+} from "../lib/ankiReview";
 import { api } from "../lib/api";
-import type { AgendaCard, AnkiCollectionItem, V4Card } from "../lib/types";
+import type { AgendaCard, AnkiCollectionItem, CollectionSortBy, V4Card } from "../lib/types";
 import { FlashcardV4Preview } from "./FlashcardV4Preview";
 
 export type BulkActionType = "move_deck" | "add_tags" | "remove_tags" | "suspend" | "unsuspend";
@@ -68,6 +75,7 @@ interface Props {
 export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueChange }: Props) {
   const [loading, setLoading] = useState(false);
   const [pullingAnki, setPullingAnki] = useState(false);
+  const [pullProgress, setPullProgress] = useState("");
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
 
@@ -75,6 +83,8 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
   const [deckFilter, setDeckFilter] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "suspended">("all");
+  const [sortBy, setSortBy] = useState<CollectionSortBy>("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const [totalCollection, setTotalCollection] = useState(0);
   const [activeCount, setActiveCount] = useState(0);
@@ -114,6 +124,8 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
           deck: deckFilter,
           tag: tagFilter,
           status: statusFilter,
+          sort_by: sortBy,
+          sort_dir: sortDir,
           limit: 120,
           offset: 0,
           refresh: opts?.refresh,
@@ -131,7 +143,7 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
         setLoading(false);
       }
     },
-    [query, deckFilter, tagFilter, statusFilter]
+    [query, deckFilter, tagFilter, statusFilter, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -352,6 +364,7 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
   const handlePullCollectionFromAnki = async () => {
     if (pullingAnki) return;
     setPullingAnki(true);
+    setPullProgress("Buscando cards no Anki Desktop...");
     setError("");
     setOkMsg("");
     try {
@@ -360,13 +373,20 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
         setError("Nenhum card encontrado no Anki Desktop.");
         return;
       }
-      const res = await api.syncCollectionSnapshot(cards);
+      const res = await sendCollectionInChunks(
+        cards,
+        (payload) => api.syncCollectionSnapshot(payload),
+        {
+          onProgress: ({ label }) => setPullProgress(label),
+        }
+      );
       setOkMsg(`Coleção sincronizada do Anki Desktop: ${res.count} card(s) indexados.`);
       await loadCollection({ refresh: true });
     } catch (e) {
       setError(`Falha ao puxar do Anki Desktop: ${(e as Error).message}`);
     } finally {
       setPullingAnki(false);
+      setPullProgress("");
     }
   };
 
@@ -403,7 +423,7 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${subtleBtn}`}
             >
               {pullingAnki ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5 text-sky-500" />}
-              <span>{pullingAnki ? "Importando..." : "Puxar do Anki Desktop"}</span>
+              <span>{pullingAnki ? pullProgress || "Importando..." : "Puxar do Anki Desktop"}</span>
             </button>
             <button
               type="button"
@@ -479,6 +499,37 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
                 {label}
               </button>
             ))}
+
+            <div className="ml-1 flex items-center gap-1">
+              <select
+                aria-label="Ordenar coleção por"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as CollectionSortBy)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${inputSurface}`}
+              >
+                <option value="default">Ordem original</option>
+                <option value="ivl">Intervalo de revisão (ivl)</option>
+                <option value="due">Próxima revisão (due)</option>
+                <option value="lapses">Mais erros (lapses)</option>
+                <option value="front_len">Caracteres na Frente</option>
+                <option value="back_len">Caracteres no Verso</option>
+                <option value="total_len">Caracteres Totais</option>
+              </select>
+              <button
+                type="button"
+                aria-label={sortDir === "asc" ? "Ordenação crescente" : "Ordenação decrescente"}
+                title={sortDir === "asc" ? "Ordem crescente (↑)" : "Ordem decrescente (↓)"}
+                onClick={() => setSortDir((d) => (d === "desc" ? "asc" : "desc"))}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${subtleBtn}`}
+              >
+                {sortDir === "asc" ? (
+                  <ArrowUp className="h-3.5 w-3.5 text-sky-500" />
+                ) : (
+                  <ArrowDown className="h-3.5 w-3.5 text-sky-500" />
+                )}
+                <span>{sortDir === "asc" ? "↑" : "↓"}</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
@@ -622,7 +673,8 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
           {items.map((item, idx) => {
             const key = getCollectionItemKey(item, idx);
             const checked = selectedKeys.includes(key);
-            const history = formatAnkiHistoryBadge(item.card);
+            const statusBadge = formatCollectionStatusBadge(item.card) || formatAnkiHistoryBadge(item.card);
+            const charCounts = getCardCharCounts(item.card);
             const rowSaving = savingRowKey === key;
             const previewFront = stripCardHtml(item.card.frente) || "(Card com imagem)";
             return (
@@ -655,11 +707,14 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
                         Suspenso
                       </span>
                     )}
-                    {history && (
+                    {statusBadge && (
                       <span className="rounded-md bg-slate-500/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600 dark:text-[#9BA3B0]">
-                        {history}
+                        {statusBadge}
                       </span>
                     )}
+                    <span className="rounded-md bg-slate-500/10 px-2 py-0.5 text-[10px] font-medium tabular-nums text-slate-500 dark:text-[#8B949E]">
+                      F: {charCounts.front} · V: {charCounts.back} · Tot: {charCounts.total}
+                    </span>
                     {item.card.card_id && (
                       <span className="text-[10px] tabular-nums text-slate-400 dark:text-[#7D8590]">
                         cid:{item.card.card_id}

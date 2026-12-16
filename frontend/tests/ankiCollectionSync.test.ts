@@ -7,7 +7,9 @@ import {
   computeTagDiff,
   normalizeDeckPath,
   normalizeTagList,
+  pullCollectionFromAnki,
   resolveNoteFieldMapping,
+  sendCollectionInChunks,
   syncQueueWithAnki,
   type AnkiCallFn,
   type AnkiCardInfo,
@@ -18,9 +20,12 @@ import {
   buildReviewQueue,
   computeAreaSummaries,
   createDefaultRoutineConfig,
+  formatCollectionStatusBadge,
+  getCardCharCounts,
   isCardSuspended,
 } from "../src/lib/ankiReview.ts";
-import type { AgendaCard, AnkiQueue } from "../src/lib/types.ts";
+import { formatHttpErrorDetail } from "../src/lib/api.ts";
+import type { AgendaCard, AnkiQueue, V4Card } from "../src/lib/types.ts";
 
 describe("ankiLocal — resolução de campos, diff de tags e sync com read-back", () => {
   it("resolveNoteFieldMapping mapeia Front/Back, Frente/Verso, Cloze e modelos customizados MedCurso", () => {
@@ -334,7 +339,144 @@ describe("ankiReview + UI — consistência imediata na fila e confirmação em 
     assert.match(browserSrc, /selectedItems\.length > 1/);
     assert.match(browserSrc, /Salvando alterações\.\.\./);
     assert.match(browserSrc, /buildBulkConfirmSummary/);
+    assert.match(browserSrc, /sendCollectionInChunks/);
+    assert.match(browserSrc, /Ordenar coleção por/);
+    assert.match(browserSrc, /F: \{charCounts\.front\} · V: \{charCounts\.back\} · Tot: \{charCounts\.total\}/);
     assert.match(ankiPageSrc, /AnkiCollectionBrowser/);
     assert.match(ankiPageSrc, /syncReport\.summaryLine/);
+  });
+
+  it("pullCollectionFromAnki usa findCards(deck:*) único, deduplica IDs em lotes de 500 e filtra placeholders", async () => {
+    const calls: Array<{ action: string; params: Record<string, unknown> }> = [];
+    const totalUnique = 505;
+    const rawIds = [
+      ...Array.from({ length: totalUnique }, (_, i) => i + 1),
+      1,
+      2,
+      505, // duplicatas explícitas
+    ];
+
+    const mockCall: AnkiCallFn = async <T>(_url: string, action: string, params: Record<string, unknown> = {}) => {
+      calls.push({ action, params });
+      if (action === "findCards") {
+        assert.equal(params.query, "deck:*");
+        return rawIds as unknown as T;
+      }
+      if (action === "cardsInfo") {
+        const ids = (params.cards as number[]) || [];
+        return ids.map((id) => ({
+          cardId: id,
+          note: id + 10000,
+          deckName: id % 2 === 0 ? "Clínica::Cardio" : "Cirurgia",
+          type: 2,
+          queue: 2,
+          interval: 15,
+          factor: 2500,
+          lapses: id === 3 ? 4 : 0,
+          fields: {
+            Frente: {
+              order: 0,
+              value:
+                id === 1
+                  ? "<p>Atualize para a versão mais recente do Anki para ver</p>"
+                  : id === 2
+                    ? "Please update to the latest Anki version"
+                    : `Pergunta #${id}`,
+            },
+            Verso: { order: 1, value: `Resposta #${id}` },
+          },
+        })) as unknown as T;
+      }
+      if (action === "notesInfo") {
+        const nids = (params.notes as number[]) || [];
+        return nids.map((nid) => ({ noteId: nid, tags: ["Med"] })) as unknown as T;
+      }
+      throw new Error(`Unexpected action ${action}`);
+    };
+
+    const cards = await pullCollectionFromAnki("http://127.0.0.1:8765", 50000, { call: mockCall });
+    // Apenas 1 chamada findCards, nenhuma chamada deckNames, 2 lotes de cardsInfo (500 + 5)
+    assert.equal(calls.filter((c) => c.action === "findCards").length, 1);
+    assert.equal(calls.filter((c) => c.action === "deckNames").length, 0);
+    const cardInfoBatches = calls.filter((c) => c.action === "cardsInfo").map((c) => (c.params.cards as number[]).length);
+    assert.deepEqual(cardInfoBatches, [500, 5]);
+    // 505 únicos menos 2 placeholders = 503 cards reais
+    assert.equal(cards.length, 503);
+    assert.equal(new Set(cards.map((c) => c.card_id)).size, 503);
+  });
+
+  it("sendCollectionInChunks envia em lotes de 500 com replace=true apenas no lote 0 e progresso visível", async () => {
+    const cards: V4Card[] = Array.from({ length: 1002 }, (_, i) => ({
+      card_id: i + 1,
+      note_id: i + 5000,
+      frente: `F${i + 1}`,
+      verso: `V${i + 1}`,
+      tags: [],
+    }));
+    // Inclui duplicata e placeholder que devem ser descartados antes de dividir lotes
+    cards.push({ card_id: 1, note_id: 5000, frente: "Dup", verso: "Dup", tags: [] });
+    cards.push({
+      card_id: 9999,
+      note_id: 9999,
+      frente: "Atualize para a versão mais recente do Anki",
+      verso: "",
+      tags: [],
+    });
+
+    const sent: Array<{ chunk_index: number; total_chunks: number; replace: boolean; len: number }> = [];
+    const progressLabels: string[] = [];
+
+    const result = await sendCollectionInChunks(
+      cards,
+      async (payload) => {
+        sent.push({
+          chunk_index: payload.chunk_index,
+          total_chunks: payload.total_chunks,
+          replace: payload.replace,
+          len: payload.cards.length,
+        });
+        return { ok: true, count: (payload.chunk_index + 1) * 500 > 1002 ? 1002 : (payload.chunk_index + 1) * 500 };
+      },
+      {
+        onProgress: ({ label }) => progressLabels.push(label),
+      }
+    );
+
+    assert.equal(result.totalChunks, 3);
+    assert.equal(result.count, 1002);
+    assert.deepEqual(sent, [
+      { chunk_index: 0, total_chunks: 3, replace: true, len: 500 },
+      { chunk_index: 1, total_chunks: 3, replace: false, len: 500 },
+      { chunk_index: 2, total_chunks: 3, replace: false, len: 2 },
+    ]);
+    assert.deepEqual(progressLabels, ["Enviando lote 1/3...", "Enviando lote 2/3...", "Enviando lote 3/3..."]);
+  });
+
+  it("formatHttpErrorDetail oculta HTML bruto de 502/503/504 e retorna mensagem curta", () => {
+    assert.equal(
+      formatHttpErrorDetail(502, "<!DOCTYPE html><html><title>502 Bad Gateway</title></html>"),
+      "O servidor reiniciou ou atingiu o limite temporário (HTTP 502). Aguarde alguns segundos e tente novamente."
+    );
+    assert.equal(
+      formatHttpErrorDetail(503, "<html><body>Service Unavailable</body></html>"),
+      "O servidor reiniciou ou atingiu o limite temporário (HTTP 503). Aguarde alguns segundos e tente novamente."
+    );
+    assert.equal(
+      formatHttpErrorDetail(500, "<!DOCTYPE html><html>Error</html>", "<!DOCTYPE html><html>Error</html>"),
+      "O servidor reiniciou ou atingiu o limite temporário (HTTP 500). Aguarde alguns segundos e tente novamente."
+    );
+    assert.equal(formatHttpErrorDetail(400, '{"detail":"Baralho vazio"}', "Baralho vazio"), "Baralho vazio");
+  });
+
+  it("getCardCharCounts ignora tags HTML e formatCollectionStatusBadge inclui ivl, ease e lapses", () => {
+    const counts = getCardCharCounts({
+      frente: '<div style="color:red"><b>ECG</b> supra</div>',
+      verso: "<ul><li>IAMCSST</li></ul>",
+    });
+    assert.deepEqual(counts, { front: 9, back: 7, total: 16 });
+    assert.equal(
+      formatCollectionStatusBadge({ type: 2, ivl: 45, factor: 2500, lapses: 3 }),
+      "ivl 45d · ease 250% · lapses 3"
+    );
   });
 });

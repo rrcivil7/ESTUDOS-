@@ -152,10 +152,15 @@ export interface AnkiQueue {
   }>;
 }
 
+export type CollectionSortBy = "default" | "ivl" | "due" | "lapses" | "front_len" | "back_len" | "total_len";
+
 export interface AnkiCollectionItem {
   index: number | null;
   in_agenda: boolean;
   suspended: boolean;
+  front_len?: number;
+  back_len?: number;
+  total_len?: number;
   card: V4Card;
 }
 

@@ -241,9 +241,37 @@ export type AnkiNoteInfo = {
 };
 
 const CARDS_INFO_BATCH_SIZE = 200;
+export const COLLECTION_INFO_BATCH_SIZE = 500;
+export const COLLECTION_UPLOAD_CHUNK_SIZE = 500;
 const PER_AREA_DEFAULT_LIMIT = 150;
 const PER_AREA_DUE_FETCH_CAP = 250;
 const GLOBAL_DEFAULT_LIMIT = 1500;
+
+const ANKI_PLACEHOLDER_PREFIXES = [
+  "atualize para a versão mais recente do anki",
+  "atualize para a versao mais recente do anki",
+  "please update to the latest anki version",
+];
+
+function stripHtmlPlain(raw: unknown): string {
+  return String(raw || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isPlaceholderAnkiCard(card?: { frente?: unknown; verso?: unknown } | null): boolean {
+  if (!card) return false;
+  for (const field of [card.frente, card.verso]) {
+    const plain = stripHtmlPlain(field).toLowerCase();
+    if (!plain) continue;
+    if (ANKI_PLACEHOLDER_PREFIXES.some((prefix) => plain.startsWith(prefix))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function escapeAnkiQueryValue(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -291,21 +319,33 @@ function cardPriority(ci: AnkiCardInfo): number {
   return 2;
 }
 
-async function fetchCardsInfoBatched(url: string, ids: number[], call: AnkiCallFn = ankiCall): Promise<AnkiCardInfo[]> {
+async function fetchCardsInfoBatched(
+  url: string,
+  ids: number[],
+  call: AnkiCallFn = ankiCall,
+  batchSize = CARDS_INFO_BATCH_SIZE
+): Promise<AnkiCardInfo[]> {
   const all: AnkiCardInfo[] = [];
-  for (let i = 0; i < ids.length; i += CARDS_INFO_BATCH_SIZE) {
-    const chunk = ids.slice(i, i + CARDS_INFO_BATCH_SIZE);
+  const step = Math.max(1, batchSize);
+  for (let i = 0; i < ids.length; i += step) {
+    const chunk = ids.slice(i, i + step);
     const infos = (await call<AnkiCardInfo[]>(url, "cardsInfo", { cards: chunk })) || [];
     all.push(...infos.filter(Boolean));
   }
   return all;
 }
 
-async function fetchNotesInfoBatched(url: string, noteIds: number[], call: AnkiCallFn = ankiCall): Promise<Map<number, AnkiNoteInfo>> {
+async function fetchNotesInfoBatched(
+  url: string,
+  noteIds: number[],
+  call: AnkiCallFn = ankiCall,
+  batchSize = CARDS_INFO_BATCH_SIZE
+): Promise<Map<number, AnkiNoteInfo>> {
   const map = new Map<number, AnkiNoteInfo>();
   const unique = Array.from(new Set(noteIds.filter((n) => Number.isFinite(n) && n > 0)));
-  for (let i = 0; i < unique.length; i += CARDS_INFO_BATCH_SIZE) {
-    const chunk = unique.slice(i, i + CARDS_INFO_BATCH_SIZE);
+  const step = Math.max(1, batchSize);
+  for (let i = 0; i < unique.length; i += step) {
+    const chunk = unique.slice(i, i + step);
     const infos = (await call<AnkiNoteInfo[]>(url, "notesInfo", { notes: chunk })) || [];
     for (const n of infos) {
       if (n && n.noteId) map.set(Number(n.noteId), n);
@@ -471,19 +511,94 @@ export async function pullDueTodayFromAnki(
   };
 }
 
-export async function pullCollectionFromAnki(url: string, maxCards = 5000): Promise<V4Card[]> {
-  const ids = ((await ankiCall<number[]>(url, "findCards", { query: "deck:*" })) || []).slice(0, maxCards);
+export interface CollectionChunkPayload {
+  cards: V4Card[];
+  chunk_index: number;
+  total_chunks: number;
+  replace: boolean;
+}
+
+export async function pullCollectionFromAnki(
+  url: string,
+  maxCards = 50000,
+  options?: { call?: AnkiCallFn }
+): Promise<V4Card[]> {
+  const call = options?.call || ankiCall;
+  const rawIds = (await call<number[]>(url, "findCards", { query: "deck:*" })) || [];
+  const uniqueIds = Array.from(new Set(rawIds.map(Number).filter((id) => Number.isFinite(id) && id > 0)));
+  const ids = Number.isFinite(maxCards) && maxCards > 0 ? uniqueIds.slice(0, maxCards) : uniqueIds;
   if (!ids.length) return [];
-  const cardInfos = await fetchCardsInfoBatched(url, ids);
-  const notesMap = await fetchNotesInfoBatched(url, cardInfos.map((c) => c.note));
-  return cardInfos.map((ci) => {
+
+  const cardInfos = await fetchCardsInfoBatched(url, ids, call, COLLECTION_INFO_BATCH_SIZE);
+  const notesMap = await fetchNotesInfoBatched(
+    url,
+    cardInfos.map((c) => c.note),
+    call,
+    COLLECTION_INFO_BATCH_SIZE
+  );
+
+  const seenCardIds = new Set<number>();
+  const cards: V4Card[] = [];
+  for (const ci of cardInfos) {
+    const cid = Number(ci?.cardId || 0);
+    if (cid > 0) {
+      if (seenCardIds.has(cid)) continue;
+      seenCardIds.add(cid);
+    }
     const base = toAgendaCard(ci, notesMap.get(Number(ci.note)));
-    return {
+    if (isPlaceholderAnkiCard(base)) continue;
+    cards.push({
       ...base,
       tags: base.tags || [],
       origem: "Anki Desktop",
-    };
-  });
+    });
+  }
+  return cards;
+}
+
+export async function sendCollectionInChunks(
+  cards: V4Card[],
+  sendChunk: (payload: CollectionChunkPayload) => Promise<{ ok: boolean; count: number }>,
+  options?: {
+    chunkSize?: number;
+    onProgress?: (info: { chunkIndex: number; totalChunks: number; label: string }) => void;
+  }
+): Promise<{ ok: boolean; count: number; totalChunks: number }> {
+  const chunkSize = Math.max(1, options?.chunkSize ?? COLLECTION_UPLOAD_CHUNK_SIZE);
+  const seenCardIds = new Set<number>();
+  const cleanCards: V4Card[] = [];
+  for (const card of cards) {
+    if (!card || isPlaceholderAnkiCard(card)) continue;
+    const cid = typeof card.card_id === "number" && card.card_id > 0 ? card.card_id : 0;
+    if (cid > 0) {
+      if (seenCardIds.has(cid)) continue;
+      seenCardIds.add(cid);
+    }
+    cleanCards.push(card);
+  }
+  if (!cleanCards.length) {
+    return { ok: true, count: 0, totalChunks: 0 };
+  }
+  const totalChunks = Math.ceil(cleanCards.length / chunkSize);
+  let finalCount = cleanCards.length;
+  for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+    const chunk = cleanCards.slice(chunkIndex * chunkSize, (chunkIndex + 1) * chunkSize);
+    options?.onProgress?.({
+      chunkIndex,
+      totalChunks,
+      label: `Enviando lote ${chunkIndex + 1}/${totalChunks}...`,
+    });
+    const res = await sendChunk({
+      cards: chunk,
+      chunk_index: chunkIndex,
+      total_chunks: totalChunks,
+      replace: chunkIndex === 0,
+    });
+    if (typeof res?.count === "number") {
+      finalCount = res.count;
+    }
+  }
+  return { ok: true, count: finalCount, totalChunks };
 }
 
 export interface SyncFailureDetail {

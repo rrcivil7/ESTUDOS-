@@ -193,6 +193,46 @@ export function formatAnkiHistoryBadge(card?: Partial<AgendaCard> | null): strin
   return "";
 }
 
+export function getCardCharCounts(card?: Partial<AgendaCard | V4Card> | null): {
+  front: number;
+  back: number;
+  total: number;
+} {
+  const front = stripCardHtml(card?.frente).length;
+  const back = stripCardHtml(card?.verso).length;
+  return { front, back, total: front + back };
+}
+
+export function formatCollectionStatusBadge(card?: Partial<AgendaCard | V4Card> | null): string {
+  if (!card) return "";
+  const hasIvl = card.ivl !== undefined || card.interval !== undefined;
+  const rawIvl = Number(card.ivl ?? card.interval ?? 0);
+  const ivl = Number.isFinite(rawIvl) ? Math.round(rawIvl) : 0;
+
+  const rawFactor = Number(card.factor ?? card.ease ?? 0);
+  const easePct =
+    Number.isFinite(rawFactor) && rawFactor > 0
+      ? Math.round(rawFactor > 10 ? rawFactor / 10 : rawFactor * 100)
+      : 0;
+
+  const hasLapses = card.lapses !== undefined && card.lapses !== null;
+  const lapses = hasLapses && Number.isFinite(Number(card.lapses)) ? Math.max(0, Math.round(Number(card.lapses))) : 0;
+
+  if (!hasIvl && easePct === 0 && !hasLapses && card.type !== 2 && card.type !== 3) {
+    return "";
+  }
+
+  const parts: string[] = [];
+  if (hasIvl || card.type === 2 || card.type === 3) {
+    parts.push(`ivl ${ivl}d`);
+  }
+  if (easePct > 0) {
+    parts.push(`ease ${easePct}%`);
+  }
+  parts.push(`lapses ${lapses}`);
+  return parts.join(" · ");
+}
+
 export function computeAnkiIntervals(
   card?: Partial<AgendaCard> | null,
   deckConfig?: AnkiDeckConfig | null
