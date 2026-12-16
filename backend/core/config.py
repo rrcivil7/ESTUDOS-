@@ -80,6 +80,10 @@ def get_notion_config() -> tuple[str, str]:
     return get_secret("NOTION_TOKEN"), get_secret("NOTION_PARENT_PAGE_ID")
 
 
+def get_notion_root_page_id() -> str:
+    return get_secret("NOTION_ROOT_PAGE_ID")
+
+
 def get_anki_connect_url() -> str:
     return get_secret("ANKI_CONNECT_URL", DEFAULT_ANKI_URL).rstrip("/")
 

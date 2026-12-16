@@ -765,6 +765,149 @@ class TestBackendApiV2(unittest.TestCase):
         total_desc = self.client.get("/api/anki/collection?sort_by=total_len&sort_dir=desc").json()["items"]
         self.assertEqual([it["card"]["card_id"] for it in total_desc], [1, 2, 3])
 
+    def test_notion_children_hierarchy_order_and_root_filter(self) -> None:
+        root_id = "11111111-1111-1111-1111-111111111111"
+        col_list_id = "22222222-2222-2222-2222-222222222222"
+        col1_id = "33333333-3333-3333-3333-333333333333"
+        col2_id = "44444444-4444-4444-4444-444444444444"
+        child_a_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        child_b_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        child_c_id = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+        empty_id = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+
+        visited_blocks: list[str] = []
+
+        def fake_request(self_client, method: str, path: str, body=None):
+            if method == "POST" and path == "search":
+                return {
+                    "results": [
+                        {
+                            "id": root_id,
+                            "parent": {"type": "workspace"},
+                            "icon": {"type": "emoji", "emoji": "🏥"},
+                            "properties": {"title": {"type": "title", "title": [{"plain_text": "MEDCURSO"}]}},
+                        },
+                        {
+                            "id": "99999999-9999-9999-9999-999999999999",
+                            "parent": {"type": "page_id", "page_id": root_id},
+                            "properties": {"title": {"type": "title", "title": [{"plain_text": "Anemias hemolíticas"}]}},
+                        },
+                    ],
+                    "has_more": False,
+                }
+            if method == "GET" and path == f"pages/{root_id}":
+                return {
+                    "id": root_id,
+                    "icon": {"type": "emoji", "emoji": "🏥"},
+                    "properties": {"title": {"type": "title", "title": [{"plain_text": "MEDCURSO"}]}},
+                }
+            if method == "GET" and path.startswith("blocks/"):
+                block_id = path.split("/")[1]
+                visited_blocks.append(block_id)
+                if block_id == root_id:
+                    return {
+                        "results": [
+                            {
+                                "id": child_a_id,
+                                "type": "child_page",
+                                "has_children": True,
+                                "child_page": {"title": "PEDIATRIA"},
+                            },
+                            {
+                                "id": col_list_id,
+                                "type": "column_list",
+                                "has_children": True,
+                            },
+                            {
+                                "id": empty_id,
+                                "type": "child_page",
+                                "has_children": False,
+                                "child_page": {"title": ""},
+                            },
+                            {
+                                "id": child_c_id,
+                                "type": "child_page",
+                                "has_children": True,
+                                "child_page": {"title": "GINECOLOGIA"},
+                            },
+                        ],
+                        "has_more": False,
+                    }
+                if block_id == col_list_id:
+                    return {
+                        "results": [
+                            {"id": col1_id, "type": "column", "has_children": True},
+                            {"id": col2_id, "type": "column", "has_children": True},
+                        ],
+                        "has_more": False,
+                    }
+                if block_id == col1_id:
+                    return {
+                        "results": [
+                            {
+                                "id": child_b_id,
+                                "type": "child_page",
+                                "has_children": True,
+                                "child_page": {"title": "CARDIOLOGIA"},
+                            }
+                        ],
+                        "has_more": False,
+                    }
+                if block_id == col2_id:
+                    return {
+                        "results": [
+                            {
+                                "id": "p-intro",
+                                "type": "paragraph",
+                                "paragraph": {"rich_text": [{"plain_text": "Resumo geral"}]},
+                            }
+                        ],
+                        "has_more": False,
+                    }
+            raise AssertionError(f"Unexpected Notion request: {method} {path}")
+
+        with patch.object(api_mod.NotionClient, "request", autospec=True, side_effect=fake_request):
+            # 1. Raiz sem page_id retorna apenas parent.type == workspace
+            r_root = self.client.get("/api/notion/children", headers={"X-Notion-Token": "ntn_test"})
+            self.assertEqual(r_root.status_code, 200)
+            root_data = r_root.json()
+            self.assertEqual(root_data["id"], "")
+            self.assertEqual([c["title"] for c in root_data["children"]], ["MEDCURSO"])
+
+            # 2. Filhos de MEDCURSO preservam ordem exata, entram em column_list/column, filtram "Sem título" vazio e NÃO entram em child_page
+            r_med = self.client.get(
+                f"/api/notion/children?page_id={root_id}",
+                headers={"X-Notion-Token": "ntn_test"},
+            )
+            self.assertEqual(r_med.status_code, 200)
+            med_data = r_med.json()
+            self.assertEqual(med_data["title"], "MEDCURSO")
+            self.assertEqual(med_data["icon"], "🏥")
+            self.assertTrue(med_data["has_content"])
+            self.assertEqual(
+                [c["title"] for c in med_data["children"]],
+                ["PEDIATRIA", "CARDIOLOGIA", "GINECOLOGIA"],
+            )
+            self.assertNotIn(child_a_id, visited_blocks)
+            self.assertNotIn(child_b_id, visited_blocks)
+            self.assertNotIn(child_c_id, visited_blocks)
+
+            # 3. Cache de 60s evita nova chamada sem refresh=true, e refresh=true força nova leitura
+            count_before = len(visited_blocks)
+            r_cached = self.client.get(
+                f"/api/notion/children?page_id={root_id}",
+                headers={"X-Notion-Token": "ntn_test"},
+            )
+            self.assertEqual(r_cached.status_code, 200)
+            self.assertEqual(len(visited_blocks), count_before)
+
+            r_refresh = self.client.get(
+                f"/api/notion/children?page_id={root_id}&refresh=true",
+                headers={"X-Notion-Token": "ntn_test"},
+            )
+            self.assertEqual(r_refresh.status_code, 200)
+            self.assertGreater(len(visited_blocks), count_before)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

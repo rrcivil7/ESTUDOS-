@@ -257,6 +257,109 @@ class NotionClient:
             )
         return out
 
+    def list_workspace_root_pages(self) -> list[dict[str, Any]]:
+        collected: list[dict[str, Any]] = []
+        cursor: str | None = None
+        seen_cursors: set[str] = set()
+        while True:
+            body: dict[str, Any] = {
+                "filter": {"value": "page", "property": "object"},
+                "page_size": 100,
+            }
+            if cursor:
+                body["start_cursor"] = cursor
+            res = self.request("POST", "search", body)
+            for item in (res.get("results") or []):
+                if item.get("archived") or item.get("in_trash"):
+                    continue
+                parent = item.get("parent") or {}
+                if parent.get("type") != "workspace":
+                    continue
+                title = extract_page_title(item)
+                if not title or title == "Sem título":
+                    continue
+                collected.append(
+                    {
+                        "id": item.get("id", ""),
+                        "title": title,
+                        "icon": extract_page_icon(item),
+                    }
+                )
+            next_cursor = res.get("next_cursor")
+            if not res.get("has_more") or not next_cursor or next_cursor in seen_cursors:
+                break
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
+        return collected
+
+    def get_page_children_tree(self, page_id: str | None = None) -> dict[str, Any]:
+        if not page_id or not str(page_id).strip():
+            return {
+                "id": "",
+                "title": "Início",
+                "icon": None,
+                "has_content": False,
+                "children": self.list_workspace_root_pages(),
+            }
+
+        clean_id = format_notion_id(page_id)
+        meta = self.request("GET", f"pages/{clean_id}")
+        title = extract_page_title(meta)
+        icon = extract_page_icon(meta)
+        top_blocks = self.get_block_children(clean_id, recursive=False, max_depth=0)
+
+        children: list[dict[str, Any]] = []
+        has_content = False
+        visited_layout_ids: set[str] = set()
+
+        def _walk(blocks: list[dict[str, Any]]) -> None:
+            nonlocal has_content
+            for blk in blocks:
+                if blk.get("archived") or blk.get("in_trash"):
+                    continue
+                btype = str(blk.get("type") or "")
+                if btype == "child_page":
+                    cp_title = str((blk.get("child_page") or {}).get("title") or "").strip() or "Sem título"
+                    cp_has_children = bool(blk.get("has_children"))
+                    if cp_title == "Sem título" and not cp_has_children:
+                        continue
+                    children.append(
+                        {
+                            "id": blk.get("id", ""),
+                            "title": cp_title,
+                            "icon": extract_page_icon(blk),
+                        }
+                    )
+                    continue
+
+                if btype in ("column_list", "column", "synced_block"):
+                    target_id = str(blk.get("id") or "")
+                    if btype == "synced_block":
+                        synced_from = (blk.get("synced_block") or {}).get("synced_from")
+                        if isinstance(synced_from, dict) and synced_from.get("block_id"):
+                            target_id = str(synced_from["block_id"])
+                    if target_id and target_id not in visited_layout_ids and (blk.get("has_children") or btype == "synced_block"):
+                        visited_layout_ids.add(target_id)
+                        sub_blocks = self.get_block_children(target_id, recursive=False, max_depth=0)
+                        _walk(sub_blocks)
+                    continue
+
+                if btype == "paragraph":
+                    rt = (blk.get("paragraph") or {}).get("rich_text") or []
+                    if any(str(x.get("plain_text", "")).strip() for x in rt):
+                        has_content = True
+                elif btype and btype != "child_database":
+                    has_content = True
+
+        _walk(top_blocks)
+        return {
+            "id": clean_id,
+            "title": title,
+            "icon": icon,
+            "has_content": has_content,
+            "children": children,
+        }
+
     def get_block_children(
         self, block_id: str, *, recursive: bool = True, max_depth: int = 3, max_pages: int = 50
     ) -> list[dict[str, Any]]:

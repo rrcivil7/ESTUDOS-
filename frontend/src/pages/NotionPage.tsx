@@ -229,12 +229,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     }
   }, []);
 
-  useEffect(() => {
-    if (sub === "optimize" && !libraryBooted) {
-      setLibraryBooted(true);
-      void fetchNotionLibrary("");
-    }
-  }, [sub, libraryBooted, fetchNotionLibrary]);
+  // A listagem inicial da biblioteca usa /api/notion/children dentro de NotionLibraryBrowser.
 
   useEffect(() => {
     if (!switcherOpen) return;
@@ -798,17 +793,10 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         <div className="space-y-4">
           {!origPage ? (
             <NotionLibraryBrowser
-              pages={pages}
-              recentPages={recentPages}
-              formattedIds={formattedIds}
-              currentFolderId={currentFolderId}
-              onCurrentFolderChange={setCurrentFolderId}
-              loadingList={loadingList}
               loadingPageId={loadingPageId}
-              searchQuery={searchQ}
-              onSearchQueryChange={handleSearchQueryChange}
-              onRemoteSearch={(q) => void fetchNotionLibrary(q)}
-              onOpenPage={(p) => void openNotionPage(p)}
+              busy={busy}
+              onOpenPage={(pageId) => void openNotionPage(pageId)}
+              onError={(msg) => setError(msg)}
             />
           ) : (
             <div className="space-y-4">
@@ -952,18 +940,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   <aside className="hidden lg:sticky lg:top-16 lg:col-span-4 lg:block lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto lg:pr-1">
                     <NotionLibraryBrowser
                       compact
-                      pages={pages}
-                      recentPages={recentPages}
-                      formattedIds={formattedIds}
                       selectedPageId={origPage.page_id}
-                      currentFolderId={currentFolderId}
-                      onCurrentFolderChange={setCurrentFolderId}
-                      loadingList={loadingList}
                       loadingPageId={loadingPageId}
-                      searchQuery={searchQ}
-                      onSearchQueryChange={handleSearchQueryChange}
-                      onRemoteSearch={(q) => void fetchNotionLibrary(q)}
-                      onOpenPage={(p) => void openNotionPage(p)}
+                      busy={busy}
+                      onOpenPage={(pageId) => void openNotionPage(pageId)}
+                      onError={(msg) => setError(msg)}
                     />
                   </aside>
                 )}

@@ -414,6 +414,20 @@ export const api = {
     return req<{ filename: string; total_chars: number; chunks: Array<{ index: number; title: string; text: string; chars: number }> }>("/api/pdf/chunks", { method: "POST", body: fd }, false, 90000);
   },
 
+  notionChildren: (pageId?: string, opts?: { refresh?: boolean; workspace?: boolean }) => {
+    const params = new URLSearchParams();
+    if (pageId) params.set("page_id", pageId);
+    if (opts?.refresh) params.set("refresh", "true");
+    if (opts?.workspace) params.set("workspace", "true");
+    const qs = params.toString();
+    return req<{
+      id: string;
+      title: string;
+      icon?: string | null;
+      has_content: boolean;
+      children: Array<{ id: string; title: string; icon?: string | null }>;
+    }>(`/api/notion/children${qs ? `?${qs}` : ""}`, undefined, true, 45000);
+  },
   notionSearch: (q: string, pageSize = 100) =>
     req<{ pages: NotionPageSummary[] }>(
       `/api/notion/search?q=${encodeURIComponent(q)}&page_size=${pageSize}`,

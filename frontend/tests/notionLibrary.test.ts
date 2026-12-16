@@ -309,7 +309,7 @@ describe("notionLibrary — árvore por parent_id, filtragem por nível direto e
     assert.equal(formatNotionEditedTime(todayIso, now), "Hoje · 14:35");
   });
 
-  it("garante UI com pastas reais, breadcrumb, sub-resumos expansíveis e timeout de 60s com retry", () => {
+  it("garante UI limpa estilo Notion com lista compacta, breadcrumb, pin de início e sem hashes/botões repetidos", () => {
     const rootDir = resolve(import.meta.dirname, "..");
     const browserSrc = readFileSync(resolve(rootDir, "src/components/NotionLibraryBrowser.tsx"), "utf8");
     const notionPageSrc = readFileSync(resolve(rootDir, "src/pages/NotionPage.tsx"), "utf8");
@@ -318,16 +318,20 @@ describe("notionLibrary — árvore por parent_id, filtragem por nível direto e
     assert.doesNotMatch(browserSrc, /<select\b/);
     assert.doesNotMatch(browserSrc, /buildSpecialtyChips/);
     assert.doesNotMatch(browserSrc, /Somente Resumos/);
-    assert.match(browserSrc, /Todas as Áreas/);
+    assert.doesNotMatch(browserSrc, /Abrir página/);
+    assert.doesNotMatch(browserSrc, /shortId/);
+    assert.doesNotMatch(browserSrc, /accentBar/);
+
+    assert.match(browserSrc, /py-2\.5 px-3\.5/);
+    assert.match(browserSrc, /divide-y/);
     assert.match(browserSrc, /aria-label="Breadcrumb"/);
-    assert.match(browserSrc, /Abrir página/);
-    assert.match(browserSrc, /sub-resumo/);
-    assert.match(browserSrc, /Principal/);
-    assert.match(browserSrc, /Sub-resumo/);
-    assert.match(browserSrc, /Detalhe/);
+    assert.match(browserSrc, /Ler\/Editar este resumo/);
+    assert.match(browserSrc, /PINNED_HOME_KEY/);
+    assert.match(browserSrc, /api\.notionChildren/);
 
     assert.match(notionPageSrc, /Tentar novamente/);
     assert.match(notionPageSrc, /Subpáginas vinculadas/);
+    assert.match(apiSrc, /\/api\/notion\/children/);
     assert.match(apiSrc, /60000/);
   });
 });

@@ -1,10 +1,13 @@
 """API FastAPI da migracao-v2: núcleo fail-closed exposto para o frontend React/PWA."""
 import base64
+import copy
 from datetime import date, datetime
+import hashlib
 import hmac
 import json
 import os
 import threading
+import time
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
@@ -26,6 +29,7 @@ from backend.core.config import (
     get_gemini_keys,
     get_github_config,
     get_notion_config,
+    get_notion_root_page_id,
     get_storage_mode,
 )
 from backend.core.notion_client import (
@@ -117,6 +121,8 @@ _ACERVO_CACHE: list[dict[str, Any]] | None = None
 _ACERVO_INDEX: AnkiSearchIndex | None = None
 _ACERVO_LINT: dict[str, Any] | None = None
 _ACERVO_STATS: dict[str, Any] | None = None
+_NOTION_CHILDREN_TTL_S = 60.0
+_NOTION_CHILDREN_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
 
 def reset_runtime_state(repo: StudyRepository | None = None) -> None:
@@ -134,6 +140,7 @@ def reset_runtime_state(repo: StudyRepository | None = None) -> None:
         _ACERVO_INDEX = None
         _ACERVO_LINT = None
         _ACERVO_STATS = None
+        _NOTION_CHILDREN_CACHE.clear()
     clear_notion_page_cache()
 
 
@@ -1535,6 +1542,41 @@ async def pdf_chunks(file: UploadFile = File(...), max_chars: int = Form(default
 
 
 # --- Notion ---
+
+@app.get("/api/notion/children", dependencies=[Depends(require_auth)])
+def notion_children(
+    page_id: str = "",
+    refresh: bool = False,
+    workspace: bool = False,
+    x_notion_token: str = Header(default=""),
+) -> dict[str, Any]:
+    try:
+        tok, _ = _resolve_notion_creds(x_notion_token)
+        target_id = page_id.strip()
+        if not target_id and not workspace:
+            env_root = get_notion_root_page_id()
+            if env_root:
+                target_id = format_notion_id(env_root)
+        elif target_id:
+            target_id = format_notion_id(target_id)
+
+        tok_hash = hashlib.sha256(tok.encode("utf-8")).hexdigest()[:16]
+        cache_key = (tok_hash, target_id or "__workspace__")
+        now = time.monotonic()
+
+        if not refresh:
+            with _STATE_LOCK:
+                cached = _NOTION_CHILDREN_CACHE.get(cache_key)
+                if cached and (now - cached[0]) < _NOTION_CHILDREN_TTL_S:
+                    return copy.deepcopy(cached[1])
+
+        data = NotionClient(token=tok).get_page_children_tree(target_id or None)
+        with _STATE_LOCK:
+            _NOTION_CHILDREN_CACHE[cache_key] = (time.monotonic(), copy.deepcopy(data))
+        return data
+    except Exception as exc:
+        _raise_domain_error(exc)
+
 
 @app.get("/api/notion/search", dependencies=[Depends(require_auth)])
 def notion_search(
