@@ -80,6 +80,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "ESCORE Caso: Pancreatite aguda em homem, 65 anos , lúcido, FC 100 , FR 22 , sem derrame pleural e ureia 40 mg/dL . Qual "
+    },
+    {
+      "card_id": 1775126733765,
+      "ease": 4,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CIRURGIA PLÁSTICA Qual a indicação clássica do enxerto de pele de espessura parcial quanto à extensão da lesão?"
     }
   ],
   "edicoes_pendentes": [
