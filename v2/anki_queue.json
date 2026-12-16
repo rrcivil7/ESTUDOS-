@@ -200,6 +200,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Qual é a posição de alívio classicamente adotada na Pancreatite Aguda ?"
+    },
+    {
+      "card_id": 1775126733727,
+      "ease": 2,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA Na fase de maturação ou remodelação de uma ferida, qual é a principal célula atuante e qual mudança ocorr"
     }
   ],
   "edicoes_pendentes": [
