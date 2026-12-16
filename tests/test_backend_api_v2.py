@@ -520,6 +520,133 @@ class TestBackendApiV2(unittest.TestCase):
         self.assertEqual(c1_out["factor"], 2400)
         self.assertEqual(c1_out["lapses"], 1)
 
+    def test_notion_read_page_skips_child_page_recursion_and_uses_ttl_cache(self) -> None:
+        calls: list[str] = []
+
+        def fake_request(self_client, method: str, path: str, body=None):
+            calls.append(f"{method}:{path}")
+            if path == "pages/11111111-1111-1111-1111-111111111111":
+                return {
+                    "id": "11111111-1111-1111-1111-111111111111",
+                    "properties": {"title": {"type": "title", "title": [{"plain_text": "PEDIATRIA"}]}},
+                }
+            if path.startswith("blocks/11111111-1111-1111-1111-111111111111/children"):
+                return {
+                    "results": [
+                        {
+                            "id": "b-head",
+                            "type": "heading_1",
+                            "has_children": False,
+                            "heading_1": {"rich_text": [{"plain_text": "Visão Geral"}]},
+                        },
+                        {
+                            "id": "22222222-2222-2222-2222-222222222222",
+                            "type": "child_page",
+                            "has_children": True,
+                            "child_page": {"title": "PED 5 - Bronquiolite"},
+                        },
+                        {
+                            "id": "33333333-3333-3333-3333-333333333333",
+                            "type": "child_database",
+                            "has_children": True,
+                            "child_database": {"title": "Cronograma"},
+                        },
+                        {
+                            "id": "b-toggle",
+                            "type": "toggle",
+                            "has_children": True,
+                            "toggle": {"rich_text": [{"plain_text": "Detalhes"}]},
+                        },
+                    ],
+                    "has_more": False,
+                }
+            if path.startswith("blocks/b-toggle/children"):
+                return {
+                    "results": [
+                        {
+                            "id": "b-p",
+                            "type": "paragraph",
+                            "has_children": False,
+                            "paragraph": {"rich_text": [{"plain_text": "Texto dentro do toggle"}]},
+                        }
+                    ],
+                    "has_more": False,
+                }
+            raise AssertionError(f"Não deveria entrar recursivamente em {path}")
+
+        with patch.object(api_mod.NotionClient, "request", autospec=True, side_effect=fake_request):
+            r1 = self.client.get(
+                "/api/notion/page/11111111111111111111111111111111",
+                headers={"X-Notion-Token": "ntn_fake_cache"},
+            )
+            self.assertEqual(r1.status_code, 200)
+            body = r1.json()
+            self.assertEqual(body["title"], "PEDIATRIA")
+            self.assertIn("Texto dentro do toggle", body["markdown"])
+            self.assertIn("PED 5 - Bronquiolite", body["markdown"])
+            self.assertEqual(
+                body["child_pages"],
+                [{"id": "22222222-2222-2222-2222-222222222222", "title": "PED 5 - Bronquiolite"}],
+            )
+            self.assertFalse(any("22222222" in c or "33333333" in c for c in calls))
+            first_call_count = len(calls)
+
+            # Segunda chamada dentro do TTL de 60s usa o cache em memória (0 requisições extras)
+            r2 = self.client.get(
+                "/api/notion/page/11111111111111111111111111111111",
+                headers={"X-Notion-Token": "ntn_fake_cache"},
+            )
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(len(calls), first_call_count)
+            self.assertEqual(r2.json()["child_pages"], body["child_pages"])
+
+            # refresh=true força nova leitura
+            r3 = self.client.get(
+                "/api/notion/page/11111111111111111111111111111111?refresh=true",
+                headers={"X-Notion-Token": "ntn_fake_cache"},
+            )
+            self.assertEqual(r3.status_code, 200)
+            self.assertGreater(len(calls), first_call_count)
+
+    def test_notion_search_paginates_safely(self) -> None:
+        pages_responses = [
+            {
+                "results": [
+                    {
+                        "id": "11111111-1111-1111-1111-111111111111",
+                        "url": "https://notion.so/1",
+                        "last_edited_time": "2026-12-15T10:00:00.000Z",
+                        "parent": {"type": "workspace", "workspace": True},
+                        "properties": {"title": {"type": "title", "title": [{"plain_text": "MEDCURSO"}]}},
+                    }
+                ],
+                "has_more": True,
+                "next_cursor": "cur_2",
+            },
+            {
+                "results": [
+                    {
+                        "id": "22222222-2222-2222-2222-222222222222",
+                        "url": "https://notion.so/2",
+                        "last_edited_time": "2026-12-15T11:00:00.000Z",
+                        "parent": {"type": "page_id", "page_id": "11111111-1111-1111-1111-111111111111"},
+                        "properties": {"title": {"type": "title", "title": [{"plain_text": "PEDIATRIA"}]}},
+                    }
+                ],
+                "has_more": False,
+                "next_cursor": None,
+            },
+        ]
+        with patch.object(api_mod.NotionClient, "request", side_effect=pages_responses) as mock_req:
+            r = self.client.get("/api/notion/search?q=", headers={"X-Notion-Token": "ntn_fake"})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(mock_req.call_count, 2)
+            items = r.json()["pages"]
+            self.assertEqual(len(items), 2)
+            self.assertEqual(items[1]["parent_id"], "11111111-1111-1111-1111-111111111111")
+            self.assertEqual(items[1]["parent_type"], "page_id")
+            self.assertEqual(items[1]["parent_title"], "MEDCURSO")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

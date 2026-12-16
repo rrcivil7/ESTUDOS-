@@ -5,11 +5,14 @@ import {
   CheckCircle2,
   ChevronDown,
   FilePlus2,
+  FileText,
   FolderOpen,
   ImagePlus,
   Layers,
+  Loader2,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -21,12 +24,12 @@ import {
 import { NotionDocPreview } from "../components/NotionDocPreview";
 import { NotionLibraryBrowser } from "../components/NotionLibraryBrowser";
 import { RichNoteComposer } from "../components/RichNoteComposer";
-import { api } from "../lib/api";
+import { api, isTransientNetworkError } from "../lib/api";
 import {
+  buildNotionTree,
   detectNotionSpecialty,
-  enrichNotionPages,
   extractModuleBadge,
-  filterAndSortNotionPages,
+  getVisibleNotionNodes,
   loadFormattedNotionIds,
   loadRecentNotionPages,
   markNotionPageFormatted,
@@ -35,7 +38,14 @@ import {
   SPECIALTY_VISUALS,
   type RecentNotionPage,
 } from "../lib/notionLibrary";
-import type { ExtraImageUpload, NotionBlockSpec, NotionDoc, NotionMediaItem, NotionPageSummary } from "../lib/types";
+import type {
+  ExtraImageUpload,
+  NotionBlockSpec,
+  NotionChildPageRef,
+  NotionDoc,
+  NotionMediaItem,
+  NotionPageSummary,
+} from "../lib/types";
 
 type NotionSub = "live" | "optimize" | "material";
 const MAX_IMG_BYTES = 5 * 1024 * 1024;
@@ -144,9 +154,12 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   // Optimize (Biblioteca Visual + Editor focado)
   const [searchQ, setSearchQ] = useState("");
   const [pages, setPages] = useState<NotionPageSummary[]>([]);
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [libraryBooted, setLibraryBooted] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [loadingPageId, setLoadingPageId] = useState<string | null>(null);
+  const [wakingNotice, setWakingNotice] = useState(false);
+  const [retryAction, setRetryAction] = useState<{ label: string; fn: () => void } | null>(null);
   const [recentPages, setRecentPages] = useState<RecentNotionPage[]>(() => loadRecentNotionPages());
   const [formattedIds, setFormattedIds] = useState<Set<string>>(() => loadFormattedNotionIds());
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -159,6 +172,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     title: string;
     markdown: string;
     media: NotionMediaItem[];
+    child_pages?: NotionChildPageRef[];
     unsupported_blocks: Array<{ id: string; type: string }>;
     can_replace_original: boolean;
   } | null>(null);
@@ -185,9 +199,19 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     }
   }, [temaAula, liveDoc]);
 
+  useEffect(() => {
+    if (!loadingPageId && !loadingList) {
+      setWakingNotice(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setWakingNotice(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [loadingPageId, loadingList]);
+
   const fetchNotionLibrary = useCallback(async (q: string) => {
     setLoadingList(true);
     setError("");
+    setRetryAction(null);
     try {
       const r = await api.notionSearch(q, 100);
       setPages(r.pages);
@@ -195,7 +219,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         basePagesCacheRef.current = r.pages;
       }
     } catch (e) {
-      setError((e as Error).message);
+      const msg = isTransientNetworkError(e)
+        ? `${(e as Error).message} Se o servidor do Render estiver acordando, aguarde alguns segundos e clique em Tentar novamente.`
+        : (e as Error).message;
+      setError(msg);
+      setRetryAction({ label: "Tentar novamente", fn: () => void fetchNotionLibrary(q) });
     } finally {
       setLoadingList(false);
     }
@@ -241,6 +269,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const clearFeedback = () => {
     setError("");
     setOkMsg("");
+    setRetryAction(null);
   };
 
   async function runGuarded<T>(fn: () => Promise<T>): Promise<T | undefined> {
@@ -255,14 +284,14 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     }
   }
 
-  async function openNotionPage(pageOrId: NotionPageSummary | string) {
+  async function openNotionPage(pageOrId: NotionPageSummary | string, refresh = false) {
     const rawId = typeof pageOrId === "string" ? pageOrId.trim() : pageOrId.id;
     if (!rawId) return;
     setLoadingPageId(rawId);
     await runGuarded(async () => {
       clearFeedback();
       try {
-        const data = await api.notionReadPage(rawId);
+        const data = await api.notionReadPage(rawId, refresh);
         setOrigPage(data);
         setOptDoc(null);
         setOptUndo(null);
@@ -288,7 +317,14 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         setRecentPages(recordRecentNotionPage(summaryForRecent));
         setOkMsg(`Carregada: ${data.title} · ${data.media.length} imagem(ns) protegida(s).`);
       } catch (e) {
-        setError((e as Error).message);
+        const msg = isTransientNetworkError(e)
+          ? `${(e as Error).message} Se o servidor estiver acordando, clique em Tentar novamente.`
+          : (e as Error).message;
+        setError(msg);
+        setRetryAction({
+          label: "Tentar novamente",
+          fn: () => void openNotionPage(pageOrId, true),
+        });
       } finally {
         setLoadingPageId(null);
       }
@@ -297,13 +333,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
 
   const quickSwitchList = useMemo(() => {
     const pool = pages.length > 0 ? pages : recentPages;
-    const enriched = enrichNotionPages(pool, formattedIds);
-    return filterAndSortNotionPages(enriched, {
-      query: switcherQ,
-      specialty: "Todas",
-      showFolders: false,
-      sortBy: "recent",
-    }).slice(0, 12);
+    const tree = buildNotionTree(pool, formattedIds);
+    const list = switcherQ.trim()
+      ? getVisibleNotionNodes(tree, { query: switcherQ, sortBy: "recent" })
+      : tree.nodes.filter((n) => !n.isFolder);
+    return list.filter((n) => !n.isFolder).slice(0, 12);
   }, [pages, recentPages, formattedIds, switcherQ]);
 
   const origPageMeta = useMemo(() => {
@@ -488,9 +522,25 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         </div>
       </div>
 
+      {wakingNotice && (loadingPageId || loadingList) && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900 dark:border-sky-500/35 dark:bg-sky-950/45 dark:text-sky-200">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-600 dark:text-sky-400" />
+          <span>Conectando ao Notion (se o servidor estiver acordando, pode levar até 60s)...</span>
+        </div>
+      )}
       {error && (
-        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-200">
-          {error}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-200">
+          <span>{error}</span>
+          {retryAction && (
+            <button
+              type="button"
+              onClick={retryAction.fn}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 font-semibold text-red-800 transition hover:bg-red-100 dark:border-red-500/40 dark:bg-red-950/80 dark:text-red-100 dark:hover:bg-red-900"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>{retryAction.label}</span>
+            </button>
+          )}
         </div>
       )}
       {okMsg && (
@@ -751,6 +801,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               pages={pages}
               recentPages={recentPages}
               formattedIds={formattedIds}
+              currentFolderId={currentFolderId}
+              onCurrentFolderChange={setCurrentFolderId}
               loadingList={loadingList}
               loadingPageId={loadingPageId}
               searchQuery={searchQ}
@@ -869,7 +921,14 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                                     }`}
                                   >
                                     <span className={`h-2 w-2 shrink-0 rounded-full ${item.visual.dotColor}`} />
-                                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate">{item.title}</div>
+                                      {item.pathLabel && (
+                                        <div className="truncate text-[10px] text-slate-400 dark:text-[#7D8590]">
+                                          {item.pathLabel}
+                                        </div>
+                                      )}
+                                    </div>
                                     {item.moduleBadge && (
                                       <span className="shrink-0 text-[10px] font-bold text-slate-400 dark:text-[#7D8590]">
                                         {item.moduleBadge}
@@ -897,6 +956,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                       recentPages={recentPages}
                       formattedIds={formattedIds}
                       selectedPageId={origPage.page_id}
+                      currentFolderId={currentFolderId}
+                      onCurrentFolderChange={setCurrentFolderId}
                       loadingList={loadingList}
                       loadingPageId={loadingPageId}
                       searchQuery={searchQ}
@@ -913,6 +974,28 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                       {!origPage.can_replace_original && (
                         <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
                           Blocos não suportados detectados ({origPage.unsupported_blocks.map((b) => b.type).join(", ")}). A substituição direta foi bloqueada para proteger a página — publique como nova cópia.
+                        </div>
+                      )}
+                      {origPage.child_pages && origPage.child_pages.length > 0 && (
+                        <div className="mb-3 rounded-xl border border-sky-200/80 bg-sky-50/70 p-3 dark:border-sky-500/30 dark:bg-sky-950/30">
+                          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-sky-900 dark:text-sky-200">
+                            <FolderOpen className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                            <span>Subpáginas vinculadas ({origPage.child_pages.length})</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {origPage.child_pages.map((cp) => (
+                              <button
+                                key={cp.id || cp.title}
+                                type="button"
+                                disabled={busy || !cp.id}
+                                onClick={() => cp.id && void openNotionPage(cp.id)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 transition hover:border-sky-400 hover:bg-sky-50 disabled:opacity-50 dark:border-sky-500/35 dark:bg-[#161B22] dark:text-[#F0F6FC] dark:hover:bg-[#1F2630]"
+                              >
+                                <FileText className="h-3 w-3 text-sky-500" />
+                                <span>{cp.title}</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       )}
                       <details className="mb-3">

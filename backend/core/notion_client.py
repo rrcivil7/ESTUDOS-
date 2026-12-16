@@ -1,6 +1,8 @@
 """Cliente HTTP determinístico para API do Notion com rate limit, retry e preservação/upload de imagens."""
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import mimetypes
 from pathlib import Path
@@ -20,6 +22,7 @@ from backend.core.notion_tools import (
     build_image_block,
     chunk_blocks,
     detect_unsupported_blocks,
+    extract_child_pages,
     find_image_anchors,
     summarize_unsupported_blocks,
     format_notion_id,
@@ -29,6 +32,8 @@ from backend.core.notion_tools import (
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
 DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MiB (limite do plano gratuito do Notion)
+NON_RECURSIVE_BLOCK_TYPES: set[str] = {"child_page", "child_database"}
+PAGE_READ_CACHE_TTL_S = 60.0
 
 
 class UnsupportedNotionBlocksError(RuntimeError):
@@ -200,16 +205,27 @@ class NotionClient:
         except NotionAPIError as exc:
             return False, str(exc)
 
-    def search_pages(self, query: str = "", *, page_size: int = 50) -> list[dict[str, Any]]:
-        body: dict[str, Any] = {
-            "filter": {"value": "page", "property": "object"},
-            "sort": {"direction": "descending", "timestamp": "last_edited_time"},
-            "page_size": max(1, min(int(page_size), 100)),
-        }
-        if query.strip():
-            body["query"] = query.strip()
-        res = self.request("POST", "search", body)
-        results = res.get("results") or []
+    def search_pages(self, query: str = "", *, page_size: int = 50, max_pages: int = 5) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        cursor: str | None = None
+        seen_cursors: set[str] = set()
+        for _ in range(max(1, max_pages)):
+            body: dict[str, Any] = {
+                "filter": {"value": "page", "property": "object"},
+                "sort": {"direction": "descending", "timestamp": "last_edited_time"},
+                "page_size": max(1, min(int(page_size), 100)),
+            }
+            if query.strip():
+                body["query"] = query.strip()
+            if cursor:
+                body["start_cursor"] = cursor
+            res = self.request("POST", "search", body)
+            results.extend(res.get("results") or [])
+            next_cursor = res.get("next_cursor")
+            if not res.get("has_more") or not next_cursor or next_cursor in seen_cursors:
+                break
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
 
         title_by_id: dict[str, str] = {}
         for item in results:
@@ -234,7 +250,7 @@ class NotionClient:
                     "url": item.get("url", ""),
                     "last_edited_time": item.get("last_edited_time", ""),
                     "icon": extract_page_icon(item),
-                    "parent_id": parent_id,
+                    "parent_id": norm_parent,
                     "parent_type": parent_type,
                     "parent_title": parent_title,
                 }
@@ -242,44 +258,63 @@ class NotionClient:
         return out
 
     def get_block_children(
-        self, block_id: str, *, recursive: bool = True, max_depth: int = 3
+        self, block_id: str, *, recursive: bool = True, max_depth: int = 3, max_pages: int = 50
     ) -> list[dict[str, Any]]:
         clean_id = format_notion_id(block_id)
         collected: list[dict[str, Any]] = []
         cursor: str | None = None
-        while True:
+        seen_cursors: set[str] = set()
+        for _ in range(max(1, max_pages)):
             qs = f"page_size={NOTION_MAX_BATCH}"
             if cursor:
                 qs += f"&start_cursor={urllib.parse.quote(cursor)}"
             res = self.request("GET", f"blocks/{clean_id}/children?{qs}")
             for blk in (res.get("results") or []):
-                if recursive and max_depth > 0 and blk.get("has_children"):
+                btype = str(blk.get("type") or "").strip()
+                if (
+                    recursive
+                    and max_depth > 0
+                    and blk.get("has_children")
+                    and btype not in NON_RECURSIVE_BLOCK_TYPES
+                ):
                     blk["_children"] = self.get_block_children(
-                        blk["id"], recursive=True, max_depth=max_depth - 1
+                        blk["id"], recursive=True, max_depth=max_depth - 1, max_pages=max_pages
                     )
                 collected.append(blk)
-            if not res.get("has_more") or not res.get("next_cursor"):
+            next_cursor = res.get("next_cursor")
+            if not res.get("has_more") or not next_cursor or next_cursor in seen_cursors:
                 break
-            cursor = res["next_cursor"]
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
         return collected
 
-    def read_page_audited(self, page_id: str) -> dict[str, Any]:
+    def read_page_audited(self, page_id: str, *, use_cache: bool = True) -> dict[str, Any]:
         clean_id = format_notion_id(page_id)
+        if use_cache and clean_id:
+            cached = _get_cached_page_read(self.token, clean_id)
+            if cached is not None:
+                return cached
+
         meta = self.request("GET", f"pages/{clean_id}")
         title = extract_page_title(meta)
         _remember_page_title(clean_id, title)
         raw_blocks = self.get_block_children(clean_id, recursive=True, max_depth=3)
         md, media = blocks_to_markdown_with_media(raw_blocks)
         unsupported = detect_unsupported_blocks(raw_blocks)
-        return {
+        child_pages = extract_child_pages(raw_blocks)
+        data = {
             "page_id": clean_id,
             "title": title,
             "markdown": md,
             "media": media,
+            "child_pages": child_pages,
             "raw_blocks": raw_blocks,
             "unsupported_blocks": unsupported,
             "can_replace_original": len(unsupported) == 0,
         }
+        if use_cache and clean_id:
+            _set_cached_page_read(self.token, clean_id, data)
+        return copy.deepcopy(data)
 
     def read_page_with_media(self, page_id: str) -> tuple[str, str, list[dict[str, str]]]:
         clean_id = format_notion_id(page_id)
@@ -336,6 +371,7 @@ class NotionClient:
                 self.request("DELETE", f"blocks/{bid}")
                 deleted += 1
         appended = self.append_blocks(clean_id, new_blocks)
+        clear_notion_page_cache(clean_id)
         return {"deleted": deleted, "appended": appended}
 
     def replace_page_preserving_images(
@@ -402,6 +438,7 @@ class NotionClient:
                 f"Falha ao gravar novos blocos após apagar {deleted} bloco(s) antigo(s).{snap_note} Detalhe: {exc}",
             ) from exc
 
+        clear_notion_page_cache(clean_id)
         return {
             "deleted": deleted,
             "appended": appended,
@@ -442,6 +479,56 @@ class NotionClient:
 
 _PAGE_TITLE_CACHE: dict[str, str] = {}
 _PAGE_TITLE_CACHE_LOCK = threading.Lock()
+
+_PAGE_READ_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+_PAGE_READ_CACHE_LOCK = threading.Lock()
+
+
+def _token_cache_key(token: str) -> str:
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()[:16]
+
+
+def _get_cached_page_read(token: str, page_id: str, *, ttl_s: float = PAGE_READ_CACHE_TTL_S) -> dict[str, Any] | None:
+    clean_id = format_notion_id(page_id)
+    if not clean_id:
+        return None
+    key = (_token_cache_key(token), clean_id)
+    now = time.monotonic()
+    with _PAGE_READ_CACHE_LOCK:
+        entry = _PAGE_READ_CACHE.get(key)
+        if not entry:
+            return None
+        ts, payload = entry
+        if (now - ts) >= ttl_s:
+            _PAGE_READ_CACHE.pop(key, None)
+            return None
+        return copy.deepcopy(payload)
+
+
+def _set_cached_page_read(token: str, page_id: str, payload: dict[str, Any]) -> None:
+    clean_id = format_notion_id(page_id)
+    if not clean_id:
+        return
+    key = (_token_cache_key(token), clean_id)
+    now = time.monotonic()
+    with _PAGE_READ_CACHE_LOCK:
+        if len(_PAGE_READ_CACHE) >= 120:
+            expired = [k for k, (ts, _) in _PAGE_READ_CACHE.items() if (now - ts) >= PAGE_READ_CACHE_TTL_S]
+            for k in expired:
+                _PAGE_READ_CACHE.pop(k, None)
+            if len(_PAGE_READ_CACHE) >= 120:
+                _PAGE_READ_CACHE.clear()
+        _PAGE_READ_CACHE[key] = (now, copy.deepcopy(payload))
+
+
+def clear_notion_page_cache(page_id: str | None = None) -> None:
+    with _PAGE_READ_CACHE_LOCK:
+        if page_id is None:
+            _PAGE_READ_CACHE.clear()
+            return
+        clean_id = format_notion_id(page_id)
+        for k in [k for k in _PAGE_READ_CACHE if k[1] == clean_id]:
+            _PAGE_READ_CACHE.pop(k, None)
 
 
 def _remember_page_title(page_id: str, title: str) -> None:

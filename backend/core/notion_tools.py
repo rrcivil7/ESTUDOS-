@@ -491,6 +491,12 @@ def blocks_to_markdown_with_media(
             lines.append(f"{pad}> {txt}")
         elif btype == "divider":
             lines.append("---")
+        elif btype == "child_page":
+            ptitle = str(data.get("title") or "Subpágina").strip()
+            lines.append(f"{pad}- 📄 Subpágina: {ptitle}")
+        elif btype == "child_database":
+            dtitle = str(data.get("title") or "Base de dados").strip()
+            lines.append(f"{pad}- 🗃️ Base de dados: {dtitle}")
         elif btype == "table_row":
             cells = [_plain_from_rich_text(c).strip() for c in (data.get("cells") or [])]
             lines.append("| " + " | ".join(cells) + " |")
@@ -508,6 +514,33 @@ def blocks_to_markdown_with_media(
 def blocks_to_markdown(blocks: list[dict[str, Any]], *, indent: int = 0) -> str:
     md, _ = blocks_to_markdown_with_media(blocks, indent=indent)
     return md
+
+
+def extract_child_pages(blocks: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Extrai referências (id, title) de blocos child_page sem entrar recursivamente neles."""
+    found: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def _walk(items: list[dict[str, Any]]) -> None:
+        for blk in items or []:
+            if not isinstance(blk, dict):
+                continue
+            btype = str(blk.get("type") or "").strip()
+            if btype == "child_page":
+                pid = format_notion_id(str(blk.get("id") or ""))
+                data = blk.get("child_page") if isinstance(blk.get("child_page"), dict) else {}
+                title = str(data.get("title") or "").strip() or "Subpágina"
+                key = pid or title
+                if key and key not in seen:
+                    seen.add(key)
+                    found.append({"id": pid, "title": title})
+                continue
+            children = blk.get("_children")
+            if isinstance(children, list) and children:
+                _walk(children)
+
+    _walk(blocks)
+    return found
 
 
 def find_image_anchors(blocks: list[dict[str, Any]]) -> list[str]:

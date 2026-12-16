@@ -33,6 +33,7 @@ from backend.core.notion_client import (
     NotionAPIError,
     NotionClient,
     UnsupportedNotionBlocksError,
+    clear_notion_page_cache,
 )
 from backend.core.notion_tools import (
     build_image_block,
@@ -132,6 +133,7 @@ def reset_runtime_state(repo: StudyRepository | None = None) -> None:
         _ACERVO_INDEX = None
         _ACERVO_LINT = None
         _ACERVO_STATS = None
+    clear_notion_page_cache()
 
 
 def get_repo() -> StudyRepository:
@@ -1438,7 +1440,7 @@ async def pdf_chunks(file: UploadFile = File(...), max_chars: int = Form(default
 @app.get("/api/notion/search", dependencies=[Depends(require_auth)])
 def notion_search(
     q: str = "",
-    page_size: int = Query(default=60, ge=1, le=100),
+    page_size: int = Query(default=100, ge=1, le=100),
     x_notion_token: str = Header(default=""),
 ) -> dict[str, Any]:
     try:
@@ -1449,10 +1451,14 @@ def notion_search(
 
 
 @app.get("/api/notion/page/{page_id:path}", dependencies=[Depends(require_auth)])
-def notion_read_page(page_id: str, x_notion_token: str = Header(default="")) -> dict[str, Any]:
+def notion_read_page(
+    page_id: str,
+    refresh: bool = False,
+    x_notion_token: str = Header(default=""),
+) -> dict[str, Any]:
     try:
         tok, _ = _resolve_notion_creds(x_notion_token)
-        data = NotionClient(token=tok).read_page_audited(page_id)
+        data = NotionClient(token=tok).read_page_audited(page_id, use_cache=not refresh)
         data.pop("raw_blocks", None)
         return data
     except Exception as exc:

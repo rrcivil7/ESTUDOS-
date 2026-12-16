@@ -5,6 +5,7 @@ import type {
   AppConfig,
   Envelope,
   ExtraImageUpload,
+  NotionChildPageRef,
   NotionDoc,
   NotionMediaItem,
   NotionPageSummary,
@@ -150,7 +151,11 @@ async function req<T>(
   } catch (err) {
     window.clearTimeout(timer);
     if (err instanceof Error && err.name === "AbortError") {
-      throw new ApiError("Tempo esgotado ao conectar com o servidor (possível cold start).", 0, true);
+      throw new ApiError(
+        "Tempo esgotado — o servidor pode estar acordando (cold start) ou a página do Notion demorou para responder.",
+        0,
+        true
+      );
     }
     throw new ApiError("Sem conexão com o servidor. Verifique sua internet.", 0, true);
   } finally {
@@ -380,11 +385,25 @@ export const api = {
 
   notionSearch: (q: string, pageSize = 100) =>
     req<{ pages: NotionPageSummary[] }>(
-      `/api/notion/search?q=${encodeURIComponent(q)}&page_size=${pageSize}`
+      `/api/notion/search?q=${encodeURIComponent(q)}&page_size=${pageSize}`,
+      undefined,
+      true,
+      45000
     ),
-  notionReadPage: (pageId: string) =>
-    req<{ page_id: string; title: string; markdown: string; media: NotionMediaItem[]; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>(
-      `/api/notion/page/${encodeURIComponent(pageId)}`
+  notionReadPage: (pageId: string, refresh = false) =>
+    req<{
+      page_id: string;
+      title: string;
+      markdown: string;
+      media: NotionMediaItem[];
+      child_pages?: NotionChildPageRef[];
+      unsupported_blocks: Array<{ id: string; type: string }>;
+      can_replace_original: boolean;
+    }>(
+      `/api/notion/page/${encodeURIComponent(pageId)}${refresh ? "?refresh=true" : ""}`,
+      undefined,
+      true,
+      60000
     ),
   notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string }) =>
     req<Envelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 90000),

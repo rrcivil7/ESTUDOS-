@@ -63,6 +63,38 @@ export interface SpecialtyChip {
   chipActive: string;
 }
 
+export interface NotionTreeNode extends EnrichedNotionPage {
+  depth: number;
+  parentNodeId: string | null;
+  directChildren: NotionTreeNode[];
+  directChildrenCount: number;
+  descendantCount: number;
+  ancestorIds: string[];
+  ancestorTitles: string[];
+  pathLabel: string;
+}
+
+export interface NotionFolderChip {
+  id: string;
+  title: string;
+  icon: string;
+  count: number;
+  depth: number;
+  pathLabel: string;
+}
+
+export interface NotionBreadcrumbItem {
+  id: string | null;
+  title: string;
+}
+
+export interface NotionTree {
+  nodes: NotionTreeNode[];
+  byId: Map<string, NotionTreeNode>;
+  roots: NotionTreeNode[];
+  folderChips: NotionFolderChip[];
+}
+
 const SPECIALTY_ORDER: NotionSpecialtyId[] = [
   "Cardiologia",
   "Gastro",
@@ -712,6 +744,212 @@ export function filterAndSortNotionPages(
     if (tb !== ta) return tb - ta;
     return a.title.localeCompare(b.title, "pt-BR", { sensitivity: "base" });
   });
+}
+
+function sortTreeNodes(list: NotionTreeNode[], sortBy: "recent" | "title"): NotionTreeNode[] {
+  return [...list].sort((a, b) => {
+    if (a.isFolder !== b.isFolder) {
+      return a.isFolder ? -1 : 1;
+    }
+    if (sortBy === "title") {
+      return a.title.localeCompare(b.title, "pt-BR", { sensitivity: "base" });
+    }
+    const ta = Date.parse(a.last_edited_time || "") || 0;
+    const tb = Date.parse(b.last_edited_time || "") || 0;
+    if (tb !== ta) return tb - ta;
+    return a.title.localeCompare(b.title, "pt-BR", { sensitivity: "base" });
+  });
+}
+
+function isFolderTreeNode(node: NotionTreeNode): boolean {
+  const titleNorm = normalizeSearchText(node.title);
+  if (!titleNorm || KNOWN_FOLDER_TITLES.has(titleNorm)) {
+    return true;
+  }
+  const looksSummary = looksLikeSpecificSummary(node.title);
+  const icon = String(node.icon || "").trim();
+  if ((icon === "📁" || icon === "📂" || icon === "🗂️") && !looksSummary) {
+    return true;
+  }
+  if (node.directChildren.length === 0) {
+    return false;
+  }
+  if (looksSummary) {
+    return false;
+  }
+  if (node.depth <= 1) {
+    return true;
+  }
+  return node.directChildren.some(
+    (c) =>
+      KNOWN_FOLDER_TITLES.has(normalizeSearchText(c.title)) ||
+      (c.directChildren.length > 0 && !looksLikeSpecificSummary(c.title))
+  );
+}
+
+export function buildNotionTree(
+  pages: NotionPageSummary[],
+  formattedIds: Set<string> = new Set()
+): NotionTree {
+  // Deduplica por normalizedId preservando a ordem mais recente
+  const deduped: NotionPageSummary[] = [];
+  const seenIds = new Set<string>();
+  for (const p of pages) {
+    const nid = normalizeNotionId(p.id);
+    if (!nid || seenIds.has(nid)) continue;
+    seenIds.add(nid);
+    deduped.push(p);
+  }
+
+  const enriched = enrichNotionPages(deduped, formattedIds);
+  const byId = new Map<string, NotionTreeNode>();
+  const nodes: NotionTreeNode[] = enriched.map((e) => {
+    const node: NotionTreeNode = {
+      ...e,
+      depth: 0,
+      parentNodeId: null,
+      directChildren: [],
+      directChildrenCount: 0,
+      descendantCount: 0,
+      ancestorIds: [],
+      ancestorTitles: [],
+      pathLabel: e.resolvedParentTitle || "",
+    };
+    byId.set(node.normalizedId, node);
+    return node;
+  });
+
+  const roots: NotionTreeNode[] = [];
+  for (const node of nodes) {
+    const pid = node.normalizedParentId;
+    if (pid && pid !== node.normalizedId && byId.has(pid)) {
+      node.parentNodeId = pid;
+      byId.get(pid)!.directChildren.push(node);
+    } else {
+      node.parentNodeId = null;
+      roots.push(node);
+    }
+  }
+
+  // Calcula profundidade e caminho de ancestrais com proteção contra ciclos
+  for (const node of nodes) {
+    const ancestorIds: string[] = [];
+    const ancestorTitles: string[] = [];
+    const visited = new Set<string>([node.normalizedId]);
+    let curParentId = node.parentNodeId;
+    while (curParentId && !visited.has(curParentId)) {
+      visited.add(curParentId);
+      const pNode = byId.get(curParentId);
+      if (!pNode) break;
+      ancestorIds.unshift(pNode.normalizedId);
+      ancestorTitles.unshift(pNode.title);
+      curParentId = pNode.parentNodeId;
+    }
+    node.ancestorIds = ancestorIds;
+    node.ancestorTitles = ancestorTitles;
+    node.depth = ancestorIds.length;
+    if (ancestorTitles.length > 0) {
+      node.pathLabel = ancestorTitles.join(" › ");
+    } else if (node.resolvedParentTitle) {
+      node.pathLabel = node.resolvedParentTitle;
+    } else {
+      node.pathLabel = "";
+    }
+  }
+
+  // Calcula contagem de descendentes de baixo para cima (com proteção de ciclo)
+  const computeDescendants = (node: NotionTreeNode, stack: Set<string>): number => {
+    let total = 0;
+    for (const child of node.directChildren) {
+      if (stack.has(child.normalizedId)) continue;
+      stack.add(child.normalizedId);
+      total += 1 + computeDescendants(child, stack);
+      stack.delete(child.normalizedId);
+    }
+    node.directChildrenCount = node.directChildren.length;
+    node.descendantCount = total;
+    return total;
+  };
+  for (const root of roots) {
+    computeDescendants(root, new Set([root.normalizedId]));
+  }
+  for (const node of nodes) {
+    if (node.directChildrenCount !== node.directChildren.length) {
+      node.directChildrenCount = node.directChildren.length;
+    }
+  }
+
+  // Classifica pastas reais vs resumos com sub-resumos
+  for (const node of nodes) {
+    node.isFolder = isFolderTreeNode(node);
+  }
+
+  // Chips do topo: derivados diretamente dos nós que possuem filhos e atuam como pastas reais
+  const folderChips: NotionFolderChip[] = nodes
+    .filter((n) => n.isFolder && n.directChildrenCount > 0)
+    .map((n) => ({
+      id: n.normalizedId,
+      title: n.title,
+      icon: String(n.icon || "").trim(),
+      count: n.directChildrenCount,
+      depth: n.depth,
+      pathLabel: n.pathLabel,
+    }))
+    .sort((a, b) => {
+      if (a.depth !== b.depth) return a.depth - b.depth;
+      return a.title.localeCompare(b.title, "pt-BR", { sensitivity: "base" });
+    });
+
+  return { nodes, byId, roots, folderChips };
+}
+
+export function getNotionBreadcrumb(
+  tree: NotionTree,
+  currentFolderId: string | null | undefined
+): NotionBreadcrumbItem[] {
+  const base: NotionBreadcrumbItem[] = [{ id: null, title: "Todas as Áreas" }];
+  if (!currentFolderId) return base;
+  const norm = normalizeNotionId(currentFolderId);
+  const target = tree.byId.get(norm);
+  if (!target) return base;
+  for (let i = 0; i < target.ancestorIds.length; i++) {
+    base.push({
+      id: target.ancestorIds[i],
+      title: target.ancestorTitles[i] || "Pasta",
+    });
+  }
+  base.push({ id: target.normalizedId, title: target.title });
+  return base;
+}
+
+export function getVisibleNotionNodes(
+  tree: NotionTree,
+  opts: {
+    currentFolderId?: string | null;
+    query?: string;
+    sortBy?: "recent" | "title";
+  } = {}
+): NotionTreeNode[] {
+  const qNorm = normalizeSearchText(opts.query || "");
+  const sortBy = opts.sortBy || "recent";
+
+  if (qNorm) {
+    const tokens = qNorm.split(/\s+/).filter(Boolean);
+    const matches = tree.nodes.filter((n) => {
+      const hay = normalizeSearchText(
+        `${n.title} ${n.moduleBadge || ""} ${n.pathLabel} ${n.resolvedParentTitle} ${n.shortId}`
+      );
+      return tokens.every((t) => hay.includes(t));
+    });
+    return sortTreeNodes(matches, sortBy);
+  }
+
+  const normFolder = opts.currentFolderId ? normalizeNotionId(opts.currentFolderId) : "";
+  if (normFolder && tree.byId.has(normFolder)) {
+    return sortTreeNodes(tree.byId.get(normFolder)!.directChildren, sortBy);
+  }
+
+  return sortTreeNodes(tree.roots, sortBy);
 }
 
 function getSafeStorage(storage?: LibraryStorageLike | null): LibraryStorageLike | null {

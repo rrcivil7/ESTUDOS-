@@ -209,6 +209,11 @@ export interface NotionPageSummary {
   parent_title?: string;
 }
 
+export interface NotionChildPageRef {
+  id: string;
+  title: string;
+}
+
 export interface ExtraImageUpload {
   filename: string;
   data_b64: string;
