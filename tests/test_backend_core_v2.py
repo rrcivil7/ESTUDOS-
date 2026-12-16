@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 
 from backend.core.ai_router import AIRouter
 from backend.core.anki_v4_compiler import compile_v4_card, export_v4_plaintext_strict
 from backend.core.notion_client import NotionAPIError, NotionClient, UnsupportedNotionBlocksError
 from backend.core.notion_tools import build_notion_blocks, detect_unsupported_blocks
 from backend.core.storage import LocalJsonStore, StudyRepository, new_card_fingerprint
+from backend.core.text_tools import extract_document_text
 from backend.core.workflows import (
     build_notion_live_step,
     generate_v4_from_question_image,
@@ -492,6 +495,95 @@ class TestFailClosedWorkflows(unittest.TestCase):
             q = repo.load_anki_queue(force_refresh=True)
             self.assertEqual(len(q["edicoes_pendentes"]), 1)
             self.assertEqual(q["edicoes_pendentes"][0]["frente"], "A2")
+
+
+def _make_min_docx() -> bytes:
+    doc_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Cardiologia</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Título 2"/></w:pPr><w:r><w:t>Insuficiência Cardíaca</w:t></w:r></w:p>
+    <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>IECA reduz mortalidade</w:t></w:r></w:p>
+    <w:tbl>
+      <w:tr><w:tc><w:p><w:r><w:t>Classe</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Fármaco</w:t></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>Betabloqueador</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Carvedilol</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    return buf.getvalue()
+
+
+def _make_min_pptx() -> bytes:
+    slide1 = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <p:cSld><p:spTree>
+    <p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Sepse</a:t></a:r></a:p></p:txBody></p:sp>
+    <p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:pPr lvl="0"/><a:r><a:t>Antibiótico na 1a hora</a:t></a:r></a:p></p:txBody></p:sp>
+  </p:spTree></p:cSld>
+</p:sld>"""
+    slide2 = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <p:cSld><p:spTree>
+    <p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:t>Noradrenalina se PAM &lt; 65</a:t></a:r></a:p></p:txBody></p:sp>
+  </p:spTree></p:cSld>
+</p:sld>"""
+    notes2 = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <p:cSld><p:spTree>
+    <p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Lactato seriado</a:t></a:r></a:p></p:txBody></p:sp>
+  </p:spTree></p:cSld>
+</p:notes>"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("ppt/slides/slide2.xml", slide2)
+        zf.writestr("ppt/slides/slide1.xml", slide1)
+        zf.writestr("ppt/notesSlides/notesSlide2.xml", notes2)
+    return buf.getvalue()
+
+
+class TestMultiFormatExtractor(unittest.TestCase):
+    def test_docx_pptx_html_md_txt_and_rejections(self) -> None:
+        docx_out = extract_document_text("resumo.docx", _make_min_docx())
+        self.assertIn("# Cardiologia", docx_out)
+        self.assertIn("## Insuficiência Cardíaca", docx_out)
+        self.assertIn("- IECA reduz mortalidade", docx_out)
+        self.assertIn("| Classe | Fármaco |", docx_out)
+        self.assertIn("| Betabloqueador | Carvedilol |", docx_out)
+
+        pptx_out = extract_document_text("aula.pptx", _make_min_pptx())
+        self.assertLess(pptx_out.index("## Slide 1"), pptx_out.index("## Slide 2"))
+        self.assertIn("- Antibiótico na 1a hora", pptx_out)
+        self.assertIn("- Noradrenalina se PAM < 65", pptx_out)
+        self.assertIn("[Notas]\nLactato seriado", pptx_out)
+
+        raw_html = (
+            "<html><head><style>.x{color:red}</style><script>alert(1)</script></head>"
+            "<body><nav>Menu</nav><h1>Emergência &amp; UTI</h1>"
+            "<ul><li>O2 suplementar&nbsp;imediato</li></ul>"
+            "<table><tr><th>Item</th><th>Alvo</th></tr><tr><td>PAM</td><td>&gt;= 65</td></tr></table>"
+            "<footer>Rodapé</footer></body></html>"
+        ).encode("utf-8")
+        html_out = extract_document_text("guia.html", raw_html)
+        self.assertNotIn("alert(1)", html_out)
+        self.assertNotIn("color:red", html_out)
+        self.assertNotIn("Menu", html_out)
+        self.assertNotIn("Rodapé", html_out)
+        self.assertIn("# Emergência & UTI", html_out)
+        self.assertIn("- O2 suplementar imediato", html_out)
+        self.assertIn("| Item | Alvo |", html_out)
+
+        self.assertEqual(extract_document_text("nota.md", "## Título\nTexto".encode("utf-8")), "## Título\nTexto")
+        self.assertEqual(extract_document_text("nota.txt", "Coração e pulmão".encode("cp1252")), "Coração e pulmão")
+
+        with self.assertRaises(ValueError) as doc_err:
+            extract_document_text("antigo.doc", b"binary-doc")
+        self.assertIn(".docx", str(doc_err.exception))
+
+        with self.assertRaises(ValueError):
+            extract_document_text("planilha.xlsx", b"abc")
 
 
 if __name__ == "__main__":

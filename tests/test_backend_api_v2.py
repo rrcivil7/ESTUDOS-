@@ -908,6 +908,45 @@ class TestBackendApiV2(unittest.TestCase):
             self.assertEqual(r_refresh.status_code, 200)
             self.assertGreater(len(visited_blocks), count_before)
 
+    def test_pdf_chunks_multiformat_and_invalid_rejection(self) -> None:
+        html_bytes = (
+            "<html><style>body{}</style><script>bad()</script>"
+            "<h1>Protocolo AVC</h1><p>Trombólise em até 4,5h.</p>"
+            "<table><tr><th>Exame</th><th>Meta</th></tr><tr><td>PA</td><td>&lt; 185/110</td></tr></table></html>"
+        ).encode("utf-8")
+        r_html = self.client.post(
+            "/api/pdf/chunks",
+            files={"file": ("avc.html", html_bytes, "text/html")},
+            data={"max_chars": "5000"},
+        )
+        self.assertEqual(r_html.status_code, 200)
+        body = r_html.json()
+        self.assertEqual(body["filename"], "avc.html")
+        self.assertGreater(body["total_chars"], 0)
+        self.assertEqual(body["chunks"][0]["title"], "Protocolo AVC")
+        self.assertNotIn("bad()", body["chunks"][0]["text"])
+        self.assertIn("| Exame | Meta |", body["chunks"][0]["text"])
+
+        r_md = self.client.post(
+            "/api/pdf/chunks",
+            files={"file": ("resumo.md", b"# Sepse\nBundle de 1 hora.", "text/markdown")},
+        )
+        self.assertEqual(r_md.status_code, 200)
+        self.assertEqual(r_md.json()["chunks"][0]["title"], "Sepse")
+
+        r_doc = self.client.post(
+            "/api/pdf/chunks",
+            files={"file": ("antigo.doc", b"legacy", "application/msword")},
+        )
+        self.assertEqual(r_doc.status_code, 400)
+        self.assertIn(".docx", r_doc.json()["detail"])
+
+        r_bad = self.client.post(
+            "/api/pdf/chunks",
+            files={"file": ("arquivo.exe", b"mz", "application/octet-stream")},
+        )
+        self.assertEqual(r_bad.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

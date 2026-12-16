@@ -1160,10 +1160,10 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               />
             </div>
             <div className="mb-3">
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">PDF / slides (opcional)</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Arquivo fonte (PDF, DOCX, HTML, PPTX, MD, TXT — opcional)</label>
               <input
                 type="file"
-                accept="application/pdf"
+                accept=".pdf,.docx,.pptx,.html,.htm,.md,.txt"
                 className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
                 onChange={async (e) => {
                   const f = e.target.files?.[0];

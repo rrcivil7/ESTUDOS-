@@ -57,7 +57,7 @@ from backend.core.storage import (
     validate_nonempty_front,
 )
 from backend.core.study_math import compute_acervo_stats
-from backend.core.text_tools import chunk_text_by_headings, extract_clean_pdf, html_to_text, normalize_for_search
+from backend.core.text_tools import chunk_text_by_headings, extract_document_text, html_to_text, normalize_for_search
 from backend.core.workflows import (
     build_notion_live_step,
     edit_v4_card_spec,
@@ -1534,7 +1534,7 @@ def anki_export(body: AnkiExportIn) -> dict[str, Any]:
 async def pdf_chunks(file: UploadFile = File(...), max_chars: int = Form(default=9500)) -> dict[str, Any]:
     try:
         raw = await file.read()
-        cleaned = extract_clean_pdf(raw)
+        cleaned = extract_document_text(file.filename or "", raw)
         chunks = chunk_text_by_headings(cleaned, max_chars=max(1000, min(max_chars, 25000)))
         return {"filename": file.filename, "total_chars": len(cleaned), "chunks": chunks}
     except Exception as exc:
