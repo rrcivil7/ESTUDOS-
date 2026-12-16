@@ -64,6 +64,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente na terceira semana de internação por Pancreatite Aguda grave começa a apresentar febre alta, piora clínica e le"
+    },
+    {
+      "card_id": 1781443846335,
+      "ease": 4,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Qual é a conduta cirúrgica e o timing ideal na pancreatite aguda biliar leve após melhora da dor?"
     }
   ],
   "edicoes_pendentes": [
