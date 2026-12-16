@@ -120,6 +120,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Paciente comatoso, FC 150 e PA 60/30 mmHg. Qual a classe do choque e a conduta volêmica inicial segundo o ATLS 1"
+    },
+    {
+      "card_id": 1781443846334,
+      "ease": 2,
+      "data": "2026-12-16",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Qual é o timing e a via de tratamento cirúrgico atual para a necrose pancreatita infectada com gás na tomografia"
     }
   ],
   "edicoes_pendentes": [
