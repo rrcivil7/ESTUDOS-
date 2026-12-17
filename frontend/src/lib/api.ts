@@ -72,7 +72,14 @@ async function req<T>(path: string, init?: RequestInit, isJson = true): Promise<
     data = { detail: text };
   }
   if (!res.ok) {
-    const detail = (data as { detail?: string } | null)?.detail || `Erro HTTP ${res.status}`;
+    const raw = (data as { detail?: unknown } | null)?.detail;
+    let detail: string;
+    if (typeof raw === "string" && raw.trim()) detail = raw;
+    else if (raw !== undefined && raw !== null && raw !== "") detail = JSON.stringify(raw);
+    else detail = `Erro HTTP ${res.status}`;
+    if ([502, 503, 504].includes(res.status) && !detail.includes(String(res.status))) {
+      detail = `[${res.status}] ${detail}`;
+    }
     throw new Error(detail);
   }
   return data as T;
@@ -144,9 +151,9 @@ export const api = {
     forcar_continuar?: boolean;
     mode: string;
     model_override: string | null;
-  }) => req<Envelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body) }),
-  editCardSpec: (body: { card: V4Card; instruction: string; mode: string; model_override: string | null }) =>
-    req<Envelope<{ card: V4Card }>>("/api/anki/edit-spec", { method: "POST", body: JSON.stringify(body) }),
+  }, signal?: AbortSignal) => req<Envelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal }),
+  editCardSpec: (body: { card: V4Card; instruction: string; mode: string; model_override: string | null }, signal?: AbortSignal) =>
+    req<Envelope<{ card: V4Card }>>("/api/anki/edit-spec", { method: "POST", body: JSON.stringify(body), signal }),
   exportStrict: (cards: V4Card[], allow_images = false) =>
     req<{ text: string; exported: number; blocked: Array<{ index: number; reasons: string[] }>; avisos: string[] }>("/api/anki/export", { method: "POST", body: JSON.stringify({ cards, allow_images }) }),
 

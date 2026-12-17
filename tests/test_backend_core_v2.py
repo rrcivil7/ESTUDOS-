@@ -263,5 +263,110 @@ class TestFailClosedWorkflows(unittest.TestCase):
                 self.assertFalse(line.startswith(("import streamlit", "from streamlit")), str(p))
 
 
+class _ORResp:
+    def __init__(self, status: int = 200, content: str = '{"ok": 1}', model: str = "m-x") -> None:
+        self.status_code = status
+        self._d = {"model": model, "choices": [{"message": {"content": content}, "finish_reason": "stop"}]}
+
+    def json(self):
+        return self._d
+
+
+class TestOpenRouterFallback(unittest.TestCase):
+    def setUp(self) -> None:
+        import os
+
+        self._env = dict(os.environ)
+        os.environ["OPENROUTER_API_KEY"] = "sk-or-secret123"
+        os.environ.pop("OPENROUTER_MODEL", None)
+        os.environ.pop("OPENROUTER_FALLBACK_MODEL", None)
+
+    def tearDown(self) -> None:
+        import os
+
+        os.environ.clear()
+        os.environ.update(self._env)
+
+    def _router(self, gemini_err: str, posts: list, responses: list) -> AIRouter:
+        def handler(model, contents, config):
+            raise RuntimeError(gemini_err)
+
+        def fake_post(url, **kw):
+            posts.append((url, kw))
+            r = responses.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        return AIRouter(client_factory=lambda k, t: _FakeClient(handler), http_post=fake_post)
+
+    def test_fallback_on_503_and_504(self) -> None:
+        for err in ("503 UNAVAILABLE", "504 DEADLINE_EXCEEDED"):
+            posts: list = []
+            r = self._router(err, posts, [_ORResp()])
+            resp = r.generate("oi", keys=["k1"], max_output_tokens=2048, openrouter_max_tokens=2200,
+                              system_instruction="SYS")
+            self.assertEqual(resp.provider, "openrouter")
+            self.assertEqual(len(posts), 1)
+            url, kw = posts[0]
+            self.assertTrue(url.endswith("/api/v1/chat/completions"))
+            self.assertEqual(kw["json"]["max_tokens"], 2200)
+            self.assertEqual(kw["json"]["model"], "anthropic/claude-sonnet-5.5")
+            self.assertEqual(kw["json"]["messages"][0], {"role": "system", "content": "SYS"})
+            self.assertEqual(kw["headers"]["X-Title"], "ESTUDOS")
+            self.assertEqual(kw["timeout"], 30.0)
+
+    def test_no_retry_loop_max_two_calls(self) -> None:
+        posts: list = []
+        r = self._router("503 UNAVAILABLE", posts, [_ORResp(500), _ORResp(500), _ORResp(500)])
+        from backend.core.ai_router import AIRouterError
+
+        with self.assertRaises(AIRouterError):
+            r.generate("oi", keys=["k1"])
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(posts[1][1]["json"]["model"], "openrouter/auto")
+
+    def test_disabled_without_key_and_health_hides_secret(self) -> None:
+        import os
+
+        posts: list = []
+        r = self._router("503 UNAVAILABLE", posts, [])
+        os.environ.pop("OPENROUTER_API_KEY")
+        from backend.core.ai_router import AIRouterError
+
+        with self.assertRaises(AIRouterError):
+            r.generate("oi", keys=["k1"])
+        self.assertEqual(posts, [])
+        self.assertFalse(r.openrouter_status()["enabled"])
+        os.environ["OPENROUTER_API_KEY"] = "sk-or-secret123"
+        snap = json.dumps(r.openrouter_status())
+        self.assertNotIn("secret123", snap)
+        self.assertTrue(r.openrouter_status()["enabled"])
+
+    def test_gemini_success_never_calls_openrouter(self) -> None:
+        posts: list = []
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(lambda m, c, cf: "ok"), http_post=lambda *a, **k: posts.append(1))
+        resp = r.generate("oi", keys=["k1"])
+        self.assertEqual(resp.provider, "gemini")
+        self.assertEqual(posts, [])
+
+    def test_phase_deadline_jumps_to_openrouter(self) -> None:
+        clock = [0.0]
+
+        def handler(model, contents, config):
+            clock[0] += 20.0
+            raise RuntimeError("timeout")
+
+        posts: list = []
+        r = AIRouter(
+            client_factory=lambda k, t: _FakeClient(handler),
+            clock=lambda: clock[0],
+            http_post=lambda url, **kw: (posts.append(kw), _ORResp())[1],
+        )
+        resp = r.generate("oi", keys=["k1"], gemini_phase_s=35.0)
+        self.assertEqual(resp.provider, "openrouter")
+        self.assertLessEqual(len([a for a in resp.attempts if not a.model.startswith("openrouter")]), 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

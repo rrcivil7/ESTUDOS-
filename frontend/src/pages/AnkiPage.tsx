@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -52,6 +52,20 @@ export function AnkiPage({
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [optRunning, setOptRunning] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  function providerLabel(t: unknown): string {
+    const p = (t as { provider?: string } | null)?.provider;
+    return p === "openrouter" ? "OpenRouter" : p === "gemini" ? "Gemini" : "";
+  }
+  function cancelOptimize() {
+    abortRef.current?.abort();
+  }
+  function optimizedMsg(t: unknown): string {
+    const label = providerLabel(t);
+    return label ? `Card melhorado · ${label}` : "Card melhorado";
+  }
 
   // Revisar
   const [agendaLoaded, setAgendaLoaded] = useState(false);
@@ -170,6 +184,9 @@ export function AnkiPage({
     if (!curEntry) return;
     clearFeedback();
     setBusy(true);
+    setOptRunning(true);
+    const ac = new AbortController();
+    abortRef.current = ac;
     try {
       const env = await api.optimizeCard({
         card: { ...curEntry.card, tags: [] },
@@ -179,14 +196,18 @@ export function AnkiPage({
         forcar_continuar: forcar,
         mode: aiMode,
         model_override: modelOverride,
-      });
+      }, ac.signal);
       setAvisos(env.avisos);
       setRevPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
       setRevOptDraft(env.dados.card);
+      if (env.dados.card) setOkMsg(optimizedMsg(env.telemetria));
     } catch (e) {
-      setError((e as Error).message);
+      if ((e as Error).name === "AbortError") setError("Operação cancelada.");
+      else setError((e as Error).message);
     } finally {
       setBusy(false);
+      setOptRunning(false);
+      abortRef.current = null;
     }
   }
 
@@ -349,6 +370,9 @@ export function AnkiPage({
     if (!selectedRec) return;
     clearFeedback();
     setBusy(true);
+    setOptRunning(true);
+    const ac = new AbortController();
+    abortRef.current = ac;
     try {
       const env = await api.optimizeCard({
         card: selectedRec.card,
@@ -358,14 +382,18 @@ export function AnkiPage({
         forcar_continuar: forcar,
         mode: aiMode,
         model_override: modelOverride,
-      });
+      }, ac.signal);
       setAvisos(env.avisos);
       setRecPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
       setRecCand(env.dados.card);
+      if (env.dados.card) setOkMsg(optimizedMsg(env.telemetria));
     } catch (e) {
-      setError((e as Error).message);
+      if ((e as Error).name === "AbortError") setError("Operação cancelada.");
+      else setError((e as Error).message);
     } finally {
       setBusy(false);
+      setOptRunning(false);
+      abortRef.current = null;
     }
   }
 
@@ -565,8 +593,9 @@ export function AnkiPage({
                       placeholder="O que melhorar? (opcional)"
                     />
                     <button type="button" disabled={busy} onClick={() => runRevOptimize()} className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white">
-                      {busy ? "Gerando..." : "Gerar V4"}
+                      {busy ? "Melhorando card..." : "Gerar V4"}
                     </button>
+                    {optRunning && <button type="button" onClick={cancelOptimize} className="text-[11px] text-slate-500 underline">Cancelar</button>}
                   </div>
                   <div className="mt-3">
                     <PerguntasCard perguntas={revPerguntas} loading={busy} onSubmit={(r) => runRevOptimize(r, false)} onSkip={() => runRevOptimize({}, true)} />
@@ -929,8 +958,9 @@ export function AnkiPage({
                     </select>
                     <input className="min-w-[200px] flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs" value={recInstr} onChange={(e) => setRecInstr(e.target.value)} placeholder="Instrução pontual (opcional)" />
                     <button type="button" disabled={busy} onClick={() => runRecOptimize()} className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white">
-                      {busy ? "Gerando..." : "Gerar versão V4"}
+                      {busy ? "Melhorando card..." : "Gerar versão V4"}
                     </button>
+                    {optRunning && <button type="button" onClick={cancelOptimize} className="text-[11px] text-slate-500 underline">Cancelar</button>}
                   </div>
 
                   <PerguntasCard perguntas={recPerguntas} loading={busy} onSubmit={(r) => runRecOptimize(r, false)} onSkip={() => runRecOptimize({}, true)} />
@@ -945,21 +975,29 @@ export function AnkiPage({
                           disabled={busy || !recRefino.trim()}
                           onClick={async () => {
                             setBusy(true);
+                            setOptRunning(true);
+                            const ac = new AbortController();
+                            abortRef.current = ac;
                             try {
-                              const env = await api.editCardSpec({ card: recCand, instruction: recRefino, mode: aiMode, model_override: modelOverride });
+                              const env = await api.editCardSpec({ card: recCand, instruction: recRefino, mode: aiMode, model_override: modelOverride }, ac.signal);
                               setAvisos(env.avisos);
                               setRecCand(env.dados.card);
                               setRecRefino("");
+                              setOkMsg(optimizedMsg(env.telemetria));
                             } catch (e) {
-                              setError((e as Error).message);
+                              if ((e as Error).name === "AbortError") setError("Operação cancelada.");
+                              else setError((e as Error).message);
                             } finally {
                               setBusy(false);
+                              setOptRunning(false);
+                              abortRef.current = null;
                             }
                           }}
                           className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold"
                         >
                           Refinar
                         </button>
+                        {optRunning && <button type="button" onClick={cancelOptimize} className="text-[11px] text-slate-500 underline">Cancelar</button>}
                       </div>
                       <div className="flex gap-2">
                         <button type="button" disabled={busy} onClick={approveRec} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white">Aprovar e salvar no acervo</button>

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -68,6 +69,18 @@ ErrorKind = Literal[
     "client_error",
 ]
 
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
+OPENROUTER_DEFAULT_FALLBACK = "openrouter/auto"
+OPENROUTER_JSON_SUFFIX = "Responda APENAS com um JSON válido, sem texto fora do JSON."
+
+
+def _default_http_post(url: str, **kwargs: Any) -> Any:
+    import httpx
+
+    return httpx.post(url, **kwargs)
+
+
 _FENCE_RE = re.compile(r"```(?:json|JSON)?\s*(.*?)```", re.DOTALL)
 _TRAILING_COMMA_RE = re.compile(r",(\s*[}\]])")
 
@@ -91,6 +104,7 @@ class AIResponse:
     total_s: float
     finish_reason: str = ""
     attempts: list[AttemptLog] = field(default_factory=list)
+    provider: str = "gemini"
 
 
 class AIRouterError(RuntimeError):
@@ -357,14 +371,17 @@ class AIRouter:
         *,
         client_factory: Callable[[str, float], Any] | None = None,
         clock: Callable[[], float] | None = None,
-        base_model_cooldown_s: float = 90.0,
+        base_model_cooldown_s: float = 180.0,
         max_model_cooldown_s: float = 600.0,
         pair_429_cooldown_s: float = 45.0,
         cross_key_429_window_s: float = 45.0,
         max_keys_on_429: int = 2,
         auth_cooldown_s: float = 3600.0,
         not_found_cooldown_s: float = 86400.0,
+        http_post: Callable[..., Any] | None = None,
     ) -> None:
+        self._http_post = http_post or _default_http_post
+        self._or_state: dict[str, Any] = {"ok": None, "err": "", "last_used_at": None}
         self._client_factory = client_factory or _default_client_factory
         self._clock = clock or time.time
         self._base_model_cooldown_s = base_model_cooldown_s
@@ -512,10 +529,12 @@ class AIRouter:
             )
         return fresh + cooled
 
-    def generate(
+    def _generate_gemini(
         self,
         contents: Any,
         *,
+        deadline: float | None = None,
+        light_thinking: bool = False,
         tier: str = TIER_FLASH,
         mode: str = MODE_TURBO,
         model_override: str | None = None,
@@ -535,10 +554,14 @@ class AIRouter:
         now = self._clock()
         models = self._build_model_order(tier, mode, model_override, now)
         attempts: list[AttemptLog] = []
-        base_thinking = resolve_thinking_level(tier, mode)
+        base_thinking = "MINIMAL" if light_thinking else resolve_thinking_level(tier, mode)
 
         for model in models:
             now = self._clock()
+            if deadline is not None and now >= deadline:
+                raise AIRouterError(
+                    "model_outage", "Teto de tempo da fase Gemini estourado.", attempts=attempts
+                )
             candidates = self._eligible_keys_for_model(model, pool, now)
             if not candidates:
                 raise AIRouterError(
@@ -549,7 +572,14 @@ class AIRouter:
 
             rate_limit_tries = 0
             for key_idx, raw_key, kfp in candidates:
-                client = self._get_client(raw_key, timeout_s)
+                if deadline is not None and self._clock() >= deadline:
+                    raise AIRouterError(
+                        "model_outage", "Teto de tempo da fase Gemini estourado.", attempts=attempts
+                    )
+                att_timeout = timeout_s
+                if deadline is not None:
+                    att_timeout = min(timeout_s, max(5.0, deadline - self._clock()))
+                client = self._get_client(raw_key, att_timeout)
                 with self._lock:
                     use_thinking = model not in self._models_no_thinking
 
@@ -633,6 +663,127 @@ class AIRouter:
             f"Todos os modelos falharam ({len(attempts)} tentativa(s)). Último erro: {last}",
             attempts=attempts,
         )
+
+    # ------------------------------------------------------------------ OpenRouter
+    def _openrouter_models(self) -> list[str]:
+        primary = os.getenv("OPENROUTER_MODEL", "").strip() or OPENROUTER_DEFAULT_MODEL
+        fallback = os.getenv("OPENROUTER_FALLBACK_MODEL", "").strip() or OPENROUTER_DEFAULT_FALLBACK
+        return list(dict.fromkeys([primary, fallback]))
+
+    @staticmethod
+    def openrouter_enabled() -> bool:
+        return bool(os.getenv("OPENROUTER_API_KEY", "").strip())
+
+    def _openrouter_generate(
+        self,
+        contents: Any,
+        *,
+        system_instruction: str | None,
+        temperature: float | None,
+        max_tokens: int,
+        timeout_s: float,
+        json_mode: bool,
+        attempts: list[AttemptLog],
+    ) -> AIResponse:
+        api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+        if not isinstance(contents, str):
+            raise AIRouterError("client_error", "OpenRouter: conteúdo multimodal não suportado.")
+        # system estático (sem timestamps/dados variáveis) => prefixo estável p/ prompt caching.
+        system = (system_instruction or "").strip()
+        if json_mode:
+            system = (system + "\n\n" if system else "") + OPENROUTER_JSON_SUFFIX
+        messages: list[dict[str, str]] = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": contents})
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "HTTP-Referer": "https://medrigo.onrender.com",
+            "X-Title": "ESTUDOS",
+            "Content-Type": "application/json",
+        }
+        last_err = ""
+        # No máximo 1 tentativa por modelo (primário + fallback), sem retry em loop.
+        for idx, model in enumerate(self._openrouter_models(), start=1):
+            body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": int(max_tokens)}
+            if temperature is not None:
+                body["temperature"] = temperature
+            t0 = self._clock()
+            try:
+                r = self._http_post(OPENROUTER_URL, headers=headers, json=body, timeout=timeout_s)
+                status = int(getattr(r, "status_code", 200))
+                if status >= 400:
+                    raise RuntimeError(f"HTTP {status}")
+                data = r.json()
+                choice = (data.get("choices") or [{}])[0]
+                text = str((choice.get("message") or {}).get("content") or "")
+                if not text.strip():
+                    raise RuntimeError("empty_response")
+                used = str(data.get("model") or model)
+                elapsed = max(0.0, self._clock() - t0)
+                attempts.append(AttemptLog(model=f"openrouter:{model}", key_index=idx, status="ok", elapsed_s=elapsed))
+                with self._lock:
+                    self._or_state.update(ok=True, err="", last_used_at=self._clock())
+                return AIResponse(
+                    text=text,
+                    model=used,
+                    key_index=idx,
+                    ttft_s=elapsed,
+                    total_s=elapsed,
+                    finish_reason=str(choice.get("finish_reason") or ""),
+                    attempts=attempts,
+                    provider="openrouter",
+                )
+            except Exception as exc:
+                last_err = mask_secrets(f"{type(exc).__name__}: {exc}", [api_key])[:180]
+                attempts.append(
+                    AttemptLog(
+                        model=f"openrouter:{model}",
+                        key_index=idx,
+                        status="error",
+                        kind=classify_error(last_err),
+                        detail=last_err,
+                        elapsed_s=max(0.0, self._clock() - t0),
+                    )
+                )
+        with self._lock:
+            self._or_state.update(ok=False, err=last_err, last_used_at=self._clock())
+        raise AIRouterError("model_outage", f"OpenRouter falhou: {last_err}", attempts=attempts)
+
+    def generate(
+        self,
+        contents: Any,
+        *,
+        gemini_phase_s: float | None = None,
+        openrouter_max_tokens: int | None = None,
+        openrouter_timeout_s: float | None = None,
+        **kwargs: Any,
+    ) -> AIResponse:
+        deadline = self._clock() + gemini_phase_s if gemini_phase_s else None
+        try:
+            return self._generate_gemini(contents, deadline=deadline, **kwargs)
+        except AIRouterError as exc:
+            if exc.kind == "client_error" or not self.openrouter_enabled():
+                raise
+            mot = kwargs.get("max_output_tokens") or 4096
+            max_tokens = int(openrouter_max_tokens or min(int(mot), 8192))
+            timeout = openrouter_timeout_s or (50.0 if max_tokens >= 8192 else 30.0)
+            try:
+                return self._openrouter_generate(
+                    contents,
+                    system_instruction=kwargs.get("system_instruction"),
+                    temperature=kwargs.get("temperature"),
+                    max_tokens=max_tokens,
+                    timeout_s=timeout,
+                    json_mode=bool(kwargs.get("response_mime_type")),
+                    attempts=list(exc.attempts),
+                )
+            except AIRouterError as exc2:
+                raise AIRouterError(
+                    exc2.kind,
+                    f"{exc} | {exc2}",
+                    attempts=exc2.attempts,
+                ) from exc2
 
     def generate_json(
         self,
@@ -867,7 +1018,20 @@ class AIRouter:
                     }
                 )
             last_meta = dict(self._last_response_meta)
-        return {"models": models_info, "keys": keys_info, "last_call": last_meta}
+        return {"models": models_info, "keys": keys_info, "last_call": last_meta, "openrouter": self.openrouter_status()}
+
+    def openrouter_status(self) -> dict[str, Any]:
+        models = self._openrouter_models()
+        with self._lock:
+            st = dict(self._or_state)
+        return {
+            "enabled": self.openrouter_enabled(),
+            "model": models[0],
+            "fallback_model": models[-1],
+            "ok": st["ok"],
+            "err": st["err"],
+            "last_used_at": st["last_used_at"],
+        }
 
 
 router = AIRouter()

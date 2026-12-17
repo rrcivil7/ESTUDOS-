@@ -215,6 +215,7 @@ def health() -> dict[str, Any]:
         "status": "ok",
         "storage_mode": get_storage_mode(),
         "auth_required": bool(get_app_password()),
+        "openrouter": ai_router.openrouter_status(),
     }
 
 

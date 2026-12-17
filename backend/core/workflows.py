@@ -127,6 +127,8 @@ def _telemetry(resp: AIResponse | None) -> dict[str, Any]:
         "ttft_s": round(resp.ttft_s, 2),
         "total_s": round(resp.total_s, 2),
         "failovers": max(0, len(resp.attempts) - 1),
+        "provider": resp.provider,
+        "model_used": resp.model,
     }
 
 
@@ -307,6 +309,7 @@ def generate_v4_cards(
         timeout_s=timeout_s,
         max_output_tokens=4096,
         system_instruction=_V4_SYSTEM,
+        openrouter_max_tokens=4096,
     )
     cards = compile_v4_batch(parsed, default_tag=default_tag, origem=f"Flashcard V4 ({resp.model})")
     return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=resp)
@@ -439,7 +442,7 @@ def optimize_v4_card(
     model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 30.0,
+    timeout_s: float = 16.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     frente_raw = str(card.get("frente", ""))
@@ -500,6 +503,10 @@ def optimize_v4_card(
         timeout_s=timeout_s,
         max_output_tokens=2048,
         system_instruction=_V4_SYSTEM,
+        gemini_phase_s=35.0,
+        light_thinking=True,
+        openrouter_max_tokens=2200,
+        openrouter_timeout_s=30.0,
     )
     first_spec = (parsed.get("cards") or [{}])[0]
     if card.get("note_id"):
@@ -525,7 +532,7 @@ def edit_v4_card_spec(
     model_override: str | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 30.0,
+    timeout_s: float = 16.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(instruction or "").strip():
@@ -562,6 +569,10 @@ def edit_v4_card_spec(
         timeout_s=timeout_s,
         max_output_tokens=2048,
         system_instruction=_V4_SYSTEM,
+        gemini_phase_s=35.0,
+        light_thinking=True,
+        openrouter_max_tokens=2200,
+        openrouter_timeout_s=30.0,
     )
     new_spec = (parsed.get("cards") or [spec_atual])[0]
     if card.get("note_id"):
