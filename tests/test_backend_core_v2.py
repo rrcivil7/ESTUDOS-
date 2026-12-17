@@ -1412,8 +1412,294 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
         self.assertIn("Cache: 32%", agg["summary"])
         self.assertIn("~US$ 0,006", agg["summary"])
 
+    def test_pdf_export_endpoint_and_sanitize_have_no_re_name_error(self) -> None:
+        from unittest.mock import patch
+        from backend.core.notion_tools import render_notion_markdown_pdf, sanitize_pdf_text
+        from backend.main import NotionExportPdfIn, notion_export_pdf
+
+        cleaned = sanitize_pdf_text("https://example.com/" + "a" * 70 + "   texto   clínico")
+        self.assertIn("texto clínico", cleaned)
+
+        with patch("backend.core.notion_tools.render_notion_markdown_pdf", return_value=b"%PDF-1.4\n%ok"):
+            resp = notion_export_pdf(NotionExportPdfIn(title="Cefaleias (HSA / HII)", markdown="# Teste"))
+        self.assertEqual(resp.media_type, "application/pdf")
+        self.assertTrue(resp.body.startswith(b"%PDF-"))
+        self.assertIn("Cefaleias_HSA_HII.pdf", resp.headers.get("content-disposition", ""))
+
+        try:
+            import fpdf  # noqa: F401
+        except ImportError:
+            return
+        pdf_bytes = render_notion_markdown_pdf("Cefaleias", "> **Síntese**\n>\n> - HSA e HII")
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+
+    def test_short_section_never_uses_flash_lite_and_scales_max_tokens(self) -> None:
+        from unittest.mock import patch
+        from backend.core import ai_router as ar
+        from backend.core.workflows import generate_notion_section
+
+        seen_or_tokens: list[int] = []
+        seen_gemini_models: list[str] = []
+
+        def fake_or(api_key, model, prompt, **kwargs):
+            seen_or_tokens.append(int(kwargs.get("max_tokens") or 0))
+            payload = {
+                "titulo_secao": "Sinais de Alarme",
+                "blocos": [
+                    {"tipo": "h1", "texto": "Sinais de Alarme"},
+                    {"tipo": "bullet", "itens": ["Início súbito em trovoada (HSA)", "TC sem contraste imediata", "RNM preferível em < 6 anos"] * 18},
+                ],
+                "correcoes_tecnicas": [],
+            }
+            return json.dumps(payload), model, {"prompt_tokens": 100, "completion_tokens": 200, "cached_tokens": 0, "cost_usd": 0.001, "finish_reason": "stop"}
+
+        r = AIRouter(
+            client_factory=lambda k, t: _FakeClient(
+                lambda m, c, cfg: seen_gemini_models.append(m)
+                or json.dumps(
+                    {
+                        "titulo_secao": "Sinais de Alarme",
+                        "blocos": [
+                            {"tipo": "h1", "texto": "Sinais de Alarme"},
+                            {"tipo": "bullet", "itens": ["Item detalhado de cefaleia " * 25]},
+                        ],
+                    }
+                )
+            ),
+            clock=lambda: 1000.0,
+        )
+
+        short_txt = "Sinais de alarme na cefaleia: thunderclap, febre, imunossupressão. " * 16  # ~1056 chars
+        long_txt = "Cefaleia e questões comentadas de residência médica com condutas detalhadas. " * 45  # ~3465 chars
+
+        with (
+            patch.object(ar, "get_openrouter_config", return_value={"api_key": "sk-or-test", "model": "anthropic/claude-haiku-5.5", "fallback_model": "openai/gpt-6-luna"}),
+            patch.object(ar, "_call_openrouter", side_effect=fake_or),
+        ):
+            generate_notion_section("Cefaleias", section_title="Sec 1", section_text=short_txt, section_index=0, total_sections=5, keys=["k1_xxxx"], router=r)
+            generate_notion_section("Cefaleias", section_title="Sec 5", section_text=long_txt, section_index=4, total_sections=5, keys=["k1_xxxx"], router=r)
+
+        self.assertGreaterEqual(seen_or_tokens[0], 3200)
+        self.assertEqual(seen_or_tokens[1], 8192)
+        self.assertEqual(seen_gemini_models, [])
+
+        # Se OpenRouter falhar e precisar cair no Gemini, deve priorizar gemini-3.8-flash (nunca flash-lite primeiro)
+        with (
+            patch.object(ar, "get_openrouter_config", return_value={"api_key": "sk-or-test", "model": "anthropic/claude-haiku-5.5", "fallback_model": "openai/gpt-6-luna"}),
+            patch.object(ar, "_call_openrouter", side_effect=RuntimeError("OpenRouter HTTP 503: down")),
+        ):
+            generate_notion_section("Cefaleias", section_title="Sec 1", section_text=short_txt, section_index=0, total_sections=1, keys=["k1_xxxx"], router=r)
+        self.assertTrue(seen_gemini_models)
+        self.assertEqual(seen_gemini_models[0], "gemini-3.8-flash")
+        self.assertNotIn("gemini-3.5-flash-lite", seen_gemini_models)
+
+    def test_coverage_lock_and_finish_reason_length_trigger_retry(self) -> None:
+        import json as json_mod
+        from unittest.mock import MagicMock, patch
+        from backend.core import ai_router as ar
+        from backend.core.workflows import generate_notion_section
+
+        # 1) finish_reason == "length" no _call_openrouter propaga para AIResponse e dispara retry com max_tokens=8192
+        call_max_tokens: list[int] = []
+        prompts_seen: list[str] = []
+
+        def fake_post(url, json=None, headers=None, timeout=None):
+            payload = dict(json or {})
+            call_max_tokens.append(int(payload.get("max_tokens") or 0))
+            prompts_seen.append(str(payload.get("messages", [{}])[-1].get("content", "")))
+            resp = MagicMock()
+            resp.status_code = 200
+            if len(call_max_tokens) == 1:
+                # 1ª resposta: finish_reason="length" (truncada no meio)
+                body_json = '{"titulo_secao": "Questões", "blocos": [{"tipo": "h1", "texto": "Questões"}, {"tipo": "bullet", "itens": ["Questão 3 - c) Enxaqueca com disautonomia ' + ("completa " * 60) + '"]}]}'
+                fr = "length"
+            elif len(call_max_tokens) == 2:
+                # 2ª resposta (retry de truncamento): completa, mas propositalmente curta para também testar trava de cobertura
+                body_json = '{"titulo_secao": "Aura", "blocos": [{"tipo": "h3", "texto": "### 1"}]}'
+                fr = "stop"
+            else:
+                # 3ª resposta (retry de cobertura): completa e rica
+                body_json = json_mod.dumps(
+                    {
+                        "titulo_secao": "Aura e Dor na Enxaqueca",
+                        "blocos": [
+                            {"tipo": "h1", "texto": "Aura e Dor na Enxaqueca"},
+                            {"tipo": "bullet", "itens": ["Aura visual típica dura 5 a 60 minutos com progressão gradual. " * 12]},
+                        ],
+                    }
+                )
+                fr = "stop"
+            resp.json.return_value = {
+                "model": "anthropic/claude-haiku-5.5",
+                "choices": [{"finish_reason": fr, "message": {"content": body_json}}],
+                "usage": {"prompt_tokens": 500, "completion_tokens": 400},
+            }
+            return resp
+
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(lambda m, c, cfg: "{}"), clock=lambda: 1000.0)
+        sec_text = "Aura na enxaqueca: sintomas visuais positivos e negativos durando 5 a 60 minutos. " * 15  # ~1230 chars
+
+        with (
+            patch.dict("sys.modules", {"httpx": MagicMock(post=fake_post)}),
+            patch.object(ar, "get_openrouter_config", return_value={"api_key": "sk-or-test", "model": "anthropic/claude-haiku-5.5", "fallback_model": "openai/gpt-6-luna"}),
+        ):
+            out = generate_notion_section("Cefaleias", section_title="Aura", section_text=sec_text, section_index=2, total_sections=5, keys=["k1_xxxx"], router=r)
+
+        self.assertEqual(len(call_max_tokens), 3)
+        self.assertLess(call_max_tokens[0], 8192)
+        self.assertEqual(call_max_tokens[1], 8192)
+        self.assertEqual(call_max_tokens[2], 8192)
+        self.assertIn("A resposta anterior omitiu conteúdo da fonte", prompts_seen[2])
+        self.assertEqual(out["dados"]["section_title"], "Aura e Dor na Enxaqueca")
+        self.assertGreaterEqual(len(out["dados"]["blocos"]), 2)
+
+    def test_triage_notion_images_covers_up_to_16_and_retries_transient_failure(self) -> None:
+        from unittest.mock import MagicMock
+        from backend.core.workflows import triage_notion_images
+
+        media = [
+            {"ref": f"IMG_{i}", "kind": "external", "url": f"https://example.com/q{i}.png", "caption": ""}
+            for i in range(1, 13)
+        ]
+        md = "\n\n".join(f"Bloco {i}: [[IMG_{i}]]" for i in range(1, 13))
+
+        attempts_by_ref: dict[str, int] = {}
+
+        def fake_download(url: str, timeout_s: float) -> tuple[bytes, str]:
+            return url.encode("utf-8"), "image/png"
+
+        def fake_generate_json(contents, **kwargs):
+            part = contents[0]
+            raw = getattr(part, "data", None) or (part.get("data") if isinstance(part, dict) else b"")
+            url_txt = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+            ref_num = url_txt.split("/q")[-1].split(".")[0]
+            attempts_by_ref[ref_num] = attempts_by_ref.get(ref_num, 0) + 1
+            if ref_num == "1" and attempts_by_ref[ref_num] == 1:
+                raise TimeoutError("429/timeout transitório na Questão 1")
+            return (
+                {
+                    "tipo": "TEXTO_TABELA_QUESTAO",
+                    "conteudo_extraido": f"Questão {ref_num}: Enunciado completo com alternativas a) b) c) d) e).",
+                },
+                MagicMock(),
+            )
+
+        fake_router = MagicMock()
+        fake_router.generate_json.side_effect = fake_generate_json
+
+        res = triage_notion_images(md, media, keys=["k1", "k2"], download_fn=fake_download, router=fake_router)
+        self.assertEqual(res["media"], [])
+        self.assertEqual(attempts_by_ref["1"], 2)
+        for i in range(1, 13):
+            self.assertNotIn(f"[[IMG_{i}]]", res["markdown"])
+            self.assertIn(f"Questão {i}: Enunciado completo", res["markdown"])
+
+    def test_polish_preserves_and_counts_correcoes_tecnicas(self) -> None:
+        from unittest.mock import MagicMock
+        from backend.core.workflows import polish_and_audit_notion_doc
+
+        doc = {
+            "titulo": "Cefaleias",
+            "blocos": [
+                {"tipo": "toc"},
+                {"tipo": "h1", "texto": "Sinais de alarme"},
+                {"tipo": "paragraph", "texto": "Ruptura de aneurisma intracraniano e meningites virais e bacterianas."},
+                {
+                    "tipo": "callout",
+                    "titulo": "Correções técnicas aplicadas à fonte",
+                    "cor": "gray_background",
+                    "icone": "📝",
+                    "itens": [
+                        "Corrigido 'aneurisma de carótida' para aneurisma intracraniano / dissecção de carótida.",
+                        "Corrigida grafia de 'Náuseas, Vômicos' para 'Náuseas, vômitos' e 'Meningitis' para 'Meningites'.",
+                    ],
+                },
+            ],
+        }
+        fake_router = MagicMock()
+        # Simula LLM devolvendo correcoes_tecnicas vazio mesmo com erratas existentes
+        fake_router.generate_json.return_value = (
+            {
+                "titulo_final": "Cefaleias",
+                "sintese_rapida": ["**HSA:** **Cefaleia em trovoada** exige **TC sem contraste**."],
+                "correcoes_tecnicas": [],
+            },
+            MagicMock(provider="openrouter", model_used="claude-haiku-5.5", elapsed_s=1.0, fallback_used=False, attempts=[]),
+        )
+        out = polish_and_audit_notion_doc(doc, router=fake_router)
+        self.assertEqual(out["dados"]["audit"]["correcoes"], 2)
+        errata_callouts = [
+            b
+            for b in out["dados"]["doc"]["blocos"]
+            if b.get("tipo") == "callout" and "correções técnicas" in str(b.get("titulo", "")).lower()
+        ]
+        self.assertEqual(len(errata_callouts), 1)
+        self.assertEqual(len(errata_callouts[0]["itens"]), 2)
+
+    def test_deterministic_car3_visual_pollution_cleaner(self) -> None:
+        from backend.core.workflows import _merge_two_titles, sanitize_car3_doc
+
+        self.assertEqual(_merge_two_titles("Visão Geral", "1. Abortivo"), "Visão Geral")
+        self.assertEqual(_merge_two_titles("Cefaleia em Salvas", "TTO.: 1. Abortivo"), "Cefaleia em Salvas")
+
+        dirty_doc = {
+            "titulo": "CEFALEIAS NA HSA E HII",
+            "blocos": [
+                {"tipo": "toc"},
+                {"tipo": "h1", "texto": "Visão Geral · 1. Abortivo"},
+                {"tipo": "h2", "texto": "TRATAMENTO ABORTIVO COM AINES NA HSA E ICHD-3"},
+                {"tipo": "h3", "texto": "### 1"},  # heading vazio/número solto -> remover
+                {"tipo": "paragraph", "texto": "AINEs e triptanos na crise aguda."},
+                {"tipo": "h2", "texto": "EPIDEMIOLOGIA SEM CONTEÚDO"},  # sem conteúdo antes do próximo H2 -> remover
+                {"tipo": "h2", "texto": "1. Definição"},
+                {"tipo": "paragraph", "texto": "Cefaleia primária prevalente."},
+                {"tipo": "h2", "texto": "2. Quadro clínico"},
+                {"tipo": "paragraph", "texto": "Dor pulsátil unilateral."},
+                {"tipo": "h2", "texto": "1. Abortivo"},  # numeração reiniciada -> remover prefixos numéricos quebrados
+                {"tipo": "paragraph", "texto": "Sumatriptano e AINEs."},
+                {
+                    "tipo": "callout",
+                    "titulo": "ATENÇÃO CLÍNICA",
+                    "cor": "yellow_background",
+                    "itens": [
+                        "Alerta terapêutico fundamental para provas de residência médica.",
+                        "Evitar triptanos na doença arterial coronariana.",
+                    ],
+                },
+                {
+                    "tipo": "callout",
+                    "titulo": "Clichê Puro",
+                    "cor": "yellow_background",
+                    "texto": "Tratamento agudo e preventivo obrigatório.",
+                },
+            ],
+        }
+
+        cleaned = sanitize_car3_doc(dirty_doc)
+        self.assertEqual(cleaned["titulo"], "Cefaleias na HSA e HII")
+        blocos = cleaned["blocos"]
+        headings = [b["texto"] for b in blocos if b.get("tipo") in ("h1", "h2", "h3")]
+
+        self.assertIn("Visão Geral", headings)
+        self.assertNotIn("Visão Geral · 1. Abortivo", headings)
+        self.assertIn("Tratamento abortivo com AINEs na HSA e ICHD-3", headings)
+        self.assertFalse(any(h in ("1", "### 1") for h in headings), headings)
+        self.assertFalse(any("Epidemiologia" in h for h in headings), headings)
+        # Numeração reiniciada removida de H2
+        self.assertIn("Definição", headings)
+        self.assertIn("Quadro clínico", headings)
+        self.assertIn("Abortivo", headings)
+        self.assertFalse(any(h.startswith(("1. ", "2. ")) for h in headings), headings)
+
+        # Clichês removidos
+        callouts = [b for b in blocos if b.get("tipo") == "callout"]
+        self.assertEqual(len(callouts), 1)
+        self.assertEqual(callouts[0]["titulo"], "Atenção clínica")
+        self.assertEqual(callouts[0]["itens"], ["Evitar triptanos na doença arterial coronariana."])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 
 

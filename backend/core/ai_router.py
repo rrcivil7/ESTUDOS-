@@ -331,6 +331,36 @@ def repair_and_parse_json(raw: str) -> Any:
     raise ValueError(f"JSON inválido após reparo determinístico: {last_err}")
 
 
+def was_json_truncated(raw: str) -> bool:
+    """Retorna True se o JSON só pôde ser recuperado por fechamento de corte abrupto (_recover_truncated_json)."""
+    if not raw or not raw.strip():
+        return False
+    stripped = raw.strip()
+    candidates: list[str] = [stripped]
+    cleaned_fence = clean_code_fences(stripped)
+    if cleaned_fence and cleaned_fence not in candidates:
+        candidates.append(cleaned_fence)
+    for match in _FENCE_RE.findall(stripped):
+        inner = match.strip()
+        if inner and inner not in candidates:
+            candidates.append(inner)
+    for base in list(candidates):
+        balanced = _extract_balanced_json(base)
+        if balanced and balanced not in candidates:
+            candidates.append(balanced)
+    for cand in candidates:
+        for variant in (cand, _TRAILING_COMMA_RE.sub(r"\1", cand)):
+            try:
+                json.loads(variant, strict=False)
+                return False
+            except json.JSONDecodeError:
+                continue
+    for cand in candidates:
+        if _recover_truncated_json(cand) is not None:
+            return True
+    return False
+
+
 def _extract_response_text(resp: Any) -> tuple[str, str]:
     finish_reason = ""
     try:
@@ -511,9 +541,11 @@ def _call_openrouter(
     if resp.status_code >= 400:
         raise RuntimeError(f"OpenRouter HTTP {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
-    text = (((data.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
+    choice = (data.get("choices") or [{}])[0] or {}
+    text = (choice.get("message") or {}).get("content") or ""
     if not str(text).strip():
         raise RuntimeError("OpenRouter resposta vazia")
+    finish_reason = str(choice.get("finish_reason") or choice.get("native_finish_reason") or "").strip()
     used_model = str(data.get("model") or model)
     usage = data.get("usage") or {}
     prompt_tokens = int(usage.get("prompt_tokens") or 0)
@@ -531,6 +563,7 @@ def _call_openrouter(
         "completion_tokens": completion_tokens,
         "cached_tokens": cached_tokens,
         "cost_usd": cost_usd,
+        "finish_reason": finish_reason,
     }
     return str(text), used_model, usage_meta
 
@@ -820,7 +853,7 @@ class AIRouter:
                 )
             except AIRouterError as exc:
                 or_error = exc
-            # Fallback para Gemini em modo rápido (respeitando piso mínimo de 10s da API Gemini)
+            # Fallback para Gemini respeitando o modo fast solicitado (evita cair em flash-lite quando fast=False)
             resp = self._generate_gemini(
                 contents,
                 keys=keys,
@@ -828,11 +861,11 @@ class AIRouter:
                 system_instruction=system_instruction,
                 temperature=temperature,
                 max_output_tokens=max_output_tokens,
-                timeout_s=max(10.0, 12.0),
+                timeout_s=max(10.0, 15.0 if not fast else 12.0),
                 response_mime_type=response_mime_type,
                 response_schema=response_schema,
-                fast=True,
-                gemini_budget_s=18.0,
+                fast=fast,
+                gemini_budget_s=22.0 if not fast else 18.0,
             )
             if or_error is not None:
                 resp.attempts = list(or_error.attempts) + list(resp.attempts)
@@ -955,6 +988,7 @@ class AIRouter:
                 key_index=0,
                 ttft_s=elapsed,
                 total_s=elapsed,
+                finish_reason=str(usage_meta.get("finish_reason") or ""),
                 attempts=attempts,
                 provider="openrouter",
                 fallback_used=fallback_used,
@@ -1209,6 +1243,7 @@ class AIRouter:
                         json_mode=True,
                         fallback_used=True,
                         models_override=[fb_model],
+                        reasoning_effort=kwargs.get("reasoning_effort"),
                     )
                     ok_fb, parsed_fb, err_fb = self._try_parse_and_validate(resp_fb.text, validator)
                     if ok_fb:
@@ -1219,7 +1254,8 @@ class AIRouter:
                 except AIRouterError as exc:
                     attempts.extend(exc.attempts)
 
-            # 2) Fallback para Gemini saudável em modo rápido
+            # 2) Fallback para Gemini saudável respeitando o modo fast solicitado
+            eff_fast = bool(kwargs.get("fast", False))
             try:
                 resp_gem = self._generate_gemini(
                     contents,
@@ -1231,7 +1267,7 @@ class AIRouter:
                     timeout_s=max(10.0, 15.0),
                     response_mime_type="application/json",
                     response_schema=response_schema,
-                    fast=True,
+                    fast=eff_fast,
                     gemini_budget_s=22.0,
                 )
                 ok_g, parsed_g, err_g = self._try_parse_and_validate(resp_gem.text, validator)
@@ -1278,6 +1314,7 @@ class AIRouter:
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
+                        reasoning_effort=kwargs.get("reasoning_effort"),
                     )
                     ok_or, parsed_or, err_or = self._try_parse_and_validate(resp_or.text, validator)
                     if ok_or:

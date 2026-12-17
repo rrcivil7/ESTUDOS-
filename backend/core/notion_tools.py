@@ -923,16 +923,51 @@ def resolve_image_anchors(
 
 
 def count_audit_markers(text_or_blocks: Any) -> dict[str, int]:
-    """Conta anotações não-destrutivas (antes:, conferir:, REVISAR:) geradas na auditoria."""
+    """Conta anotações não-destrutivas (antes:, conferir:, REVISAR:) e itens do callout de correções técnicas."""
+    blocks_list: list[Any] = []
+    if isinstance(text_or_blocks, dict) and isinstance(text_or_blocks.get("blocos"), list):
+        blocks_list = text_or_blocks["blocos"]
+    elif isinstance(text_or_blocks, list):
+        blocks_list = text_or_blocks
+
     blob = str(text_or_blocks or "")
     revisar_hits = len(re.findall(r"\bREVISAR\s*:", blob))
-    if isinstance(text_or_blocks, list):
-        revisar_hits += sum(
-            1 for b in text_or_blocks if isinstance(b, dict) and str(b.get("tipo", "")).lower() == "revisar"
-        )
+    conferir_hits = len(re.findall(r"\(\s*conferir\s*:", blob, flags=re.IGNORECASE))
+
+    if blocks_list:
+        inline_correcoes = 0
+        callout_correcoes = 0
+        for b in blocks_list:
+            if not isinstance(b, dict):
+                inline_correcoes += len(re.findall(r"\(\s*antes\s*:", str(b or ""), flags=re.IGNORECASE))
+                continue
+            bt = str(b.get("tipo", "")).lower()
+            if bt == "revisar":
+                revisar_hits += 1
+            title_low = str(b.get("titulo") or "").lower()
+            is_errata_callout = bt == "callout" and (
+                "correções técnicas" in title_low or "correcoes tecnicas" in title_low
+            )
+            if is_errata_callout:
+                itens = b.get("itens") if isinstance(b.get("itens"), list) else []
+                non_empty_itens = [
+                    it
+                    for it in itens
+                    if (str(it.get("texto") or it.get("titulo") or "").strip() if isinstance(it, dict) else str(it or "").strip())
+                ]
+                if non_empty_itens:
+                    callout_correcoes += len(non_empty_itens)
+                elif str(b.get("texto") or "").strip():
+                    callout_correcoes += len([ln for ln in str(b["texto"]).splitlines() if ln.strip()])
+            else:
+                inline_correcoes += len(re.findall(r"\(\s*antes\s*:", str(b), flags=re.IGNORECASE))
+        total_correcoes = inline_correcoes + callout_correcoes
+    else:
+        total_correcoes = len(re.findall(r"\(\s*antes\s*:", blob, flags=re.IGNORECASE))
+
     return {
-        "correcoes": len(re.findall(r"\(\s*antes\s*:", blob, flags=re.IGNORECASE)),
-        "conferir": len(re.findall(r"\(\s*conferir\s*:", blob, flags=re.IGNORECASE)),
+        "correcoes": total_correcoes,
+        "conferir": conferir_hits,
         "revisar": revisar_hits,
     }
 
@@ -1215,10 +1250,11 @@ def render_notion_markdown_pdf(title: str, markdown: str) -> bytes:
             continue
 
         # Callout / Quote
-        if stripped.startswith("> "):
+        if stripped == ">" or stripped.startswith("> "):
             quote_lines: list[str] = []
-            while i < len(lines) and lines[i].strip().startswith("> "):
-                quote_lines.append(_strip_inline_md(lines[i].strip()[2:]))
+            while i < len(lines) and (lines[i].strip() == ">" or lines[i].strip().startswith("> ")):
+                ln_q = lines[i].strip()
+                quote_lines.append(_strip_inline_md(ln_q[2:] if ln_q.startswith("> ") else ""))
                 i += 1
             quote_text = "\n".join(quote_lines)
             try:

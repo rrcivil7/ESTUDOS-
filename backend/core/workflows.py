@@ -11,6 +11,7 @@ from backend.core.ai_router import (
     AIRouter,
     AIResponse,
     router as default_router,
+    was_json_truncated,
 )
 
 logger = logging.getLogger("estudos.workflows")
@@ -68,7 +69,7 @@ _CAR3_FIDELITY_RULES = """MODO "FIDELIDADE MÁXIMA PARA RESIDÊNCIA (ZERO PERDA)
 - PROIBIDO omitir ou resumir conteúdo de prova presente no PDF/material-fonte: preserve 100% dos mecanismos de fisiologia e fisiopatologia (receptores, transportadores, enzimas, cascatas hormonais, mecanismos hemodinâmicos), valores de corte numéricos, faixas laboratoriais, critérios diagnósticos, exceções de subgrupos (idosos, gestantes, cardiopatas, pediátricos, renais), variantes histológicas, exames de localização/seguimento e condutas agudas e crônicas (doses, vias, metas e contraindicações), além de conceitos high-yield explícitos na fonte (como valor preditivo negativo, exceções diagnósticas e regras de exclusão).
 - O objetivo ao receber um PDF do usuário é ESTRUTURAR, ORGANIZAR VISUALMENTE (tabelas, callouts, fluxogramas, columns, toggles, listas hierárquicas) e ENRIQUECER DIDATICAMENTE SEM ENXUGAR NEM APAGAR SUBTEMAS — cada seção, doença e entidade do PDF original deve aparecer com cobertura completa até a última linha (NUNCA suprimir o final do documento).
 - ANTI-REPETIÇÃO NA MESMA SEÇÃO (CONCISÃO ESTRUTURAL): é PROIBIDO repetir o mesmo dado em múltiplos formatos dentro da mesma seção. Escolha UM ÚNICO formato principal por conceito (ex.: se já apresentou os sistemas ou critérios em tabela, NÃO repita a mesma lista em tópicos logo abaixo; em seções de tratamento/conduta, NÃO repita a mesma frase em callout + fluxograma + tabela + callout final).
-- ERRATAS SEM POLUIÇÃO INLINE: se detectar erro factual inequívoco no PDF original, corrija de forma limpa diretamente no texto SEM escrever `(antes: "...")` no meio das frases; se houver correções relevantes, registre-as em `"correcoes_tecnicas": [...]` para serem agrupadas em um único callout discreto `Correções técnicas aplicadas à fonte` ao final do documento.
+- REVISÃO CLÍNICA E ORTOGRÁFICA EM PT-BR (SEM POLUIÇÃO INLINE): corrija erros médicos objetivos (ex.: anatomia/etiologia imprecisa como "aneurisma de carótida" quando se trata de aneurisma intracraniano ou dissecção de carótida; omissão de etiologia bacteriana em meningites; pontos de corte errados segundo diretriz como `> 5 crises/dia` para hemicrania paroxística quando a ICHD-3 define `≥ 5 crises/dia`) e erros ortográficos/idioma (ex.: `"Náuseas, Vômicos"` → `"Náuseas, vômitos"`, `"Meningitis"` → `"Meningites"`) diretamente no texto SEM escrever `(antes: "...")` no meio das frases; registre OBRIGATORIAMENTE cada correção factual/clínica relevante em 1 frase curta no array `"correcoes_tecnicas": [...]` para o callout discreto final `Correções técnicas aplicadas à fonte`.
 - ZERO LaTeX PARA TEXTO/UNIDADES CLÍNICAS: é PROIBIDO usar `$...$` ou `$$...$$` para valores laboratoriais, íons, isótopos, fórmulas ou unidades; use sempre Unicode limpo (`≥`, `≤`, `→`, `↓`, `↑`, `±`, `Na⁺/I⁻`, `¹³¹I`, `500/mm³`, `TSH ≥ 10 mUI/L`, `Ca²⁺`, `β`).
 - FLUXOGRAMAS SEQUENCIAIS: em `{"tipo": "fluxograma", "titulo": "...", "etapas": ["Passo 1", "Passo 2", ...]}`, liste todos os passos na ordem exata de execução/cascata (nunca use `←` entre etapas)."""
 
@@ -87,12 +88,16 @@ _NOTION_BLOCKS_SHARED = """Tipos de blocos aceitos:
 - {"tipo": "image_anchor", "ref": "IMG_1"}
 
 Padrão visual e didático "CAR 3" (escaneável, zero paredão de texto):
-- Hierarquia limpa H1 → H2 → H3 com separadores {"tipo": "divider"} entre grandes blocos H1.
-- REGRA ANTI-TEXTÃO: qualquer explicação com mais de 3 linhas corridas DEVE ser quebrada em subtópicos (`- **Conceito:** ...`), tabela comparativa ou sequência (`A → B → C`), sempre com **negrito** estratégico nos termos de prova. Proibido parágrafos corridos de 4+ linhas.
+- Hierarquia limpa H1 → H2 → H3 com separadores {"tipo": "divider"} entre grandes blocos H1:
+  * PROIBIDO headings em CAIXA ALTA (ex.: NUNCA escreva `TRATAMENTO ABORTIVO`, `EPIDEMIOLOGIA`, `FISIOPATOLOGIA`); use Sentence case limpo (`Tratamento abortivo`, `Epidemiologia`, `Fisiopatologia`), preservando apenas siglas médicas (`HAS`, `HSA`, `HII`, `ICHD-3`, `AINEs`, `TC`, `RNM`, `MEV`, `CGRP`).
+  * PROIBIDO heading vazio ou apenas número solto (ex.: `### 1`) e PROIBIDO reiniciar numeração no meio do documento.
+- ZERO parágrafo introdutório genérico ("enche-linguiça"): PROIBIDO abrir seções com frases como *"O manejo terapêutico das cefaleias divide-se fundamentalmente..."* ou *"Cefaleia trigêmeo-autonômica clássica..."*. Comece direto no dado útil (tópico, tabela ou callout).
+- ZERO textão (> 3 linhas corridas): qualquer explicação contínua (como fisiopatologia da fase premonitória) DEVE ser quebrada em bullets curtos (`- **Conceito:** ...`), tabela comparativa ou sequência (`A → B → C`), sempre com **negrito** estratégico nos termos de prova.
 - Micro-formatação obrigatória: use **negrito** em termos-âncora e diagnósticos; use código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`, `TSH ≥ 10 mUI/L`).
 - Callouts coloridos semânticos (enxutos, com título forte e ZERO poluição):
-  * Título curto e impactante (3 a 6 palavras) + corpo ultra-sucinto (máximo 2–3 linhas ou 2–3 bullets curtos com **negrito** nas palavras-chave).
-  * PROIBIDO callout redundante: nunca crie um callout amarelo repetindo uma frase/conduta que acabou de ser dita no bloco ou bullet imediatamente acima.
+  * Título curto (3 a 6 palavras) + corpo direto de 1–3 linhas/bullets com **negrito** nas palavras-chave, sem subtítulo genérico.
+  * ZERO callout redundante: PROIBIDO criar callout repetindo o que acabou de ser escrito no parágrafo ou fluxograma imediatamente acima (ex.: NÃO crie callout *"Quando indicar derivação"* logo abaixo do fluxograma que já diz *"Derivação se punções sucessivas"*).
+  * PROIBIDO frases-clichê vazias de efeito em callouts (ex.: *"Alerta terapêutico fundamental para provas de residência médica."*, *"Tratamento agudo e preventivo obrigatório."*, *"Critério de exclusão diagnóstica."*).
   * PROIBIDO gerar bloco `revisar` ou callout explicando corte de seção / cabeçalho órfão (ex.: `TTO.: 1. Abortivo`).
   * "blue_background" (📌 / ⚡): Conceito-Chave, Critérios Diagnósticos ou Síntese Rápida;
   * "yellow_background" (⚠️ / 💡): Pegadinha de Prova / Atenção / Exceção de Subgrupo;
@@ -142,7 +147,8 @@ _NOTION_PDF_SECTION_SYSTEM = (
     + "\nREGRAS ESPECÍFICAS DA SEÇÃO:\n"
     '- NÃO inclua bloco {"tipo": "toc"} nem callout global de "Síntese Rápida" nesta seção.\n'
     '- PROIBIDO gerar bloco `revisar` ou callout explicando corte/cabeçalho órfão de seção.\n'
-    '- Abra diretamente com {"tipo": "h1", "texto": "<Ícone> <Título da Seção>"} e estruture 100% do conteúdo da seção (sem cortar o final).\n'
+    '- Abra diretamente com {"tipo": "h1", "texto": "<Ícone> <Título da Seção>"} (em Sentence case, sem CAIXA ALTA) e estruture 100% do conteúdo da seção (sem cortar o final).\n'
+    "- Faça revisão técnica e ortográfica rigorosa em PT-BR: corrija erros médicos objetivos e de grafia direto no texto E registre cada correção clínica relevante (1 frase curta) em `correcoes_tecnicas`.\n"
     "- Se o início do trecho repetir algumas linhas de contexto de sobreposição da seção anterior, faça transição natural sem duplicar blocos inteiros nem perder conteúdo novo.\n"
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo_secao": "Título da Seção", "blocos": [...], "correcoes_tecnicas": ["opcional: erro factual corrigido diretamente no texto"]}.'
 )
@@ -153,7 +159,7 @@ _NOTION_PDF_CONSOLIDATE_SYSTEM = (
     + "\nVocê recebe o tema, os títulos reais de todas as seções processadas, um mapa do conteúdo de cada seção e eventuais correções técnicas levantadas.\n"
     "Sua função é gerar a camada editorial unificadora do documento completo garantindo cobertura integral da 1ª à última seção (nunca suprimir o final do PDF):\n"
     '- "titulo": título claro, médico e profissional no padrão CAR 3;\n'
-    '- "sintese_rapida": {"tipo": "callout", "cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 6 bullets cobrindo TODAS as seções; CADA bullet deve ter no máximo 2 linhas, começando com **Tema em negrito:** + frase telegráfica com **negrito** nos termos-chave (valores de corte, 1ª escolha, pegadinhas); proibido parágrafos de 5+ linhas]};\n'
+    '- "sintese_rapida": {"tipo": "callout", "cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 6 bullets cobrindo TODAS as seções; CADA bullet deve ter no máximo 2 linhas, começando com **Tema em negrito:** + frase telegráfica com **negrito** nos termos-chave (valores de corte, 1ª escolha, pegadinhas); proibido parágrafos de 5+ linhas; PROIBIDO misturar entidades de tópicos distintos no mesmo bullet (ex.: não colocar Malformação de Chiari no bullet de Thunderclap/HSA); PROIBIDO contradizer o corpo do resumo (ex.: não trocar pródromo por pósdromo); ortografia estrita em PT-BR]};\n'
     '- "correcoes_tecnicas": lista consolidada (sem duplicatas) apenas das correções factuais relevantes feitas à fonte (ou [] se não houver).\n'
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "...", "sintese_rapida": {...}, "correcoes_tecnicas": [...]}.'
 )
@@ -777,9 +783,9 @@ def build_notion_live_step(
 
 
 _IMAGE_TRIAGE_PROMPT = """Classifique esta imagem de um material médico de Residência em exatamente UM tipo:
-1) "TEXTO_TABELA_QUESTAO": print de questão de prova, tabela digitada, fluxograma puramente textual, critérios diagnósticos (ex.: ICHD-3) ou slide só com texto.
-   Neste caso, extraia FIELMENTE 100% do texto, tabela (em Markdown | col |), alternativas/gabarito ou critérios em "conteudo_extraido".
-2) "VISUAL_CLINICO": foto de lesão/achado clínico, TC/RNM/RX/ECG, anatomia, gráfico/desenho visual que NÃO pode ser reproduzido só em texto.
+1) "TEXTO_TABELA_QUESTAO": QUALQUER print contendo enunciado de questão de prova, alternativas (a/b/c/d/e ou A/B/C/D/E), tabela digitada, fluxograma puramente textual, critérios diagnósticos (ex.: ICHD-3) ou slide só com texto.
+   REGRA OBRIGATÓRIA: se houver enunciado de questão ou alternativas a/b/c/d/e ou tabela/critérios digitados, classifique OBRIGATORIAMENTE como "TEXTO_TABELA_QUESTAO" e transcreva INTEGRALMENTE 100% do enunciado + todas as alternativas (a/b/c/d/e) + gabarito/comentário se visíveis + tabelas em Markdown (| col |) em "conteudo_extraido", sem resumir nem omitir nada.
+2) "VISUAL_CLINICO": apenas foto de lesão/achado clínico, TC/RNM/RX/ECG, anatomia ou gráfico/desenho puramente visual sem texto de questão/tabela/critérios.
    Neste caso, retorne "conteudo_extraido": "".
 Responda EXCLUSIVAMENTE com JSON válido: {"tipo": "TEXTO_TABELA_QUESTAO"|"VISUAL_CLINICO", "conteudo_extraido": "..."}"""
 
@@ -802,8 +808,8 @@ def triage_notion_images(
     *,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    per_image_timeout_s: float = 10.0,
-    max_images: int = 8,
+    per_image_timeout_s: float = 12.0,
+    max_images: int = 16,
     download_fn: Any = None,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
@@ -832,32 +838,42 @@ def triage_notion_images(
             logger.info("Triagem de imagem %s falhou no download (%s); mantendo [[%s]].", ref, exc, ref)
             return {"item": item, "ref": ref, "classification": "FALLBACK_DOWNLOAD_ERROR", "replaced": False, "text": ""}
 
-        try:
-            parsed, _ = router.generate_json(
-                [_make_part(img_bytes, mime or "image/png"), _IMAGE_TRIAGE_PROMPT],
-                prefer_openrouter=False,
-                use_openrouter=False,
-                fast=False,
-                timeout_s=max(10.0, float(per_image_timeout_s)),
-                gemini_budget_s=max(12.0, float(per_image_timeout_s) + 4.0),
-                max_output_tokens=2048,
-                keys=keys,
-                extra_keys=extra_keys,
-            )
-            kind = str(parsed.get("tipo") or "").strip().upper() if isinstance(parsed, dict) else ""
-            extracted = str(parsed.get("conteudo_extraido") or "").strip() if isinstance(parsed, dict) else ""
-            if kind == "TEXTO_TABELA_QUESTAO" and extracted:
-                return {
-                    "item": item,
-                    "ref": ref,
-                    "classification": "TEXTO_TABELA_QUESTAO",
-                    "replaced": True,
-                    "text": extracted,
-                }
-            return {"item": item, "ref": ref, "classification": "VISUAL_CLINICO", "replaced": False, "text": ""}
-        except Exception as exc:
-            logger.info("Triagem de imagem %s falhou na IA (%s); mantendo [[%s]].", ref, exc, ref)
-            return {"item": item, "ref": ref, "classification": "FALLBACK_AI_ERROR", "replaced": False, "text": ""}
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            attempt_keys = keys
+            if attempt == 1 and isinstance(keys, list) and len(keys) > 1:
+                attempt_keys = keys[1:] + keys[:1]
+            try:
+                parsed, _ = router.generate_json(
+                    [_make_part(img_bytes, mime or "image/png"), _IMAGE_TRIAGE_PROMPT],
+                    prefer_openrouter=False,
+                    use_openrouter=False,
+                    fast=False,
+                    timeout_s=max(10.0, float(per_image_timeout_s) + (4.0 if attempt else 0.0)),
+                    gemini_budget_s=max(14.0, float(per_image_timeout_s) + 6.0 + (4.0 if attempt else 0.0)),
+                    max_output_tokens=3072,
+                    keys=attempt_keys,
+                    extra_keys=extra_keys,
+                )
+                kind = str(parsed.get("tipo") or "").strip().upper() if isinstance(parsed, dict) else ""
+                extracted = str(parsed.get("conteudo_extraido") or "").strip() if isinstance(parsed, dict) else ""
+                if kind == "TEXTO_TABELA_QUESTAO" and not extracted and attempt == 0:
+                    continue
+                if kind == "TEXTO_TABELA_QUESTAO" and extracted:
+                    return {
+                        "item": item,
+                        "ref": ref,
+                        "classification": "TEXTO_TABELA_QUESTAO",
+                        "replaced": True,
+                        "text": extracted,
+                    }
+                return {"item": item, "ref": ref, "classification": "VISUAL_CLINICO", "replaced": False, "text": ""}
+            except Exception as exc:
+                last_exc = exc
+                logger.info("Triagem de imagem %s tentativa %d falhou na IA (%s).", ref, attempt + 1, exc)
+
+        logger.info("Triagem de imagem %s falhou na IA após retry (%s); mantendo [[%s]].", ref, last_exc, ref)
+        return {"item": item, "ref": ref, "classification": "FALLBACK_AI_ERROR", "replaced": False, "text": ""}
 
     results: list[dict[str, Any]] = []
     if len(to_process) == 1:
@@ -932,7 +948,7 @@ def optimize_notion_content(
     )
     if not parsed.get("titulo") and titulo_atual.strip():
         parsed["titulo"] = titulo_atual.strip()
-    parsed = _sanitize_doc_spec(parsed)
+    parsed = sanitize_car3_doc(parsed)
     api_blocks = build_notion_blocks(parsed["blocos"])
     audit = count_audit_markers(parsed["blocos"])
     unsup = list(unsupported_blocks or [])
@@ -1373,21 +1389,45 @@ def _is_tiny_image_section(title: str, body: str) -> bool:
     return len(non_img) < 80
 
 
+_ORPHAN_MERGE_RIGHT_RE = re.compile(
+    r"^(?:\d+(?:\.\d+)*[.)]\s*\S{1,35}|[A-ZÀ-Ú]{2,8}\.?:(?:\s+\S{1,35})?)$"
+)
+
+
+def _clean_heading_orphan_suffix(text: str) -> str:
+    """Remove sufixos residuais de corte na segmentação (ex.: 'Visão Geral · 1. Abortivo' -> 'Visão Geral') e marcadores 'TTO.:' órfãos."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    s = re.sub(
+        r"\s*·\s*(?:\d+(?:\.\d+)*[.)]\s*[^·\n]{1,40}|[A-ZÀ-Ú]{2,8}\.?:(?:\s+[^·\n]{0,40})?)\s*$",
+        "",
+        s,
+    ).strip()
+    s = re.sub(r"^\s*(?:TTO\.?:)\s*(?=\d+[.)]\s+|\S|$)", "", s, flags=re.IGNORECASE).strip()
+    s = re.sub(r"\s+\bTTO\.?:\s*$", "", s, flags=re.IGNORECASE).strip()
+    return s.rstrip(" ·").strip()
+
+
 def _merge_two_titles(t_left: str, t_right: str, *, left_is_image: bool = False, right_is_image: bool = False) -> str:
+    clean_left = _clean_heading_orphan_suffix(t_left) or str(t_left or "").strip()
+    clean_right = _clean_heading_orphan_suffix(t_right) or str(t_right or "").strip()
     if right_is_image or _IMG_ANCHOR_TEXT_RE.search(t_right):
-        return t_left
+        return clean_left
     if left_is_image or _IMG_ANCHOR_TEXT_RE.search(t_left):
-        return t_right
-    b_left = _base_theme_key(t_left)
-    b_right = _base_theme_key(t_right)
+        return clean_right
+    if not clean_right or _ORPHAN_MERGE_RIGHT_RE.match(t_right.strip()) or _ORPHAN_MERGE_RIGHT_RE.match(clean_right):
+        return clean_left
+    b_left = _base_theme_key(clean_left)
+    b_right = _base_theme_key(clean_right)
     if b_left and b_left == b_right:
-        clean_left = _PART_SUFFIX_RE.sub("", t_left).strip()
-        return clean_left or t_left
-    if normalize_for_search(t_right) in normalize_for_search(t_left):
-        return t_left
-    if normalize_for_search(t_left) in normalize_for_search(t_right):
-        return t_right
-    combined = f"{t_left} · {t_right}"
+        no_part = _PART_SUFFIX_RE.sub("", clean_left).strip()
+        return no_part or clean_left
+    if normalize_for_search(clean_right) in normalize_for_search(clean_left):
+        return clean_left
+    if normalize_for_search(clean_left) in normalize_for_search(clean_right):
+        return clean_right
+    combined = f"{clean_left} · {clean_right}"
     return combined[:75].rstrip(" ·")
 
 
@@ -1646,6 +1686,395 @@ def segment_topic_sections(
     ]
 
 
+_PRESERVED_ACRONYMS: dict[str, str] = {
+    "has": "HAS",
+    "hsa": "HSA",
+    "hii": "HII",
+    "ichd-3": "ICHD-3",
+    "ichd": "ICHD",
+    "aines": "AINEs",
+    "aine": "AINE",
+    "tc": "TC",
+    "rnm": "RNM",
+    "rm": "RM",
+    "mev": "MEV",
+    "cgrp": "CGRP",
+    "hiv": "HIV",
+    "les": "LES",
+    "saf": "SAF",
+    "saaf": "SAAF",
+    "avc": "AVC",
+    "ait": "AIT",
+    "car": "CAR",
+    "snc": "SNC",
+    "lcr": "LCR",
+    "sca": "SCA",
+    "iam": "IAM",
+    "ecg": "ECG",
+    "uti": "UTI",
+    "pa": "PA",
+    "fc": "FC",
+    "pam": "PAM",
+    "tsh": "TSH",
+    "t4": "T4",
+    "t3": "T3",
+    "pth": "PTH",
+    "usg": "USG",
+    "paaf": "PAAF",
+    "ieca": "IECA",
+    "bra": "BRA",
+    "iv": "IV",
+    "ev": "EV",
+    "vo": "VO",
+    "im": "IM",
+    "sc": "SC",
+    "sl": "SL",
+    "rx": "RX",
+    "dheg": "DHEG",
+    "dum": "DUM",
+    "ccn": "CCN",
+    "eeg": "EEG",
+    "fan": "FAN",
+    "tpo": "TPO",
+    "trab": "TRAB",
+    "nis": "NIS",
+    "tg": "TG",
+    "dpoc": "DPOC",
+    "tep": "TEP",
+    "tvp": "TVP",
+    "pcr": "PCR",
+    "vhs": "VHS",
+    "vpn": "VPN",
+    "vpp": "VPP",
+    "sus": "SUS",
+    "oms": "OMS",
+    "drc": "DRC",
+    "ira": "IRA",
+    "icc": "ICC",
+    "nihss": "NIHSS",
+    "tgo": "TGO",
+    "tgp": "TGP",
+    "bav": "BAV",
+    "fa": "FA",
+    "acls": "ACLS",
+    "atls": "ATLS",
+    "pals": "PALS",
+    "cta": "CTA",
+    "pt-br": "PT-BR",
+    "sna": "SNA",
+    "vef1": "VEF1",
+    "cvf": "CVF",
+    "spo2": "SpO2",
+    "pao2": "PaO2",
+    "paco2": "PaCO2",
+    "tirads": "TIRADS",
+    "birads": "BI-RADS",
+    "bi-rads": "BI-RADS",
+    "ii": "II",
+    "iii": "III",
+    "iv": "IV",
+    "vi": "VI",
+}
+
+_CALLOUT_CLICHE_PHRASES: set[str] = {
+    "alerta terapeutico fundamental para provas de residencia medica",
+    "alerta terapeutico fundamental para provas de residencia",
+    "tratamento agudo e preventivo obrigatorio",
+    "criterio de exclusao diagnostica",
+    "alerta clinico fundamental para provas de residencia medica",
+    "alerta clinico fundamental para provas de residencia",
+    "conduta imediata obrigatoria em provas",
+}
+
+_HEADING_TYPES_MAP: dict[str, int] = {
+    "h1": 1,
+    "heading_1": 1,
+    "h2": 2,
+    "heading_2": 2,
+    "h3": 3,
+    "heading_3": 3,
+}
+
+_NUMBERED_PREFIX_WITH_EMOJI_RE = re.compile(
+    r"^((?:[^\w\s]\s*)*)(\d+(?:\.\d+)*)\s*[.)\-–—:]\s+(.+)$"
+)
+_BARE_NUMBER_HEADING_RE = re.compile(
+    r"^(?:#+\s*)?(?:\d+(?:\.\d+)*|[IVXLCDM]+)?[.):\-–—\s]*$"
+)
+
+
+def _normalize_uppercase_heading(text: str) -> str:
+    """Converte headings totalmente em CAIXA ALTA para Sentence case preservando siglas médicas conhecidas."""
+    s = re.sub(r"^\s*#{1,6}\s*", "", str(text or "").strip()).strip()
+    if not s:
+        return ""
+    tokens = re.findall(r"[A-Za-zÀ-Úà-ú0-9]+(?:-[A-Za-zÀ-Úà-ú0-9]+)*", s)
+    non_acronym_alpha = [
+        tok
+        for tok in tokens
+        if any(c.isalpha() for c in tok) and tok.lower() not in _PRESERVED_ACRONYMS
+    ]
+    if not non_acronym_alpha:
+        return s
+    # Só converte se todas as palavras não-siglas com >= 2 letras estiverem sem minúsculas (CAIXA ALTA)
+    multi_alpha = [tok for tok in non_acronym_alpha if sum(c.isalpha() for c in tok) >= 2]
+    if not multi_alpha or any(any(c.islower() for c in tok) for tok in multi_alpha):
+        return s
+
+    first_alpha_done = False
+
+    def _repl(m: re.Match[str]) -> str:
+        nonlocal first_alpha_done
+        tok = m.group(0)
+        low = tok.lower()
+        if not any(c.isalpha() for c in tok):
+            return tok
+        if low in _PRESERVED_ACRONYMS:
+            first_alpha_done = True
+            return _PRESERVED_ACRONYMS[low]
+        out = low
+        if not first_alpha_done:
+            out = out[0].upper() + out[1:]
+            first_alpha_done = True
+        return out
+
+    return re.sub(r"[A-Za-zÀ-Úà-ú0-9]+(?:-[A-Za-zÀ-Úà-ú0-9]+)*", _repl, s)
+
+
+def _clean_heading_text(text: str) -> str:
+    cleaned = _clean_heading_orphan_suffix(text)
+    cleaned = re.sub(r"^\s*#{1,6}\s*", "", cleaned).strip()
+    if not cleaned:
+        return ""
+    no_emoji = re.sub(r"[^\w\s./):\-–—#]", "", cleaned).strip()
+    if _BARE_NUMBER_HEADING_RE.fullmatch(no_emoji):
+        return ""
+    return _normalize_uppercase_heading(cleaned)
+
+
+def _is_cliche_callout_line(text: str) -> bool:
+    norm = normalize_for_search(str(text or "").strip().rstrip(".;:! "))
+    return bool(norm) and norm in _CALLOUT_CLICHE_PHRASES
+
+
+def _is_orphan_revisar_block(blk: dict[str, Any]) -> bool:
+    txt = str(blk.get("texto") or "").strip()
+    if not txt:
+        return True
+    low = normalize_for_search(txt)
+    return any(
+        tok in low
+        for tok in ("corte de secao", "cabecalho orfao", "trecho solto", "tto.:", "tto:")
+    )
+
+
+def _clean_single_block_pollution(blk: dict[str, Any]) -> dict[str, Any] | None:
+    bt = str(blk.get("tipo") or "").strip().lower()
+    b = copy.deepcopy(blk)
+
+    if bt in _HEADING_TYPES_MAP:
+        txt = _clean_heading_text(str(b.get("texto") or b.get("titulo") or ""))
+        if not txt:
+            return None
+        b["texto"] = txt
+        if "titulo" in b:
+            b.pop("titulo", None)
+        return b
+
+    if bt == "revisar" and _is_orphan_revisar_block(b):
+        return None
+
+    if bt == "callout":
+        titulo = _clean_heading_text(str(b.get("titulo") or ""))
+        if titulo:
+            b["titulo"] = titulo
+        raw_txt = str(b.get("texto") or "").strip()
+        if raw_txt:
+            kept_lines = [ln for ln in raw_txt.splitlines() if ln.strip() and not _is_cliche_callout_line(ln)]
+            b["texto"] = "\n".join(kept_lines).strip()
+        if isinstance(b.get("itens"), list):
+            clean_itens: list[Any] = []
+            for it in b["itens"]:
+                if isinstance(it, dict):
+                    it_txt = str(it.get("texto") or it.get("titulo") or "").strip()
+                    if it_txt and not _is_cliche_callout_line(it_txt):
+                        clean_itens.append(it)
+                else:
+                    it_txt = str(it or "").strip()
+                    if it_txt and not _is_cliche_callout_line(it_txt):
+                        clean_itens.append(it_txt)
+            b["itens"] = clean_itens
+        if isinstance(b.get("filhos"), list):
+            b["filhos"] = clean_car3_blocks(b["filhos"])
+        has_body = bool(
+            str(b.get("texto") or "").strip()
+            or (b.get("itens") or [])
+            or (b.get("filhos") or [])
+        )
+        if not has_body:
+            return None
+        return b
+
+    if bt in ("columns", "column_list") and isinstance(b.get("colunas"), list):
+        new_cols = []
+        for col in b["colunas"]:
+            if not isinstance(col, dict):
+                continue
+            c_copy = dict(col)
+            if c_copy.get("titulo"):
+                cleaned_ct = _clean_heading_text(str(c_copy["titulo"]))
+                if cleaned_ct:
+                    c_copy["titulo"] = cleaned_ct
+                else:
+                    c_copy.pop("titulo", None)
+            if isinstance(c_copy.get("blocos"), list):
+                c_copy["blocos"] = clean_car3_blocks(c_copy["blocos"])
+            new_cols.append(c_copy)
+        b["colunas"] = new_cols
+        return b
+
+    if bt == "toggle" and isinstance(b.get("filhos"), list):
+        b["filhos"] = clean_car3_blocks(b["filhos"])
+        return b
+
+    return b
+
+
+def _normalize_broken_heading_numbering(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Remove prefixos numéricos em H1/H2/H3 quando houver reinício (ex.: 1..5 -> 1..2) ou duplicação."""
+    for target_level in (1, 2, 3):
+        numbered_entries: list[tuple[int, tuple[int, ...], str, str]] = []
+        for idx, blk in enumerate(blocks):
+            bt = str(blk.get("tipo") or "").strip().lower()
+            if _HEADING_TYPES_MAP.get(bt) != target_level:
+                continue
+            txt = str(blk.get("texto") or "").strip()
+            m = _NUMBERED_PREFIX_WITH_EMOJI_RE.match(txt)
+            if not m:
+                continue
+            emoji_prefix, num_str, rest = m.group(1), m.group(2), m.group(3).strip()
+            if not rest:
+                continue
+            num_tuple = tuple(int(p) for p in num_str.split("."))
+            numbered_entries.append((idx, num_tuple, emoji_prefix, rest))
+
+        if len(numbered_entries) < 2:
+            continue
+        has_inconsistency = False
+        seen_nums: set[tuple[int, ...]] = set()
+        prev_num: tuple[int, ...] | None = None
+        for _, num_tuple, _, _ in numbered_entries:
+            if num_tuple in seen_nums or (prev_num is not None and num_tuple <= prev_num):
+                has_inconsistency = True
+                break
+            seen_nums.add(num_tuple)
+            prev_num = num_tuple
+        if not has_inconsistency:
+            continue
+
+        for idx, _, emoji_prefix, rest in numbered_entries:
+            clean_rest = rest[0].upper() + rest[1:] if rest and rest[0].islower() else rest
+            blocks[idx]["texto"] = f"{emoji_prefix}{clean_rest}".strip()
+    return blocks
+
+
+def clean_car3_blocks(blocks: list[Any]) -> list[dict[str, Any]]:
+    """Limpeza determinística anti-poluição visual nos blocos CAR 3."""
+    if not isinstance(blocks, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for raw_b in blocks:
+        if not isinstance(raw_b, dict):
+            continue
+        res = _clean_single_block_pollution(raw_b)
+        if res is not None:
+            cleaned.append(res)
+
+    # Remove headings vazios sem conteúdo abaixo antes do próximo heading de mesmo/maior nível, divider ou fim
+    changed = True
+    while changed and cleaned:
+        changed = False
+        to_drop: set[int] = set()
+        for i, blk in enumerate(cleaned):
+            bt = str(blk.get("tipo") or "").strip().lower()
+            lvl = _HEADING_TYPES_MAP.get(bt)
+            if lvl is None:
+                continue
+            has_content = False
+            for j in range(i + 1, len(cleaned)):
+                nbt = str(cleaned[j].get("tipo") or "").strip().lower()
+                if nbt == "divider":
+                    break
+                nlvl = _HEADING_TYPES_MAP.get(nbt)
+                if nlvl is not None:
+                    if nlvl <= lvl:
+                        break
+                    continue
+                if nbt in ("toc", "table_of_contents"):
+                    continue
+                if _doc_text_length(cleaned[j]) > 0 or nbt in ("image_anchor", "image"):
+                    has_content = True
+                    break
+            if not has_content:
+                to_drop.add(i)
+        if to_drop:
+            cleaned = [b for idx, b in enumerate(cleaned) if idx not in to_drop]
+            changed = True
+
+    # Remove divisores consecutivos ou no final
+    deduped_dividers: list[dict[str, Any]] = []
+    for blk in cleaned:
+        bt = str(blk.get("tipo") or "").strip().lower()
+        if bt == "divider":
+            if not deduped_dividers:
+                continue
+            prev_bt = str(deduped_dividers[-1].get("tipo") or "").strip().lower()
+            if prev_bt in ("divider", "toc", "table_of_contents"):
+                continue
+        deduped_dividers.append(blk)
+    while deduped_dividers and str(deduped_dividers[-1].get("tipo") or "").strip().lower() == "divider":
+        deduped_dividers.pop()
+
+    return _normalize_broken_heading_numbering(deduped_dividers)
+
+
+def _is_response_truncated(resp: AIResponse | None) -> bool:
+    if resp is None:
+        return False
+    fr = str(getattr(resp, "finish_reason", "") or "").strip().lower()
+    if fr in ("length", "max_tokens", "finish_reason_max_tokens") or "max_tokens" in fr:
+        return True
+    txt = str(getattr(resp, "text", "") or "")
+    return bool(txt) and was_json_truncated(txt)
+
+
+def _count_substantive_blocks(blocos: list[dict[str, Any]]) -> int:
+    count = 0
+    for b in blocos:
+        if not isinstance(b, dict):
+            continue
+        bt = str(b.get("tipo") or "").strip().lower()
+        if bt in ("divider", "toc", "table_of_contents"):
+            continue
+        if bt in ("image_anchor", "image"):
+            count += 1
+            continue
+        if _doc_text_length(b) >= 4:
+            count += 1
+    return count
+
+
+def _has_only_loose_heading(blocos: list[dict[str, Any]]) -> bool:
+    non_struct = [
+        b
+        for b in blocos
+        if isinstance(b, dict) and str(b.get("tipo") or "").strip().lower() not in ("divider", "toc", "table_of_contents")
+    ]
+    if not non_struct:
+        return True
+    return all(str(b.get("tipo") or "").strip().lower() in _HEADING_TYPES_MAP for b in non_struct)
+
+
 def generate_notion_section(
     tema: str,
     *,
@@ -1682,56 +2111,140 @@ def generate_notion_section(
         + f"\n{section_text.strip()[:9000]}"
     )
 
-    # Balanceamento em lotes multi-seção: intercala OpenRouter (seções ímpares 1, 3, ...) e Gemini saudável (seções pares 2, 4, ...)
+    # Nunca rotear seções médicas CAR 3 com fast=True (nunca usar flash-lite como 1ª escolha)
     gemini_ok = router.is_gemini_healthy(keys=keys, extra_keys=extra_keys)
     or_ok = router.is_openrouter_primary_healthy()
     is_even_human = (section_index % 2) == 1
     if total_sections >= 2 and gemini_ok and (is_even_human or not or_ok):
         use_openrouter_first = False
         eff_fast = False
-        eff_timeout = 18.0
-        eff_budget = 24.0
+        eff_timeout = max(25.0, min(timeout_s, 45.0))
+        eff_budget = 35.0
     else:
         use_openrouter_first = True
         eff_fast = False
         eff_timeout = timeout_s
         eff_budget = None
 
-    or_max_tokens = min(4096, max(1200, int(len(section_text) * 1.1)))
-    parsed, resp = router.generate_json(
+    or_max_tokens = min(8192, max(3200, int(len(section_text) * 2.5)))
+
+    def _call_section(
+        call_prompt: str,
+        *,
+        prefer_or: bool,
+        max_tok: int,
+        call_timeout: float,
+        call_budget: float | None,
+    ) -> tuple[dict[str, Any], AIResponse]:
+        return router.generate_json(
+            call_prompt,
+            openrouter_max_tokens=max_tok,
+            prefer_openrouter=prefer_or,
+            use_openrouter=True,
+            fast=False,
+            gemini_budget_s=call_budget,
+            reasoning_effort="low",
+            validator=_validate_notion_section,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=call_timeout,
+            max_output_tokens=16384,
+            system_instruction=_NOTION_PDF_SECTION_SYSTEM,
+        )
+
+    def _build_section_result(parsed_obj: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str], str, int]:
+        raw_blocos = [
+            b
+            for b in (parsed_obj.get("blocos") or [])
+            if isinstance(b, dict) and str(b.get("tipo", "")).lower() not in ("toc", "table_of_contents")
+        ]
+        raw_corr = parsed_obj.get("correcoes_tecnicas")
+        correcoes = [str(c).strip() for c in raw_corr if str(c).strip()] if isinstance(raw_corr, list) else []
+        inline_erratas: list[str] = []
+        clean_blocos = _extract_inline_antes_balanced_list(raw_blocos, inline_erratas)
+        sanitized = clean_car3_blocks(_sanitize_doc_spec(clean_blocos))
+        if expected_refs:
+            present_refs = set(find_image_anchors(build_notion_blocks(sanitized)))
+            for ref in expected_refs:
+                if ref not in present_refs:
+                    sanitized.append({"tipo": "image_anchor", "ref": ref})
+        all_corr = dedupe_correcoes_tecnicas(correcoes + inline_erratas)
+        raw_sec_title = normalize_clinical_unicode(
+            strip_inline_latex(str(parsed_obj.get("titulo_secao") or section_title).strip())
+        )
+        sec_title_clean = _clean_heading_text(raw_sec_title) or _clean_heading_text(section_title) or section_title.strip()
+        rendered_chars = _doc_text_length(sanitized)
+        return sanitized, all_corr, sec_title_clean, rendered_chars
+
+    parsed, resp = _call_section(
         prompt,
-        openrouter_max_tokens=or_max_tokens,
-        prefer_openrouter=use_openrouter_first,
-        use_openrouter=True,
-        fast=eff_fast,
-        gemini_budget_s=eff_budget,
-        reasoning_effort="low",
-        validator=_validate_notion_section,
-        keys=keys,
-        extra_keys=extra_keys,
-        timeout_s=eff_timeout,
-        max_output_tokens=16384,
-        system_instruction=_NOTION_PDF_SECTION_SYSTEM,
+        prefer_or=use_openrouter_first,
+        max_tok=or_max_tokens,
+        call_timeout=eff_timeout,
+        call_budget=eff_budget,
     )
-    raw_blocos = [
-        b
-        for b in (parsed.get("blocos") or [])
-        if isinstance(b, dict) and str(b.get("tipo", "")).lower() not in ("toc", "table_of_contents")
-    ]
-    raw_corr = parsed.get("correcoes_tecnicas")
-    correcoes = [str(c).strip() for c in raw_corr if str(c).strip()] if isinstance(raw_corr, list) else []
-    inline_erratas: list[str] = []
-    clean_blocos = _extract_inline_antes_balanced_list(raw_blocos, inline_erratas)
-    sanitized_blocos = _sanitize_doc_spec(clean_blocos)
-    if expected_refs:
-        present_refs = set(find_image_anchors(build_notion_blocks(sanitized_blocos)))
-        for ref in expected_refs:
-            if ref not in present_refs:
-                sanitized_blocos.append({"tipo": "image_anchor", "ref": ref})
-    all_corr = dedupe_correcoes_tecnicas(correcoes + inline_erratas)
-    sec_title_out = normalize_clinical_unicode(
-        strip_inline_latex(str(parsed.get("titulo_secao") or section_title).strip())
+    sanitized_blocos, all_corr, sec_title_out, rendered_chars = _build_section_result(parsed)
+
+    # Trava 1: retry automático se saída foi truncada (finish_reason == "length" / MAX_TOKENS ou JSON reparado no corte)
+    if _is_response_truncated(resp):
+        logger.warning(
+            "Seção '%s' truncada (finish_reason=%r); executando 1 retry com max_tokens=8192.",
+            section_title,
+            getattr(resp, "finish_reason", ""),
+        )
+        try:
+            trunc_prompt = (
+                "A resposta anterior foi truncada no final. Reescreva 100% desta seção do início ao fim no padrão CAR 3 sem cortar alternativas, gabaritos ou tabelas finais.\n\n"
+                + prompt
+            )
+            parsed_t, resp_t = _call_section(
+                trunc_prompt,
+                prefer_or=True,
+                max_tok=8192,
+                call_timeout=timeout_s,
+                call_budget=None,
+            )
+            b_t, c_t, t_t, r_t = _build_section_result(parsed_t)
+            if not _is_response_truncated(resp_t) or r_t >= rendered_chars:
+                sanitized_blocos, all_corr, sec_title_out, rendered_chars = b_t, c_t, t_t, r_t
+                resp = resp_t
+        except Exception as exc:
+            logger.warning("Retry de truncamento na seção '%s' falhou (%s); mantendo saída recuperada.", section_title, exc)
+
+    # Trava 2: integridade de cobertura determinística (rejeita amputação < 35% ou < 2 blocos substantivos ou heading solto)
+    substantive_count = _count_substantive_blocks(sanitized_blocos)
+    needs_coverage_retry = len(section_text) >= 300 and (
+        rendered_chars < int(len(section_text) * 0.35)
+        or substantive_count < 2
+        or _has_only_loose_heading(sanitized_blocos)
     )
+    if needs_coverage_retry:
+        logger.warning(
+            "Seção '%s' falhou na trava de cobertura (src=%d, rendered=%d, blocos=%d); executando 1 retry via OpenRouter.",
+            section_title,
+            len(section_text),
+            rendered_chars,
+            substantive_count,
+        )
+        coverage_prompt = (
+            "A resposta anterior omitiu conteúdo da fonte. Reescreva 100% dos tópicos e fatos desta seção no formato CAR 3 sem resumir nem omitir itens.\n\n"
+            + prompt
+        )
+        try:
+            parsed_c, resp_c = _call_section(
+                coverage_prompt,
+                prefer_or=True,
+                max_tok=8192,
+                call_timeout=timeout_s,
+                call_budget=None,
+            )
+            b_c, c_c, t_c, r_c = _build_section_result(parsed_c)
+            if b_c and (r_c >= rendered_chars or _has_only_loose_heading(sanitized_blocos)):
+                sanitized_blocos, all_corr, sec_title_out, rendered_chars = b_c, c_c, t_c, r_c
+                resp = resp_c
+        except Exception as exc:
+            logger.warning("Retry de cobertura na seção '%s' falhou (%s); mantendo melhor saída disponível.", section_title, exc)
+
     return _envelope(
         {
             "section_title": sec_title_out,
@@ -1854,6 +2367,7 @@ def consolidate_notion_sections(
         {
             "doc": doc,
             "api_blocks": build_notion_blocks(doc["blocos"]),
+            "audit": count_audit_markers(doc["blocos"]),
             "sections_count": len(valid_sections),
             "section_titles": section_titles,
         },
@@ -2083,8 +2597,16 @@ def _sanitize_doc_spec(node: Any) -> Any:
 
 
 def sanitize_car3_doc(doc: dict[str, Any]) -> dict[str, Any]:
-    """Sanitizador público de saída CAR 3 (LaTeX -> Unicode limpo, fluxogramas ordenados, parênteses intactos)."""
-    return _sanitize_doc_spec(doc)
+    """Sanitizador público de saída CAR 3 (LaTeX -> Unicode limpo, fluxogramas ordenados, anti-poluição visual)."""
+    cleaned = _sanitize_doc_spec(doc)
+    if isinstance(cleaned, dict):
+        if cleaned.get("titulo"):
+            t_clean = _clean_heading_text(str(cleaned["titulo"]))
+            if t_clean:
+                cleaned["titulo"] = t_clean
+        if isinstance(cleaned.get("blocos"), list):
+            cleaned["blocos"] = clean_car3_blocks(cleaned["blocos"])
+    return cleaned
 
 
 def _doc_text_length(node: Any) -> int:
@@ -2120,7 +2642,8 @@ def polish_and_audit_notion_doc(
     compact_lines: list[str] = []
     for b in orig_blocos:
         tipo = str(b.get("tipo", "")).lower()
-        if tipo == "callout" and "correcoes tecnicas" in normalize_for_search(str(b.get("titulo", ""))):
+        title_norm = normalize_for_search(str(b.get("titulo", "")))
+        if tipo == "callout" and "correcoes tecnicas" in title_norm:
             if str(b.get("texto") or "").strip():
                 existing_erratas.append(str(b.get("texto")).strip())
             for it in b.get("itens") or []:
@@ -2128,25 +2651,48 @@ def polish_and_audit_notion_doc(
                 if txt:
                     existing_erratas.append(txt)
             continue
+        if tipo == "callout" and "sintese rapida" in title_norm:
+            continue
         content_blocos.append(b)
         if tipo in ("h1", "h2", "h3", "heading_1", "heading_2", "heading_3"):
             t = str(b.get("texto") or "").strip()
             if t:
                 compact_lines.append(f"## {t}")
-        elif tipo in ("bullet", "numbered", "callout", "paragraph", "paragrafo"):
+        elif tipo in ("bullet", "number", "numbered", "numbered_list_item", "bulleted_list_item", "lista", "callout", "paragraph", "paragrafo"):
             t = str(b.get("texto") or "").strip()
-            if t:
+            btit = str(b.get("titulo") or "").strip()
+            if btit and tipo == "callout":
+                compact_lines.append(f"[{btit}] {t[:140]}".strip())
+            elif t:
                 compact_lines.append(f"- {t[:160]}")
+            for it in (b.get("itens") or [])[:4]:
+                it_txt = str(it.get("texto") if isinstance(it, dict) else it).strip()
+                if it_txt:
+                    compact_lines.append(f"  * {it_txt[:140]}")
+        elif tipo in ("fluxograma", "flow"):
+            etapas = b.get("etapas") if isinstance(b.get("etapas"), list) else []
+            if etapas:
+                compact_lines.append(f"- Fluxo {b.get('titulo') or ''}: {' → '.join(str(e) for e in etapas[:6])}"[:180])
+        elif tipo in ("table", "tabela"):
+            cols = b.get("colunas") if isinstance(b.get("colunas"), list) else []
+            if cols:
+                compact_lines.append(f"- Tabela ({' | '.join(str(c) for c in cols[:5])})")
 
-    compact_summary = "\n".join(compact_lines[:45])
-    erratas_text = "\n".join(f"- {e}" for e in existing_erratas[:30])
+    inline_erratas: list[str] = []
+    content_blocos = _extract_inline_erratas(content_blocos, inline_erratas)
+    all_existing_erratas = dedupe_correcoes_tecnicas(existing_erratas + inline_erratas)
+
+    compact_summary = "\n".join(compact_lines[:80])
+    erratas_text = "\n".join(f"- {e}" for e in all_existing_erratas[:30])
     prompt = (
         f"Título atual: {str(doc.get('titulo') or 'Resumo Médico').strip()}\n"
         + (f"Foco do aluno: {foco_estetico.strip()}\n" if foco_estetico.strip() else "")
         + "\nRetorne APENAS um JSON mínimo com:\n"
         + '- "titulo_final": string (opcional, apenas se precisar normalizar o título)\n'
-        + '- "sintese_rapida": lista de 5 a 6 bullets telegráficos (máx. 2 linhas cada, iniciando com **Tema em negrito** + **palavras-chave em negrito**)\n'
-        + '- "correcoes_tecnicas": lista deduplicada e enxuta das correções abaixo (sem repetir itens com redações parecidas)\n\n'
+        + '- "sintese_rapida": lista de 5 a 6 bullets telegráficos (máx. 2 linhas cada, iniciando com **Tema em negrito** + **palavras-chave em negrito**). '
+        + "PROIBIDO misturar entidades de tópicos distintos no mesmo bullet (ex.: não colocar Malformação de Chiari no bullet de Thunderclap/HSA), "
+        + "PROIBIDO contradizer o corpo do resumo (ex.: não trocar pródromo por pósdromo) e exija ortografia estrita em PT-BR.\n"
+        + '- "correcoes_tecnicas": lista deduplicada e enxuta preservando todas as correções técnicas válidas abaixo (sem descartar correções clínicas nem repetir itens com redações parecidas)\n\n'
         + f"Resumo compacto do conteúdo:\n{compact_summary}\n"
         + (f"\nCorreções técnicas brutas:\n{erratas_text}\n" if erratas_text else "")
     )
@@ -2155,16 +2701,17 @@ def polish_and_audit_notion_doc(
         prompt,
         fast=False,
         gemini_budget_s=20.0,
-        openrouter_max_tokens=1000,
+        openrouter_max_tokens=1200,
         prefer_openrouter=True,
         reasoning_effort="low",
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=1000,
+        max_output_tokens=1200,
         system_instruction=(
-            "Você é um auditor médico conciso. Retorne APENAS JSON válido com "
-            "titulo_final, sintese_rapida (5-6 bullets) e correcoes_tecnicas (lista deduplicada). "
+            "Você é um auditor médico conciso em PT-BR. Retorne APENAS JSON válido com "
+            "titulo_final, sintese_rapida (5-6 bullets fiéis ao texto, sem misturar tópicos distintos e sem contradizer fases/critérios do corpo) "
+            "e correcoes_tecnicas (lista deduplicada preservando correções clínicas reais). "
             "Não reescreva nem devolva os blocos das seções."
         ),
     )
@@ -2173,10 +2720,8 @@ def polish_and_audit_notion_doc(
     raw_sintese = parsed.get("sintese_rapida") or []
     sintese_itens = [str(s).strip() for s in raw_sintese if str(s).strip()][:6] if isinstance(raw_sintese, list) else []
     raw_corr = parsed.get("correcoes_tecnicas")
-    if isinstance(raw_corr, list):
-        corr_list = [str(c).strip() for c in raw_corr if str(c).strip()]
-    else:
-        corr_list = existing_erratas
+    parsed_corr = [str(c).strip() for c in raw_corr if str(c).strip()] if isinstance(raw_corr, list) else []
+    corr_list = dedupe_correcoes_tecnicas(parsed_corr if parsed_corr else all_existing_erratas)
 
     final_blocos: list[dict[str, Any]] = []
     has_toc = any(str(b.get("tipo", "")).lower() in ("toc", "table_of_contents") for b in content_blocos)
@@ -2212,7 +2757,7 @@ def polish_and_audit_notion_doc(
         )
 
     final_blocos = _append_errata_callout(final_blocos, corr_list)
-    polished_doc = _sanitize_doc_spec({"titulo": titulo_final, "blocos": final_blocos})
+    polished_doc = sanitize_car3_doc({"titulo": titulo_final, "blocos": final_blocos})
     api_blocks = build_notion_blocks(polished_doc["blocos"])
     audit = count_audit_markers(polished_doc["blocos"])
     new_len = _doc_text_length(polished_doc["blocos"])
