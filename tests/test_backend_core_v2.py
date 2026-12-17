@@ -1010,6 +1010,74 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
         self.assertIn("> - Anti-dsDNA correlaciona-se com atividade renal", md)
         self.assertIn("> - Hidroxicloroquina para todos os pacientes", md)
 
+    def test_image_placeholder_never_becomes_isolated_section_and_is_preserved(self) -> None:
+        from backend.core.workflows import segment_topic_sections
+
+        text = (
+            "Epidemiologia:\n"
+            + ("Prevalência maior em mulheres jovens com manifestações sistêmicas variadas. " * 18)
+            + "\n\n[[IMG_1]]\n\n"
+            + "Quadro Clínico:\n"
+            + ("Artrite não erosiva, fotossensibilidade, serosite e nefrite lúpica. " * 18)
+        )
+        sections = segment_topic_sections(text, max_chars=2800, use_ai=False)
+        titles = [s["title"] for s in sections]
+        self.assertFalse(any("IMG_1" in t for t in titles))
+        self.assertTrue(all(len(s["text"].replace("[[IMG_1]]", "").strip()) >= 80 for s in sections))
+        self.assertTrue(any("[[IMG_1]]" in s["text"] for s in sections))
+
+    def test_short_sections_merge_with_neighbors_within_limit(self) -> None:
+        from backend.core.workflows import segment_topic_sections
+
+        p1 = "Introdução:\n" + ("Conceito inicial importante de clínica médica. " * 12)  # ~560 chars
+        p2 = "Epidemiologia:\n" + ("Dados epidemiológicos detalhados de incidência. " * 12)  # ~580 chars
+        p3 = "Fisiopatologia:\n" + ("Mecanismo imunológico com deposição de imunocomplexos. " * 25)  # ~1400 chars
+        p4 = "TTO.\n" + ("Hidroxicloroquina para todos os pacientes e corticoide se necessário." * 3)  # ~220 chars
+        p5 = "Prognóstico:\n" + ("Sobrevida em 10 anos superior a 90% com tratamento precoce. " * 10)  # ~590 chars
+        full = "\n\n".join([p1, p2, p3, p4, p5])
+
+        sections = segment_topic_sections(full, max_chars=2800, use_ai=False)
+        self.assertLessEqual(len(sections), 4)
+        self.assertTrue(all(s["chars"] <= 2900 for s in sections))
+        self.assertTrue(any("Hidroxicloroquina" in s["text"] for s in sections))
+
+    def test_correcoes_tecnicas_deduplicated_in_merge_and_markdown(self) -> None:
+        from backend.core.notion_tools import doc_to_markdown
+        from backend.core.workflows import _append_errata_callout, dedupe_correcoes_tecnicas
+
+        raw = [
+            'Corrigido “TSH > 10” para “TSH ≥ 10 mUI/L”.',
+            'corrigido "TSH > 10" para "TSH ≥ 10 mUI/L"',
+            '  Corrigido   “TSH > 10”   para   “TSH ≥ 10 mUI/L”;  ',
+            'Ajustada dose de ataque de amiodarona para 150 mg IV.',
+        ]
+        deduped = dedupe_correcoes_tecnicas(raw)
+        self.assertEqual(len(deduped), 2)
+
+        blocos = _append_errata_callout(
+            [{"tipo": "h1", "texto": "Resumo"}],
+            raw,
+        )
+        md = doc_to_markdown({"titulo": "Tireoide", "blocos": blocos})
+        self.assertEqual(md.lower().count("tsh ≥ 10 mui/l"), 1)
+        self.assertEqual(md.lower().count("amiodarona"), 1)
+
+    def test_aggregate_batch_telemetry_counts_and_wall_time(self) -> None:
+        from backend.core.workflows import aggregate_batch_telemetry
+
+        metas = [
+            {"provider": "openrouter", "model_used": "anthropic/claude-sonnet-5.5", "elapsed_s": 14.2},
+            {"provider": "gemini", "model_used": "gemini-3.8-flash", "elapsed_s": 8.4},
+            {"provider": "openrouter", "model_used": "anthropic/claude-sonnet-5.5", "elapsed_s": 12.1},
+            {"provider": "gemini", "model_used": "gemini-3.8-flash", "elapsed_s": 9.3},
+            {"provider": "openrouter", "model_used": "anthropic/claude-sonnet-5.5", "elapsed_s": 10.1},
+        ]
+        agg = aggregate_batch_telemetry(metas, wall_total_s=41.8)
+        self.assertEqual(agg["total_s"], 41.8)
+        self.assertIn("Total: 41,8s", agg["summary"])
+        self.assertIn("3x OpenRouter (claude-sonnet-5.5)", agg["summary"])
+        self.assertIn("2x Gemini (gemini-3.8-flash)", agg["summary"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -65,8 +65,9 @@ Regras rígidas de tipografia e HTML:
 - Contrato JSON: {"cards": [{"frente": {...}, "modulos": [...], "rodape": "Especialidade / Subtema", "tags": ["Area::Subtema"]}]}"""
 
 _CAR3_FIDELITY_RULES = """MODO "FIDELIDADE MÁXIMA PARA RESIDÊNCIA (ZERO PERDA)":
-- PROIBIDO omitir ou resumir conteúdo de prova presente no PDF/material-fonte: preserve 100% dos mecanismos de fisiologia e fisiopatologia (receptores, transportadores, enzimas, cascatas hormonais, mecanismos hemodinâmicos), valores de corte numéricos, faixas laboratoriais, critérios diagnósticos, exceções de subgrupos (idosos, gestantes, cardiopatas, pediátricos, renais), variantes histológicas, exames de localização/seguimento e condutas agudas e crônicas (doses, vias, metas e contraindicações).
+- PROIBIDO omitir ou resumir conteúdo de prova presente no PDF/material-fonte: preserve 100% dos mecanismos de fisiologia e fisiopatologia (receptores, transportadores, enzimas, cascatas hormonais, mecanismos hemodinâmicos), valores de corte numéricos, faixas laboratoriais, critérios diagnósticos, exceções de subgrupos (idosos, gestantes, cardiopatas, pediátricos, renais), variantes histológicas, exames de localização/seguimento e condutas agudas e crônicas (doses, vias, metas e contraindicações), além de conceitos high-yield explícitos na fonte (como valor preditivo negativo, exceções diagnósticas e regras de exclusão).
 - O objetivo ao receber um PDF do usuário é ESTRUTURAR, ORGANIZAR VISUALMENTE (tabelas, callouts, fluxogramas, columns, toggles, listas hierárquicas) e ENRIQUECER DIDATICAMENTE SEM ENXUGAR NEM APAGAR SUBTEMAS — cada seção, doença e entidade do PDF original deve aparecer com cobertura completa até a última linha (NUNCA suprimir o final do documento).
+- ANTI-REPETIÇÃO NA MESMA SEÇÃO (CONCISÃO ESTRUTURAL): é PROIBIDO repetir o mesmo dado em múltiplos formatos dentro da mesma seção. Escolha UM ÚNICO formato principal por conceito (ex.: se já apresentou os sistemas ou critérios em tabela, NÃO repita a mesma lista em tópicos logo abaixo; em seções de tratamento/conduta, NÃO repita a mesma frase em callout + fluxograma + tabela + callout final).
 - ERRATAS SEM POLUIÇÃO INLINE: se detectar erro factual inequívoco no PDF original, corrija de forma limpa diretamente no texto SEM escrever `(antes: "...")` no meio das frases; se houver correções relevantes, registre-as em `"correcoes_tecnicas": [...]` para serem agrupadas em um único callout discreto `Correções técnicas aplicadas à fonte` ao final do documento.
 - ZERO LaTeX PARA TEXTO/UNIDADES CLÍNICAS: é PROIBIDO usar `$...$` ou `$$...$$` para valores laboratoriais, íons, isótopos, fórmulas ou unidades; use sempre Unicode limpo (`≥`, `≤`, `→`, `↓`, `↑`, `±`, `Na⁺/I⁻`, `¹³¹I`, `500/mm³`, `TSH ≥ 10 mUI/L`, `Ca²⁺`, `β`).
 - FLUXOGRAMAS SEQUENCIAIS: em `{"tipo": "fluxograma", "titulo": "...", "etapas": ["Passo 1", "Passo 2", ...]}`, liste todos os passos na ordem exata de execução/cascata (nunca use `←` entre etapas)."""
@@ -97,6 +98,7 @@ Padrão visual e didático "CAR 3" (escaneável, zero paredão de texto):
 - Use 'table' nativa para diagnósticos diferenciais, classificações, estágios e classes farmacológicas (NUNCA escreva "•" literal dentro de células; separe com "\\n").
 - Use 'toggle' para fisiopatologia aprofundada, notas complementares e mnemônicos sem omitir mecanismos.
 - Use 'fluxograma' (etapas ordenadas: Passo 1 → Passo 2 → Conduta) e 'columns' (2 colunas) quando ajudar na comparação.
+- Anti-repetição: escolha UM ÚNICO formato principal por conceito na mesma seção (não duplique os mesmos itens em tabela + lista nem repita a mesma conduta em callout + fluxograma + tabela + callout final), preservando conceitos high-yield explícitos (ex.: VPN, exceções diagnósticas, regras de exclusão).
 - Use Unicode limpo: ≥, ≤, →, ↓, ↑, ±, Na⁺/I⁻, ¹³¹I, β (JAMAIS escreva LaTeX $...$)."""
 
 _NOTION_BLOCKS_GUIDE = (
@@ -911,10 +913,47 @@ def _extract_inline_erratas(node: Any, erratas: list[str]) -> Any:
     return node
 
 
+def _normalize_correction_key(text: Any) -> str:
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    s = (
+        s.replace("“", '"')
+        .replace("”", '"')
+        .replace("«", '"')
+        .replace("»", '"')
+        .replace("‘", "'")
+        .replace("’", "'")
+        .replace("—", "-")
+        .replace("–", "-")
+    )
+    s = s.lower()
+    s = re.sub(r"\s+", " ", s).strip()
+    # Normaliza espaços ao redor de aspas e pontuação final simples
+    s = re.sub(r'"\s+', '"', s)
+    s = re.sub(r'\s+"', '"', s)
+    s = re.sub(r"\s+([.,;:!?])", r"\1", s)
+    s = s.rstrip(".;,: ")
+    return s
+
+
+def dedupe_correcoes_tecnicas(items: list[Any]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in items or []:
+        txt = str(raw or "").strip()
+        if not txt:
+            continue
+        key = _normalize_correction_key(txt)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append(txt)
+    return out
+
+
 def _append_errata_callout(blocos: list[dict[str, Any]], correcoes: list[str]) -> list[dict[str, Any]]:
-    clean_notes = list(dict.fromkeys(str(c).strip() for c in correcoes if str(c).strip()))
-    if not clean_notes:
-        return blocos
+    collected: list[str] = list(correcoes or [])
     filtered: list[dict[str, Any]] = []
     for blk in blocos:
         if (
@@ -924,10 +963,13 @@ def _append_errata_callout(blocos: list[dict[str, Any]], correcoes: list[str]) -
         ):
             for it in blk.get("itens") or []:
                 txt = str(it.get("texto") if isinstance(it, dict) else it).strip()
-                if txt and txt not in clean_notes:
-                    clean_notes.append(txt)
+                if txt:
+                    collected.append(txt)
             continue
         filtered.append(blk)
+    clean_notes = dedupe_correcoes_tecnicas(collected)
+    if not clean_notes:
+        return filtered
     filtered.append(
         {
             "tipo": "callout",
@@ -1004,17 +1046,25 @@ _MD_HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.+?)\s*$")
 _NUMBERED_HEADING_RE = re.compile(r"^\s*(?:\d+(?:\.\d+)*|[IVXLCDM]+)[.)]\s+(.+?)\s*$")
 
 
+_IMG_ANCHOR_TEXT_RE = re.compile(r"\[\[IMG_\d+\]\]")
+_PART_SUFFIX_RE = re.compile(r"\s*\(parte\s+\d+/\d+\)\s*$", re.IGNORECASE)
+_BOLD_SUBHEADING_RE = re.compile(r"^\s*\*\*([^*\n]{3,55})\*\*\s*:?\s*$")
+_INLINE_PREFIX_HEADING_RE = re.compile(r"^\s*([A-ZÀ-Ú][^:\n]{2,40}):\s+\S")
+
+
 def _detect_clean_structural_heading(line: str) -> str | None:
-    """Camada 1: detecta cabeçalhos estruturais reais. NUNCA trata frases > 60 chars ou bullets em CAIXA ALTA como título."""
+    """Camada 1: detecta cabeçalhos estruturais reais. NUNCA trata frases > 60 chars, bullets ou [[IMG_N]] como título."""
     s = str(line or "").strip()
     if len(s) < 2:
+        return None
+    if _IMG_ANCHOR_TEXT_RE.search(s):
         return None
 
     # 1) Markdown explícito (#, ##, ###)
     m_md = _MD_HEADING_RE.match(s)
     if m_md:
         title = m_md.group(1).strip().rstrip(":").strip()
-        return title[:80] if title else None
+        return title[:80] if title and not _IMG_ANCHOR_TEXT_RE.search(title) else None
 
     # 2) NUNCA bullets ou frases longas (> 60 chars)
     if _BULLET_PREFIX_RE.match(s) or len(s) > 60:
@@ -1049,6 +1099,41 @@ def _detect_clean_structural_heading(line: str) -> str | None:
         return s
 
     return None
+
+
+def _derive_subpart_title(base_title: str, part_body: str, part_idx: int, total_parts: int) -> str:
+    """Deriva um título coerente a partir do primeiro subtítulo/tema real encontrado dentro do trecho."""
+    clean_base = _PART_SUFFIX_RE.sub("", str(base_title or "").strip()).strip() or "Seção"
+    base_norm = normalize_for_search(clean_base)
+    lines = [ln.strip() for ln in str(part_body or "").splitlines() if ln.strip()]
+    for ln in lines[:18]:
+        if _IMG_ANCHOR_TEXT_RE.search(ln):
+            continue
+        sub = _detect_clean_structural_heading(ln)
+        is_major = bool(sub and (_MD_HEADING_RE.match(ln) or _NUMBERED_HEADING_RE.match(ln) or normalize_for_search(sub) in _KNOWN_TOPIC_HEADERS))
+        if not sub:
+            m_bold = _BOLD_SUBHEADING_RE.match(ln)
+            if m_bold:
+                sub = m_bold.group(1).strip().rstrip(":").strip()
+            else:
+                m_pre = _INLINE_PREFIX_HEADING_RE.match(ln)
+                if m_pre:
+                    cand = m_pre.group(1).strip()
+                    if (
+                        len(cand.split()) <= 5
+                        and normalize_for_search(cand) not in {"obs", "nota", "atencao", "ex", "exemplo", "fonte"}
+                        and not re.match(r"^\d+$", cand)
+                    ):
+                        sub = cand
+        if not sub:
+            continue
+        sub_norm = normalize_for_search(sub)
+        if not sub_norm or sub_norm == base_norm:
+            continue
+        if is_major or base_norm == "visao geral":
+            return sub[:75]
+        return f"{clean_base} — {sub}"[:75]
+    return f"{clean_base} (parte {part_idx}/{total_parts})"
 
 
 def _subdivide_oversized_section(title: str, body: str, max_chars: int = 2800) -> list[tuple[str, str]]:
@@ -1106,7 +1191,108 @@ def _subdivide_oversized_section(title: str, body: str, max_chars: int = 2800) -
     total = len(parts)
     if total <= 1:
         return [(title, clean[:max_chars])]
-    return [(f"{title} (parte {i}/{total})", p) for i, p in enumerate(parts, start=1)]
+    return [(_derive_subpart_title(title, p, i, total), p) for i, p in enumerate(parts, start=1)]
+
+
+def _base_theme_key(title: str) -> str:
+    clean = _PART_SUFFIX_RE.sub("", str(title or "").strip())
+    clean = clean.split("—")[0].split("·")[0].strip()
+    return normalize_for_search(clean)
+
+
+def _is_tiny_image_section(title: str, body: str) -> bool:
+    has_img = bool(_IMG_ANCHOR_TEXT_RE.search(body) or _IMG_ANCHOR_TEXT_RE.search(title))
+    if not has_img:
+        return False
+    non_img = _IMG_ANCHOR_TEXT_RE.sub("", body).strip()
+    return len(non_img) < 80
+
+
+def _merge_two_titles(t_left: str, t_right: str, *, left_is_image: bool = False, right_is_image: bool = False) -> str:
+    if right_is_image or _IMG_ANCHOR_TEXT_RE.search(t_right):
+        return t_left
+    if left_is_image or _IMG_ANCHOR_TEXT_RE.search(t_left):
+        return t_right
+    b_left = _base_theme_key(t_left)
+    b_right = _base_theme_key(t_right)
+    if b_left and b_left == b_right:
+        clean_left = _PART_SUFFIX_RE.sub("", t_left).strip()
+        return clean_left or t_left
+    if normalize_for_search(t_right) in normalize_for_search(t_left):
+        return t_left
+    if normalize_for_search(t_left) in normalize_for_search(t_right):
+        return t_right
+    combined = f"{t_left} · {t_right}"
+    return combined[:75].rstrip(" ·")
+
+
+def _merge_short_sections(
+    sections: list[tuple[str, str]],
+    *,
+    min_chars: int = 900,
+    max_merge_chars: int = 2800,
+    min_sections: int = 1,
+) -> list[tuple[str, str]]:
+    """Consolida seções curtas (< 900 chars) e blinda placeholders [[IMG_N]] para nunca virarem seção isolada."""
+    work = [(str(t or "Seção").strip(), str(b or "").strip()) for t, b in sections if str(b or "").strip()]
+    if len(work) <= 1:
+        return work
+
+    # Passo 1: âncoras de imagem isoladas (< 80 chars úteis) SEMPRE são absorvidas pela seção adjacente
+    changed = True
+    while changed and len(work) > 1:
+        changed = False
+        for i, (t, b) in enumerate(work):
+            if not _is_tiny_image_section(t, b):
+                continue
+            if i > 0:
+                pt, pb = work[i - 1]
+                work[i - 1] = (_merge_two_titles(pt, t, right_is_image=True), f"{pb.rstrip()}\n\n{b.lstrip()}")
+                work.pop(i)
+            else:
+                nt, nb = work[i + 1]
+                work[i + 1] = (_merge_two_titles(t, nt, left_is_image=True), f"{b.rstrip()}\n\n{nb.lstrip()}")
+                work.pop(i)
+            changed = True
+            break
+
+    # Passo 2: mescla seções curtas (< min_chars) com a vizinha mais coerente até max_merge_chars
+    changed = True
+    while changed and len(work) > max(1, min_sections):
+        changed = False
+        for i, (t, b) in enumerate(work):
+            if len(b) >= min_chars:
+                continue
+            can_prev = i > 0 and (len(work[i - 1][1]) + 2 + len(b) <= max_merge_chars)
+            can_next = i + 1 < len(work) and (len(b) + 2 + len(work[i + 1][1]) <= max_merge_chars)
+            if not can_prev and not can_next:
+                continue
+
+            cur_theme = _base_theme_key(t)
+            prev_same = can_prev and bool(cur_theme) and (_base_theme_key(work[i - 1][0]) == cur_theme)
+            next_same = can_next and bool(cur_theme) and (_base_theme_key(work[i + 1][0]) == cur_theme)
+
+            if prev_same:
+                target = "prev"
+            elif next_same:
+                target = "next"
+            elif can_prev and (not can_next or len(work[i - 1][1]) <= len(work[i + 1][1])):
+                target = "prev"
+            else:
+                target = "next"
+
+            if target == "prev":
+                pt, pb = work[i - 1]
+                work[i - 1] = (_merge_two_titles(pt, t), f"{pb.rstrip()}\n\n{b.lstrip()}")
+                work.pop(i)
+            else:
+                nt, nb = work[i + 1]
+                work[i + 1] = (_merge_two_titles(t, nt), f"{b.rstrip()}\n\n{nb.lstrip()}")
+                work.pop(i)
+            changed = True
+            break
+
+    return work
 
 
 def segment_topic_sections(
@@ -1118,9 +1304,10 @@ def segment_topic_sections(
     extra_keys: str = "",
     router: AIRouter = default_router,
 ) -> list[dict[str, Any]]:
-    """Pipeline em 2 camadas:
-    1) Detecção estrutural limpa (determinística, sem falsos positivos em frases >60 chars em CAIXA ALTA).
+    """Pipeline em 2 camadas + mesclagem inteligente:
+    1) Detecção estrutural limpa (determinística, sem falsos positivos em frases >60 chars ou [[IMG_N]]).
     2) Refinamento por IA leve (Gemini rápido) se <3 seções ou qualquer seção >2800 chars + subdivisão determinística <=2800 chars.
+    3) Consolidação de seções curtas (<900 chars) e blindagem de [[IMG_N]].
     """
     clean = str(text or "").strip()
     if not clean:
@@ -1191,7 +1378,7 @@ def segment_topic_sections(
                         except (TypeError, ValueError):
                             continue
                         t = str(item.get("titulo") or "").strip()
-                        if 0 <= p_idx < len(grouped_p) and p_idx > last_idx and t:
+                        if 0 <= p_idx < len(grouped_p) and p_idx > last_idx and t and not _IMG_ANCHOR_TEXT_RE.search(t):
                             markers.append((p_idx, t[:70]))
                             last_idx = p_idx
                     if len(markers) >= 2:
@@ -1213,9 +1400,18 @@ def segment_topic_sections(
     for title, body in sections:
         bounded.extend(_subdivide_oversized_section(title, body, max_chars=eff_max))
 
+    # Consolidação de seções curtas (< 900 chars) + blindagem de [[IMG_N]]
+    merge_cap = min(2900, max(eff_max, 2800))
+    consolidated = _merge_short_sections(
+        bounded,
+        min_chars=900,
+        max_merge_chars=merge_cap,
+        min_sections=3 if len(clean) > 4000 else 1,
+    )
+
     return [
         {"index": idx, "title": t, "text": b, "chars": len(b)}
-        for idx, (t, b) in enumerate(bounded)
+        for idx, (t, b) in enumerate(consolidated)
     ]
 
 
@@ -1237,10 +1433,20 @@ def generate_notion_section(
             {"section_title": section_title, "blocos": [], "correcoes_tecnicas": []},
             avisos=[f"Seção '{section_title}' vazia."],
         )
+    expected_refs = list(dict.fromkeys(re.findall(r"\[\[(IMG_\d+)\]\]", section_text)))
+    anchor_note = (
+        "\nOBRIGATÓRIO: preserve TODAS estas âncoras de imagem usando "
+        '{"tipo": "image_anchor", "ref": "IMG_X"} na posição correspondente: '
+        + ", ".join(expected_refs)
+        + ".\n"
+        if expected_refs
+        else ""
+    )
     prompt = (
         f"Tema geral do resumo: {tema.strip() or section_title.strip()}\n"
         f"Seção atual ({section_index + 1} de {max(1, total_sections)}): {section_title.strip()}\n"
         + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
+        + anchor_note
         + "\nEstruture 100% do conteúdo deste trecho no padrão CAR 3 sem omitir mecanismos, valores de corte, exceções de subgrupos, histologia, exames ou condutas (do início até a última linha):\n"
         + f"\n{section_text.strip()[:9000]}"
     )
@@ -1284,7 +1490,12 @@ def generate_notion_section(
     inline_erratas: list[str] = []
     clean_blocos = _extract_inline_antes_balanced_list(raw_blocos, inline_erratas)
     sanitized_blocos = _sanitize_doc_spec(clean_blocos)
-    all_corr = list(dict.fromkeys(correcoes + inline_erratas))
+    if expected_refs:
+        present_refs = set(find_image_anchors(build_notion_blocks(sanitized_blocos)))
+        for ref in expected_refs:
+            if ref not in present_refs:
+                sanitized_blocos.append({"tipo": "image_anchor", "ref": ref})
+    all_corr = dedupe_correcoes_tecnicas(correcoes + inline_erratas)
     sec_title_out = normalize_clinical_unicode(
         strip_inline_latex(str(parsed.get("titulo_secao") or section_title).strip())
     )
@@ -1340,24 +1551,25 @@ def consolidate_notion_sections(
         recent_sigs = {
             _block_signature(b)
             for b in merged_blocks[-4:]
-            if isinstance(b, dict) and str(b.get("tipo", "")).lower() not in ("divider", "h1", "heading_1")
+            if isinstance(b, dict) and str(b.get("tipo", "")).lower() not in ("divider", "h1", "heading_1", "image_anchor", "image")
         }
         for b in sec_blocos:
             bt = str(b.get("tipo", "")).lower()
-            if idx_s > 0 and bt not in ("divider", "h1", "heading_1", "h2", "heading_2"):
+            if idx_s > 0 and bt not in ("divider", "h1", "heading_1", "h2", "heading_2", "image_anchor", "image"):
                 sig = _block_signature(b)
                 if sig and len(sig) > 25 and sig in recent_sigs:
                     continue
             merged_blocks.append(b)
 
+    deduped_prompt_corr = dedupe_correcoes_tecnicas(all_correcoes)
     prompt = (
         f"Tema do resumo CAR 3: {tema.strip() or section_titles[0]}\n"
         + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + f"\nSeções geradas ({len(valid_sections)}, da 1ª à última):\n"
         + "\n".join(digests)
         + (
-            "\n\nCorreções técnicas levantadas nas seções:\n" + "\n".join(f"- {c}" for c in dict.fromkeys(all_correcoes))
-            if all_correcoes
+            "\n\nCorreções técnicas levantadas nas seções:\n" + "\n".join(f"- {c}" for c in deduped_prompt_corr)
+            if deduped_prompt_corr
             else ""
         )
     )
@@ -1414,6 +1626,44 @@ def consolidate_notion_sections(
         },
         resp=resp,
     )
+
+
+def aggregate_batch_telemetry(
+    metas: list[dict[str, Any]],
+    *,
+    wall_total_s: float | None = None,
+) -> dict[str, Any]:
+    """Agrega telemetria de múltiplas chamadas (provedor/modelo/contagem e tempo total)."""
+    counts: dict[tuple[str, str], int] = {}
+    sum_elapsed = 0.0
+    for m in metas or []:
+        if not isinstance(m, dict):
+            continue
+        raw_prov = str(m.get("provider") or "").strip().lower()
+        raw_model = str(m.get("model_used") or m.get("model") or "").strip()
+        if not raw_prov or not raw_model:
+            continue
+        prov_label = "OpenRouter" if raw_prov == "openrouter" else "Gemini" if raw_prov == "gemini" else raw_prov.title()
+        short_model = raw_model.split("/")[-1]
+        key = (prov_label, short_model)
+        counts[key] = counts.get(key, 0) + 1
+        try:
+            sum_elapsed += float(m.get("elapsed_s") or 0.0)
+        except (TypeError, ValueError):
+            pass
+
+    total_s = float(wall_total_s) if wall_total_s is not None else sum_elapsed
+    parts = [f"{cnt}x {prov} ({mod})" for (prov, mod), cnt in counts.items()]
+    total_str = f"Total: {total_s:.1f}s".replace(".", ",")
+    summary = " · ".join([total_str, *parts]) if parts else total_str
+    return {
+        "total_s": round(total_s, 2),
+        "breakdown": [
+            {"provider": prov, "model": mod, "count": cnt}
+            for (prov, mod), cnt in counts.items()
+        ],
+        "summary": summary,
+    }
 
 
 def generate_notion_from_material(

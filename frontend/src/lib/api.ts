@@ -130,6 +130,30 @@ export function extractAiMeta(env?: Partial<AiMeta> | null): AiMeta | null {
   };
 }
 
+/** Ex.: `Total: 41,8s · 3x OpenRouter (claude-sonnet-5.5) · 2x Gemini (gemini-3.8-flash)` */
+export function formatBatchAiMeta(
+  metas: Array<Partial<AiMeta> | null | undefined>,
+  wallTotalS: number
+): string {
+  const counts = new Map<string, number>();
+  for (const m of metas) {
+    if (!m || !m.provider || !m.model_used) continue;
+    const provider =
+      m.provider === "openrouter"
+        ? "OpenRouter"
+        : m.provider === "gemini"
+        ? "Gemini"
+        : String(m.provider);
+    const model = String(m.model_used).replace(/^[^/]+\//, "");
+    const key = `${provider} (${model})`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const totalStr = `Total: ${wallTotalS.toFixed(1).replace(".", ",")}s`;
+  if (counts.size === 0) return totalStr;
+  const parts = Array.from(counts.entries()).map(([label, cnt]) => `${cnt}x ${label}`);
+  return `${totalStr} · ${parts.join(" · ")}`;
+}
+
 export class ApiError extends Error {
   status: number;
   transient: boolean;
@@ -183,6 +207,9 @@ async function req<T>(
   } catch (err) {
     window.clearTimeout(timer);
     if (err instanceof Error && err.name === "AbortError") {
+      if (init?.signal?.aborted) {
+        throw err;
+      }
       const elapsedS = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       throw new ApiError(
         `Tempo esgotado após ${elapsedS}s — o servidor pode estar acordando (cold start) ou a página do Notion demorou para responder.`,
@@ -492,37 +519,62 @@ export const api = {
     ),
   notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string }) =>
     req<AiEnvelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
-  notionOptimize: (body: {
-    source_markdown: string;
-    titulo_atual: string;
-    instrucao_usuario: string;
-    media_items: NotionMediaItem[];
-    unsupported_blocks: Array<{ id: string; type: string }>;
-  }) => req<AiEnvelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
-  notionFromMaterial: (body: { tema: string; material_trecho: string; instrucao_usuario: string }) =>
-    req<AiEnvelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
-  notionGenerateSection: (body: {
-    tema: string;
-    section_title: string;
-    section_text: string;
-    section_index: number;
-    total_sections: number;
-    instrucao_usuario: string;
-  }) =>
-    req<AiEnvelope<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas: string[] }>>(
-      "/api/notion/generate-section",
-      { method: "POST", body: JSON.stringify(body) },
+  notionOptimize: (
+    body: {
+      source_markdown: string;
+      titulo_atual: string;
+      instrucao_usuario: string;
+      media_items: NotionMediaItem[];
+      unsupported_blocks: Array<{ id: string; type: string }>;
+    },
+    opts?: { signal?: AbortSignal }
+  ) =>
+    req<
+      AiEnvelope<{
+        doc: NotionDoc;
+        audit: Record<string, number>;
+        unsupported_blocks: Array<{ id: string; type: string }>;
+        can_replace_original: boolean;
+      }>
+    >("/api/notion/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 120_000),
+  notionFromMaterial: (
+    body: { tema: string; material_trecho: string; instrucao_usuario: string },
+    opts?: { signal?: AbortSignal }
+  ) =>
+    req<AiEnvelope<{ doc: NotionDoc }>>(
+      "/api/notion/generate-material",
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
       true,
       120_000
     ),
-  notionConsolidate: (body: {
-    tema: string;
-    sections: Array<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }>;
-    instrucao_usuario: string;
-  }) =>
+  notionGenerateSection: (
+    body: {
+      tema: string;
+      section_title: string;
+      section_text: string;
+      section_index: number;
+      total_sections: number;
+      instrucao_usuario: string;
+    },
+    opts?: { signal?: AbortSignal }
+  ) =>
+    req<AiEnvelope<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas: string[] }>>(
+      "/api/notion/generate-section",
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
+      true,
+      120_000
+    ),
+  notionConsolidate: (
+    body: {
+      tema: string;
+      sections: Array<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }>;
+      instrucao_usuario: string;
+    },
+    opts?: { signal?: AbortSignal }
+  ) =>
     req<AiEnvelope<{ doc: NotionDoc; sections_count: number; section_titles: string[] }>>(
       "/api/notion/consolidate",
-      { method: "POST", body: JSON.stringify(body) },
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
       true,
       120_000
     ),

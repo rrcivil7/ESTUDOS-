@@ -24,7 +24,7 @@ import {
 import { NotionDocPreview } from "../components/NotionDocPreview";
 import { NotionLibraryBrowser } from "../components/NotionLibraryBrowser";
 import { RichNoteComposer } from "../components/RichNoteComposer";
-import { api, extractAiMeta, formatAiMeta, isTransientNetworkError, type AiMeta } from "../lib/api";
+import { api, extractAiMeta, formatAiMeta, formatBatchAiMeta, isTransientNetworkError, type AiMeta } from "../lib/api";
 import {
   buildNotionTree,
   detectNotionSpecialty,
@@ -324,12 +324,14 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const actionLockRef = useRef(false);
   const [showOriginal, setShowOriginal] = useState(true);
   const optAbortRef = useRef<AbortController | null>(null);
+  const matAbortRef = useRef<AbortController | null>(null);
   const [sub, setSub] = useState<NotionSub>("live");
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [createdCopyUrl, setCreatedCopyUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [aiMeta, setAiMeta] = useState<AiMeta | null>(null);
+  const [aiBatchSummary, setAiBatchSummary] = useState<string | null>(null);
   const [polishing, setPolishing] = useState(false);
   const [polishNotes, setPolishNotes] = useState<string[]>([]);
   const [parentId, setParentId] = useState(defaultParent);
@@ -484,14 +486,18 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   /** Registra provedor/modelo/tempo da resposta de IA e devolve o rótulo para o toast. */
   function aiLabel(env: Parameters<typeof extractAiMeta>[0]): string {
     const m = extractAiMeta(env);
-    if (m) setAiMeta(m);
+    if (m) {
+      setAiMeta(m);
+      setAiBatchSummary(null);
+    }
     const l = formatAiMeta(m);
     return l ? ` · ${l}` : "";
   }
 
-  const aiLegend = aiMeta ? (
-    <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400" title={aiMeta.fallback_used ? "Fallback automático para OpenRouter" : undefined}>
-      IA: {formatAiMeta(aiMeta)}
+  const aiLegendText = aiBatchSummary || formatAiMeta(aiMeta);
+  const aiLegend = aiLegendText ? (
+    <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400" title={aiMeta?.fallback_used ? "Fallback automático para OpenRouter" : undefined}>
+      IA: {aiLegendText}
     </p>
   ) : null;
 
@@ -505,6 +511,101 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       actionLockRef.current = false;
       setBusy(false);
     }
+  }
+
+  type SectionChunkItem = { index: number; title: string; text: string; chars?: number };
+  type SectionResultItem = { section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] };
+  type ProgressItem = { index: number; title: string; status: "pending" | "running" | "done" | "error" };
+
+  async function runSectionPool(opts: {
+    tema: string;
+    chosen: SectionChunkItem[];
+    toRun: SectionChunkItem[];
+    instrucao: string;
+    signal: AbortSignal;
+    initialResults: Record<number, SectionResultItem>;
+    setSectionResults: (v: Record<number, SectionResultItem>) => void;
+    setDoc: (v: NotionDoc) => void;
+    setProgress: (updater: (prev: ProgressItem[]) => ProgressItem[]) => void;
+  }): Promise<{
+    resultsMap: Record<number, SectionResultItem>;
+    metas: AiMeta[];
+    errors: string[];
+  }> {
+    const CONCURRENCY = 3;
+    const resultsMap: Record<number, SectionResultItem> = { ...opts.initialResults };
+    const metas: AiMeta[] = [];
+    const errors: string[] = [];
+    let cursor = 0;
+
+    const buildPreview = (map: Record<number, SectionResultItem>) => {
+      const blocos: NotionDoc["blocos"] = [];
+      for (const ch of opts.chosen) {
+        const s = map[ch.index];
+        if (!s) continue;
+        if (blocos.length > 0) blocos.push({ tipo: "divider" });
+        blocos.push(...(s.blocos || []));
+      }
+      return blocos;
+    };
+
+    const worker = async () => {
+      while (cursor < opts.toRun.length) {
+        if (opts.signal.aborted) return;
+        const c = opts.toRun[cursor];
+        cursor += 1;
+        const origIdx = opts.chosen.findIndex((x) => x.index === c.index);
+        opts.setProgress((prev) =>
+          prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
+        );
+        try {
+          const secEnv = await api.notionGenerateSection(
+            {
+              tema: opts.tema,
+              section_title: c.title,
+              section_text: c.text,
+              section_index: Math.max(0, origIdx),
+              total_sections: opts.chosen.length,
+              instrucao_usuario: opts.instrucao,
+            },
+            { signal: opts.signal }
+          );
+          if (opts.signal.aborted) return;
+          const m = extractAiMeta(secEnv);
+          if (m) metas.push(m);
+          const secData = secEnv.dados;
+          resultsMap[c.index] = {
+            section_title: secData.section_title || c.title,
+            blocos: secData.blocos || [],
+            correcoes_tecnicas: secData.correcoes_tecnicas || [],
+          };
+          opts.setSectionResults({ ...resultsMap });
+          opts.setDoc({ titulo: opts.tema, blocos: buildPreview(resultsMap) });
+          opts.setProgress((prev) =>
+            prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
+          );
+        } catch (err) {
+          if ((err as Error)?.name === "AbortError" || opts.signal.aborted) {
+            opts.setProgress((prev) =>
+              prev.map((item) => (item.index === c.index ? { ...item, status: "error" } : item))
+            );
+            return;
+          }
+          errors.push(`${c.title}: ${(err as Error).message}`);
+          opts.setProgress((prev) =>
+            prev.map((item) => (item.index === c.index ? { ...item, status: "error" } : item))
+          );
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, opts.toRun.length) }, () => worker())
+    );
+    if (opts.signal.aborted) {
+      throw new DOMException("Operação cancelada pelo usuário.", "AbortError");
+    }
+    return { resultsMap, metas, errors };
   }
 
   async function openNotionPage(pageOrId: NotionPageSummary | string, refresh = false) {
@@ -1395,92 +1496,69 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                               clearFeedback();
                               const controller = new AbortController();
                               optAbortRef.current = controller;
+                              const batchStart = Date.now();
                               try {
                                 const chosen = optChunks.filter((c) => optSelected.includes(c.index));
                                 if (chosen.length >= 2) {
-                                  const resultsMap: Record<
-                                    number,
-                                    { section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }
-                                  > = {};
                                   setOptSectionResults({});
                                   setOptProgress(chosen.map((c) => ({ index: c.index, title: c.title, status: "pending" })));
                                   setOptConsolidating(false);
-                                  let totalSecs = 0;
-
-                                  const buildPreview = (map: typeof resultsMap) => {
-                                    const blocos: NotionDoc["blocos"] = [];
-                                    for (const ch of chosen) {
-                                      const s = map[ch.index];
-                                      if (!s) continue;
-                                      if (blocos.length > 0) blocos.push({ tipo: "divider" });
-                                      blocos.push(...(s.blocos || []));
-                                    }
-                                    return blocos;
-                                  };
 
                                   const anchorInstr =
                                     origPage.media.length > 0
                                       ? `${optInstr ? `${optInstr}\n` : ""}Preserve todas as âncoras [[IMG_k]] presentes no trecho usando {"tipo": "image_anchor", "ref": "IMG_k"}.`
                                       : optInstr;
 
-                                  for (let i = 0; i < chosen.length; i += 1) {
-                                    if (controller.signal.aborted) throw new DOMException("Auditoria cancelada pelo usuário.", "AbortError");
-                                    const c = chosen[i];
-                                    setOptProgress((prev) =>
-                                      prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
-                                    );
-                                    const secEnv = await api.notionGenerateSection({
-                                      tema: origPage.title,
-                                      section_title: c.title,
-                                      section_text: c.text,
-                                      section_index: i,
-                                      total_sections: chosen.length,
-                                      instrucao_usuario: anchorInstr,
-                                    });
-                                    totalSecs += secEnv.telemetria.total_s || 0;
-                                    const secData = secEnv.dados;
-                                    resultsMap[c.index] = {
-                                      section_title: secData.section_title || c.title,
-                                      blocos: secData.blocos || [],
-                                      correcoes_tecnicas: secData.correcoes_tecnicas || [],
-                                    };
-                                    setOptSectionResults({ ...resultsMap });
-                                    setOptDoc({ titulo: origPage.title, blocos: buildPreview(resultsMap) });
-                                    setOptProgress((prev) =>
-                                      prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
-                                    );
+                                  const poolRes = await runSectionPool({
+                                    tema: origPage.title,
+                                    chosen,
+                                    toRun: chosen,
+                                    instrucao: anchorInstr,
+                                    signal: controller.signal,
+                                    initialResults: {},
+                                    setSectionResults: setOptSectionResults,
+                                    setDoc: setOptDoc,
+                                    setProgress: setOptProgress,
+                                  });
+
+                                  if (poolRes.errors.length > 0) {
+                                    setError(`Falha em ${poolRes.errors.length} seção(ões): ${poolRes.errors[0]}. Clique em "Tentar novamente só seções com erro" para continuar.`);
+                                    return;
                                   }
 
                                   setOptConsolidating(true);
-                                  const consEnv = await api.notionConsolidate({
-                                    tema: origPage.title,
-                                    sections: chosen.map((c) => resultsMap[c.index]).filter(Boolean),
-                                    instrucao_usuario: optInstr,
-                                  });
-                                  totalSecs += consEnv.telemetria.total_s || 0;
+                                  const consEnv = await api.notionConsolidate(
+                                    {
+                                      tema: origPage.title,
+                                      sections: chosen.map((c) => poolRes.resultsMap[c.index]).filter(Boolean),
+                                      instrucao_usuario: optInstr,
+                                    },
+                                    { signal: controller.signal }
+                                  );
+                                  const wallSecs = (Date.now() - batchStart) / 1000;
                                   setOptConsolidating(false);
                                   setOptDoc(consEnv.dados.doc);
                                   setOptUndo(null);
                                   setOptAudit({});
                                   setFormattedIds(markNotionPageFormatted(origPage.page_id));
-                                  setOkMsg(`Otimizado no padrão CAR 3 (${chosen.length} seções · ${totalSecs.toFixed(1)}s)${aiLabel(consEnv)}`);
+                                  const consMeta = extractAiMeta(consEnv);
+                                  if (consMeta) setAiMeta(consMeta);
+                                  const batchSummary = formatBatchAiMeta([...poolRes.metas, consMeta], wallSecs);
+                                  setAiBatchSummary(batchSummary);
+                                  setOkMsg(`Otimizado no padrão CAR 3 (${chosen.length} seções · ${batchSummary})`);
                                 } else {
                                   setOptProgress([]);
                                   const sourceMd = chosen.length === 1 && optChunks.length > 1 ? chosen[0].text : origPage.markdown;
-                                  const env = await Promise.race([
-                                    api.notionOptimize({
+                                  const env = await api.notionOptimize(
+                                    {
                                       source_markdown: sourceMd,
                                       titulo_atual: origPage.title,
                                       instrucao_usuario: optInstr,
                                       media_items: origPage.media,
                                       unsupported_blocks: origPage.unsupported_blocks,
-                                    }),
-                                    new Promise<never>((_, reject) => {
-                                      controller.signal.addEventListener("abort", () =>
-                                        reject(new DOMException("Auditoria cancelada pelo usuário.", "AbortError")),
-                                      );
-                                    }),
-                                  ]);
+                                    },
+                                    { signal: controller.signal }
+                                  );
                                   if (controller.signal.aborted) return;
                                   setOptDoc(env.dados.doc);
                                   setOptUndo(null);
@@ -1513,68 +1591,68 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                             onClick={() =>
                               runGuarded(async () => {
                                 clearFeedback();
+                                const controller = new AbortController();
+                                optAbortRef.current = controller;
+                                const batchStart = Date.now();
                                 try {
                                   const chosen = optChunks.filter((c) => optSelected.includes(c.index));
-                                  const resultsMap = { ...optSectionResults };
                                   const pendingOrErr = chosen.filter((c) => {
                                     const st = optProgress.find((p) => p.index === c.index)?.status;
-                                    return st === "error" || st === "pending" || !resultsMap[c.index];
+                                    return st === "error" || st === "pending" || !optSectionResults[c.index];
                                   });
                                   const anchorInstr =
                                     origPage.media.length > 0
                                       ? `${optInstr ? `${optInstr}\n` : ""}Preserve todas as âncoras [[IMG_k]] presentes no trecho usando {"tipo": "image_anchor", "ref": "IMG_k"}.`
                                       : optInstr;
 
-                                  for (const c of pendingOrErr) {
-                                    const i = chosen.findIndex((x) => x.index === c.index);
-                                    setOptProgress((prev) =>
-                                      prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
-                                    );
-                                    const secEnv = await api.notionGenerateSection({
-                                      tema: origPage.title,
-                                      section_title: c.title,
-                                      section_text: c.text,
-                                      section_index: Math.max(0, i),
-                                      total_sections: chosen.length,
-                                      instrucao_usuario: anchorInstr,
-                                    });
-                                    const secData = secEnv.dados;
-                                    resultsMap[c.index] = {
-                                      section_title: secData.section_title || c.title,
-                                      blocos: secData.blocos || [],
-                                      correcoes_tecnicas: secData.correcoes_tecnicas || [],
-                                    };
-                                    setOptSectionResults({ ...resultsMap });
-                                    const preview: NotionDoc["blocos"] = [];
-                                    for (const ch of chosen) {
-                                      const s = resultsMap[ch.index];
-                                      if (!s) continue;
-                                      if (preview.length > 0) preview.push({ tipo: "divider" });
-                                      preview.push(...(s.blocos || []));
-                                    }
-                                    setOptDoc({ titulo: origPage.title, blocos: preview });
-                                    setOptProgress((prev) =>
-                                      prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
-                                    );
+                                  const poolRes = await runSectionPool({
+                                    tema: origPage.title,
+                                    chosen,
+                                    toRun: pendingOrErr,
+                                    instrucao: anchorInstr,
+                                    signal: controller.signal,
+                                    initialResults: optSectionResults,
+                                    setSectionResults: setOptSectionResults,
+                                    setDoc: setOptDoc,
+                                    setProgress: setOptProgress,
+                                  });
+
+                                  if (poolRes.errors.length > 0) {
+                                    setError(`Falha em ${poolRes.errors.length} seção(ões): ${poolRes.errors[0]}.`);
+                                    return;
                                   }
 
                                   setOptConsolidating(true);
-                                  const consEnv = await api.notionConsolidate({
-                                    tema: origPage.title,
-                                    sections: chosen.map((c) => resultsMap[c.index]).filter(Boolean),
-                                    instrucao_usuario: optInstr,
-                                  });
+                                  const consEnv = await api.notionConsolidate(
+                                    {
+                                      tema: origPage.title,
+                                      sections: chosen.map((c) => poolRes.resultsMap[c.index]).filter(Boolean),
+                                      instrucao_usuario: optInstr,
+                                    },
+                                    { signal: controller.signal }
+                                  );
+                                  const wallSecs = (Date.now() - batchStart) / 1000;
                                   setOptConsolidating(false);
                                   setOptDoc(consEnv.dados.doc);
                                   setOptUndo(null);
                                   setFormattedIds(markNotionPageFormatted(origPage.page_id));
-                                  setOkMsg(`Seções recuperadas e consolidadas no padrão CAR 3${aiLabel(consEnv)}`);
+                                  const consMeta = extractAiMeta(consEnv);
+                                  if (consMeta) setAiMeta(consMeta);
+                                  const batchSummary = formatBatchAiMeta([...poolRes.metas, consMeta], wallSecs);
+                                  setAiBatchSummary(batchSummary);
+                                  setOkMsg(`Seções recuperadas e consolidadas no padrão CAR 3 (${batchSummary})`);
                                 } catch (e) {
                                   setOptConsolidating(false);
                                   setOptProgress((prev) =>
                                     prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
                                   );
-                                  setError((e as Error).message);
+                                  if ((e as Error)?.name === "AbortError" || controller.signal.aborted) {
+                                    setError("Auditoria/otimização cancelada.");
+                                  } else {
+                                    setError((e as Error).message);
+                                  }
+                                } finally {
+                                  optAbortRef.current = null;
                                 }
                               })
                             }
@@ -1900,6 +1978,9 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 onClick={() =>
                   runGuarded(async () => {
                     clearFeedback();
+                    const controller = new AbortController();
+                    matAbortRef.current = controller;
+                    const batchStart = Date.now();
                     try {
                       const chosen = matChunks.filter((c) => matSelected.includes(c.index));
                       if (chosen.length >= 2) {
@@ -1908,62 +1989,43 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         );
                         setMatSectionResults({});
                         setMatConsolidating(false);
-                        const resultsMap: Record<
-                          number,
-                          { section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }
-                        > = {};
-                        let totalSecs = 0;
 
-                        const buildPreview = (map: typeof resultsMap) => {
-                          const blocos: NotionDoc["blocos"] = [];
-                          for (const ch of chosen) {
-                            const s = map[ch.index];
-                            if (!s) continue;
-                            if (blocos.length > 0) blocos.push({ tipo: "divider" });
-                            blocos.push(...(s.blocos || []));
-                          }
-                          return blocos;
-                        };
+                        const poolRes = await runSectionPool({
+                          tema: matTema,
+                          chosen,
+                          toRun: chosen,
+                          instrucao: matInstr,
+                          signal: controller.signal,
+                          initialResults: {},
+                          setSectionResults: setMatSectionResults,
+                          setDoc: setMatDoc,
+                          setProgress: setMatProgress,
+                        });
 
-                        for (let i = 0; i < chosen.length; i += 1) {
-                          const c = chosen[i];
-                          setMatProgress((prev) =>
-                            prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
-                          );
-                          const secEnv = await api.notionGenerateSection({
-                            tema: matTema,
-                            section_title: c.title,
-                            section_text: c.text,
-                            section_index: i,
-                            total_sections: chosen.length,
-                            instrucao_usuario: matInstr,
-                          });
-                          totalSecs += secEnv.telemetria.total_s || 0;
-                          const secData = secEnv.dados;
-                          resultsMap[c.index] = {
-                            section_title: secData.section_title || c.title,
-                            blocos: secData.blocos || [],
-                            correcoes_tecnicas: secData.correcoes_tecnicas || [],
-                          };
-                          setMatSectionResults({ ...resultsMap });
-                          setMatDoc({ titulo: matTema, blocos: buildPreview(resultsMap) });
-                          setMatProgress((prev) =>
-                            prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
-                          );
+                        if (poolRes.errors.length > 0) {
+                          setError(`Falha em ${poolRes.errors.length} seção(ões): ${poolRes.errors[0]}. Clique em "Tentar novamente só seções com erro" para continuar.`);
+                          return;
                         }
 
                         setMatConsolidating(true);
-                        const consEnv = await api.notionConsolidate({
-                          tema: matTema,
-                          sections: chosen.map((c) => resultsMap[c.index]).filter(Boolean),
-                          instrucao_usuario: matInstr,
-                        });
-                        totalSecs += consEnv.telemetria.total_s || 0;
+                        const consEnv = await api.notionConsolidate(
+                          {
+                            tema: matTema,
+                            sections: chosen.map((c) => poolRes.resultsMap[c.index]).filter(Boolean),
+                            instrucao_usuario: matInstr,
+                          },
+                          { signal: controller.signal }
+                        );
+                        const wallSecs = (Date.now() - batchStart) / 1000;
                         setMatConsolidating(false);
                         setMatDoc(consEnv.dados.doc);
                         setMatUndo(null);
+                        const consMeta = extractAiMeta(consEnv);
+                        if (consMeta) setAiMeta(consMeta);
+                        const batchSummary = formatBatchAiMeta([...poolRes.metas, consMeta], wallSecs);
+                        setAiBatchSummary(batchSummary);
                         setOkMsg(
-                          `Resumo CAR 3 consolidado (${chosen.length} seções · ${totalSecs.toFixed(1)}s)${aiLabel(consEnv)}`
+                          `Resumo CAR 3 consolidado (${chosen.length} seções · ${batchSummary})`
                         );
                       } else {
                         const trecho = chosen.length === 1 ? chosen[0].text : matText;
@@ -1972,11 +2034,14 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         } else {
                           setMatProgress([]);
                         }
-                        const env = await api.notionFromMaterial({
-                          tema: matTema,
-                          material_trecho: trecho,
-                          instrucao_usuario: matInstr,
-                        });
+                        const env = await api.notionFromMaterial(
+                          {
+                            tema: matTema,
+                            material_trecho: trecho,
+                            instrucao_usuario: matInstr,
+                          },
+                          { signal: controller.signal }
+                        );
                         if (chosen.length === 1) {
                           setMatProgress([{ index: chosen[0].index, title: chosen[0].title, status: "done" }]);
                         }
@@ -1989,7 +2054,13 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                       setMatProgress((prev) =>
                         prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
                       );
-                      setError((e as Error).message);
+                      if ((e as Error)?.name === "AbortError" || controller.signal.aborted) {
+                        setError("Geração cancelada pelo usuário.");
+                      } else {
+                        setError((e as Error).message);
+                      }
+                    } finally {
+                      matAbortRef.current = null;
                     }
                   })
                 }
@@ -1998,72 +2069,80 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 {busy
                   ? matConsolidating
                     ? "Consolidando resumo CAR 3..."
-                    : matProgress.find((p) => p.status === "running")
-                    ? `Gerando: ${matProgress.find((p) => p.status === "running")?.title}...`
+                    : matProgress.some((p) => p.status === "running")
+                    ? `Gerando ${matProgress.filter((p) => p.status === "running").length} seção(ões) em paralelo...`
                     : "Gerando resumo..."
                   : "Gerar resumo completo"}
               </button>
+              {busy && matAbortRef.current && (
+                <button
+                  type="button"
+                  onClick={() => matAbortRef.current?.abort()}
+                  className={`rounded-xl border px-3 py-2.5 text-xs font-medium ${subtleBtn}`}
+                >
+                  Cancelar
+                </button>
+              )}
               {!busy && matProgress.some((p) => p.status === "error" || (p.status === "pending" && matProgress.some((x) => x.status === "done"))) && (
                 <button
                   type="button"
                   onClick={() =>
                     runGuarded(async () => {
                       clearFeedback();
+                      const controller = new AbortController();
+                      matAbortRef.current = controller;
+                      const batchStart = Date.now();
                       try {
                         const chosen = matChunks.filter((c) => matSelected.includes(c.index));
-                        const resultsMap = { ...matSectionResults };
                         const pendingOrErr = chosen.filter((c) => {
                           const st = matProgress.find((p) => p.index === c.index)?.status;
-                          return st === "error" || st === "pending" || !resultsMap[c.index];
+                          return st === "error" || st === "pending" || !matSectionResults[c.index];
                         });
-                        for (const c of pendingOrErr) {
-                          const i = chosen.findIndex((x) => x.index === c.index);
-                          setMatProgress((prev) =>
-                            prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
-                          );
-                          const secEnv = await api.notionGenerateSection({
-                            tema: matTema,
-                            section_title: c.title,
-                            section_text: c.text,
-                            section_index: Math.max(0, i),
-                            total_sections: chosen.length,
-                            instrucao_usuario: matInstr,
-                          });
-                          const secData = secEnv.dados;
-                          resultsMap[c.index] = {
-                            section_title: secData.section_title || c.title,
-                            blocos: secData.blocos || [],
-                            correcoes_tecnicas: secData.correcoes_tecnicas || [],
-                          };
-                          setMatSectionResults({ ...resultsMap });
-                          const preview: NotionDoc["blocos"] = [];
-                          for (const ch of chosen) {
-                            const s = resultsMap[ch.index];
-                            if (!s) continue;
-                            if (preview.length > 0) preview.push({ tipo: "divider" });
-                            preview.push(...(s.blocos || []));
-                          }
-                          setMatDoc({ titulo: matTema, blocos: preview });
-                          setMatProgress((prev) =>
-                            prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
-                          );
+                        const poolRes = await runSectionPool({
+                          tema: matTema,
+                          chosen,
+                          toRun: pendingOrErr,
+                          instrucao: matInstr,
+                          signal: controller.signal,
+                          initialResults: matSectionResults,
+                          setSectionResults: setMatSectionResults,
+                          setDoc: setMatDoc,
+                          setProgress: setMatProgress,
+                        });
+                        if (poolRes.errors.length > 0) {
+                          setError(`Falha em ${poolRes.errors.length} seção(ões): ${poolRes.errors[0]}.`);
+                          return;
                         }
                         setMatConsolidating(true);
-                        const consEnv = await api.notionConsolidate({
-                          tema: matTema,
-                          sections: chosen.map((c) => resultsMap[c.index]).filter(Boolean),
-                          instrucao_usuario: matInstr,
-                        });
+                        const consEnv = await api.notionConsolidate(
+                          {
+                            tema: matTema,
+                            sections: chosen.map((c) => poolRes.resultsMap[c.index]).filter(Boolean),
+                            instrucao_usuario: matInstr,
+                          },
+                          { signal: controller.signal }
+                        );
+                        const wallSecs = (Date.now() - batchStart) / 1000;
                         setMatConsolidating(false);
                         setMatDoc(consEnv.dados.doc);
                         setMatUndo(null);
-                        setOkMsg(`Seções recuperadas e consolidadas (${chosen.length} seções)${aiLabel(consEnv)}`);
+                        const consMeta = extractAiMeta(consEnv);
+                        if (consMeta) setAiMeta(consMeta);
+                        const batchSummary = formatBatchAiMeta([...poolRes.metas, consMeta], wallSecs);
+                        setAiBatchSummary(batchSummary);
+                        setOkMsg(`Seções recuperadas e consolidadas (${chosen.length} seções · ${batchSummary})`);
                       } catch (e) {
                         setMatConsolidating(false);
                         setMatProgress((prev) =>
                           prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
                         );
-                        setError((e as Error).message);
+                        if ((e as Error)?.name === "AbortError" || controller.signal.aborted) {
+                          setError("Geração cancelada pelo usuário.");
+                        } else {
+                          setError((e as Error).message);
+                        }
+                      } finally {
+                        matAbortRef.current = null;
                       }
                     })
                   }

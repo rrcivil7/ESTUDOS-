@@ -632,6 +632,26 @@ def doc_to_markdown(doc: dict[str, Any]) -> str:
     if titulo:
         lines.append(f"# {titulo}")
 
+    seen_errata: set[str] = set()
+
+    def _norm_errata_key(val: str) -> str:
+        s = (
+            val.replace("“", '"')
+            .replace("”", '"')
+            .replace("«", '"')
+            .replace("»", '"')
+            .replace("‘", "'")
+            .replace("’", "'")
+            .replace("—", "-")
+            .replace("–", "-")
+            .lower()
+        )
+        s = re.sub(r"\s+", " ", s).strip()
+        s = re.sub(r'"\s+', '"', s)
+        s = re.sub(r'\s+"', '"', s)
+        s = re.sub(r"\s+([.,;:!?])", r"\1", s)
+        return s.rstrip(".;,: ")
+
     def _walk(blocos: list[Any]) -> list[str]:
         out: list[str] = []
         for raw_b in blocos or []:
@@ -692,6 +712,7 @@ def doc_to_markdown(doc: dict[str, Any]) -> str:
                     out.append(f"- {head}{' → '.join(str(e).strip() for e in etapas if str(e).strip())}")
             elif bt in ("callout", "revisar"):
                 b_title = "REVISAR" if bt == "revisar" else str(raw_b.get("titulo") or "").strip()
+                is_errata = "correções técnicas" in b_title.lower() or "correcoes tecnicas" in b_title.lower()
                 has_body = bool(txt or raw_b.get("itens") or raw_b.get("filhos"))
                 if not b_title and not has_body:
                     continue
@@ -704,6 +725,11 @@ def doc_to_markdown(doc: dict[str, Any]) -> str:
                     if isinstance(it, dict):
                         it_txt = str(it.get("texto") or it.get("titulo") or "").strip()
                         if it_txt:
+                            if is_errata:
+                                ek = _norm_errata_key(it_txt)
+                                if not ek or ek in seen_errata:
+                                    continue
+                                seen_errata.add(ek)
                             out.append(f"> - {it_txt}")
                         for sub in it.get("subitens") or []:
                             sub_txt = str(sub or "").strip()
@@ -712,6 +738,11 @@ def doc_to_markdown(doc: dict[str, Any]) -> str:
                     else:
                         it_txt = str(it or "").strip()
                         if it_txt:
+                            if is_errata:
+                                ek = _norm_errata_key(it_txt)
+                                if not ek or ek in seen_errata:
+                                    continue
+                                seen_errata.add(ek)
                             out.append(f"> - {it_txt}")
                 if isinstance(raw_b.get("filhos"), list) and raw_b["filhos"]:
                     for child_ln in _walk(raw_b["filhos"]):

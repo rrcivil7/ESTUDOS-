@@ -503,6 +503,7 @@ class AIRouter:
         self._pair_429_until: dict[tuple[str, str], float] = {}
         self._key_dead_until: dict[str, float] = {}
         self._openrouter_open_until: dict[str, float] = {}
+        self._in_flight_keys: dict[str, int] = {}
         self._rr_cursor: int = 0
         self._model_stats: dict[str, dict[str, Any]] = {}
         self._last_response_meta: dict[str, Any] = {}
@@ -518,6 +519,7 @@ class AIRouter:
             self._pair_429_until.clear()
             self._key_dead_until.clear()
             self._openrouter_open_until.clear()
+            self._in_flight_keys.clear()
             self._rr_cursor = 0
             self._recent_events.clear()
 
@@ -650,18 +652,24 @@ class AIRouter:
                 if self._key_dead_until.get(key_fingerprint(raw), 0.0) <= now
             ]
             # 1) Totalmente livres (nem globalmente nem no par modelo+chave)
-            fully_free = [
-                t
-                for t in alive
-                if self._key_429_until.get(t[2], 0.0) <= now
-                and self._pair_429_until.get((model, t[2]), 0.0) <= now
-            ]
+            fully_free = sorted(
+                (
+                    t
+                    for t in alive
+                    if self._key_429_until.get(t[2], 0.0) <= now
+                    and self._pair_429_until.get((model, t[2]), 0.0) <= now
+                ),
+                key=lambda t: self._in_flight_keys.get(t[2], 0),
+            )
             # 2) Livres para este modelo específico (mesmo se 429 em outro modelo)
-            model_free = [
-                t
-                for t in alive
-                if t not in fully_free and self._pair_429_until.get((model, t[2]), 0.0) <= now
-            ]
+            model_free = sorted(
+                (
+                    t
+                    for t in alive
+                    if t not in fully_free and self._pair_429_until.get((model, t[2]), 0.0) <= now
+                ),
+                key=lambda t: self._in_flight_keys.get(t[2], 0),
+            )
             # 3) Em cooldown neste modelo, ordenadas pelo menor tempo restante
             cooled = sorted(
                 (t for t in alive if self._pair_429_until.get((model, t[2]), 0.0) > now),
@@ -941,68 +949,79 @@ class AIRouter:
                 kind: ErrorKind = "model_outage"
                 safe_msg = ""
 
-                for _retry_thinking in range(2):
-                    t0 = self._clock()
-                    try:
-                        cfg = _build_genai_config(
-                            thinking_level=base_thinking if use_thinking else None,
-                            system_instruction=system_instruction,
-                            temperature=temperature,
-                            max_output_tokens=max_output_tokens,
-                            response_mime_type=response_mime_type,
-                            response_schema=response_schema,
-                        )
-                        resp = client.models.generate_content(
-                            model=model, contents=contents, config=cfg
-                        )
-                        text, finish_reason = _extract_response_text(resp)
-                        elapsed = max(0.0, self._clock() - t0)
-                        if not text.strip():
-                            raise RuntimeError(f"empty_response (finish_reason={finish_reason})")
-                        attempts.append(
-                            AttemptLog(model=model, key_index=key_idx, status="ok", elapsed_s=elapsed)
-                        )
-                        self._record_success(model, key_idx, elapsed, elapsed, attempts)
-                        return AIResponse(
-                            text=text,
-                            model=model,
-                            key_index=key_idx,
-                            ttft_s=elapsed,
-                            total_s=elapsed,
-                            finish_reason=finish_reason,
-                            attempts=attempts,
-                        )
-                    except Exception as exc:
-                        elapsed = max(0.0, self._clock() - t0)
-                        safe_msg = mask_secrets(str(exc), pool)
-                        kind = classify_error(safe_msg)
-                        attempts.append(
-                            AttemptLog(
+                with self._lock:
+                    self._in_flight_keys[kfp] = self._in_flight_keys.get(kfp, 0) + 1
+                    self._rr_cursor = max(0, int(key_idx))
+                try:
+                    for _retry_thinking in range(2):
+                        t0 = self._clock()
+                        try:
+                            cfg = _build_genai_config(
+                                thinking_level=base_thinking if use_thinking else None,
+                                system_instruction=system_instruction,
+                                temperature=temperature,
+                                max_output_tokens=max_output_tokens,
+                                response_mime_type=response_mime_type,
+                                response_schema=response_schema,
+                            )
+                            resp = client.models.generate_content(
+                                model=model, contents=contents, config=cfg
+                            )
+                            text, finish_reason = _extract_response_text(resp)
+                            elapsed = max(0.0, self._clock() - t0)
+                            if not text.strip():
+                                raise RuntimeError(f"empty_response (finish_reason={finish_reason})")
+                            attempts.append(
+                                AttemptLog(model=model, key_index=key_idx, status="ok", elapsed_s=elapsed)
+                            )
+                            self._record_success(model, key_idx, elapsed, elapsed, attempts)
+                            return AIResponse(
+                                text=text,
                                 model=model,
                                 key_index=key_idx,
-                                status="error",
+                                ttft_s=elapsed,
+                                total_s=elapsed,
+                                finish_reason=finish_reason,
+                                attempts=attempts,
+                            )
+                        except Exception as exc:
+                            elapsed = max(0.0, self._clock() - t0)
+                            safe_msg = mask_secrets(str(exc), pool)
+                            kind = classify_error(safe_msg)
+                            attempts.append(
+                                AttemptLog(
+                                    model=model,
+                                    key_index=key_idx,
+                                    status="error",
+                                    kind=kind,
+                                    detail=safe_msg[:180],
+                                    elapsed_s=elapsed,
+                                )
+                            )
+                            self._push_event(
+                                event="error",
+                                model=model,
+                                key_index=key_idx,
                                 kind=kind,
-                                detail=safe_msg[:180],
+                                detail=safe_msg,
                                 elapsed_s=elapsed,
                             )
-                        )
-                        self._push_event(
-                            event="error",
-                            model=model,
-                            key_index=key_idx,
-                            kind=kind,
-                            detail=safe_msg,
-                            elapsed_s=elapsed,
-                        )
-                        if kind == "thinking_400" and use_thinking:
-                            with self._lock:
-                                self._models_no_thinking.add(model)
-                            use_thinking = False
-                            logger.warning("Modelo %s rejeitou thinking_config (400); memorizado e reenviado sem thinking.", model)
-                            continue
-                        break
-                else:
-                    continue
+                            if kind == "thinking_400" and use_thinking:
+                                with self._lock:
+                                    self._models_no_thinking.add(model)
+                                use_thinking = False
+                                logger.warning("Modelo %s rejeitou thinking_config (400); memorizado e reenviado sem thinking.", model)
+                                continue
+                            break
+                    else:
+                        continue
+                finally:
+                    with self._lock:
+                        cur_cnt = self._in_flight_keys.get(kfp, 0)
+                        if cur_cnt <= 1:
+                            self._in_flight_keys.pop(kfp, None)
+                        else:
+                            self._in_flight_keys[kfp] = cur_cnt - 1
 
                 now = self._clock()
                 if kind in ("client_error", "thinking_400"):
