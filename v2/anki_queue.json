@@ -72,6 +72,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Como se apresenta a contagem de plaquetas na fase crônica da LMC?"
+    },
+    {
+      "card_id": 1782319041790,
+      "ease": 3,
+      "data": "2026-12-17",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Paciente de 50 anos com Hepatite B Crônica, HAS controlada e osteoporose . Qual é a droga de escolha para tratar"
     }
   ],
   "edicoes_pendentes": [
