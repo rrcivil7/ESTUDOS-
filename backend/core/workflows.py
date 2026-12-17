@@ -18,11 +18,13 @@ logger = logging.getLogger("estudos.workflows")
 import re
 from backend.core.anki_tools import sanitize_tags
 from backend.core.anki_v4_compiler import (
+    clean_v4_text,
     compile_v4_batch,
     compile_v4_card,
     extract_img_tags,
     strip_inline_latex,
     validate_v4_payload,
+    verify_v4_export_line,
 )
 from backend.core.notion_tools import (
     _sanitize_car3_blocks,
@@ -41,29 +43,38 @@ _V4_SYSTEM = """Você é um preceptor médico especialista em provas de Residên
 Responda EXCLUSIVAMENTE com JSON válido no contrato solicitado, sem texto fora do JSON.
 
 Qualidade pedagógica obrigatória (NUNCA gere card raso de apenas 1 caixinha):
+0) CONTRATO PEDAGÓGICO "ZERO REDUNDÂNCIA" (REGRAS DURAS OBRIGATÓRIAS):
+   - ZERO REDUNDÂNCIA ENTRE BLOCOS: cada bloco tem um papel cognitivo exclusivo. É EXPRESSAMENTE PROIBIDO repetir a mesma regra/resposta em 2 ou 3 blocos diferentes (ex.: proibido repetir "ducto > 7 mm → Puestow" na resposta, no comparativo e na pegadinha; proibido colocar "Erro comum: confundir A com B" na Pegadinha repetindo o comparativo logo acima).
+   - PEGADINHA = FATO NOVO: o bloco "pegadinha" SÓ pode conter uma informação nova de alta cobrança (critério de 1ª linha, exceção real, contraindicação, valor de corte ou armadilha clássica de banca). Se NÃO houver fato novo real, OMITA o bloco "pegadinha" em vez de encher linguiça.
+   - TRADUÇÃO DE EPÔNIMOS E JARGÕES: toda técnica cirúrgica, sinal, síndrome ou fármaco pouco intuitivo (ex.: Puestow, Frey, Beger, Whipple, Murphy, Ranson) DEVE ter tradução prática de 1 linha (o que faz / como age na prática) em "logica_mecanismo" ou no item correspondente.
+   - MAPA DE DECISÃO COMPLETO: quando o card envolver escolha terapêutica ou diagnóstica com múltiplas opções (ex.: cirurgias na pancreatite crônica: Puestow vs Beger vs Frey vs Whipple), o módulo comparativo ("tabela", "comparacao" ou "conduta") deve mostrar o mapa de decisão útil em tópicos verticais limpos, sem transformar tudo em binário incompleto que repete a pergunta.
+
 1) Frente limpa e contextualizada:
-   - Prefira {"tipo": "badge", "badge": "CONDUTA|DIAGNÓSTICO|ESCORE|PEGADINHA|FISIOPATOLOGIA", "pergunta": "Pergunta objetiva com termo/valor-chave?", "destaque": "termo ou valor-chave"} (o valor de 'destaque' deve constar literalmente em 'pergunta').
+   - Campo opcional "trilha_contexto": string curta situando o tema antes da pergunta (ex.: "Pancreatite Crônica › Dor refratária › Cirurgia").
+   - Prefira {"tipo": "badge", "badge": "CONDUTA|DIAGNÓSTICO|ESCORE|PEGADINHA|FISIOPATOLOGIA|MAPA GERAL", "pergunta": "Pergunta objetiva com termo/valor-chave?", "destaque": "termo ou valor-chave"} (o valor de 'destaque' deve constar literalmente em 'pergunta').
    - Use "vinheta" para caso clínico curto com gatilhos ou "comparativa" para X vs Y direto.
 2) Verso modular completo (OBRIGATÓRIO: 2 a 3 blocos complementares em 'modulos', nunca apenas 1 bloco):
    - Bloco 1 — Resposta Central Curta (sempre primeiro): {"tipo": "resposta", "titulo": "Título objetivo curto (máx. 1-2 linhas, ≤ 55 chars)", "itens": ["Critério/conduta 1", "Critério/conduta 2"]}.
      * REGRA OBRIGATÓRIA DE TÓPICOS (≥ 2 respostas): sempre que o módulo 'resposta' ou qualquer lista interna tiver 2 ou mais respostas/itens, coloque 'titulo' curto e liste OBRIGATORIAMENTE cada resposta separada em 'itens': ["Item 1", "Item 2", ...]. Nunca concatene 2 ou mais respostas numa linha solta.
-   - Bloco 2 — Contextualização / Ensino Completo (escolha o módulo mais didático para o tema):
-     * {"tipo": "tabela", "colunas": ["Faixa/Fase", "Parâmetro", "Critério"], "linhas": [["1º tri", "CCN", "> 5-7 d"]], "destaques": [0]} (ideal para trimestres, faixas, escores, doses, classificações)
+   - Campo opcional "logica_mecanismo" (logo abaixo da resposta principal — "Por quê?"): 1–2 frases curtas traduzindo epônimos/jargões técnicos para linguagem humana e explicando o mecanismo fisiopatológico/anatômico (ex.: "Ducto > 7 mm = dor por hipertensão ductal, abre-se o ducto ao comprido e costura-se o jejuno para descomprimir sem ressecar o pâncreas.").
+   - Bloco 2 — Contextualização / Mapa de Decisão / Ensino Completo (escolha o módulo mais didático sem repetir o Bloco 1):
+     * {"tipo": "tabela", "colunas": ["Faixa/Fase", "Parâmetro", "Critério"], "linhas": [["1º tri", "CCN", "> 5-7 d"]], "destaques": [0]} (ideal para trimestres, faixas, escores, doses, classificações, múltiplas opções terapêuticas)
      * {"tipo": "comparacao", "esquerda": {"titulo": "CONDIÇÃO A", "itens": ["Ponto 1", "Ponto 2"], "rodape": "🎯 Chave A"}, "direita": {"titulo": "CONDIÇÃO B", "itens": ["Ponto 1", "Ponto 2"], "rodape": "🎯 Chave B"}} (ideal para diagnóstico diferencial X vs Y)
      * {"tipo": "fluxograma", "titulo": "🔬 MECANISMO", "etapas": ["Causa", "Processo", "Clínica"]} (ideal para fisiopatologia)
      * {"tipo": "conduta", "titulo": "✅ CONDUTA EM PASSOS", "passos": ["Passo imediato", "Passo seguinte"]} (ideal para emergências e algoritmos)
      * {"tipo": "chips", "itens": ["Achado 1", "Achado 2", "Achado 3"]} (ideal para tríades/achados)
-   - Bloco 3 — Pegadinha de Prova / Exceção Clássica ou Dica de Ouro:
-     * {"tipo": "pegadinha", "cabecalho": "🚨 PEGADINHA DE PROVA", "badge": "⚡ EXCEÇÃO CLÁSSICA", "resumo": "Erro clássico de prova ou exceção (ex.: DUM incerta, CCN 10-84 mm)", "criterios": ["Detalhe 1", "Detalhe 2"]} (opcionalmente inclua "esquerda" e "direita" se comparar ENTRA vs FORA)
-     * ou {"tipo": "mnemonico", "titulo": "💎 DICA DE OURO", "texto": "Regra prática curta ou mnemônico", "itens": ["Aplicação opcional"]}
+   - Bloco 3 — Pegadinha de Prova (SÓ se houver FATO NOVO real de alta cobrança) ou Dica de Ouro:
+     * {"tipo": "pegadinha", "cabecalho": "🚨 PEGADINHA DE PROVA", "badge": "⚡ EXCEÇÃO CLÁSSICA", "resumo": "Fato novo de prova, contraindicação ou exceção (nunca repetir o Bloco 1/2)", "criterios": ["Detalhe inédito 1", "Detalhe inédito 2"]} (opcionalmente inclua "esquerda" e "direita" se comparar ENTRA vs FORA)
+     * ou {"tipo": "mnemonico", "titulo": "💎 DICA DE OURO", "texto": "Regra prática curta ou mnemônico inédito", "itens": ["Aplicação opcional"]}
+   - Campo opcional "explicacao_base" (gaveta "Entender do zero"): string curta ou lista de 3–4 bullets curtos trazendo: (1) onde este card entra no algoritmo geral da doença, (2) mini-explicação de residente para residente e (3) 1 macete/mnemônico curto quando útil.
    - Rodapé discreto: "rodape": "Especialidade / Subtema"
    - Tags: "tags": ["Especialidade::Subtema"]
 
 Regras rígidas de tipografia e HTML:
 - Use operadores matemáticos Unicode ≥ e ≤ (JAMAIS >= ou <=). Para < e > estritos, deixe espaço (ex.: > 5-7 d, < 2500 g).
-- Zero -> em listas; use → apenas dentro de 'etapas' do fluxograma causal.
+- Zero -> em listas; use → apenas dentro de 'etapas' do fluxograma causal ou em 'logica_mecanismo'/'explicacao_base'.
 - Zero parágrafos longos (máx. 2 linhas por item), zero Markdown (não use **, *, # ou __), zero <img>, zero citações [1], zero ';' ou '|' no texto.
-- Contrato JSON: {"cards": [{"frente": {...}, "modulos": [...], "rodape": "Especialidade / Subtema", "tags": ["Area::Subtema"]}]}"""
+- Contrato JSON: {"cards": [{"trilha_contexto": "Tema › Subtema › Foco", "frente": {...}, "modulos": [...], "logica_mecanismo": "Por quê + tradução prática do jargão/epônimo.", "explicacao_base": ["Onde entra no algoritmo", "Mini-aula intuitiva", "Macete curto"], "rodape": "Especialidade / Subtema", "tags": ["Area::Subtema"]}]}"""
 
 _CAR3_FIDELITY_RULES = """MODO "FIDELIDADE MÁXIMA PARA RESIDÊNCIA (ZERO PERDA)":
 - PROIBIDO omitir ou resumir conteúdo de prova presente no PDF/material-fonte: preserve 100% dos mecanismos de fisiologia e fisiopatologia (receptores, transportadores, enzimas, cascatas hormonais, mecanismos hemodinâmicos), valores de corte numéricos, faixas laboratoriais, critérios diagnósticos, exceções de subgrupos (idosos, gestantes, cardiopatas, pediátricos, renais), variantes histológicas, exames de localização/seguimento e condutas agudas e crônicas (doses, vias, metas e contraindicações), além de conceitos high-yield explícitos na fonte (como valor preditivo negativo, exceções diagnósticas e regras de exclusão).
@@ -368,12 +379,234 @@ def _merge_notion_live_patch(
     return merged, touched, acao_real, avisos
 
 
+_V4_TAG_PAIR_CACHE: dict[str, re.Pattern[str]] = {}
+
+
+def _normalize_study_mode(study_mode: str | None) -> str:
+    val = str(study_mode or "rapida").strip().lower()
+    if val in ("estrategica", "estratégica", "zero_dominio", "zero-dominio", "zero domínio"):
+        return "estrategica"
+    return "rapida"
+
+
+def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) -> str:
+    mode = _normalize_study_mode(study_mode)
+    if mode == "estrategica":
+        escada = (
+            "- ESCADA ESTRATÉGICA OBRIGATÓRIA NO LOTE: abra SEMPRE o lote com os 1 a 2 primeiros cards "
+            "dedicados ao MAPA MENTAL / ALGORITMO GERAL DO TEMA (os grandes pilares, visão panorâmica e ordem de decisão clínica, "
+            "usando badge 'MAPA GERAL' ou 'ALGORITMO') ANTES de descer para cards de detalhes específicos, doses, valores de corte ou epônimos.\n"
+            if is_batch
+            else ""
+        )
+        return (
+            "MODO DE ESTUDO: REVISÃO ESTRATÉGICA / ZERO DOMÍNIO (didática completa):\n"
+            + escada
+            + "- Preencha OBRIGATORIAMENTE 'trilha_contexto' situando o card na árvore do tema (ex.: 'Tema › Subtema › Foco').\n"
+            "- Preencha OBRIGATORIAMENTE 'logica_mecanismo' (1–2 frases claras explicando o PORQUÊ fisiopatológico/anatômico e traduzindo TODO epônimo, técnica ou jargão para linguagem humana).\n"
+            "- Quando houver múltiplas opções terapêuticas ou diagnósticas, construa o Bloco 2 ('tabela', 'conduta' ou 'comparacao') como MAPA DE DECISÃO COMPLETO em tópicos verticais limpos (sem binário raso).\n"
+            "- Preencha OBRIGATORIAMENTE 'explicacao_base' com 3 a 4 bullets curtos ('Entender do zero'): (1) onde este card entra no algoritmo geral da doença, (2) mini-explicação intuitiva de residente para residente e (3) 1 macete/mnemônico curto memorável.\n"
+            "- ZERO REDUNDÂNCIA: cada bloco traz informação inédita; 'pegadinha' só entra se trouxer fato novo de prova."
+        )
+    return (
+        "MODO DE ESTUDO: REVISÃO RÁPIDA (card enxuto para tema já conhecido):\n"
+        "- Mantenha ZERO REDUNDÂNCIA entre blocos (nunca repita a resposta em 2 ou 3 blocos) e omita 'pegadinha' se não houver fato novo de alta cobrança.\n"
+        "- Preencha 'trilha_contexto' curta (ex.: 'Tema › Subtema › Foco') e 'logica_mecanismo' concisa (1 frase curta explicando o porquê e traduzindo eventual epônimo/jargão).\n"
+        "- Inclua 'explicacao_base' (2–3 bullets curtos) apenas quando houver algoritmo geral ou macete realmente útil, sem verbosidade."
+    )
+
+
+def _normalize_v4_explicacao_items(raw_exp: Any) -> list[str]:
+    if isinstance(raw_exp, list):
+        raw_list = [str(x) for x in raw_exp if str(x or "").strip()]
+    elif isinstance(raw_exp, str) and raw_exp.strip():
+        raw_list = [raw_exp]
+    else:
+        return []
+    out: list[str] = []
+    lead_re = re.compile(r"^\s*(?:▸|•|‣|-|\*|->|→)+\s*")
+    for entry in raw_list:
+        for piece in re.split(r"\s*•\s*|\s*▸\s*|\r?\n+", entry):
+            stripped = lead_re.sub("", piece).strip()
+            cleaned = clean_v4_text(stripped, allow_arrow=True)
+            if cleaned:
+                out.append(cleaned)
+    return out
+
+
+def _find_first_top_tag_end(html_str: str, tag: str = "div") -> int | None:
+    pat = _V4_TAG_PAIR_CACHE.get(tag)
+    if pat is None:
+        pat = re.compile(rf"<{tag}\b[^>]*>|</{tag}>", re.IGNORECASE)
+        _V4_TAG_PAIR_CACHE[tag] = pat
+    m_open = re.match(rf"^\s*<{tag}\b[^>]*>", html_str, flags=re.IGNORECASE)
+    if not m_open:
+        return None
+    depth = 1
+    for tok in pat.finditer(html_str, m_open.end()):
+        if tok.group(0).lower().startswith("</"):
+            depth -= 1
+            if depth == 0:
+                return tok.end()
+        else:
+            depth += 1
+    return None
+
+
+def _scan_v4_extra_sanitizations(spec: dict[str, Any], existing_avisos: list[str]) -> list[str]:
+    found_pipe = False
+    found_semi = False
+    tag_re = re.compile(r"</?[a-zA-Z][^>]*>")
+
+    def _walk(val: Any) -> None:
+        nonlocal found_pipe, found_semi
+        if isinstance(val, str):
+            stripped = tag_re.sub("", val)
+            if "|" in stripped:
+                found_pipe = True
+            if ";" in stripped:
+                found_semi = True
+        elif isinstance(val, list):
+            for it in val:
+                _walk(it)
+
+    for key in ("trilha_contexto", "logica_mecanismo", "explicacao_base"):
+        _walk(spec.get(key))
+
+    out = list(existing_avisos)
+    pipe_msg = "Caractere '|' substituído por '/' no texto para proteger o separador do Anki."
+    semi_msg = "Ponto e vírgula ';' convertido em ',' fora do CSS para cumprir a regra V4."
+    if found_pipe and pipe_msg not in out:
+        out.append(pipe_msg)
+    if found_semi and semi_msg not in out:
+        out.append(semi_msg)
+    return out
+
+
+def render_v4_card(
+    spec: dict[str, Any],
+    *,
+    study_mode: str = "rapida",
+    default_tag: str = "",
+    origem: str = "Flashcard V4",
+    preserved_front_imgs: list[str] | None = None,
+    preserved_back_imgs: list[str] | None = None,
+    allow_images: bool = False,
+) -> dict[str, Any]:
+    """Renderiza card V4 mantendo 100% de compatibilidade legada e adicionando blocos opcionais."""
+    card = compile_v4_card(
+        spec,
+        default_tag=default_tag,
+        origem=origem,
+        preserved_front_imgs=preserved_front_imgs,
+        preserved_back_imgs=preserved_back_imgs,
+        allow_images=allow_images,
+    )
+    if not isinstance(spec, dict):
+        return card
+
+    base_violations = list(card.get("violations") or [])
+    if "EMPTY_FRONT" in base_violations or "EMPTY_BACK" in base_violations:
+        return card
+
+    norm_mode = _normalize_study_mode(study_mode)
+    raw_trilha = str(spec.get("trilha_contexto") or "").strip()
+    if raw_trilha:
+        raw_trilha = re.sub(r"\s*(?:->|→)\s*", " › ", raw_trilha)
+    trilha_txt = clean_v4_text(raw_trilha, allow_arrow=True) if raw_trilha else ""
+    logica_txt = clean_v4_text(spec.get("logica_mecanismo") or "", allow_arrow=True)
+    exp_items = _normalize_v4_explicacao_items(spec.get("explicacao_base"))
+
+    if not trilha_txt and not logica_txt and not exp_items:
+        return card
+
+    frente_html = str(card.get("frente") or "")
+    verso_html = str(card.get("verso") or "")
+
+    if trilha_txt:
+        trilha_html = (
+            '<div style="text-align:center; margin-bottom:6px;">'
+            f'<span style="display:inline-block; font-size:11px; font-weight:600; letter-spacing:0.3px; opacity:0.78; background:rgba(128,128,128,0.12); padding:2px 9px; border-radius:999px;">📍 {trilha_txt}</span>'
+            "</div>"
+        )
+        frente_html = f"{trilha_html}{frente_html}"
+
+    if logica_txt:
+        logica_html = (
+            '<div style="background:rgba(245,158,11,0.11); border-left:4px solid #f59e0b; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px; line-height:1.5;">'
+            '<div style="font-size:11px; font-weight:bold; letter-spacing:0.8px; color:#f59e0b; margin-bottom:3px;">💡 A LÓGICA</div>'
+            f"<div>{logica_txt}</div>"
+            "</div>"
+        )
+        stripped_verso = verso_html.lstrip()
+        first_end = (
+            _find_first_top_tag_end(verso_html, "table")
+            if stripped_verso.lower().startswith("<table")
+            else _find_first_top_tag_end(verso_html, "div")
+        )
+        if first_end is not None:
+            verso_html = verso_html[:first_end] + logica_html + verso_html[first_end:]
+        else:
+            verso_html = logica_html + verso_html
+
+    if exp_items:
+        if len(exp_items) >= 2:
+            exp_body = "".join(f'<div style="margin:2px 0; text-align:left;">▸ {it}</div>' for it in exp_items)
+        else:
+            exp_body = f'<div style="text-align:left;">{exp_items[0]}</div>'
+        open_attr = " open" if norm_mode == "estrategica" else ""
+        exp_html = (
+            f'<details{open_attr} style="background:rgba(128,128,128,0.09); border:1px solid rgba(128,128,128,0.28); border-radius:8px; padding:8px 10px; margin-top:4px; margin-bottom:8px; text-align:left; font-size:13px; line-height:1.5;">'
+            '<summary style="cursor:pointer; font-weight:bold; font-size:12.5px; color:#1e88e5;">🧭 Entender do zero (mapa & macete)</summary>'
+            f'<div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(128,128,128,0.22);">{exp_body}</div>'
+            "</details>"
+        )
+        footer_marker = '<div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">'
+        footer_idx = verso_html.rfind(footer_marker)
+        if footer_idx != -1:
+            verso_html = verso_html[:footer_idx] + exp_html + verso_html[footer_idx:]
+        else:
+            verso_html = verso_html + exp_html
+
+    frente_html = re.sub(r"[\r\n]+", " ", frente_html).strip()
+    verso_html = re.sub(r"[\r\n]+", " ", verso_html).strip()
+    export_line = f"{frente_html} | {verso_html}"
+
+    preserved_structural = [v for v in base_violations if v in ("EMPTY_FRONT", "EMPTY_BACK")]
+    card["frente"] = frente_html
+    card["verso"] = verso_html
+    card["export_line"] = export_line
+    card["violations"] = list(
+        dict.fromkeys(preserved_structural + verify_v4_export_line(export_line, allow_images=allow_images))
+    )
+    card["avisos"] = _scan_v4_extra_sanitizations(spec, list(card.get("avisos") or []))
+    return card
+
+
+def render_v4_batch(
+    payload: Any,
+    *,
+    study_mode: str = "rapida",
+    default_tag: str = "",
+    origem: str = "Flashcard V4",
+) -> list[dict[str, Any]]:
+    items = payload.get("cards") if isinstance(payload, dict) else payload
+    if not isinstance(items, list):
+        return []
+    return [
+        render_v4_card(it, study_mode=study_mode, default_tag=default_tag, origem=origem)
+        for it in items
+        if isinstance(it, dict)
+    ]
+
+
 def generate_v4_cards(
     source_text: str,
     *,
     qtd: int = 6,
     foco_usuario: str = "",
     default_tag: str = "",
+    study_mode: str = "rapida",
     keys: list[str] | None = None,
     extra_keys: str = "",
     timeout_s: float = 15.0,
@@ -381,9 +614,13 @@ def generate_v4_cards(
 ) -> dict[str, Any]:
     if not str(source_text or "").strip():
         return _envelope({"cards": []}, avisos=["Envie um tema ou texto antes de gerar flashcards."])
+    norm_mode = _normalize_study_mode(study_mode)
+    mode_guide = _study_mode_guidelines(norm_mode, is_batch=True)
+    max_tok = 6144 if norm_mode == "estrategica" else 4096
     prompt = (
         f"Crie aproximadamente {max(1, min(int(qtd), 20))} flashcards V4 de alto rendimento "
         "sobre o conteúdo abaixo.\n"
+        + f"{mode_guide}\n"
         + (f"Foco/orientação específica do aluno: {foco_usuario.strip()}\n" if foco_usuario.strip() else "")
         + (f"Tag padrão sugerida: {default_tag.strip()}\n" if default_tag.strip() else "")
         + f"\nConteúdo-base:\n{source_text.strip()[:24000]}"
@@ -392,15 +629,15 @@ def generate_v4_cards(
         prompt,
         fast=False,
         gemini_budget_s=20.0,
-        openrouter_max_tokens=4096,
+        openrouter_max_tokens=max_tok,
         validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=4096,
+        max_output_tokens=max_tok,
         system_instruction=_V4_SYSTEM,
     )
-    cards = compile_v4_batch(parsed, default_tag=default_tag, origem=f"Flashcard V4 ({resp.model})")
+    cards = render_v4_batch(parsed, study_mode=norm_mode, default_tag=default_tag, origem=f"Flashcard V4 ({resp.model})")
     return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=resp)
 
 
@@ -412,6 +649,7 @@ def generate_v4_from_question_image(
     foco_usuario: str = "",
     qtd: int = 3,
     default_tag: str = "",
+    study_mode: str = "rapida",
     respostas_usuario: dict[str, str] | None = None,
     forcar_continuar: bool = False,
     keys: list[str] | None = None,
@@ -422,6 +660,8 @@ def generate_v4_from_question_image(
     if not image_bytes:
         return _envelope({"gabarito_identificado": "", "raciocinio_curto": "", "cards": []}, avisos=["Nenhuma imagem recebida."])
 
+    norm_mode = _normalize_study_mode(study_mode)
+    mode_guide = _study_mode_guidelines(norm_mode, is_batch=True)
     resp_map = respostas_usuario or {}
     transcricao = str(resp_map.get("transcricao_questao", "")).strip()
     decisao_gab = str(resp_map.get("decisao_gabarito", "")).strip()
@@ -440,6 +680,7 @@ def generate_v4_from_question_image(
 
     prompt = (
         f"Analise a imagem desta questão de Residência Médica.\n{regra_gab}\n"
+        f"{mode_guide}\n"
         "Se a imagem estiver borrada, cortada ou ilegível a ponto de exigir chute, marque ilegivel=true e explique em motivo_ilegivel.\n"
         + (f"Transcrição/esclarecimento do aluno: {transcricao}\n" if transcricao and not _is_no_info(transcricao) else "")
         + (f"Ponto destacado pelo aluno: {foco_usuario.strip()}\n" if foco_usuario.strip() else "")
@@ -462,10 +703,10 @@ def generate_v4_from_question_image(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=4096,
+        max_output_tokens=6144 if norm_mode == "estrategica" else 4096,
         system_instruction=_V4_SYSTEM,
     )
-    cards = compile_v4_batch(parsed, default_tag=default_tag, origem=f"Questão V4 ({resp.model})")
+    cards = render_v4_batch(parsed, study_mode=norm_mode, default_tag=default_tag, origem=f"Questão V4 ({resp.model})")
     avisos = _collect_card_avisos(cards)
     dados = {
         "gabarito_identificado": str(parsed.get("gabarito_identificado", gab)).strip(),
@@ -522,6 +763,7 @@ def optimize_v4_card(
     instrucao_extra: str = "",
     instrucao_pontual: str = "",
     trecho_selecionado: str = "",
+    study_mode: str = "rapida",
     respostas_usuario: dict[str, str] | None = None,
     forcar_continuar: bool = False,
     keys: list[str] | None = None,
@@ -529,6 +771,7 @@ def optimize_v4_card(
     timeout_s: float = 15.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
+    norm_mode = _normalize_study_mode(study_mode)
     frente_raw = str(card.get("frente", ""))
     verso_raw = str(card.get("verso", ""))
     front_imgs = extract_img_tags(frente_raw)
@@ -548,6 +791,7 @@ def optimize_v4_card(
             card,
             instruction=extra,
             trecho_selecionado=trecho,
+            study_mode=norm_mode,
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=timeout_s,
@@ -603,12 +847,15 @@ def optimize_v4_card(
             "(seja para aprofundar, simplificar, corrigir valor de corte ou trocar exemplo).\n"
             "2. PRESERVE INTACTO todo o restante do card (demais pontos da Frente e do Verso, valores, condutas e estrutura V4)."
         )
-    elif extra:
-        diretriz += (
-            f"\nPRIORIDADE MÁXIMA — Solicitação explícita do aluno (o que incluir, remover ou ajustar):\n{extra}\n"
-            "Cumpra exatamente o pedido do aluno sem quebrar a estrutura visual em blocos V4."
-        )
+    else:
+        diretriz += f"\n{_study_mode_guidelines(norm_mode, is_batch=False)}"
+        if extra:
+            diretriz += (
+                f"\nPRIORIDADE MÁXIMA — Solicitação explícita do aluno (o que incluir, remover ou ajustar):\n{extra}\n"
+                "Cumpra exatamente o pedido do aluno sem quebrar a estrutura visual em blocos V4."
+            )
 
+    max_tok = 3072 if norm_mode == "estrategica" else 2048
     prompt = (
         f"Melhore e reestruture o flashcard abaixo no padrão Flashcard V4 completo.\nDiretriz: {diretriz}\n"
         + ("Observação: imagens originais serão preservadas pelo sistema; não invente tags <img>.\n" if has_imgs else "")
@@ -620,12 +867,12 @@ def optimize_v4_card(
         prompt,
         fast=False,
         gemini_budget_s=20.0,
-        openrouter_max_tokens=2200,
+        openrouter_max_tokens=max_tok,
         validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=2048,
+        max_output_tokens=max_tok,
         system_instruction=_V4_SYSTEM,
     )
     first_spec = (parsed.get("cards") or [{}])[0]
@@ -634,8 +881,9 @@ def optimize_v4_card(
     if not first_spec.get("tags") and card.get("tags"):
         first_spec["tags"] = card["tags"]
 
-    compiled = compile_v4_card(
+    compiled = render_v4_card(
         first_spec,
+        study_mode=norm_mode,
         origem=f"Reciclado V4 ({resp.model})",
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,
@@ -650,11 +898,13 @@ def edit_v4_card_spec(
     *,
     trecho_selecionado: str = "",
     instrucao_extra: str = "",
+    study_mode: str = "rapida",
     keys: list[str] | None = None,
     extra_keys: str = "",
     timeout_s: float = 15.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
+    norm_mode = _normalize_study_mode(study_mode)
     effective_instr = "\n".join(p.strip() for p in (instruction, instrucao_extra) if p and p.strip())
     trecho = str(trecho_selecionado or "").strip()
     if not effective_instr and not trecho:
@@ -665,6 +915,7 @@ def edit_v4_card_spec(
             card,
             instrucao_extra=effective_instr,
             trecho_selecionado=trecho,
+            study_mode=norm_mode,
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=timeout_s,
@@ -688,19 +939,21 @@ def edit_v4_card_spec(
     else:
         prompt = (
             "Altere APENAS o que o aluno pediu no JSON estruturado deste flashcard V4, mantendo o restante intacto.\n"
+            f"{_study_mode_guidelines(norm_mode, is_batch=False)}\n"
             f"Pedido do aluno: {effective_instr}\n\n"
             f"JSON atual:\n{json.dumps({'cards': [spec_atual]}, ensure_ascii=False)}"
         )
+    max_tok = 3072 if norm_mode == "estrategica" else 2048
     parsed, resp = router.generate_json(
         prompt,
         fast=False,
         gemini_budget_s=20.0,
-        openrouter_max_tokens=2200,
+        openrouter_max_tokens=max_tok,
         validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=2048,
+        max_output_tokens=max_tok,
         system_instruction=_V4_SYSTEM,
     )
     new_spec = (parsed.get("cards") or [spec_atual])[0]
@@ -709,8 +962,9 @@ def edit_v4_card_spec(
     if not new_spec.get("tags") and card.get("tags"):
         new_spec["tags"] = card["tags"]
 
-    updated = compile_v4_card(
+    updated = render_v4_card(
         new_spec,
+        study_mode=norm_mode,
         origem=card.get("origem", f"Editado V4 ({resp.model})"),
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,

@@ -1505,14 +1505,27 @@ async def acervo_import(file: UploadFile = File(...)) -> dict[str, Any]:
 
 # --- Anki: IA V4 e Exportação Estrita ---
 
+class AnkiGenerateBody(AnkiGenerateIn):
+    study_mode: str = "rapida"
+
+
+class AnkiOptimizeBody(AnkiOptimizeIn):
+    study_mode: str = "rapida"
+
+
+class AnkiEditSpecBody(AnkiEditSpecIn):
+    study_mode: str = "rapida"
+
+
 @app.post("/api/anki/generate", dependencies=[Depends(require_auth)])
-def anki_generate(body: AnkiGenerateIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+def anki_generate(body: AnkiGenerateBody, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:
         return generate_v4_cards(
             body.source_text,
             qtd=body.qtd,
             foco_usuario=body.foco_usuario,
             default_tag=body.default_tag,
+            study_mode=getattr(body, "study_mode", "rapida") or "rapida",
             extra_keys=x_gemini_keys,
         )
     except Exception as exc:
@@ -1526,6 +1539,7 @@ async def anki_generate_question(
     foco_usuario: str = Form(default=""),
     qtd: int = Form(default=3),
     default_tag: str = Form(default=""),
+    study_mode: str = Form(default="rapida"),
     respostas_json: str = Form(default="{}"),
     forcar_continuar: bool = Form(default=False),
     x_gemini_keys: str = Header(default=""),
@@ -1540,6 +1554,7 @@ async def anki_generate_question(
             foco_usuario=foco_usuario,
             qtd=qtd,
             default_tag=default_tag,
+            study_mode=study_mode or "rapida",
             respostas_usuario=resp_map if isinstance(resp_map, dict) else {},
             forcar_continuar=forcar_continuar,
             extra_keys=x_gemini_keys,
@@ -1549,7 +1564,7 @@ async def anki_generate_question(
 
 
 @app.post("/api/anki/optimize", dependencies=[Depends(require_auth)])
-def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+def anki_optimize(body: AnkiOptimizeBody, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:
         effective_card = dict(body.card or {})
         if body.frente and not effective_card.get("frente"):
@@ -1562,6 +1577,7 @@ def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default=""))
             instrucao_extra=body.instrucao_extra,
             instrucao_pontual=body.instrucao_pontual,
             trecho_selecionado=body.trecho_selecionado,
+            study_mode=getattr(body, "study_mode", "rapida") or "rapida",
             respostas_usuario=body.respostas_usuario,
             forcar_continuar=body.forcar_continuar,
             extra_keys=x_gemini_keys,
@@ -1571,7 +1587,7 @@ def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default=""))
 
 
 @app.post("/api/anki/edit-spec", dependencies=[Depends(require_auth)])
-def anki_edit_spec(body: AnkiEditSpecIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+def anki_edit_spec(body: AnkiEditSpecBody, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:
         effective_card = dict(body.card or {})
         if body.frente and not effective_card.get("frente"):
@@ -1583,6 +1599,7 @@ def anki_edit_spec(body: AnkiEditSpecIn, x_gemini_keys: str = Header(default="")
             body.instruction,
             trecho_selecionado=body.trecho_selecionado,
             instrucao_extra=body.instrucao_extra,
+            study_mode=getattr(body, "study_mode", "rapida") or "rapida",
             extra_keys=x_gemini_keys,
         )
     except Exception as exc:

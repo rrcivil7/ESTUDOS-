@@ -1698,8 +1698,243 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
         self.assertEqual(callouts[0]["itens"], ["Evitar triptanos na doença arterial coronariana."])
 
 
+class TestV4PedagogyAndStudyModes(unittest.TestCase):
+    def test_render_v4_card_pedagogy_blocks_and_legacy_compat(self) -> None:
+        from backend.core.workflows import render_v4_card
+
+        legacy_spec = {
+            "frente": {
+                "tipo": "badge",
+                "badge": "CONDUTA",
+                "pergunta": "Qual a cirurgia na pancreatite crônica com ducto > 7 mm?",
+                "destaque": "ducto > 7 mm",
+            },
+            "modulos": [
+                {"tipo": "resposta", "titulo": "Puestow (partington-rochelle)", "itens": ["Drenagem longitudinal"]},
+                {"tipo": "pegadinha", "resumo": "Não resseca cabeça pancreática."},
+            ],
+            "rodape": "Cirurgia / Pâncreas",
+            "tags": ["Cirurgia::Pancreas"],
+        }
+        legacy_direct = compile_v4_card(legacy_spec)
+        legacy_rendered = render_v4_card(legacy_spec)
+        self.assertEqual(legacy_rendered["frente"], legacy_direct["frente"])
+        self.assertEqual(legacy_rendered["verso"], legacy_direct["verso"])
+        self.assertEqual(legacy_rendered["violations"], [])
+
+        enriched_spec = {
+            **legacy_spec,
+            "trilha_contexto": "Pancreatite Crônica › Dor refratária › Cirurgia",
+            "logica_mecanismo": "Ducto > 7 mm = dor por hipertensão ductal; Puestow abre o ducto ao comprido e costura o jejuno para descomprimir sem ressecar.",
+            "explicacao_base": [
+                "Algoritmo: 1º analgesia/enzimas → se dor refratária e ducto dilatado, drenar.",
+                "Puestow = drenagem pura (poupa parênquima). Frey = escava cabeça + drena.",
+                "Macete: Puestow = 'P' de 'Pipe' (cano aberto ao comprido).",
+            ],
+        }
+
+        rapida_card = render_v4_card(enriched_spec, study_mode="rapida")
+        self.assertEqual(rapida_card["violations"], [])
+        self.assertIn("Pancreatite Crônica › Dor refratária › Cirurgia", rapida_card["frente"])
+        self.assertLess(rapida_card["frente"].index("Pancreatite Crônica"), rapida_card["frente"].index("CONDUTA"))
+        self.assertIn("💡 A LÓGICA", rapida_card["verso"])
+        self.assertLess(rapida_card["verso"].index("Puestow"), rapida_card["verso"].index("💡 A LÓGICA"))
+        self.assertLess(rapida_card["verso"].index("💡 A LÓGICA"), rapida_card["verso"].index("PEGADINHA DE PROVA"))
+        self.assertIn("<details ", rapida_card["verso"])
+        self.assertNotIn("<details open", rapida_card["verso"])
+        self.assertIn("<summary style=", rapida_card["verso"])
+        self.assertIn("🧭 Entender do zero (mapa & macete)</summary>", rapida_card["verso"])
+
+        estrategica_card = render_v4_card(enriched_spec, study_mode="estrategica")
+        self.assertEqual(estrategica_card["violations"], [])
+        self.assertIn("<details open ", estrategica_card["verso"])
+        self.assertIn("Macete: Puestow", estrategica_card["verso"])
+
+        exp = export_v4_plaintext_strict([legacy_rendered, rapida_card, estrategica_card])
+        self.assertEqual(exp["exported"], 3)
+        self.assertEqual(exp["blocked"], [])
+
+    def test_generate_and_optimize_v4_study_mode_prompts_and_gemini_first(self) -> None:
+        from unittest.mock import patch
+        from backend.core import ai_router as ar
+        from backend.core.workflows import generate_v4_cards, optimize_v4_card
+
+        seen_prompts: list[str] = []
+        seen_sys: list[str] = []
+        seen_gemini_models: list[str] = []
+
+        sample_reply = json.dumps(
+            {
+                "cards": [
+                    {
+                        "trilha_contexto": "Pancreatite Crônica › Visão Geral › Algoritmo",
+                        "frente": {
+                            "tipo": "badge",
+                            "badge": "MAPA GERAL",
+                            "pergunta": "Qual a lógica de escolha cirúrgica na pancreatite crônica?",
+                            "destaque": "escolha cirúrgica",
+                        },
+                        "modulos": [
+                            {
+                                "tipo": "resposta",
+                                "titulo": "Guiada pelo calibre ductal e massa cefálica",
+                                "itens": ["Ducto > 7 mm sem massa: Puestow", "Ducto > 7 mm + massa cefálica: Frey/Beger"],
+                            },
+                            {
+                                "tipo": "tabela",
+                                "colunas": ["Técnica", "O que faz", "Indicação"],
+                                "linhas": [
+                                    ["Puestow", "Abre ducto e anastomosa jejuno", "Ducto > 7 mm sem massa"],
+                                    ["Frey", "Escava cabeça + drena ducto", "Ducto > 7 mm + massa"],
+                                    ["Whipple", "Duodenopancreatectomia", "Suspeita de neoplasia"],
+                                ],
+                            },
+                        ],
+                        "logica_mecanismo": "Dor nasce da hipertensão ductal ou inflamação na cabeça; escolhe-se drenar, escavar ou ressecar.",
+                        "explicacao_base": [
+                            "Entra após falha clínica (analgesia e enzimas).",
+                            "Macete: Puestow = Pipe aberto, Frey = Fatiar cabeça por dentro + drenar.",
+                        ],
+                        "rodape": "Cirurgia / Pâncreas",
+                        "tags": ["Cirurgia::Pancreas"],
+                    }
+                ]
+            }
+        )
+
+        def handler(model, contents, cfg):
+            seen_gemini_models.append(model)
+            seen_prompts.append(str(contents))
+            sys_txt = cfg.get("system_instruction", "") if isinstance(cfg, dict) else getattr(cfg, "system_instruction", "")
+            seen_sys.append(str(sys_txt))
+            return sample_reply
+
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(handler), clock=lambda: 1000.0)
+        with (
+            patch.object(ar, "get_openrouter_config", return_value={"api_key": "or-key", "model": "m1", "fallback_model": "m2"}),
+            patch.object(ar, "_call_openrouter", side_effect=AssertionError("Anki deve manter Gemini-first (fast=False)")),
+        ):
+            gen_rapida = generate_v4_cards("Pancreatite crônica", qtd=4, keys=["k1_xxxx"], router=r)
+            gen_est = generate_v4_cards("Pancreatite crônica", qtd=4, study_mode="estrategica", keys=["k1_xxxx"], router=r)
+            opt_est = optimize_v4_card(
+                {"frente": "Cirurgia na pancreatite crônica?", "verso": "Puestow se ducto > 7 mm", "tags": ["Cirurgia"]},
+                study_mode="estrategica",
+                keys=["k1_xxxx"],
+                router=r,
+            )
+
+        self.assertEqual(len(seen_gemini_models), 3)
+        self.assertEqual(seen_gemini_models[0], ar.MODEL_CASCADE[0])
+        self.assertIn("ZERO REDUNDÂNCIA", seen_sys[0])
+        self.assertIn("TRADUÇÃO DE EPÔNIMOS E JARGÕES", seen_sys[0])
+        self.assertIn("REVISÃO RÁPIDA", seen_prompts[0])
+        self.assertNotIn("<details open", gen_rapida["dados"]["cards"][0]["verso"])
+        self.assertIn("<details ", gen_rapida["dados"]["cards"][0]["verso"])
+
+        self.assertIn("ESCADA ESTRATÉGICA", seen_prompts[1])
+        self.assertIn("ZERO DOMÍNIO", seen_prompts[1])
+        self.assertIn("<details open", gen_est["dados"]["cards"][0]["verso"])
+
+        self.assertIn("ZERO DOMÍNIO", seen_prompts[2])
+        self.assertIn("<details open", opt_est["dados"]["card"]["verso"])
+
+    def test_anki_routes_accept_optional_study_mode_and_legacy_payloads(self) -> None:
+        import asyncio
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from backend.main import (
+            AnkiEditSpecBody,
+            AnkiGenerateBody,
+            AnkiOptimizeBody,
+            anki_edit_spec,
+            anki_generate,
+            anki_generate_question,
+            anki_optimize,
+            app,
+        )
+
+        # Verifica registro das rotas no FastAPI
+        route_paths = {getattr(r, "path", "") for r in app.routes}
+        for ep in ("/api/anki/generate", "/api/anki/generate-question", "/api/anki/optimize", "/api/anki/edit-spec"):
+            self.assertIn(ep, route_paths)
+
+        fake_card = {
+            "frente": "<div>Pergunta</div>",
+            "verso": "<div>Resposta</div>",
+            "tags": ["Go::Obstetricia"],
+            "violations": [],
+            "avisos": [],
+        }
+        fake_env = {
+            "dados": {"cards": [fake_card]},
+            "avisos": [],
+            "perguntas_pendentes": [],
+            "aguardando_respostas": False,
+            "telemetria": {"model": "gemini-3.8-flash", "key_index": 1, "ttft_s": 0.1, "total_s": 0.2, "failovers": 0},
+        }
+        fake_card_env = {**fake_env, "dados": {"card": fake_card}}
+        fake_q_env = {**fake_env, "dados": {"gabarito_identificado": "A", "raciocinio_curto": "Ok", "cards": [fake_card]}}
+
+        with (
+            patch("backend.main.generate_v4_cards", return_value=fake_env) as gen_mock,
+            patch("backend.main.generate_v4_from_question_image", return_value=fake_q_env) as q_mock,
+            patch("backend.main.optimize_v4_card", return_value=fake_card_env) as opt_mock,
+            patch("backend.main.edit_v4_card_spec", return_value=fake_card_env) as edit_mock,
+        ):
+            gen_legacy = AnkiGenerateBody.model_validate({"source_text": "Tema", "qtd": 3})
+            self.assertEqual(gen_legacy.study_mode, "rapida")
+            self.assertEqual(anki_generate(gen_legacy)["dados"]["cards"], [fake_card])
+            self.assertEqual(gen_mock.call_args.kwargs["study_mode"], "rapida")
+
+            gen_est = AnkiGenerateBody.model_validate({"source_text": "Tema", "qtd": 3, "study_mode": "estrategica"})
+            anki_generate(gen_est)
+            self.assertEqual(gen_mock.call_args.kwargs["study_mode"], "estrategica")
+
+            opt_legacy = AnkiOptimizeBody.model_validate({"card": {"frente": "F", "verso": "V"}})
+            self.assertEqual(opt_legacy.study_mode, "rapida")
+            anki_optimize(opt_legacy)
+            self.assertEqual(opt_mock.call_args.kwargs["study_mode"], "rapida")
+
+            opt_est = AnkiOptimizeBody.model_validate({"card": {"frente": "F", "verso": "V"}, "study_mode": "estrategica"})
+            anki_optimize(opt_est)
+            self.assertEqual(opt_mock.call_args.kwargs["study_mode"], "estrategica")
+
+            edit_legacy = AnkiEditSpecBody.model_validate({"card": {"frente": "F", "verso": "V"}, "instruction": "Ajustar"})
+            self.assertEqual(edit_legacy.study_mode, "rapida")
+            anki_edit_spec(edit_legacy)
+            self.assertEqual(edit_mock.call_args.kwargs["study_mode"], "rapida")
+
+            edit_est = AnkiEditSpecBody.model_validate({"card": {"frente": "F", "verso": "V"}, "instruction": "Ajustar", "study_mode": "estrategica"})
+            anki_edit_spec(edit_est)
+            self.assertEqual(edit_mock.call_args.kwargs["study_mode"], "estrategica")
+
+            import inspect
+
+            sig_q = inspect.signature(anki_generate_question)
+            self.assertEqual(sig_q.parameters["study_mode"].default.default, "rapida")
+
+            fake_upload = MagicMock()
+            fake_upload.filename = "q.png"
+            fake_upload.read = AsyncMock(return_value=b"pngbytes")
+            res_q = asyncio.run(
+                anki_generate_question(
+                    image=fake_upload,
+                    gabarito_informado="",
+                    foco_usuario="",
+                    qtd=3,
+                    default_tag="",
+                    study_mode="estrategica",
+                    respostas_json="{}",
+                    forcar_continuar=False,
+                    x_gemini_keys="",
+                )
+            )
+            self.assertEqual(res_q["dados"]["gabarito_identificado"], "A")
+            self.assertEqual(q_mock.call_args.kwargs["study_mode"], "estrategica")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 
 
 

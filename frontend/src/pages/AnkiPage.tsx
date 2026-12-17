@@ -88,7 +88,7 @@ import {
   type OfflineAnswerItem,
   type UndoHistoryEntry,
 } from "../lib/ankiReview";
-import { api, extractAiMeta, formatAiMeta, isTransientNetworkError, type AiMeta } from "../lib/api";
+import { api, extractAiMeta, formatAiMeta, isTransientNetworkError, type AiMeta, type StudyMode } from "../lib/api";
 import type {
   AgendaCard,
   AnkiOrderMode,
@@ -102,6 +102,14 @@ import type {
 type SubTab = "revisar" | "criar" | "colecao" | "reciclar" | "sync";
 type CreateMode = "foto" | "texto" | "tema" | "pdf";
 type ReviewView = "decks" | "session";
+
+const STUDY_MODE_KEY = "estudos_v2_anki_study_mode";
+
+const CONTEXTUALIZAR_INSTRUCTION =
+  "Contextualizar este card no modo Zero Domínio: eliminar qualquer redundância entre blocos, " +
+  "adicionar trilha_contexto, traduzir epônimos e jargões em linguagem humana em logica_mecanismo, " +
+  "completar o mapa de decisão em tópicos limpos quando houver múltiplas opções e preencher " +
+  "explicacao_base (gaveta Entender do zero) com o algoritmo geral, mini-aula residente-para-residente e macete curto.";
 
 interface Props {
   dark: boolean;
@@ -135,6 +143,49 @@ function createSeededRng(seed: number): () => number {
 }
 
 
+function StudyModeSelector({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: StudyMode;
+  onChange: (mode: StudyMode) => void;
+  disabled?: boolean;
+}) {
+  const options: Array<{ id: StudyMode; label: string; title: string }> = [
+    { id: "rapida", label: "⚡ Revisão Rápida", title: "Cards enxutos para temas que você já conhece" },
+    { id: "estrategica", label: "🧭 Zero Domínio", title: "Escada estratégica + lógica traduzida + gaveta Entender do zero aberta" },
+  ];
+  return (
+    <div
+      className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50/80 p-0.5 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117]"
+      role="group"
+      aria-label="Modo de estudo"
+    >
+      {options.map((opt) => {
+        const active = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            disabled={disabled}
+            title={opt.title}
+            onClick={() => onChange(opt.id)}
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+              active
+                ? "bg-white text-slate-900 shadow-2xs dark:bg-sky-600 dark:text-white"
+                : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+
 function AiStatusLine({ meta, running, onCancel }: { meta: AiMeta | null; running: boolean; onCancel: () => void }) {
   if (!meta && !running) return null;
   return (
@@ -163,6 +214,22 @@ export function AnkiPage({
   const [sub, setSub] = useState<SubTab>("revisar");
   const [moreOpen, setMoreOpen] = useState(false);
   const [cardDark, setCardDark] = useState(dark);
+  const [studyMode, setStudyMode] = useState<StudyMode>(() => {
+    try {
+      return localStorage.getItem(STUDY_MODE_KEY) === "estrategica" ? "estrategica" : "rapida";
+    } catch {
+      return "rapida";
+    }
+  });
+  const updateStudyMode = useCallback((mode: StudyMode) => {
+    setStudyMode(mode);
+    try {
+      localStorage.setItem(STUDY_MODE_KEY, mode);
+    } catch {
+      // ignora localStorage indisponivel
+    }
+  }, []);
+  const [contextualizing, setContextualizing] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -971,6 +1038,7 @@ export function AnkiPage({
           objetivo: "equilibrar",
           trecho_selecionado: revSnippet.trim(),
           instrucao_extra: revOptInstr,
+          study_mode: studyMode,
           respostas_usuario: respostas,
           forcar_continuar: forcar,
         }, aiOpts());
@@ -984,6 +1052,110 @@ export function AnkiPage({
         setError(aiErrMsg(e));
       }
     });
+  }
+
+  async function handleContextualizeCurrentCard() {
+    if (!curEntry) return;
+    const targetEntry = curEntry;
+    setContextualizing(true);
+    try {
+      await runGuarded(async () => {
+        clearFeedback();
+        try {
+          const env = await api.optimizeCard(
+            {
+              card: { ...targetEntry.card, tags: targetEntry.card.tags || [] },
+              frente: targetEntry.card.frente,
+              verso: targetEntry.card.verso,
+              objetivo: "equilibrar",
+              instrucao_extra: CONTEXTUALIZAR_INSTRUCTION,
+              forcar_continuar: true,
+              study_mode: "estrategica",
+            },
+            aiOpts()
+          );
+          const updatedV4 = env.dados?.card;
+          if (!updatedV4) {
+            setError(env.avisos?.[0] || "Não foi possível contextualizar este card.");
+            return;
+          }
+          const mergedCard: V4Card = {
+            ...updatedV4,
+            card_id: targetEntry.card.card_id,
+            note_id: targetEntry.card.note_id,
+            deck: targetEntry.card.deck,
+            tags: updatedV4.tags?.length ? updatedV4.tags : targetEntry.card.tags || [],
+          };
+
+          let savedCard: V4Card | AgendaCard = mergedCard;
+          let savedOffline = false;
+          let enqueuedEdit = false;
+          try {
+            const res = await api.saveAgendaCard({
+              index: targetEntry.origIdx,
+              card_id: targetEntry.card.card_id,
+              note_id: targetEntry.card.note_id,
+              card: mergedCard,
+              enqueue_edit: true,
+            });
+            savedCard = res.card || mergedCard;
+            enqueuedEdit = Boolean(res.enqueued_edit);
+          } catch (saveErr) {
+            if (isTransientNetworkError(saveErr)) {
+              enqueueOfflineCardSave({
+                index: targetEntry.origIdx,
+                card_id: targetEntry.card.card_id,
+                note_id: targetEntry.card.note_id,
+                card: mergedCard,
+                enqueue_edit: true,
+              });
+              savedOffline = true;
+              setAgendaOffline(true);
+            } else {
+              setError((saveErr as Error).message);
+              return;
+            }
+          }
+
+          setAgendaCards((prev) => {
+            const next = applyCardOptimizationToAgenda(prev, targetEntry.origIdx, savedCard);
+            saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
+            return next;
+          });
+          setUndoStack((prev) =>
+            prev.map((u) =>
+              u.origIdx === targetEntry.origIdx ||
+              (targetEntry.card.card_id && u.card.card_id === targetEntry.card.card_id)
+                ? {
+                    ...u,
+                    card: {
+                      ...u.card,
+                      frente: savedCard.frente,
+                      verso: savedCard.verso,
+                      spec: savedCard.spec,
+                      rodape: savedCard.rodape,
+                      origem: savedCard.origem,
+                    },
+                  }
+                : u
+            )
+          );
+          if (enqueuedEdit) onQueueChange();
+          setRevOptDraft(null);
+          setRevPerguntas([]);
+          const lbl = aiLabel(env);
+          setOkMsg(
+            savedOffline
+              ? `Card contextualizado no cache local${lbl}`
+              : `Card contextualizado em Zero Domínio${lbl}`
+          );
+        } catch (e) {
+          setError(aiErrMsg(e));
+        }
+      });
+    } finally {
+      setContextualizing(false);
+    }
   }
 
   async function runRevDraftRefine() {
@@ -1000,6 +1172,7 @@ export function AnkiPage({
           verso: revOptDraft.verso,
           trecho_selecionado: snippet,
           instruction: instr || "Aprimorar cirurgicamente este trecho",
+          study_mode: studyMode,
         }, aiOpts());
         setRevOptDraft(env.dados.card);
         setRevDraftRefineInstr("");
@@ -1218,6 +1391,7 @@ export function AnkiPage({
         fd.append("foco_usuario", qFoco);
         fd.append("qtd", String(qtd));
         fd.append("default_tag", tagPadrao);
+        fd.append("study_mode", studyMode);
         fd.append("respostas_json", JSON.stringify(respostas || {}));
         fd.append("forcar_continuar", String(forcar));
         const env = await api.generateQuestion(fd);
@@ -1243,6 +1417,7 @@ export function AnkiPage({
           qtd,
           foco_usuario: focoText,
           default_tag: tagPadrao,
+          study_mode: studyMode,
         }, aiOpts());
         setQPerguntas([]);
         setQInfo(null);
@@ -1260,7 +1435,7 @@ export function AnkiPage({
     await runGuarded(async () => {
       clearFeedback();
       try {
-        const env = await api.editCardSpec({ card: genCards[idx], instruction: instr }, aiOpts());
+        const env = await api.editCardSpec({ card: genCards[idx], instruction: instr, study_mode: studyMode }, aiOpts());
         setGenCards((prev) => prev.map((c, i) => (i === idx ? env.dados.card : c)));
         setEditInputs((prev) => ({ ...prev, [idx]: "" }));
         setOkMsg(`Card ${idx + 1} atualizado${aiLabel(env)}`);
@@ -1358,6 +1533,7 @@ export function AnkiPage({
           objetivo: "equilibrar",
           trecho_selecionado: recSnippet.trim(),
           instrucao_extra: recInstr,
+          study_mode: studyMode,
           respostas_usuario: respostas,
           forcar_continuar: forcar,
         }, aiOpts());
@@ -2065,6 +2241,22 @@ export function AnkiPage({
                 />
 
                 <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+                  {revealed && (
+                    <button
+                      type="button"
+                      disabled={busy || contextualizing}
+                      onClick={() => handleContextualizeCurrentCard()}
+                      title="Reestruturar este card com trilha, lógica, mapa completo e gaveta Entender do zero"
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
+                    >
+                      {contextualizing ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-indigo-500" />
+                      ) : (
+                        <span>🧭</span>
+                      )}
+                      <span>{contextualizing ? "Contextualizando..." : "Contextualizar"}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busy}
@@ -2175,6 +2367,10 @@ export function AnkiPage({
                 {revealed && (
                   <div className={`mt-3 rounded-2xl border p-3.5 sm:p-4 ${cardSurface}`}>
                     <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-[#9BA3B0]">Modo</span>
+                        <StudyModeSelector value={studyMode} onChange={updateStudyMode} disabled={busy} />
+                      </div>
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -2182,7 +2378,7 @@ export function AnkiPage({
                           onClick={() => runRevOptimize()}
                           className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
                         >
-                          {busy ? "Melhorando card..." : "✨ Melhorar o card"}
+                          {busy && !contextualizing ? "Melhorando card..." : "✨ Melhorar o card"}
                         </button>
                         <button
                           type="button"
@@ -2757,31 +2953,34 @@ export function AnkiPage({
       {sub === "criar" && (
         <div className="space-y-4">
           <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {(
-                [
-                  ["foto", "Foto de questão"],
-                  ["texto", "Texto / Resumo"],
-                  ["tema", "Tema solto"],
-                  ["pdf", "PDF / Slides"],
-                ] as Array<[CreateMode, string]>
-              ).map(([m, lbl]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    setCreateMode(m);
-                    setQtd(m === "foto" ? 3 : 6);
-                  }}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                    createMode === m
-                      ? "border-sky-600 bg-sky-50 text-sky-800 dark:border-sky-500 dark:bg-sky-950/60 dark:text-sky-200"
-                      : subtleBtn
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["foto", "Foto de questão"],
+                    ["texto", "Texto / Resumo"],
+                    ["tema", "Tema solto"],
+                    ["pdf", "PDF / Slides"],
+                  ] as Array<[CreateMode, string]>
+                ).map(([m, lbl]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setCreateMode(m);
+                      setQtd(m === "foto" ? 3 : 6);
+                    }}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      createMode === m
+                        ? "border-sky-600 bg-sky-50 text-sky-800 dark:border-sky-500 dark:bg-sky-950/60 dark:text-sky-200"
+                        : subtleBtn
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <StudyModeSelector value={studyMode} onChange={updateStudyMode} disabled={busy} />
             </div>
 
             <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
@@ -3152,6 +3351,10 @@ export function AnkiPage({
               {selectedRec && (
                 <div className={`rounded-2xl border p-3.5 sm:p-4 shadow-2xs ${cardSurface}`}>
                   <div className="mb-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-[#9BA3B0]">Modo de geração</span>
+                      <StudyModeSelector value={studyMode} onChange={updateStudyMode} disabled={busy} />
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
@@ -3284,7 +3487,8 @@ export function AnkiPage({
                                     verso: recCand.verso,
                                     trecho_selecionado: recDraftSnippet.trim(),
                                     instruction: recRefino.trim() || "Aprimorar cirurgicamente este trecho",
-                                  });
+                                    study_mode: studyMode,
+                                  }, aiOpts());
                                   setRecCand(env.dados.card);
                                   setRecRefino("");
                                   setRecDraftSnippet("");

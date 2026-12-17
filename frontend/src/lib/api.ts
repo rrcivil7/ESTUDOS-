@@ -15,6 +15,8 @@ import type {
   V4Card,
 } from "./types";
 
+export type StudyMode = "rapida" | "estrategica";
+
 const SESSION_PWD_KEY = "estudos_v2_session_pwd";
 const LEGACY_SESSION_KEY = "estudos_v2_session_creds";
 const LOCAL_CONSOLE_KEY = "estudos_v2_console_config";
@@ -450,7 +452,16 @@ export const api = {
     return req<{ ok: boolean; count: number }>("/api/anki/acervo/import", { method: "POST", body: fd }, false);
   },
 
-  generateCards: (body: { source_text: string; qtd: number; foco_usuario: string; default_tag: string }, opts?: { signal?: AbortSignal }) =>
+  generateCards: (
+    body: {
+      source_text: string;
+      qtd: number;
+      foco_usuario: string;
+      default_tag: string;
+      study_mode?: StudyMode;
+    },
+    opts?: { signal?: AbortSignal }
+  ) =>
     req<AiEnvelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 60_000),
   generateQuestion: (fd: FormData) =>
     req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 60_000),
@@ -462,6 +473,7 @@ export const api = {
     instrucao_extra?: string;
     instrucao_pontual?: string;
     trecho_selecionado?: string;
+    study_mode?: StudyMode;
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
   }, opts?: { signal?: AbortSignal }) =>
@@ -473,6 +485,7 @@ export const api = {
     instruction: string;
     instrucao_extra?: string;
     trecho_selecionado?: string;
+    study_mode?: StudyMode;
   }, opts?: { signal?: AbortSignal }) =>
     req<AiEnvelope<{ card: V4Card }>>(
       "/api/anki/edit-spec",
