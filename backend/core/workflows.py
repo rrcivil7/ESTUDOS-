@@ -181,6 +181,17 @@ def _is_no_info(value: str) -> bool:
     return bool(norm) and norm in _NO_INFO_TOKENS
 
 
+def _ai_meta(resp: AIResponse | None) -> dict[str, Any]:
+    if resp is None:
+        return {}
+    return {
+        "provider": resp.provider,
+        "model_used": resp.model,
+        "elapsed_s": round(resp.wall_s or resp.total_s, 1),
+        "fallback_used": bool(resp.fallback_used),
+    }
+
+
 def _telemetry(resp: AIResponse | None) -> dict[str, Any]:
     if resp is None:
         return {"model": "", "key_index": 0, "ttft_s": 0.0, "total_s": 0.0, "failovers": 0}
@@ -190,6 +201,7 @@ def _telemetry(resp: AIResponse | None) -> dict[str, Any]:
         "ttft_s": round(resp.ttft_s, 2),
         "total_s": round(resp.total_s, 2),
         "failovers": max(0, len(resp.attempts) - 1),
+        **_ai_meta(resp),
     }
 
 
@@ -211,6 +223,7 @@ def _envelope(
         "perguntas_pendentes": q_list,
         "aguardando_respostas": bool(q_list),
         "telemetria": _telemetry(resp),
+        **_ai_meta(resp),
     }
 
 
@@ -341,7 +354,7 @@ def generate_v4_cards(
     default_tag: str = "",
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 45.0,
+    timeout_s: float = 10.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(source_text or "").strip():
@@ -355,6 +368,9 @@ def generate_v4_cards(
     )
     parsed, resp = router.generate_json(
         prompt,
+        fast=True,
+        gemini_budget_s=18.0,
+        openrouter_max_tokens=4096,
         validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
@@ -488,7 +504,7 @@ def optimize_v4_card(
     forcar_continuar: bool = False,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 40.0,
+    timeout_s: float = 7.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     frente_raw = str(card.get("frente", ""))
@@ -580,6 +596,9 @@ def optimize_v4_card(
     )
     parsed, resp = router.generate_json(
         prompt,
+        fast=True,
+        gemini_budget_s=12.0,
+        openrouter_max_tokens=2200,
         validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
@@ -611,7 +630,7 @@ def edit_v4_card_spec(
     instrucao_extra: str = "",
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 40.0,
+    timeout_s: float = 7.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     effective_instr = "\n".join(p.strip() for p in (instruction, instrucao_extra) if p and p.strip())
@@ -652,6 +671,9 @@ def edit_v4_card_spec(
         )
     parsed, resp = router.generate_json(
         prompt,
+        fast=True,
+        gemini_budget_s=12.0,
+        openrouter_max_tokens=2200,
         validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
@@ -719,6 +741,7 @@ def build_notion_live_step(
     )
     patch, resp = router.generate_json(
         prompt,
+        openrouter_max_tokens=8192,
         validator=_validate_notion_live_patch,
         keys=keys,
         extra_keys=extra_keys,
@@ -765,6 +788,7 @@ def optimize_notion_content(
     )
     parsed, resp = router.generate_json(
         prompt,
+        openrouter_max_tokens=8192,
         validator=_validate_notion_preserving_anchors(required_refs),
         keys=keys,
         extra_keys=extra_keys,
@@ -966,6 +990,7 @@ def generate_notion_section(
     )
     parsed, resp = router.generate_json(
         prompt,
+        openrouter_max_tokens=8192,
         validator=_validate_notion_section,
         keys=keys,
         extra_keys=extra_keys,
@@ -1062,6 +1087,7 @@ def consolidate_notion_sections(
     )
     parsed, resp = router.generate_json(
         prompt,
+        openrouter_max_tokens=8192,
         validator=_validate_notion_consolidation,
         keys=keys,
         extra_keys=extra_keys,
@@ -1166,6 +1192,7 @@ def generate_notion_from_material(
     )
     parsed, resp = router.generate_json(
         prompt,
+        openrouter_max_tokens=8192,
         validator=validate_notion_doc,
         keys=keys,
         extra_keys=extra_keys,
@@ -1313,6 +1340,7 @@ def polish_and_audit_notion_doc(
 
     parsed, resp = router.generate_json(
         prompt,
+        openrouter_max_tokens=8192,
         validator=_validate_notion_preserving_anchors(required_refs),
         keys=keys,
         extra_keys=extra_keys,

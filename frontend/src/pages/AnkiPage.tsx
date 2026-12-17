@@ -88,7 +88,7 @@ import {
   type OfflineAnswerItem,
   type UndoHistoryEntry,
 } from "../lib/ankiReview";
-import { api, isTransientNetworkError } from "../lib/api";
+import { api, extractAiMeta, formatAiMeta, isTransientNetworkError, type AiMeta } from "../lib/api";
 import type {
   AgendaCard,
   AnkiOrderMode,
@@ -134,6 +134,21 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
+
+function AiStatusLine({ meta, running, onCancel }: { meta: AiMeta | null; running: boolean; onCancel: () => void }) {
+  if (!meta && !running) return null;
+  return (
+    <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+      {meta && <span title={meta.fallback_used ? "Fallback automático para OpenRouter" : undefined}>IA: {formatAiMeta(meta)}</span>}
+      {running && (
+        <button type="button" onClick={onCancel} className="underline decoration-dotted underline-offset-2 hover:text-slate-700 dark:hover:text-slate-200">
+          Cancelar
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function AnkiPage({
   dark,
   ankiUrl,
@@ -151,6 +166,10 @@ export function AnkiPage({
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [aiRunning, setAiRunning] = useState(false);
+  const [aiMeta, setAiMeta] = useState<AiMeta | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const aiCancelledRef = useRef(false);
   const actionLockRef = useRef(false);
   const answerLockRef = useRef(false);
   const undoLockRef = useRef(false);
@@ -466,8 +485,35 @@ export function AnkiPage({
       return await fn();
     } finally {
       actionLockRef.current = false;
+      aiAbortRef.current = null;
+      setAiRunning(false);
       setBusy(false);
     }
+  }
+
+  function aiOpts(): { signal: AbortSignal } {
+    const c = new AbortController();
+    aiAbortRef.current = c;
+    aiCancelledRef.current = false;
+    setAiRunning(true);
+    return { signal: c.signal };
+  }
+
+  function cancelAi() {
+    aiCancelledRef.current = true;
+    aiAbortRef.current?.abort();
+  }
+
+  /** Registra provedor/modelo/tempo da resposta e devolve o rótulo para o toast. */
+  function aiLabel(env: Parameters<typeof extractAiMeta>[0]): string {
+    const m = extractAiMeta(env);
+    if (m) setAiMeta(m);
+    const l = formatAiMeta(m);
+    return l ? ` · ${l}` : "";
+  }
+
+  function aiErrMsg(e: unknown): string {
+    return aiCancelledRef.current ? "Operação de IA cancelada." : (e as Error).message;
   }
 
   const allLapsedKeys = useMemo(
@@ -927,13 +973,15 @@ export function AnkiPage({
           instrucao_extra: revOptInstr,
           respostas_usuario: respostas,
           forcar_continuar: forcar,
-        });
+        }, aiOpts());
         setRevPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setRevOptDraft(env.dados.card);
         setRevDraftSnippet("");
         setRevDraftSnippetMode(false);
+        const lbl = aiLabel(env);
+        if (env.dados.card) setOkMsg(`Card melhorado${lbl}`);
       } catch (e) {
-        setError((e as Error).message);
+        setError(aiErrMsg(e));
       }
     });
   }
@@ -952,13 +1000,14 @@ export function AnkiPage({
           verso: revOptDraft.verso,
           trecho_selecionado: snippet,
           instruction: instr || "Aprimorar cirurgicamente este trecho",
-        });
+        }, aiOpts());
         setRevOptDraft(env.dados.card);
         setRevDraftRefineInstr("");
         setRevDraftSnippet("");
         setRevDraftSnippetMode(false);
+        setOkMsg(`Trecho ajustado${aiLabel(env)}`);
       } catch (e) {
-        setError((e as Error).message);
+        setError(aiErrMsg(e));
       }
     });
   }
@@ -1175,7 +1224,7 @@ export function AnkiPage({
         setQPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setQInfo({ gab: env.dados.gabarito_identificado, raciocinio: env.dados.raciocinio_curto });
         setGenCards(env.dados.cards || []);
-        if (env.telemetria.model) setOkMsg(`${env.dados.cards.length} card(s) gerados (${env.telemetria.total_s}s).`);
+        if (env.telemetria.model) setOkMsg(`${env.dados.cards.length} card(s) gerados${aiLabel(env)}`);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -1194,13 +1243,13 @@ export function AnkiPage({
           qtd,
           foco_usuario: focoText,
           default_tag: tagPadrao,
-        });
+        }, aiOpts());
         setQPerguntas([]);
         setQInfo(null);
         setGenCards(env.dados.cards || []);
-        setOkMsg(`${env.dados.cards.length} card(s) gerados (${env.telemetria.total_s}s).`);
+        setOkMsg(`${env.dados.cards.length} card(s) gerados${aiLabel(env)}`);
       } catch (e) {
-        setError((e as Error).message);
+        setError(aiErrMsg(e));
       }
     });
   }
@@ -1211,12 +1260,12 @@ export function AnkiPage({
     await runGuarded(async () => {
       clearFeedback();
       try {
-        const env = await api.editCardSpec({ card: genCards[idx], instruction: instr });
+        const env = await api.editCardSpec({ card: genCards[idx], instruction: instr }, aiOpts());
         setGenCards((prev) => prev.map((c, i) => (i === idx ? env.dados.card : c)));
         setEditInputs((prev) => ({ ...prev, [idx]: "" }));
-        setOkMsg(`Card ${idx + 1} atualizado.`);
+        setOkMsg(`Card ${idx + 1} atualizado${aiLabel(env)}`);
       } catch (e) {
-        setError((e as Error).message);
+        setError(aiErrMsg(e));
       }
     });
   }
@@ -1311,13 +1360,14 @@ export function AnkiPage({
           instrucao_extra: recInstr,
           respostas_usuario: respostas,
           forcar_continuar: forcar,
-        });
+        }, aiOpts());
         setRecPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setRecCand(env.dados.card);
         setRecDraftSnippet("");
         setRecDraftSnippetMode(false);
+        if (env.dados.card) setOkMsg(`Card melhorado${aiLabel(env)}`);
       } catch (e) {
-        setError((e as Error).message);
+        setError(aiErrMsg(e));
       }
     });
   }
@@ -2146,6 +2196,7 @@ export function AnkiPage({
                           ✂️ Alterar trecho específico
                         </button>
                       </div>
+                      <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
 
                       {revSnippet.trim() && (
                         <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
@@ -2863,6 +2914,7 @@ export function AnkiPage({
                 </button>
               </div>
             )}
+            <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
           </div>
 
           <PerguntasCard perguntas={qPerguntas} loading={busy} onSubmit={(r) => runQuestionImage(r, false)} onSkip={() => runQuestionImage({}, true)} />
@@ -3121,6 +3173,7 @@ export function AnkiPage({
                         ✂️ Alterar trecho específico
                       </button>
                     </div>
+                    <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
 
                     {recSnippet.trim() && (
                       <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">

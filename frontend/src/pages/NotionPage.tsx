@@ -24,7 +24,7 @@ import {
 import { NotionDocPreview } from "../components/NotionDocPreview";
 import { NotionLibraryBrowser } from "../components/NotionLibraryBrowser";
 import { RichNoteComposer } from "../components/RichNoteComposer";
-import { api, isTransientNetworkError } from "../lib/api";
+import { api, extractAiMeta, formatAiMeta, isTransientNetworkError, type AiMeta } from "../lib/api";
 import {
   buildNotionTree,
   detectNotionSpecialty,
@@ -133,6 +133,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [aiMeta, setAiMeta] = useState<AiMeta | null>(null);
   const [polishing, setPolishing] = useState(false);
   const [polishNotes, setPolishNotes] = useState<string[]>([]);
   const [parentId, setParentId] = useState(defaultParent);
@@ -270,6 +271,20 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     setOkMsg("");
     setRetryAction(null);
   };
+
+  /** Registra provedor/modelo/tempo da resposta de IA e devolve o rótulo para o toast. */
+  function aiLabel(env: Parameters<typeof extractAiMeta>[0]): string {
+    const m = extractAiMeta(env);
+    if (m) setAiMeta(m);
+    const l = formatAiMeta(m);
+    return l ? ` · ${l}` : "";
+  }
+
+  const aiLegend = aiMeta ? (
+    <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400" title={aiMeta.fallback_used ? "Fallback automático para OpenRouter" : undefined}>
+      IA: {formatAiMeta(aiMeta)}
+    </p>
+  ) : null;
 
   async function runGuarded<T>(fn: () => Promise<T>): Promise<T | undefined> {
     if (actionLockRef.current) return undefined;
@@ -410,7 +425,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       const notes = [...(env.dados.melhorias_aplicadas || []), ...env.avisos];
       setPolishNotes(notes);
       const st = env.dados.stats;
-      setOkMsg(`Conferência CAR 3 concluída (${env.telemetria.total_s}s) · ${st.blocos_antes} → ${st.blocos_depois} blocos.`);
+      setOkMsg(`Conferência CAR 3 concluída · ${st.blocos_antes} → ${st.blocos_depois} blocos${aiLabel(env)}`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -474,7 +489,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         setExtraInstr("");
         setTargetHeadingIdx("auto");
         setComposerReset((n) => n + 1);
-        if (env.telemetria.model) setOkMsg(`Organizado no resumo (${env.telemetria.total_s}s).`);
+        if (env.telemetria.model) setOkMsg(`Organizado no resumo${aiLabel(env)}`);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -631,6 +646,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 <Sparkles className="h-4 w-4" />
                 {busy ? "Organizando no resumo..." : "Adicionar e organizar tópico"}
               </button>
+              {aiLegend}
 
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <button
@@ -1016,7 +1032,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                                 setOptUndo(null);
                                 setOptAudit(env.dados.audit || {});
                                 setFormattedIds(markNotionPageFormatted(origPage.page_id));
-                                setOkMsg(`Otimizado no padrão CAR 3 (${env.telemetria.total_s}s).`);
+                                setOkMsg(`Otimizado no padrão CAR 3${aiLabel(env)}`);
                               } catch (e) {
                                 setError((e as Error).message);
                               }
@@ -1034,6 +1050,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           Gerar Cards V4 do original
                         </button>
                       </div>
+                      {aiLegend}
                     </div>
 
                     {optDoc && (
@@ -1340,7 +1357,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                       setMatDoc(consEnv.dados.doc);
                       setMatUndo(null);
                       setOkMsg(
-                        `Resumo CAR 3 consolidado (${chosen.length} seções · ${totalSecs.toFixed(1)}s).`
+                        `Resumo CAR 3 consolidado (${chosen.length} seções · ${totalSecs.toFixed(1)}s)${aiLabel(consEnv)}`
                       );
                     } else {
                       const trecho = chosen.length === 1 ? chosen[0].text : matText;
@@ -1359,7 +1376,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                       }
                       setMatDoc(env.dados.doc);
                       setMatUndo(null);
-                      setOkMsg(`Resumo CAR 3 gerado (${env.telemetria.total_s}s).`);
+                      setOkMsg(`Resumo CAR 3 gerado${aiLabel(env)}`);
                     }
                   } catch (e) {
                     setMatConsolidating(false);
@@ -1380,6 +1397,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   : "Gerando resumo..."
                 : "Gerar resumo completo"}
             </button>
+            {aiLegend}
           </div>
 
           {matDoc && (

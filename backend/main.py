@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 import logging
 from pathlib import Path
 
-from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, router as ai_router
+from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, get_openrouter_config, router as ai_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 from backend.core.anki_client import parse_apkg_bytes
@@ -214,7 +214,18 @@ def _raise_domain_error(exc: Exception) -> None:
         raise HTTPException(status_code=code, detail=str(exc)) from exc
     if isinstance(exc, AIRouterError):
         status_map = {"auth_error": 401, "rate_limit": 429, "client_error": 400, "model_404": 502}
-        raise HTTPException(status_code=status_map.get(exc.kind, 503), detail=str(exc)) from exc
+        code = status_map.get(exc.kind, 503)
+        if code in (502, 503, 504):
+            detail: Any = {
+                "message": str(exc),
+                "kind": exc.kind,
+                "tentativas": [
+                    {"modelo": a.model, "status": a.status, "tipo": a.kind, "detalhe": a.detail[:120], "elapsed_s": round(a.elapsed_s, 1)}
+                    for a in exc.attempts[-8:]
+                ],
+            }
+            raise HTTPException(status_code=code, detail=detail) from exc
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
     if isinstance(exc, ValueError):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -239,6 +250,15 @@ def _upload_extra_images(
 
 # --- Saúde e Auth ---
 
+def _openrouter_health() -> dict[str, Any]:
+    cfg = get_openrouter_config()
+    return {
+        "configured": bool(cfg["api_key"]),
+        "model": cfg["model"],
+        "fallback_model": cfg["fallback_model"],
+    }
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     pool = get_gemini_keys()
@@ -251,6 +271,7 @@ def health() -> dict[str, Any]:
         "gemini_keys_total": len(pool),
         "gemini_keys_active": active_keys,
         "ai": snap,
+        "openrouter": _openrouter_health(),
     }
 
 

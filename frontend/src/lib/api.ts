@@ -102,15 +102,45 @@ function authHeaders(isJson = true): Record<string, string> {
   return h;
 }
 
+export interface AiMeta {
+  provider: "gemini" | "openrouter" | string;
+  model_used: string;
+  elapsed_s: number;
+  fallback_used: boolean;
+}
+
+export type AiEnvelope<T> = Envelope<T> & Partial<AiMeta>;
+
+/** Ex.: `Gemini · gemini-3.8-flash · 3,1s` ou `OpenRouter · claude-sonnet-5.5 · 2,4s`. */
+export function formatAiMeta(meta?: Partial<AiMeta> | null): string {
+  if (!meta || !meta.provider || !meta.model_used) return "";
+  const provider = meta.provider === "openrouter" ? "OpenRouter" : meta.provider === "gemini" ? "Gemini" : String(meta.provider);
+  const model = String(meta.model_used).replace(/^[^/]+\//, "");
+  const secs = typeof meta.elapsed_s === "number" ? ` · ${meta.elapsed_s.toFixed(1).replace(".", ",")}s` : "";
+  return `${provider} · ${model}${secs}`;
+}
+
+export function extractAiMeta(env?: Partial<AiMeta> | null): AiMeta | null {
+  if (!env || !env.provider || !env.model_used) return null;
+  return {
+    provider: env.provider,
+    model_used: env.model_used,
+    elapsed_s: Number(env.elapsed_s ?? 0),
+    fallback_used: Boolean(env.fallback_used),
+  };
+}
+
 export class ApiError extends Error {
   status: number;
   transient: boolean;
+  detailData?: unknown;
 
-  constructor(message: string, status = 0, transient = false) {
+  constructor(message: string, status = 0, transient = false, detailData?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.transient = transient;
+    this.detailData = detailData;
   }
 }
 
@@ -171,10 +201,15 @@ async function req<T>(
     data = { detail: text };
   }
   if (!res.ok) {
-    const rawDetail = (data as { detail?: string } | null)?.detail;
-    const detail = formatHttpErrorDetail(res.status, text, rawDetail);
+    const rawDetailAny = (data as { detail?: unknown } | null)?.detail;
+    const isJsonDetail = rawDetailAny !== null && typeof rawDetailAny === "object";
+    const rawDetail = isJsonDetail
+      ? String((rawDetailAny as { message?: unknown }).message ?? JSON.stringify(rawDetailAny))
+      : (rawDetailAny as string | undefined);
+    // Repassa o detail JSON real (502/503/504 da IA) em vez da mensagem genérica de reinício.
+    const detail = isJsonDetail ? rawDetail || `Erro HTTP ${res.status}` : formatHttpErrorDetail(res.status, text, rawDetail);
     const transient = res.status >= 500 || res.status === 429;
-    throw new ApiError(detail, res.status, transient);
+    throw new ApiError(detail, res.status, transient, isJsonDetail ? rawDetailAny : undefined);
   }
   return data as T;
 }
@@ -367,10 +402,10 @@ export const api = {
     return req<{ ok: boolean; count: number }>("/api/anki/acervo/import", { method: "POST", body: fd }, false);
   },
 
-  generateCards: (body: { source_text: string; qtd: number; foco_usuario: string; default_tag: string }) =>
-    req<Envelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+  generateCards: (body: { source_text: string; qtd: number; foco_usuario: string; default_tag: string }, opts?: { signal?: AbortSignal }) =>
+    req<AiEnvelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 90000),
   generateQuestion: (fd: FormData) =>
-    req<Envelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 90000),
+    req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 90000),
   optimizeCard: (body: {
     card: V4Card;
     frente?: string;
@@ -381,7 +416,8 @@ export const api = {
     trecho_selecionado?: string;
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
-  }) => req<Envelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+  }, opts?: { signal?: AbortSignal }) =>
+    req<AiEnvelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 90000),
   editCardSpec: (body: {
     card: V4Card;
     frente?: string;
@@ -389,11 +425,12 @@ export const api = {
     instruction: string;
     instrucao_extra?: string;
     trecho_selecionado?: string;
-  }) =>
-    req<Envelope<{ card: V4Card }>>(
+  }, opts?: { signal?: AbortSignal }) =>
+    req<AiEnvelope<{ card: V4Card }>>(
       "/api/anki/edit-spec",
       {
         method: "POST",
+        signal: opts?.signal,
         body: JSON.stringify({
           ...body,
           frente: body.frente ?? body.card?.frente ?? "",
@@ -451,16 +488,16 @@ export const api = {
       60000
     ),
   notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string }) =>
-    req<Envelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+    req<AiEnvelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   notionOptimize: (body: {
     source_markdown: string;
     titulo_atual: string;
     instrucao_usuario: string;
     media_items: NotionMediaItem[];
     unsupported_blocks: Array<{ id: string; type: string }>;
-  }) => req<Envelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+  }) => req<AiEnvelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   notionFromMaterial: (body: { tema: string; material_trecho: string; instrucao_usuario: string }) =>
-    req<Envelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+    req<AiEnvelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }, true, 90000),
   notionGenerateSection: (body: {
     tema: string;
     section_title: string;
@@ -469,7 +506,7 @@ export const api = {
     total_sections: number;
     instrucao_usuario: string;
   }) =>
-    req<Envelope<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas: string[] }>>(
+    req<AiEnvelope<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas: string[] }>>(
       "/api/notion/generate-section",
       { method: "POST", body: JSON.stringify(body) },
       true,
@@ -480,7 +517,7 @@ export const api = {
     sections: Array<{ section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }>;
     instrucao_usuario: string;
   }) =>
-    req<Envelope<{ doc: NotionDoc; sections_count: number; section_titles: string[] }>>(
+    req<AiEnvelope<{ doc: NotionDoc; sections_count: number; section_titles: string[] }>>(
       "/api/notion/consolidate",
       { method: "POST", body: JSON.stringify(body) },
       true,
@@ -492,7 +529,7 @@ export const api = {
     media_items: NotionMediaItem[];
   }) =>
     req<
-      Envelope<{
+      AiEnvelope<{
         doc: NotionDoc;
         audit: Record<string, number>;
         melhorias_aplicadas: string[];
