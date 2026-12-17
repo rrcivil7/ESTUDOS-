@@ -12,6 +12,8 @@ import {
   Loader2,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   RefreshCw,
   RotateCcw,
   Save,
@@ -349,6 +351,24 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [liveTouched, setLiveTouched] = useState<number[]>([]);
   const [undoStack, setUndoStack] = useState<NotionDoc[]>([]);
   const [drafts, setDrafts] = useState<Array<{ titulo: string; atualizado_em: string; doc: NotionDoc }>>([]);
+  const [livePreviewOpen, setLivePreviewOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem("notion_live_preview_open");
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
+  const [draftsPopoverOpen, setDraftsPopoverOpen] = useState(false);
+  const [liveStats, setLiveStats] = useState<{ words: number; chars: number }>({ words: 0, chars: 0 });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("notion_live_preview_open", String(livePreviewOpen));
+    } catch {
+      // ignore storage errors
+    }
+  }, [livePreviewOpen]);
 
   // Optimize (Biblioteca Visual + Editor focado)
   const [searchQ, setSearchQ] = useState("");
@@ -886,11 +906,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-slate-700";
 
   return (
-    <div>
+    <div className={sub === "live" ? "mx-auto w-[96%] max-w-[1680px]" : ""}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold tracking-tight text-slate-950 sm:text-xl dark:text-[#F0F6FC]">Notion Studio</h1>
-          <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
+          <p className="text-xs text-[#475569] dark:text-[#CBD5E1]">
             Resumos no padrão CAR 3, editor contínuo e auditoria de páginas
           </p>
         </div>
@@ -977,243 +997,361 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       )}
 
       {sub === "live" && (
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-          <div className="space-y-3 lg:sticky lg:top-16 lg:col-span-5 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto lg:pr-1">
-            <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-              <div className="mb-3">
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Tema da aula</label>
-                <input
-                  className={`w-full rounded-lg border px-3 py-2 text-sm font-medium ${inputSurface}`}
-                  value={temaAula}
-                  onChange={(e) => setTemaAula(e.target.value)}
-                  placeholder="Ex.: CAR 3 - Síndromes Coronarianas"
-                />
-              </div>
-
-              {liveHeadings.length > 0 && (
-                <div className="mb-3">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Onde encaixar</label>
-                  <select
-                    className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                    value={targetHeadingIdx}
-                    onChange={(e) => setTargetHeadingIdx(e.target.value)}
-                  >
-                    <option value="auto" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
-                      Automático (IA decide o melhor lugar ou funde seções)
-                    </option>
-                    {liveHeadings.map((h) => (
-                      <option key={h.idx} value={String(h.idx)} className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
-                        Na seção: {h.texto}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="mb-2.5">
-                <NotionLiveEditor
-                  dark={dark}
-                  resetSignal={composerReset}
-                  storageKey={COMPOSER_DRAFT_KEY}
-                  onChange={(ser, has) => {
-                    topicoRef.current = ser;
-                    setHasTopicContent(has);
-                  }}
-                  onSubmit={(ser) => handleAddLiveTopic(ser)}
-                  onPasteImage={(file) => attachImage(file, setLiveDoc)}
-                />
-              </div>
-
-              <input
-                className={`mb-3 w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                value={extraInstr}
-                onChange={(e) => setExtraInstr(e.target.value)}
-                placeholder="Instrução livre opcional (ex.: fundir com o bloco anterior ou destacar pegadinha)"
-              />
-
-              <button
-                type="button"
-                disabled={busy || polishing || !hasTopicContent}
-                onClick={() => handleAddLiveTopic()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-              >
-                <Sparkles className="h-4 w-4" />
-                {busy ? "Organizando no resumo..." : "Adicionar e organizar tópico"}
-              </button>
-              {aiLegend}
-
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={!undoStack.length}
-                  onClick={() => {
-                    const prev = undoStack[undoStack.length - 1];
-                    setUndoStack((s) => s.slice(0, -1));
-                    setLiveDoc(prev);
-                    setLiveTouched([]);
-                  }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium tabular-nums disabled:opacity-40 ${subtleBtn}`}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Desfazer ({undoStack.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLiveDoc(null);
-                    setUndoStack([]);
-                    setLiveTouched([]);
-                    setPolishNotes([]);
-                    setTargetHeadingIdx("auto");
-                    setComposerReset((n) => n + 1);
-                  }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium ${subtleBtn}`}
-                >
-                  <FilePlus2 className="h-3.5 w-3.5" />
-                  Novo resumo
-                </button>
-              </div>
-            </div>
-
-            {liveDoc && (
-              <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-                <button
-                  type="button"
-                  disabled={busy || polishing}
-                  onClick={() => handlePolishDoc("live")}
-                  className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
-                >
-                  <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
-                  {polishing ? "Conferindo e polindo (2ª camada)..." : "Conferir e polir estética (Padrão CAR 3)"}
-                </button>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">
-                  Página-mãe no Notion (ID ou URL)
-                </label>
-                <input
-                  className={`mb-2.5 w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                  value={parentId}
-                  onChange={(e) => setParentId(e.target.value)}
-                  placeholder="Deixe vazio para usar o padrão"
-                />
-                <button
-                  type="button"
-                  disabled={busy || polishing}
-                  onClick={() => publishNew(liveDoc)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-600 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-                >
-                  <UploadCloud className="h-4 w-4" />
-                  Publicar nova página no Notion
-                </button>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => saveDraft(liveDoc)}
-                    className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    Salvar rascunho
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSendToAnki(docToMarkdown(liveDoc), liveDoc.titulo || temaAula)}
-                    className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium ${subtleBtn}`}
-                  >
-                    <Layers className="h-3.5 w-3.5 text-sky-500" />
-                    Gerar Cards V4
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadMarkdown(liveDoc)}
-                    className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium ${subtleBtn}`}
-                  >
-                    Baixar .md
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => downloadPdf(liveDoc)}
-                    className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}
-                  >
-                    Baixar .pdf
-                  </button>
-                </div>
-                <details className="mt-3 border-t border-slate-100 pt-2.5 dark:border-[rgba(240,246,252,0.12)]">
-                  <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-[#9BA3B0]">
-                    <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
-                    Anexar imagem do disco (até 5 MiB)
-                  </summary>
-                  <input
-                    className={`mt-2 w-full rounded-lg border px-2.5 py-1.5 text-xs ${inputSurface}`}
-                    value={imgCaption}
-                    onChange={(e) => setImgCaption(e.target.value)}
-                    placeholder="Legenda opcional"
-                  />
-                  <input
-                    className="mt-1.5 w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={(e) => attachImage(e.target.files?.[0] || null, setLiveDoc)}
-                  />
-                </details>
-              </div>
-            )}
-
-            <details className={`rounded-2xl border p-3.5 shadow-2xs ${cardSurface}`}>
-              <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-[#F0F6FC]">
-                <FolderOpen className="h-3.5 w-3.5 text-slate-500 dark:text-[#9BA3B0]" />
-                Rascunhos salvos na nuvem
-              </summary>
+        <div className="rounded-2xl bg-[#F1F5F9] p-3 sm:p-4 dark:bg-transparent dark:p-0">
+          {/* Cabeçalho compacto da aba Ao vivo: Rascunhos + Modo Foco */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="relative">
               <button
                 type="button"
                 onClick={async () => {
-                  try {
-                    setDrafts((await api.notionDrafts()).drafts);
-                  } catch (e) {
-                    setError((e as Error).message);
+                  const next = !draftsPopoverOpen;
+                  setDraftsPopoverOpen(next);
+                  if (next && drafts.length === 0) {
+                    try {
+                      setDrafts((await api.notionDrafts()).drafts);
+                    } catch (e) {
+                      setError((e as Error).message);
+                    }
                   }
                 }}
-                className={`mt-2 rounded-lg border px-2.5 py-1 text-xs font-medium ${subtleBtn}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] shadow-2xs transition hover:bg-slate-50 dark:border-[#334155] dark:bg-[#111827] dark:text-[#CBD5E1] dark:hover:bg-slate-800"
               >
-                Atualizar lista
+                <FolderOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>📁 Rascunhos</span>
+                {drafts.length > 0 && (
+                  <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-[#334155] dark:bg-slate-700 dark:text-[#CBD5E1]">
+                    {drafts.length}
+                  </span>
+                )}
               </button>
-              <div className="mt-2 space-y-1.5">
-                {drafts.map((d, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]/70"
-                  >
-                    <div>
-                      <div className="font-semibold text-slate-900 dark:text-[#F0F6FC]">{d.titulo}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-[#7D8590]">{d.atualizado_em}</div>
+
+              {draftsPopoverOpen && (
+                <div className="absolute left-0 top-full z-40 mt-2 w-80 rounded-xl border border-[#CBD5E1] bg-white p-3 shadow-lg dark:border-[#334155] dark:bg-[#111827]">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                      Rascunhos salvos na nuvem
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            setDrafts((await api.notionDrafts()).drafts);
+                          } catch (e) {
+                            setError((e as Error).message);
+                          }
+                        }}
+                        className="rounded-md border border-[#CBD5E1] bg-slate-50 px-2 py-1 text-[11px] font-medium text-[#334155] hover:bg-slate-100 dark:border-[#334155] dark:bg-slate-800 dark:text-[#CBD5E1] dark:hover:bg-slate-700"
+                      >
+                        Atualizar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDraftsPopoverOpen(false)}
+                        className="rounded-md p-1 text-[#475569] hover:bg-slate-100 dark:text-[#CBD5E1] dark:hover:bg-slate-800"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     </div>
+                  </div>
+                  <div className="max-h-64 space-y-1.5 overflow-y-auto">
+                    {drafts.length === 0 ? (
+                      <p className="py-3 text-center text-xs text-[#475569] dark:text-[#CBD5E1]">
+                        Nenhum rascunho encontrado.
+                      </p>
+                    ) : (
+                      drafts.map((d, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#CBD5E1] bg-slate-50/80 px-2.5 py-2 text-xs dark:border-[#334155] dark:bg-[#0D1117]/80"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{d.titulo}</div>
+                            <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">{d.atualizado_em}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLiveDoc(d.doc);
+                              setTemaAula(d.titulo);
+                              setLiveTouched([]);
+                              setDraftsPopoverOpen(false);
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                          >
+                            Abrir <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {!livePreviewOpen && (
+              <button
+                type="button"
+                onClick={() => setLivePreviewOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] shadow-2xs transition hover:bg-slate-50 dark:border-[#334155] dark:bg-[#111827] dark:text-[#CBD5E1] dark:hover:bg-slate-800"
+              >
+                <PanelRightOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Espiar CAR 3</span>
+              </button>
+            )}
+          </div>
+
+          <div
+            className={`grid grid-cols-1 items-start gap-5 ${
+              livePreviewOpen ? "lg:grid-cols-[minmax(0,1.85fr)_minmax(340px,1fr)]" : "lg:grid-cols-1"
+            }`}
+          >
+            {/* Coluna esquerda: Folha contínua limpa (Editor) */}
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-[#CBD5E1] bg-white p-5 sm:p-6 shadow-sm dark:border-[#334155] dark:bg-[#111827]">
+                {/* Título grande integrado ao topo da folha */}
+                <input
+                  className="mb-3 w-full border-b border-slate-200 bg-transparent pb-2 text-2xl font-bold tracking-tight text-[#0F172A] placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#334155] dark:text-[#F8FAFC] dark:placeholder:text-slate-500 dark:focus:border-blue-400"
+                  value={temaAula}
+                  onChange={(e) => setTemaAula(e.target.value)}
+                  placeholder="Tema da aula (ex.: Síndromes Coronarianas)"
+                />
+
+                {liveHeadings.length > 0 && (
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-[#475569] dark:text-[#CBD5E1]">Onde encaixar:</span>
+                    <select
+                      className="rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#334155] focus:border-blue-600 focus:outline-none dark:border-[#334155] dark:bg-[#0D1117] dark:text-[#CBD5E1] dark:focus:border-blue-400"
+                      value={targetHeadingIdx}
+                      onChange={(e) => setTargetHeadingIdx(e.target.value)}
+                    >
+                      <option value="auto" className="bg-white text-slate-900 dark:bg-[#111827] dark:text-[#F8FAFC]">
+                        Automático (IA decide o melhor lugar ou funde seções)
+                      </option>
+                      {liveHeadings.map((h) => (
+                        <option key={h.idx} value={String(h.idx)} className="bg-white text-slate-900 dark:bg-[#111827] dark:text-[#F8FAFC]">
+                          Na seção: {h.texto}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="min-h-[62vh]">
+                  <NotionLiveEditor
+                    dark={dark}
+                    resetSignal={composerReset}
+                    storageKey={COMPOSER_DRAFT_KEY}
+                    onChange={(ser, has) => {
+                      topicoRef.current = ser;
+                      setHasTopicContent(has);
+                      const trimmed = ser.trim();
+                      const words = trimmed ? trimmed.split(/\s+/).length : 0;
+                      setLiveStats({ words, chars: ser.length });
+                    }}
+                    onSubmit={(ser) => handleAddLiveTopic(ser)}
+                    onPasteImage={(file) => attachImage(file, setLiveDoc)}
+                  />
+                </div>
+
+                {/* Barra única limpa no rodapé do editor */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 dark:border-[#334155]">
+                  <div className="flex items-center gap-3 text-xs text-[#475569] dark:text-[#CBD5E1]">
+                    <span className="tabular-nums">
+                      {liveStats.words} {liveStats.words === 1 ? "palavra" : "palavras"} · {liveStats.chars} chars
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Salvo localmente
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!undoStack.length}
+                      onClick={() => {
+                        const prev = undoStack[undoStack.length - 1];
+                        setUndoStack((s) => s.slice(0, -1));
+                        setLiveDoc(prev);
+                        setLiveTouched([]);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] tabular-nums transition hover:bg-slate-50 disabled:opacity-45 dark:border-[#334155] dark:bg-[#1F2630] dark:text-[#CBD5E1] dark:hover:bg-slate-700"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Desfazer ({undoStack.length})
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setLiveDoc(d.doc);
-                        setTemaAula(d.titulo);
+                        setLiveDoc(null);
+                        setUndoStack([]);
                         setLiveTouched([]);
+                        setPolishNotes([]);
+                        setTargetHeadingIdx("auto");
+                        setComposerReset((n) => n + 1);
                       }}
-                      className="inline-flex items-center gap-1 font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400 dark:hover:text-sky-300"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] transition hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1F2630] dark:text-[#CBD5E1] dark:hover:bg-slate-700"
                     >
-                      Abrir <ArrowRight className="h-3 w-3" />
+                      <FilePlus2 className="h-3.5 w-3.5" />
+                      Novo resumo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || polishing || !hasTopicContent}
+                      onClick={() => handleAddLiveTopic()}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      {busy ? "Organizando no resumo..." : "✨ Organizar no CAR 3"}
                     </button>
                   </div>
-                ))}
+                </div>
+                {aiLegend}
               </div>
-            </details>
-          </div>
 
-          <div className={`min-h-[calc(100dvh-140px)] rounded-2xl border p-5 sm:p-8 shadow-2xs lg:col-span-7 ${cardSurface}`}>
-            <NotionDocPreview
-              doc={liveDoc}
-              dark={dark}
-              touchedIndices={liveTouched}
-              mediaPreview={mediaPreviewMap}
-              onRemoveBlock={(idx) =>
-                setLiveDoc((prev) => (prev ? { ...prev, blocos: prev.blocos.filter((_, i) => i !== idx) } : prev))
-              }
-            />
+              {liveDoc && (
+                <div className="rounded-2xl border border-[#CBD5E1] bg-white p-4 shadow-sm dark:border-[#334155] dark:bg-[#111827]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy || polishing}
+                      onClick={() => handlePolishDoc("live")}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
+                    >
+                      <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+                      {polishing ? "Polindo (2ª camada)..." : "Polir estética CAR 3"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || polishing}
+                      onClick={() => publishNew(liveDoc)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
+                    >
+                      <UploadCloud className="h-4 w-4" />
+                      Publicar no Notion
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => saveDraft(liveDoc)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-slate-50 disabled:opacity-50 dark:border-[#334155] dark:bg-[#1F2630] dark:text-[#CBD5E1] dark:hover:bg-slate-700"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      Salvar rascunho
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSendToAnki(docToMarkdown(liveDoc), liveDoc.titulo || temaAula)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1F2630] dark:text-[#CBD5E1] dark:hover:bg-slate-700"
+                    >
+                      <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                      Gerar Cards V4
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadMarkdown(liveDoc)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1F2630] dark:text-[#CBD5E1] dark:hover:bg-slate-700"
+                    >
+                      Baixar .md
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => downloadPdf(liveDoc)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-slate-50 disabled:opacity-50 dark:border-[#334155] dark:bg-[#1F2630] dark:text-[#CBD5E1] dark:hover:bg-slate-700"
+                    >
+                      Baixar .pdf
+                    </button>
+                  </div>
+                  <details className="mt-3 border-t border-slate-200 pt-2.5 dark:border-[#334155]">
+                    <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#475569] dark:text-[#CBD5E1]">
+                      <ImagePlus className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                      Página-mãe & Anexar imagem (até 5 MiB)
+                    </summary>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        className={`w-full rounded-lg border px-2.5 py-1.5 text-xs ${inputSurface}`}
+                        value={parentId}
+                        onChange={(e) => setParentId(e.target.value)}
+                        placeholder="Página-mãe no Notion (ID ou URL)"
+                      />
+                      <input
+                        className={`w-full rounded-lg border px-2.5 py-1.5 text-xs ${inputSurface}`}
+                        value={imgCaption}
+                        onChange={(e) => setImgCaption(e.target.value)}
+                        placeholder="Legenda opcional da imagem"
+                      />
+                    </div>
+                    <input
+                      className="mt-2 w-full text-xs text-[#475569] file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[#334155] dark:text-[#CBD5E1] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => attachImage(e.target.files?.[0] || null, setLiveDoc)}
+                    />
+                  </details>
+                </div>
+              )}
+            </div>
+
+            {/* Coluna direita: Painel ativo ("Espiar & Pedir ajuste na hora") */}
+            {livePreviewOpen && (
+              <div className="flex flex-col rounded-2xl border border-[#CBD5E1] bg-white shadow-sm lg:sticky lg:top-4 lg:max-h-[calc(100vh-110px)] dark:border-[#334155] dark:bg-[#111827]">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-[#334155]">
+                  <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
+                    Espiar CAR 3
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLivePreviewOpen(false)}
+                    title="Recolher painel Espiar"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-slate-50 px-2 py-1 text-[11px] font-medium text-[#334155] hover:bg-slate-100 dark:border-[#334155] dark:bg-slate-800 dark:text-[#CBD5E1] dark:hover:bg-slate-700"
+                  >
+                    <PanelRightClose className="h-3.5 w-3.5" />
+                    <span>Recolher</span>
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+                  <NotionDocPreview
+                    doc={liveDoc}
+                    dark={dark}
+                    touchedIndices={liveTouched}
+                    mediaPreview={mediaPreviewMap}
+                    onRemoveBlock={(idx) =>
+                      setLiveDoc((prev) => (prev ? { ...prev, blocos: prev.blocos.filter((_, i) => i !== idx) } : prev))
+                    }
+                  />
+                </div>
+
+                <div className="border-t border-slate-200 p-3 dark:border-[#334155]">
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="min-w-0 flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#334155] dark:bg-[#0D1117] dark:text-[#F8FAFC] dark:placeholder:text-slate-500 dark:focus:border-blue-400"
+                      value={extraInstr}
+                      onChange={(e) => setExtraInstr(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          if (liveDoc && extraInstr.trim() && !busy && !polishing) {
+                            void handlePolishDoc("live");
+                          }
+                        }
+                      }}
+                      placeholder="Pedir ajuste no resumo (ex.: virar tabela, enxugar alerta)..."
+                    />
+                    <button
+                      type="button"
+                      disabled={!liveDoc || !extraInstr.trim() || busy || polishing}
+                      onClick={() => handlePolishDoc("live")}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
+                    >
+                      {polishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <span>✨ Aplicar</span>}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
