@@ -1484,6 +1484,8 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
         self.assertEqual(seen_gemini_models, [])
 
         # Se OpenRouter falhar e precisar cair no Gemini, deve priorizar gemini-3.8-flash (nunca flash-lite primeiro)
+        from backend.core.workflows import clear_ai_result_cache
+        clear_ai_result_cache()
         with (
             patch.object(ar, "get_openrouter_config", return_value={"api_key": "sk-or-test", "model": "anthropic/claude-haiku-5.5", "fallback_model": "openai/gpt-6-luna"}),
             patch.object(ar, "_call_openrouter", side_effect=RuntimeError("OpenRouter HTTP 503: down")),
@@ -1930,6 +1932,293 @@ class TestV4PedagogyAndStudyModes(unittest.TestCase):
             )
             self.assertEqual(res_q["dados"]["gabarito_identificado"], "A")
             self.assertEqual(q_mock.call_args.kwargs["study_mode"], "estrategica")
+
+
+class TestUnifiedV4AndCacheFixes(unittest.TestCase):
+    def test_gemini_circuit_breaker_quarantines_after_two_failures_and_resets(self) -> None:
+        from backend.core.ai_router import (
+            MODEL_CASCADE,
+            reset_gemini_circuit_breaker,
+            resolve_thinking_level,
+        )
+
+        self.assertEqual(resolve_thinking_level("gemini-3.8-flash"), "LOW")
+        self.assertEqual(resolve_thinking_level("gemini-4-hydrogen"), "LOW")
+        self.assertEqual(resolve_thinking_level("gemini-3.5-flash-lite"), "MINIMAL")
+
+        calls: list[tuple[str, str]] = []
+        now = 1000.0
+
+        def make_client(api_key: str, timeout_s: float):
+            class _M:
+                def generate_content(self, *, model, contents, config):
+                    calls.append((api_key, model))
+                    if api_key == "key_1" and model == MODEL_CASCADE[0]:
+                        raise RuntimeError("503 UNAVAILABLE")
+                    return _FakeResp("ok")
+
+            return type("C", (), {"models": _M()})()
+
+        r = AIRouter(client_factory=make_client, clock=lambda: now)
+        # 1ª chamada: key_1 falha (1/2) -> key_2 atende no mesmo modelo
+        res1 = r.generate("p1", keys=["key_1", "key_2"], use_openrouter=False)
+        self.assertEqual(res1.text, "ok")
+        self.assertIn(("key_1", MODEL_CASCADE[0]), calls)
+
+        # 2ª chamada: key_1 falha (2/2 -> quarentena 90s) -> key_2 atende
+        calls.clear()
+        r._rr_cursor = 0
+        res2 = r.generate("p2", keys=["key_1", "key_2"], use_openrouter=False)
+        self.assertEqual(res2.text, "ok")
+        self.assertIn(("key_1", MODEL_CASCADE[0]), calls)
+
+        # 3ª chamada: dentro dos 90s, (key_1, MODEL_CASCADE[0]) é pulado em 0ms sem invocação
+        calls.clear()
+        r._rr_cursor = 0
+        res3 = r.generate("p3", keys=["key_1", "key_2"], use_openrouter=False)
+        self.assertEqual(res3.text, "ok")
+        self.assertNotIn(("key_1", MODEL_CASCADE[0]), calls)
+        self.assertIn(("key_2", MODEL_CASCADE[0]), calls)
+
+        # reset_gemini_circuit_breaker(r) limpa estado
+        reset_gemini_circuit_breaker(r)
+        calls.clear()
+        r._rr_cursor = 0
+        r.generate("p4", keys=["key_1", "key_2"], use_openrouter=False)
+        self.assertIn(("key_1", MODEL_CASCADE[0]), calls)
+
+    def test_v4_fast_failover_static_system_truncation_retry_and_no_word_cut(self) -> None:
+        from unittest.mock import patch
+        from backend.core.ai_router import AIResponse
+        from backend.core.workflows import edit_v4_card_spec, optimize_v4_card
+
+        recorded_kwargs: list[dict] = []
+        long_pegadinha = (
+            "Na colecistite aguda litiásica com crise biliar anterior, a ultrassonografia mostra "
+            "espessamento de parede vesicular (> 4 mm), líquido pericolecístico e sinal de Murphy "
+            "ultrassonográfico positivo sem necessidade de aguardar tomografia."
+        )
+        full_card_json = {
+            "cards": [
+                {
+                    "frente": {"tipo": "badge", "badge": "CONDUTA", "pergunta": "Conduta na colecistite aguda?", "destaque": "colecistite aguda"},
+                    "modulos": [
+                        {"tipo": "resposta", "titulo": "Colecistectomia videolaparoscópica precoce", "itens": ["ATB + hidratação", "Cirurgia em até 72h"]},
+                        {"tipo": "pegadinha", "resumo": long_pegadinha},
+                    ],
+                    "rodape": "Cirurgia / Vias Biliares",
+                }
+            ]
+        }
+
+        call_num = 0
+
+        def fake_gen_json(prompt, **kwargs):
+            nonlocal call_num
+            call_num += 1
+            recorded_kwargs.append({"prompt": prompt, **kwargs})
+            if call_num == 1:
+                return full_card_json, AIResponse(
+                    text='{"cards":[{"frente":"x","modulos":[{"tipo":"resposta","titulo":"y"}]}]}',
+                    model="anthropic/claude-haiku-5.5",
+                    key_index=0,
+                    ttft_s=0.2,
+                    total_s=0.4,
+                    finish_reason="length",
+                    provider="openrouter",
+                    fallback_used=True,
+                )
+            return full_card_json, AIResponse(
+                text=json.dumps(full_card_json),
+                model="gemini-3.8-flash",
+                key_index=1,
+                ttft_s=0.1,
+                total_s=0.2,
+                finish_reason="STOP",
+            )
+
+        r = AIRouter(clock=lambda: 1000.0)
+        with patch.object(r, "generate_json", side_effect=fake_gen_json):
+            out1 = optimize_v4_card(
+                {"frente": "Colecistite aguda?", "verso": "Colecistectomia"},
+                instrucao_extra="detalhar sinais ultrassonográficos",
+                keys=["k1_xxxx"],
+                router=r,
+            )
+            out2 = edit_v4_card_spec(
+                out1["dados"]["card"],
+                instruction="adicionar critério de Tokyo III",
+                keys=["k1_xxxx"],
+                router=r,
+            )
+
+        # Chamada 1 (inicial) + Chamada 2 (retry 4096 por finish_reason='length') + Chamada 3 (edit_v4_card_spec)
+        self.assertEqual(len(recorded_kwargs), 3)
+        self.assertEqual(recorded_kwargs[0]["reasoning_effort"], "low")
+        self.assertLessEqual(recorded_kwargs[0]["gemini_budget_s"], 10.0)
+        self.assertGreaterEqual(recorded_kwargs[0]["openrouter_max_tokens"], 2400)
+        self.assertEqual(recorded_kwargs[1]["openrouter_max_tokens"], 4096)
+        self.assertEqual(recorded_kwargs[2]["reasoning_effort"], "low")
+        self.assertLessEqual(recorded_kwargs[2]["gemini_budget_s"], 10.0)
+        self.assertGreaterEqual(recorded_kwargs[2]["openrouter_max_tokens"], 2400)
+
+        # Prefixo system 100% estático e >= 1024 chars para OpenRouter prompt caching
+        self.assertEqual(recorded_kwargs[0]["system_instruction"], recorded_kwargs[2]["system_instruction"])
+        self.assertGreaterEqual(len(recorded_kwargs[0]["system_instruction"]), 1024)
+
+        # Pegadinha longa preservada integralmente sem corte no meio da palavra
+        self.assertIn("crise biliar anterior", out1["dados"]["card"]["verso"])
+        self.assertIn("aguardar tomografia.", out1["dados"]["card"]["verso"])
+
+    def test_v4_html_table_css_and_inline_tag_punctuation_cleanup(self) -> None:
+        from backend.core.workflows import _polish_v4_html, render_v4_card
+
+        card = render_v4_card(
+            {
+                "frente": {
+                    "tipo": "badge",
+                    "badge": "OBSTETRÍCIA",
+                    "pergunta": "Conduta na gestação com 35 semanas , quando indicar?",
+                    "destaque": "35 semanas",
+                },
+                "modulos": [
+                    {"tipo": "resposta", "titulo": "Avaliar vitalidade fetal"},
+                    {
+                        "tipo": "tabela",
+                        "colunas": ["Trimestre", "Gestação"],
+                        "linhas": [["1º trimestre", "CCN"], ["3º trimestre", "Perfil biofísico"]],
+                    },
+                ],
+                "rodape": "GO / Obstetrícia",
+            }
+        )
+        self.assertIn("35 semanas</span>,", card["frente"])
+        self.assertNotIn("35 semanas</span> ,", card["frente"])
+        self.assertNotIn("word-break: break-all", card["verso"])
+        self.assertNotIn("word-break:break-all", card["verso"])
+        self.assertNotIn("overflow-wrap: anywhere", card["verso"])
+        self.assertNotIn("overflow-wrap:anywhere", card["verso"])
+        self.assertIn("word-break:normal", card["verso"])
+        self.assertIn("overflow-wrap:break-word", card["verso"])
+        self.assertIn("hyphens:none", card["verso"])
+        self.assertIn("table-layout:auto", card["verso"])
+        self.assertIn("overflow-x:auto;", card["verso"])
+
+        # Também limpa tags inline seguidas de pontuação solta diretamente
+        cleaned = _polish_v4_html(
+            '<span style="color:red">35 semanas</span> , <strong>alta</strong> . <code>pH &lt; 7,2</code> :'
+            '<table style="width:100%"><tr><td style="word-break: break-all; overflow-wrap: anywhere;">gestação</td></tr></table>'
+        )
+        self.assertIn("35 semanas</span>,", cleaned)
+        self.assertIn("alta</strong>.", cleaned)
+        self.assertIn("7,2</code>:", cleaned)
+        self.assertNotIn("break-all", cleaned)
+        self.assertNotIn("anywhere", cleaned)
+        self.assertIn("overflow-x:auto;", cleaned)
+
+    def test_sha256_cache_for_car3_section_and_image_triage(self) -> None:
+        from unittest.mock import patch
+        from backend.core import ai_router as ar
+        from backend.core.workflows import (
+            aggregate_batch_telemetry,
+            clear_ai_result_cache,
+            generate_notion_section,
+            triage_notion_images,
+        )
+
+        clear_ai_result_cache()
+        ai_calls: list[str] = []
+
+        def handler(model, contents, cfg):
+            ai_calls.append(model)
+            txt = str(contents)
+            if "Classifique esta imagem" in txt:
+                return json.dumps({"tipo": "TEXTO_TABELA_QUESTAO", "conteudo_extraido": "| Item | Valor |\n| --- | --- |\n| TSH | 12 |"})
+            return json.dumps(
+                {
+                    "titulo_secao": "Tireoide",
+                    "blocos": [
+                        {"tipo": "h1", "texto": "Tireoide"},
+                        {"tipo": "paragraph", "texto": "Hipotireoidismo primário: TSH elevado e T4L baixo na avaliação inicial; iniciar levotiroxina em jejum pela manhã e reavaliar em 6 a 8 semanas com ajuste na gestação."},
+                        {"tipo": "callout", "cor": "blue_background", "icone": "📌", "titulo": "Corte", "itens": ["TSH ≥ 10 mUI/L: tratar mesmo assintomático com levotiroxina em jejum."]},
+                    ],
+                    "correcoes_tecnicas": [],
+                }
+            )
+
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(handler), clock=lambda: 1000.0)
+        sec_txt = "Hipotireoidismo primário: TSH elevado e T4L baixo. Tratar se TSH >= 10 mUI/L com levotiroxina em jejum. " * 4
+
+        with patch.object(ar, "get_openrouter_config", return_value={"api_key": "", "model": "", "fallback_model": ""}):
+            # 1) Primeira chamada CAR 3 -> chama IA
+            s1 = generate_notion_section(
+                "Tireoide",
+                section_title="Tireoide",
+                section_text=sec_txt,
+                section_index=1,
+                total_sections=2,
+                instrucao_usuario="foco em gestantes",
+                keys=["k1_xxxx"],
+                router=r,
+            )
+            self.assertEqual(len(ai_calls), 1)
+            self.assertTrue(s1["dados"]["blocos"])
+
+            # 2) Segunda chamada idêntica -> cache hit com 0 chamadas de IA e cost_usd == 0.0
+            s2 = generate_notion_section(
+                "Tireoide",
+                section_title="Tireoide",
+                section_text=sec_txt,
+                section_index=1,
+                total_sections=2,
+                instrucao_usuario="foco em gestantes",
+                keys=["k1_xxxx"],
+                router=r,
+            )
+            self.assertEqual(len(ai_calls), 1)
+            self.assertEqual(s2["cost_usd"], 0.0)
+            self.assertTrue(s2.get("cache_hit"))
+            agg = aggregate_batch_telemetry([s1["telemetria"], s2["telemetria"]])
+            self.assertIn("Cache", agg["summary"])
+
+            # 3) Alterar instrução -> nova chave SHA-256 -> chama IA normalmente
+            generate_notion_section(
+                "Tireoide",
+                section_title="Tireoide",
+                section_text=sec_txt,
+                section_index=1,
+                total_sections=2,
+                instrucao_usuario="foco em idosos",
+                keys=["k1_xxxx"],
+                router=r,
+            )
+            self.assertEqual(len(ai_calls), 2)
+
+            # 4) Triagem/OCR de imagens -> 2ª chamada com mesmos bytes retorna do cache com 0 chamadas de IA
+            ai_calls.clear()
+            media = [{"ref": "IMG_1", "kind": "external", "url": "https://example.com/q1.png", "caption": ""}]
+            t1 = triage_notion_images(
+                "Texto [[IMG_1]]",
+                media,
+                keys=["k1_xxxx"],
+                download_fn=lambda url, t: (b"same-image-bytes", "image/png"),
+                router=r,
+            )
+            self.assertEqual(len(ai_calls), 1)
+            self.assertTrue(t1["triage"][0]["replaced"])
+
+            t2 = triage_notion_images(
+                "Texto [[IMG_1]]",
+                media,
+                keys=["k1_xxxx"],
+                download_fn=lambda url, t: (b"same-image-bytes", "image/png"),
+                router=r,
+            )
+            self.assertEqual(len(ai_calls), 1)
+            self.assertTrue(t2["triage"][0]["replaced"])
+            self.assertEqual(t2["markdown"], t1["markdown"])
+
+        clear_ai_result_cache()
 
 
 if __name__ == "__main__":

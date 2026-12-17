@@ -1,10 +1,16 @@
 """Orquestradores fail-closed (Python puro): envelope único {dados, avisos, perguntas_pendentes}."""
 from __future__ import annotations
 
+from collections import OrderedDict
 import copy
+import hashlib
 import json
 import logging
 import mimetypes
+from pathlib import Path
+import tempfile
+import threading
+import time
 from typing import Any
 
 from backend.core.ai_router import (
@@ -16,6 +22,82 @@ from backend.core.ai_router import (
 
 logger = logging.getLogger("estudos.workflows")
 import re
+
+_AI_RESULT_CACHE_MAX = 200
+_AI_RESULT_CACHE_TTL_S = 86400.0
+_AI_RESULT_CACHE_LOCK = threading.Lock()
+_AI_RESULT_CACHE: OrderedDict[str, tuple[float, Any]] = OrderedDict()
+_AI_RESULT_CACHE_FILE = Path(tempfile.gettempdir()) / "estudos_ai_result_cache_v1.json"
+_AI_RESULT_CACHE_LOADED = False
+
+
+def _cache_load_locked(now: float) -> None:
+    global _AI_RESULT_CACHE_LOADED
+    if _AI_RESULT_CACHE_LOADED:
+        return
+    _AI_RESULT_CACHE_LOADED = True
+    try:
+        if not _AI_RESULT_CACHE_FILE.exists():
+            return
+        raw = json.loads(_AI_RESULT_CACHE_FILE.read_text(encoding="utf-8"))
+        if not isinstance(raw, list):
+            return
+        for item in raw[-_AI_RESULT_CACHE_MAX:]:
+            if not isinstance(item, dict):
+                continue
+            k = str(item.get("k") or "")
+            exp = float(item.get("exp") or 0.0)
+            if k and exp > now:
+                _AI_RESULT_CACHE[k] = (exp, item.get("v"))
+    except Exception:
+        pass
+
+
+def _cache_persist_locked() -> None:
+    try:
+        payload = [{"k": k, "exp": exp, "v": val} for k, (exp, val) in _AI_RESULT_CACHE.items()]
+        _AI_RESULT_CACHE_FILE.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _ai_cache_get(key: str) -> Any | None:
+    now = time.time()
+    with _AI_RESULT_CACHE_LOCK:
+        _cache_load_locked(now)
+        entry = _AI_RESULT_CACHE.get(key)
+        if entry is None:
+            return None
+        exp, val = entry
+        if exp <= now:
+            _AI_RESULT_CACHE.pop(key, None)
+            return None
+        _AI_RESULT_CACHE.move_to_end(key)
+        return copy.deepcopy(val)
+
+
+def _ai_cache_set(key: str, value: Any) -> None:
+    now = time.time()
+    with _AI_RESULT_CACHE_LOCK:
+        _cache_load_locked(now)
+        _AI_RESULT_CACHE[key] = (now + _AI_RESULT_CACHE_TTL_S, copy.deepcopy(value))
+        _AI_RESULT_CACHE.move_to_end(key)
+        while len(_AI_RESULT_CACHE) > _AI_RESULT_CACHE_MAX:
+            _AI_RESULT_CACHE.popitem(last=False)
+        _cache_persist_locked()
+
+
+def clear_ai_result_cache() -> None:
+    """Limpa o cache determinístico SHA-256 em memória e arquivo temporário."""
+    global _AI_RESULT_CACHE_LOADED
+    with _AI_RESULT_CACHE_LOCK:
+        _AI_RESULT_CACHE.clear()
+        _AI_RESULT_CACHE_LOADED = True
+        try:
+            if _AI_RESULT_CACHE_FILE.exists():
+                _AI_RESULT_CACHE_FILE.unlink()
+        except Exception:
+            pass
 from backend.core.anki_tools import sanitize_tags
 from backend.core.anki_v4_compiler import (
     clean_v4_text,
@@ -483,6 +565,76 @@ def _scan_v4_extra_sanitizations(spec: dict[str, Any], existing_avisos: list[str
     return out
 
 
+_V4_INLINE_PUNCT_RE = re.compile(r"(</(?:span|strong|b|em|i|code|mark)>)\s+([,.:;?!])", re.IGNORECASE)
+_V4_BAD_WRAP_RE = re.compile(r"(?:word-break\s*:\s*break-all|overflow-wrap\s*:\s*anywhere)\s*;?\s*", re.IGNORECASE)
+_V4_CELL_TAG_RE = re.compile(r"<(th|td)\b([^>]*)>", re.IGNORECASE)
+_V4_TABLE_TAG_RE = re.compile(r"<table\b([^>]*)>", re.IGNORECASE)
+_V4_TABLE_BLOCK_RE = re.compile(r"<table\b[^>]*>.*?</table>", re.IGNORECASE | re.DOTALL)
+
+
+def _merge_inline_style(attrs: str, overrides: dict[str, str]) -> str:
+    m = re.search(r'style\s*=\s*"([^"]*)"', attrs, flags=re.IGNORECASE)
+    raw_style = m.group(1) if m else ""
+    raw_style = _V4_BAD_WRAP_RE.sub("", raw_style)
+    parts: list[str] = []
+    seen_keys: set[str] = set()
+    for decl in raw_style.split(";"):
+        decl = decl.strip()
+        if not decl or ":" not in decl:
+            continue
+        k, v = decl.split(":", 1)
+        kl = k.strip().lower()
+        if kl in overrides:
+            continue
+        seen_keys.add(kl)
+        parts.append(f"{k.strip()}:{v.strip()}")
+    for k, v in overrides.items():
+        parts.append(f"{k}:{v}")
+    new_style = "; ".join(parts) + ";"
+    if m:
+        return attrs[: m.start()] + f'style="{new_style}"' + attrs[m.end() :]
+    return f'{attrs} style="{new_style}"'
+
+
+def _polish_v4_html(html_str: str) -> str:
+    """Limpa espaço antes de pontuação após tags inline e garante CSS responsivo em tabelas V4."""
+    out = str(html_str or "")
+    if not out:
+        return ""
+    out = _V4_INLINE_PUNCT_RE.sub(r"\1\2", out)
+    out = _V4_BAD_WRAP_RE.sub("", out)
+    if "<table" in out.lower():
+        out = _V4_TABLE_TAG_RE.sub(
+            lambda m: "<table" + _merge_inline_style(m.group(1), {"table-layout": "auto", "font-size": "12.5px"}) + ">",
+            out,
+        )
+        out = _V4_CELL_TAG_RE.sub(
+            lambda m: f"<{m.group(1).lower()}"
+            + _merge_inline_style(
+                m.group(2),
+                {
+                    "word-break": "normal",
+                    "overflow-wrap": "break-word",
+                    "hyphens": "none",
+                    "padding": "6px 8px",
+                    "font-size": "12.5px",
+                },
+            )
+            + ">",
+            out,
+        )
+
+        def _ensure_table_wrap(match: re.Match[str]) -> str:
+            start = match.start()
+            prefix = out[max(0, start - 120) : start].lower()
+            if "overflow-x:auto" in prefix or "overflow-x: auto" in prefix:
+                return match.group(0)
+            return f'<div style="overflow-x:auto; margin-bottom:10px;">{match.group(0)}</div>'
+
+        out = _V4_TABLE_BLOCK_RE.sub(_ensure_table_wrap, out)
+    return out
+
+
 def render_v4_card(
     spec: dict[str, Any],
     *,
@@ -516,9 +668,6 @@ def render_v4_card(
     trilha_txt = clean_v4_text(raw_trilha, allow_arrow=True) if raw_trilha else ""
     logica_txt = clean_v4_text(spec.get("logica_mecanismo") or "", allow_arrow=True)
     exp_items = _normalize_v4_explicacao_items(spec.get("explicacao_base"))
-
-    if not trilha_txt and not logica_txt and not exp_items:
-        return card
 
     frente_html = str(card.get("frente") or "")
     verso_html = str(card.get("verso") or "")
@@ -568,8 +717,8 @@ def render_v4_card(
         else:
             verso_html = verso_html + exp_html
 
-    frente_html = re.sub(r"[\r\n]+", " ", frente_html).strip()
-    verso_html = re.sub(r"[\r\n]+", " ", verso_html).strip()
+    frente_html = _polish_v4_html(re.sub(r"[\r\n]+", " ", frente_html).strip())
+    verso_html = _polish_v4_html(re.sub(r"[\r\n]+", " ", verso_html).strip())
     export_line = f"{frente_html} | {verso_html}"
 
     preserved_structural = [v for v in base_violations if v in ("EMPTY_FRONT", "EMPTY_BACK")]
@@ -579,7 +728,8 @@ def render_v4_card(
     card["violations"] = list(
         dict.fromkeys(preserved_structural + verify_v4_export_line(export_line, allow_images=allow_images))
     )
-    card["avisos"] = _scan_v4_extra_sanitizations(spec, list(card.get("avisos") or []))
+    if trilha_txt or logica_txt or exp_items:
+        card["avisos"] = _scan_v4_extra_sanitizations(spec, list(card.get("avisos") or []))
     return card
 
 
@@ -600,6 +750,61 @@ def render_v4_batch(
     ]
 
 
+def _call_v4_json_with_retry(
+    router: AIRouter,
+    prompt: str,
+    *,
+    keys: list[str] | None,
+    extra_keys: str,
+    timeout_s: float,
+    gemini_budget_s: float,
+    max_tokens: int,
+    retry_max_tokens: int,
+) -> tuple[dict[str, Any], AIResponse]:
+    parsed, resp = router.generate_json(
+        prompt,
+        fast=False,
+        gemini_budget_s=gemini_budget_s,
+        openrouter_max_tokens=max_tokens,
+        reasoning_effort="low",
+        validator=validate_v4_payload,
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=timeout_s,
+        max_output_tokens=max_tokens,
+        system_instruction=_V4_SYSTEM,
+    )
+    if _is_response_truncated(resp):
+        logger.warning(
+            "Resposta V4 truncada (finish_reason=%r); executando 1 retry com max_tokens=%d.",
+            getattr(resp, "finish_reason", ""),
+            retry_max_tokens,
+        )
+        try:
+            retry_prompt = (
+                "A resposta anterior foi truncada no meio. Retorne o JSON completo sem cortar nenhuma palavra ou bloco.\n\n"
+                + prompt
+            )
+            parsed_r, resp_r = router.generate_json(
+                retry_prompt,
+                fast=False,
+                gemini_budget_s=gemini_budget_s,
+                openrouter_max_tokens=retry_max_tokens,
+                reasoning_effort="low",
+                validator=validate_v4_payload,
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=timeout_s,
+                max_output_tokens=retry_max_tokens,
+                system_instruction=_V4_SYSTEM,
+            )
+            if not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(resp.text or "")):
+                return parsed_r, resp_r
+        except Exception as exc:
+            logger.warning("Retry de truncamento V4 falhou (%s); mantendo resposta anterior.", exc)
+    return parsed, resp
+
+
 def generate_v4_cards(
     source_text: str,
     *,
@@ -609,14 +814,14 @@ def generate_v4_cards(
     study_mode: str = "rapida",
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 15.0,
+    timeout_s: float = 12.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(source_text or "").strip():
         return _envelope({"cards": []}, avisos=["Envie um tema ou texto antes de gerar flashcards."])
     norm_mode = _normalize_study_mode(study_mode)
     mode_guide = _study_mode_guidelines(norm_mode, is_batch=True)
-    max_tok = 6144 if norm_mode == "estrategica" else 4096
+    max_tok = 6000
     prompt = (
         f"Crie aproximadamente {max(1, min(int(qtd), 20))} flashcards V4 de alto rendimento "
         "sobre o conteúdo abaixo.\n"
@@ -625,17 +830,15 @@ def generate_v4_cards(
         + (f"Tag padrão sugerida: {default_tag.strip()}\n" if default_tag.strip() else "")
         + f"\nConteúdo-base:\n{source_text.strip()[:24000]}"
     )
-    parsed, resp = router.generate_json(
+    parsed, resp = _call_v4_json_with_retry(
+        router,
         prompt,
-        fast=False,
-        gemini_budget_s=20.0,
-        openrouter_max_tokens=max_tok,
-        validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=max_tok,
-        system_instruction=_V4_SYSTEM,
+        gemini_budget_s=16.0,
+        max_tokens=max_tok,
+        retry_max_tokens=8192,
     )
     cards = render_v4_batch(parsed, study_mode=norm_mode, default_tag=default_tag, origem=f"Flashcard V4 ({resp.model})")
     return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=resp)
@@ -768,7 +971,7 @@ def optimize_v4_card(
     forcar_continuar: bool = False,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 15.0,
+    timeout_s: float = 7.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     norm_mode = _normalize_study_mode(study_mode)
@@ -855,7 +1058,7 @@ def optimize_v4_card(
                 "Cumpra exatamente o pedido do aluno sem quebrar a estrutura visual em blocos V4."
             )
 
-    max_tok = 3072 if norm_mode == "estrategica" else 2048
+    max_tok = 2400
     prompt = (
         f"Melhore e reestruture o flashcard abaixo no padrão Flashcard V4 completo.\nDiretriz: {diretriz}\n"
         + ("Observação: imagens originais serão preservadas pelo sistema; não invente tags <img>.\n" if has_imgs else "")
@@ -863,17 +1066,15 @@ def optimize_v4_card(
         + f"\nVerso atual:\n{html_to_text(verso_raw)}\n"
         + f"\nTags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
     )
-    parsed, resp = router.generate_json(
+    parsed, resp = _call_v4_json_with_retry(
+        router,
         prompt,
-        fast=False,
-        gemini_budget_s=20.0,
-        openrouter_max_tokens=max_tok,
-        validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=max_tok,
-        system_instruction=_V4_SYSTEM,
+        gemini_budget_s=9.0,
+        max_tokens=max_tok,
+        retry_max_tokens=4096,
     )
     first_spec = (parsed.get("cards") or [{}])[0]
     if card.get("note_id"):
@@ -901,7 +1102,7 @@ def edit_v4_card_spec(
     study_mode: str = "rapida",
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 15.0,
+    timeout_s: float = 7.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     norm_mode = _normalize_study_mode(study_mode)
@@ -943,18 +1144,16 @@ def edit_v4_card_spec(
             f"Pedido do aluno: {effective_instr}\n\n"
             f"JSON atual:\n{json.dumps({'cards': [spec_atual]}, ensure_ascii=False)}"
         )
-    max_tok = 3072 if norm_mode == "estrategica" else 2048
-    parsed, resp = router.generate_json(
+    max_tok = 2400
+    parsed, resp = _call_v4_json_with_retry(
+        router,
         prompt,
-        fast=False,
-        gemini_budget_s=20.0,
-        openrouter_max_tokens=max_tok,
-        validator=validate_v4_payload,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=max_tok,
-        system_instruction=_V4_SYSTEM,
+        gemini_budget_s=9.0,
+        max_tokens=max_tok,
+        retry_max_tokens=4096,
     )
     new_spec = (parsed.get("cards") or [spec_atual])[0]
     if card.get("note_id"):
@@ -1056,6 +1255,9 @@ def _download_image_for_triage(url: str, timeout_s: float = 10.0) -> tuple[bytes
     return data, ctype
 
 
+_TRIAGE_PROMPT_VERSION = hashlib.sha256(_IMAGE_TRIAGE_PROMPT.encode("utf-8")).hexdigest()[:12]
+
+
 def triage_notion_images(
     markdown: str,
     media_items: list[dict[str, str]] | None,
@@ -1065,6 +1267,7 @@ def triage_notion_images(
     per_image_timeout_s: float = 12.0,
     max_images: int = 16,
     download_fn: Any = None,
+    force_refresh: bool = False,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     """Triagem de imagens [[IMG_N]] com Gemini 3.8 Flash:
@@ -1092,6 +1295,19 @@ def triage_notion_images(
             logger.info("Triagem de imagem %s falhou no download (%s); mantendo [[%s]].", ref, exc, ref)
             return {"item": item, "ref": ref, "classification": "FALLBACK_DOWNLOAD_ERROR", "replaced": False, "text": ""}
 
+        img_cache_key = "triage:" + hashlib.sha256(img_bytes + f"|{_TRIAGE_PROMPT_VERSION}".encode("utf-8")).hexdigest()
+        if not force_refresh:
+            cached = _ai_cache_get(img_cache_key)
+            if isinstance(cached, dict) and "classification" in cached:
+                return {
+                    "item": item,
+                    "ref": ref,
+                    "classification": str(cached["classification"]),
+                    "replaced": bool(cached.get("replaced")),
+                    "text": str(cached.get("text") or ""),
+                    "cache_hit": True,
+                }
+
         last_exc: Exception | None = None
         for attempt in range(2):
             attempt_keys = keys
@@ -1114,6 +1330,10 @@ def triage_notion_images(
                 if kind == "TEXTO_TABELA_QUESTAO" and not extracted and attempt == 0:
                     continue
                 if kind == "TEXTO_TABELA_QUESTAO" and extracted:
+                    _ai_cache_set(
+                        img_cache_key,
+                        {"classification": "TEXTO_TABELA_QUESTAO", "replaced": True, "text": extracted},
+                    )
                     return {
                         "item": item,
                         "ref": ref,
@@ -1121,6 +1341,10 @@ def triage_notion_images(
                         "replaced": True,
                         "text": extracted,
                     }
+                _ai_cache_set(
+                    img_cache_key,
+                    {"classification": "VISUAL_CLINICO", "replaced": False, "text": ""},
+                )
                 return {"item": item, "ref": ref, "classification": "VISUAL_CLINICO", "replaced": False, "text": ""}
             except Exception as exc:
                 last_exc = exc
@@ -2329,6 +2553,9 @@ def _has_only_loose_heading(blocos: list[dict[str, Any]]) -> bool:
     return all(str(b.get("tipo") or "").strip().lower() in _HEADING_TYPES_MAP for b in non_struct)
 
 
+_CAR3_SECTION_PROMPT_VERSION = hashlib.sha256(_NOTION_PDF_SECTION_SYSTEM.encode("utf-8")).hexdigest()[:12]
+
+
 def generate_notion_section(
     tema: str,
     *,
@@ -2340,6 +2567,7 @@ def generate_notion_section(
     keys: list[str] | None = None,
     extra_keys: str = "",
     timeout_s: float = 95.0,
+    force_refresh: bool = False,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(section_text or "").strip():
@@ -2379,6 +2607,40 @@ def generate_notion_section(
         eff_fast = False
         eff_timeout = timeout_s
         eff_budget = None
+
+    sec_cache_key = "car3_sec:" + hashlib.sha256(
+        json.dumps(
+            {
+                "section_text": section_text,
+                "user_instruction": instrucao_usuario,
+                "prompt_version": _CAR3_SECTION_PROMPT_VERSION,
+                "prefer_openrouter": bool(use_openrouter_first),
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    if not force_refresh:
+        cached_sec = _ai_cache_get(sec_cache_key)
+        if isinstance(cached_sec, dict) and "blocos" in cached_sec:
+            cache_resp = AIResponse(
+                text="",
+                model="local-sha256",
+                key_index=0,
+                ttft_s=0.0,
+                total_s=0.0,
+                provider="cache",
+                fallback_used=False,
+                wall_s=0.0,
+                prompt_tokens=0,
+                completion_tokens=0,
+                cached_tokens=0,
+                cost_usd=0.0,
+            )
+            env = _envelope(copy.deepcopy(cached_sec), resp=cache_resp)
+            env["cache_hit"] = True
+            env["telemetria"]["cache_hit"] = True
+            return env
 
     or_max_tokens = min(8192, max(3200, int(len(section_text) * 2.5)))
 
@@ -2499,14 +2761,14 @@ def generate_notion_section(
         except Exception as exc:
             logger.warning("Retry de cobertura na seção '%s' falhou (%s); mantendo melhor saída disponível.", section_title, exc)
 
-    return _envelope(
-        {
-            "section_title": sec_title_out,
-            "blocos": sanitized_blocos,
-            "correcoes_tecnicas": _sanitize_doc_spec(all_corr),
-        },
-        resp=resp,
-    )
+    dados = {
+        "section_title": sec_title_out,
+        "blocos": sanitized_blocos,
+        "correcoes_tecnicas": _sanitize_doc_spec(all_corr),
+    }
+    if sanitized_blocos:
+        _ai_cache_set(sec_cache_key, dados)
+    return _envelope(dados, resp=resp)
 
 
 def _extract_inline_antes_balanced_list(blocos: list[dict[str, Any]], erratas: list[str]) -> list[dict[str, Any]]:

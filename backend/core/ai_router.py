@@ -397,7 +397,7 @@ def _default_client_factory(api_key: str, timeout_s: float) -> Any:
 
     return genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(timeout=int(max(10.0, timeout_s) * 1000)),
+        http_options=types.HttpOptions(timeout=int(max(5.0, timeout_s) * 1000)),
     )
 
 
@@ -589,6 +589,7 @@ class AIRouter:
         auth_cooldown_s: float = 3600.0,
         not_found_cooldown_s: float = 86400.0,
         openrouter_cooldown_s: float = 120.0,
+        circuit_quarantine_s: float = 90.0,
     ) -> None:
         self._client_factory = client_factory or _default_client_factory
         self._clock = clock or time.time
@@ -598,6 +599,7 @@ class AIRouter:
         self._auth_cooldown_s = auth_cooldown_s
         self._not_found_cooldown_s = not_found_cooldown_s
         self._openrouter_cooldown_s = openrouter_cooldown_s
+        self._circuit_quarantine_s = circuit_quarantine_s
 
         self._lock = threading.Lock()
         self._clients: dict[tuple[str, int], Any] = {}
@@ -609,6 +611,8 @@ class AIRouter:
         self._key_429_until: dict[str, float] = {}
         self._pair_429_until: dict[tuple[str, str], float] = {}
         self._key_dead_until: dict[str, float] = {}
+        self._cb_failures: dict[tuple[int, str], int] = {}
+        self._cb_quarantine_until: dict[tuple[int, str], float] = {}
         self._openrouter_open_until: dict[str, float] = {}
         self._in_flight_keys: dict[str, int] = {}
         self._rr_cursor: int = 0
@@ -625,6 +629,8 @@ class AIRouter:
             self._key_429_until.clear()
             self._pair_429_until.clear()
             self._key_dead_until.clear()
+            self._cb_failures.clear()
+            self._cb_quarantine_until.clear()
             self._openrouter_open_until.clear()
             self._in_flight_keys.clear()
             self._rr_cursor = 0
@@ -653,7 +659,7 @@ class AIRouter:
             self._recent_events.appendleft(entry)
 
     def _get_client(self, api_key: str, timeout_s: float) -> Any:
-        cache_key = (key_fingerprint(api_key), int(max(10.0, timeout_s)))
+        cache_key = (key_fingerprint(api_key), int(max(5.0, timeout_s)))
         with self._lock:
             client = self._clients.get(cache_key)
         if client is None:
@@ -707,6 +713,26 @@ class AIRouter:
         with self._lock:
             self._key_dead_until[kfp] = now + self._auth_cooldown_s
 
+    def _is_pair_quarantined(self, key_index: int, model: str, now: float) -> bool:
+        with self._lock:
+            until = self._cb_quarantine_until.get((key_index, model), 0.0)
+            if until > now:
+                return True
+            if until > 0.0:
+                self._cb_quarantine_until.pop((key_index, model), None)
+                self._cb_failures.pop((key_index, model), None)
+            return False
+
+    def _record_pair_failure(self, key_index: int, model: str, now: float) -> bool:
+        with self._lock:
+            pair = (key_index, model)
+            cnt = self._cb_failures.get(pair, 0) + 1
+            self._cb_failures[pair] = cnt
+            if cnt >= 2:
+                self._cb_quarantine_until[pair] = now + self._circuit_quarantine_s
+                return True
+            return False
+
     def _record_success(
         self, model: str, key_index: int, ttft_s: float, total_s: float, attempts: list[AttemptLog]
     ) -> None:
@@ -714,6 +740,8 @@ class AIRouter:
             self._model_strikes.pop(model, None)
             self._model_open_until.pop(model, None)
             self._model_reason.pop(model, None)
+            self._cb_failures.pop((key_index, model), None)
+            self._cb_quarantine_until.pop((key_index, model), None)
             st = self._model_stats.setdefault(model, {"ok": 0, "err": 0, "ttft_sum": 0.0})
             st["ok"] += 1
             st["ttft_sum"] += ttft_s
@@ -790,16 +818,15 @@ class AIRouter:
             return False
         now = self._clock()
         with self._lock:
-            has_model = any(
-                m not in self._model_disabled and self._model_open_until.get(m, 0.0) <= now
-                for m in MODEL_CASCADE
-            )
-            has_key = any(
-                self._key_dead_until.get(key_fingerprint(k), 0.0) <= now
+            return any(
+                m not in self._model_disabled
+                and self._model_open_until.get(m, 0.0) <= now
+                and self._key_dead_until.get(key_fingerprint(k), 0.0) <= now
                 and self._key_429_until.get(key_fingerprint(k), 0.0) <= now
-                for k in pool
+                and self._cb_quarantine_until.get((idx, m), 0.0) <= now
+                for m in MODEL_CASCADE
+                for idx, k in enumerate(pool, start=1)
             )
-        return has_model and has_key
 
     def is_openrouter_primary_healthy(self) -> bool:
         cfg = get_openrouter_config()
@@ -1047,6 +1074,18 @@ class AIRouter:
                     continue
                 tried_fps.add(kfp)
 
+                if self._is_pair_quarantined(key_idx, model, now):
+                    attempts.append(
+                        AttemptLog(
+                            model=model,
+                            key_index=key_idx,
+                            status="skipped",
+                            kind="circuit_breaker",
+                            detail=f"Par (key=#{key_idx}, {model}) em quarentena.",
+                        )
+                    )
+                    continue
+
                 with self._lock:
                     pair_until = self._pair_429_until.get((model, kfp), 0.0)
                     has_free_left = any(
@@ -1066,7 +1105,7 @@ class AIRouter:
                             f"Teto de {gemini_budget_s:.0f}s da fase Gemini esgotado.",
                             attempts=attempts,
                         )
-                    attempt_timeout = max(10.0, min(timeout_s, remaining))
+                    attempt_timeout = max(5.0, min(timeout_s, remaining))
                 client = self._get_client(raw_key, attempt_timeout)
                 kind: ErrorKind = "model_outage"
                 safe_msg = ""
@@ -1154,6 +1193,26 @@ class AIRouter:
                     self._trip_model(model, now, safe_msg, disable=True)
                     break
                 if kind == "model_outage":
+                    quarantined = self._record_pair_failure(key_idx, model, now)
+                    if quarantined:
+                        logger.warning(
+                            "Circuit breaker: (key=#%s, %s) em quarentena por %.0fs.",
+                            key_idx,
+                            model,
+                            self._circuit_quarantine_s,
+                        )
+                    has_more_healthy_keys = any(
+                        fp not in tried_fps and not self._is_pair_quarantined(k_i, model, now)
+                        for k_i, _, fp in candidates
+                    )
+                    if has_more_healthy_keys:
+                        logger.warning(
+                            "Gemini indisponível (%s) em %s key=#%s; tentando próxima chave saudável.",
+                            safe_msg[:100],
+                            model,
+                            key_idx,
+                        )
+                        continue
                     logger.warning("Gemini indisponível (%s) em %s; pulando imediatamente para próximo modelo.", safe_msg[:100], model)
                     self._trip_model(model, now, safe_msg)
                     break
@@ -1162,6 +1221,14 @@ class AIRouter:
                     self._mark_key_dead(kfp, now)
                     continue
                 if kind == "rate_limit":
+                    quarantined = self._record_pair_failure(key_idx, model, now)
+                    if quarantined:
+                        logger.warning(
+                            "Circuit breaker 429: (key=#%s, %s) em quarentena por %.0fs.",
+                            key_idx,
+                            model,
+                            self._circuit_quarantine_s,
+                        )
                     self._mark_key_rate_limited(model, kfp, now)
                     logger.warning("Rate limit 429 em %s key=#%s; cooldown %.0fs e rotacionando chave.", model, key_idx, self._key_429_cooldown_s)
                     continue
@@ -1543,3 +1610,9 @@ class AIRouter:
 
 
 router = AIRouter()
+
+
+def reset_gemini_circuit_breaker(target: AIRouter | None = None) -> None:
+    """Limpa o estado do circuit breaker em memória para isolamento limpo em testes."""
+    inst = target if target is not None else router
+    inst.reset_health()

@@ -1683,10 +1683,10 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         )}
                         <button
                           type="button"
-                          onClick={() => onSendToAnki(origPage.markdown, origPage.title)}
+                          onClick={() => onSendToAnki(optDoc ? docToMarkdown(optDoc) : origPage.markdown, optDoc?.titulo || origPage.title)}
                           className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}
                         >
-                          Gerar Cards V4 do original
+                          {optDoc ? "Gerar Cards V4 do CAR 3" : "Gerar Cards V4 do original"}
                         </button>
                       </div>
                       {aiLegend}
