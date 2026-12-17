@@ -11,14 +11,287 @@
             "tipo": "toc"
           },
           {
-            "tipo": "image_anchor",
-            "ref": "IMG_NEW_1",
-            "caption": ""
+            "tipo": "callout",
+            "titulo": "Síntese Rápida — 3 Pontos-Chave",
+            "cor": "blue_background",
+            "icone": "⚡",
+            "itens": [
+              {
+                "texto": "**Localização:** diáfise, metáfise, epífise e fise; fratura **fechada** x **aberta (exposta)**."
+              },
+              {
+                "texto": "**Especiais:** **galho verde** (fratura incompleta em ossos infantis), **tórus/em fivela** (osso amassado) e **fratura patológica**."
+              },
+              {
+                "texto": "**Tratamento:** **redução + estabilização** com reavaliação neurovascular antes e depois; cirurgia para expostas, intra-articulares, lesão vascular ou grande desvio."
+              }
+            ]
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🦴 Introdução às fraturas"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Classificação pela localização"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Região",
+              "Característica"
+            ],
+            "linhas": [
+              [
+                "**Diáfise**",
+                "Porção central do osso longo"
+              ],
+              [
+                "**Metáfise**",
+                "Região próxima à articulação"
+              ],
+              [
+                "**Epífise**",
+                "Extremidade do osso longo"
+              ],
+              [
+                "**Fise**",
+                "Placa de crescimento; comum em crianças"
+              ]
+            ]
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Partes moles:** fratura **fechada** ou **aberta (exposta)**",
+                "subitens": [
+                  "Exposta: comunicação com o meio externo"
+                ]
+              }
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Fratura exposta: conduta imediata",
+            "cor": "red_background",
+            "icone": "🚨",
+            "itens": [
+              {
+                "texto": "**Antibioticoterapia** precoce e **desbridamento** cirúrgico"
+              },
+              {
+                "texto": "Risco aumentado de **osteomielite**"
+              }
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Fraturas especiais"
+          },
+          {
+            "tipo": "h3",
+            "texto": "Fratura em galho verde"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Definição:** uma cortical fratura, a outra permanece íntegra (**fratura incompleta**)"
+              },
+              {
+                "texto": "**Acomete:** ossos **infantis**, que apenas se deformam (\"osso amassou\")"
+              }
+            ]
           },
           {
             "tipo": "image_anchor",
-            "ref": "IMG_NEW_2",
-            "caption": ""
+            "ref": "IMG_NEW_1"
+          },
+          {
+            "tipo": "h3",
+            "texto": "Fratura em tórus (em fivela)"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Mecanismo:** osso fica **amassado**, sem linha de fratura completa"
+              },
+              {
+                "texto": "**Causa:** **estresse** (trauma crônico repetitivo) (conferir: trauma repetitivo costuma ser fratura por estresse, entidade distinta do tórus)"
+              },
+              {
+                "texto": "**Grupo de risco:** atletas e trabalhadores manuais"
+              }
+            ]
+          },
+          {
+            "tipo": "image_anchor",
+            "ref": "IMG_NEW_2"
+          },
+          {
+            "tipo": "h3",
+            "texto": "Fratura patológica"
+          },
+          {
+            "tipo": "paragraph",
+            "texto": "Ocorre em osso **previamente acometido por patologia** (ex.: neoplasia, osteoporose)."
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🩺 Tratamento"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Conceito"
+          },
+          {
+            "tipo": "fluxograma",
+            "titulo": "Sequência do tratamento",
+            "etapas": [
+              "Redução",
+              "Estabilização",
+              "Reavaliação neurovascular"
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Avaliação neurovascular",
+            "cor": "green_background",
+            "icone": "✅",
+            "itens": [
+              {
+                "texto": "**Pulso distal:** avalia **comprometimento vascular**"
+              },
+              {
+                "texto": "**Sensibilidade:** avalia **comprometimento nervoso**"
+              },
+              {
+                "texto": "Realizar **antes e depois** do procedimento"
+              }
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Formas de tratamento"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Conservador:** imobilização, sem comprometimento neurovascular"
+              },
+              {
+                "texto": "**Cirúrgico:** indicado nas situações abaixo"
+              }
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Cirurgia sempre",
+            "cor": "yellow_background",
+            "icone": "💡",
+            "itens": [
+              {
+                "texto": "Fratura **exposta**"
+              },
+              {
+                "texto": "Fratura **intra-articular**"
+              },
+              {
+                "texto": "**Lesão vascular**"
+              },
+              {
+                "texto": "**Grande desvio** ou **instabilidade** (conferir: \"sempre\" é regra mnemônica; a indicação final depende do tipo de fratura e do quadro clínico)"
+              }
+            ]
+          },
+          {
+            "tipo": "h3",
+            "texto": "Técnicas operatórias"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Técnica",
+              "Indicação",
+              "Observação"
+            ],
+            "linhas": [
+              [
+                "**Placa e parafuso**",
+                "Fratura **articular** ou **metafisária**; **ulna e rádio**",
+                "Fixação rígida próxima à articulação"
+              ],
+              [
+                "**Haste intramedular**",
+                "Fratura na **diáfise** de ossos longos (fêmur, tíbia, úmero)",
+                "**Não indicada** em ulna e rádio (rotação entre os ossos e curvatura fisiológica)"
+              ],
+              [
+                "**Fixador externo**",
+                "Dano **extenso** de **partes moles**",
+                "Estabilização à distância da lesão"
+              ]
+            ]
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🩹 Complicações"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Complicações da fratura"
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Alarme: lesão arterial e compartimental",
+            "cor": "red_background",
+            "icone": "🚨",
+            "itens": [
+              {
+                "texto": "**Lesão arterial:** pulso distal ausente ou palidez"
+              },
+              {
+                "texto": "**Síndrome compartimental:** dor desproporcional e dor à extensão passiva"
+              }
+            ]
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Embolia gordurosa**"
+              },
+              {
+                "texto": "**Osteomielite**"
+              }
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Complicações do tratamento"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Consolidação viciosa:** consolidação com desvio ou má posição"
+              },
+              {
+                "texto": "**Pseudoartrose:** ausência de consolidação após `> 9 meses` (conferir: definição usual também exige ausência de progressão radiográfica por 3 meses)"
+              }
+            ]
           }
         ]
       },
@@ -32,18 +305,291 @@
             "tipo": "toc"
           },
           {
-            "tipo": "image_anchor",
-            "ref": "IMG_NEW_1",
-            "caption": ""
+            "tipo": "callout",
+            "titulo": "Síntese Rápida — 3 Pontos-Chave",
+            "cor": "blue_background",
+            "icone": "⚡",
+            "itens": [
+              {
+                "texto": "**Localização:** diáfise, metáfise, epífise e fise; fratura **fechada** x **aberta (exposta)**."
+              },
+              {
+                "texto": "**Especiais:** **galho verde** (fratura incompleta em ossos infantis), **tórus/em fivela** (osso amassado) e **fratura patológica**."
+              },
+              {
+                "texto": "**Tratamento:** **redução + estabilização** com reavaliação neurovascular antes e depois; cirurgia para expostas, intra-articulares, lesão vascular ou grande desvio."
+              }
+            ]
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🦴 Introdução às fraturas"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Classificação pela localização"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Região",
+              "Característica"
+            ],
+            "linhas": [
+              [
+                "**Diáfise**",
+                "Porção central do osso longo"
+              ],
+              [
+                "**Metáfise**",
+                "Região próxima à articulação"
+              ],
+              [
+                "**Epífise**",
+                "Extremidade do osso longo"
+              ],
+              [
+                "**Fise**",
+                "Placa de crescimento; comum em crianças"
+              ]
+            ]
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Partes moles:** fratura **fechada** ou **aberta (exposta)**",
+                "subitens": [
+                  "Exposta: comunicação com o meio externo"
+                ]
+              }
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Fratura exposta: conduta imediata",
+            "cor": "red_background",
+            "icone": "🚨",
+            "itens": [
+              {
+                "texto": "**Antibioticoterapia** precoce e **desbridamento** cirúrgico"
+              },
+              {
+                "texto": "Risco aumentado de **osteomielite**"
+              }
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Fraturas especiais"
+          },
+          {
+            "tipo": "h3",
+            "texto": "Fratura em galho verde"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Definição:** uma cortical fratura, a outra permanece íntegra (**fratura incompleta**)"
+              },
+              {
+                "texto": "**Acomete:** ossos **infantis**, que apenas se deformam (\"osso amassou\")"
+              }
+            ]
           },
           {
             "tipo": "image_anchor",
-            "ref": "IMG_NEW_2",
-            "caption": ""
+            "ref": "IMG_NEW_1"
+          },
+          {
+            "tipo": "h3",
+            "texto": "Fratura em tórus (em fivela)"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Mecanismo:** osso fica **amassado**, sem linha de fratura completa"
+              },
+              {
+                "texto": "**Causa:** **estresse** (trauma crônico repetitivo) (conferir: trauma repetitivo costuma ser fratura por estresse, entidade distinta do tórus)"
+              },
+              {
+                "texto": "**Grupo de risco:** atletas e trabalhadores manuais"
+              }
+            ]
+          },
+          {
+            "tipo": "image_anchor",
+            "ref": "IMG_NEW_2"
+          },
+          {
+            "tipo": "h3",
+            "texto": "Fratura patológica"
+          },
+          {
+            "tipo": "paragraph",
+            "texto": "Ocorre em osso **previamente acometido por patologia** (ex.: neoplasia, osteoporose)."
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🩺 Tratamento"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Conceito"
+          },
+          {
+            "tipo": "fluxograma",
+            "titulo": "Sequência do tratamento",
+            "etapas": [
+              "Redução",
+              "Estabilização",
+              "Reavaliação neurovascular"
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Avaliação neurovascular",
+            "cor": "green_background",
+            "icone": "✅",
+            "itens": [
+              {
+                "texto": "**Pulso distal:** avalia **comprometimento vascular**"
+              },
+              {
+                "texto": "**Sensibilidade:** avalia **comprometimento nervoso**"
+              },
+              {
+                "texto": "Realizar **antes e depois** do procedimento"
+              }
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Formas de tratamento"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Conservador:** imobilização, sem comprometimento neurovascular"
+              },
+              {
+                "texto": "**Cirúrgico:** indicado nas situações abaixo"
+              }
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Cirurgia sempre",
+            "cor": "yellow_background",
+            "icone": "💡",
+            "itens": [
+              {
+                "texto": "Fratura **exposta**"
+              },
+              {
+                "texto": "Fratura **intra-articular**"
+              },
+              {
+                "texto": "**Lesão vascular**"
+              },
+              {
+                "texto": "**Grande desvio** ou **instabilidade** (conferir: \"sempre\" é regra mnemônica; a indicação final depende do tipo de fratura e do quadro clínico)"
+              }
+            ]
+          },
+          {
+            "tipo": "h3",
+            "texto": "Técnicas operatórias"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Técnica",
+              "Indicação",
+              "Observação"
+            ],
+            "linhas": [
+              [
+                "**Placa e parafuso**",
+                "Fratura **articular** ou **metafisária**; **ulna e rádio**",
+                "Fixação rígida próxima à articulação"
+              ],
+              [
+                "**Haste intramedular**",
+                "Fratura na **diáfise** de ossos longos (fêmur, tíbia, úmero)",
+                "**Não indicada** em ulna e rádio (rotação entre os ossos e curvatura fisiológica)"
+              ],
+              [
+                "**Fixador externo**",
+                "Dano **extenso** de **partes moles**",
+                "Estabilização à distância da lesão"
+              ]
+            ]
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🩹 Complicações"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Complicações da fratura"
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Alarme: lesão arterial e compartimental",
+            "cor": "red_background",
+            "icone": "🚨",
+            "itens": [
+              {
+                "texto": "**Lesão arterial:** pulso distal ausente ou palidez"
+              },
+              {
+                "texto": "**Síndrome compartimental:** dor desproporcional e dor à extensão passiva"
+              }
+            ]
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Embolia gordurosa**"
+              },
+              {
+                "texto": "**Osteomielite**"
+              }
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Complicações do tratamento"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              {
+                "texto": "**Consolidação viciosa:** consolidação com desvio ou má posição"
+              },
+              {
+                "texto": "**Pseudoartrose:** ausência de consolidação após `> 9 meses` (conferir: definição usual também exige ausência de progressão radiográfica por 3 meses)"
+              }
+            ]
           }
         ]
       },
-      "updated_at": "2026-12-17T22:46:50.860Z"
+      "updated_at": "2026-12-17T22:46:57.967Z"
     },
     {
       "titulo": "Ortopedia",
