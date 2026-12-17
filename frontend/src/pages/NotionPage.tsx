@@ -32,6 +32,10 @@ import {
   type GrandeArea,
   type LiveDraftRecord,
 } from "../components/LiveDraftsLibrary";
+import {
+  getEligibleAutoSections,
+  splitLiveMarkdownSections,
+} from "../lib/liveSections";
 import { api, extractAiMeta, formatAiMeta, formatBatchAiMeta, isTransientNetworkError, type AiMeta } from "../lib/api";
 import {
   buildNotionTree,
@@ -61,6 +65,39 @@ const LIVE_STATE_KEY = "estudos_v2_notion_live_state";
 const LIVE_CATALOG_KEY = "estudos_v2_notion_live_catalog_v1";
 const LIVE_ACTIVE_ID_KEY = "estudos_v2_notion_live_active_id_v1";
 const COMPOSER_DRAFT_KEY = "estudos_v2_notion_composer_draft";
+const LIVE_AUTO_KEY = "estudos_v2_notion_live_auto_v1";
+const LIVE_SECTION_HASHES_KEY = "estudos_v2_notion_live_section_hashes_v1";
+
+interface DraftSectionState {
+  hashes: Record<number, string>;
+  lastPolishSig: string;
+}
+
+function loadDraftSectionState(draftId: string): DraftSectionState {
+  try {
+    const raw = localStorage.getItem(LIVE_SECTION_HASHES_KEY);
+    if (!raw) return { hashes: {}, lastPolishSig: "" };
+    const all = JSON.parse(raw) as Record<string, DraftSectionState>;
+    const entry = all?.[draftId];
+    return {
+      hashes: entry?.hashes && typeof entry.hashes === "object" ? entry.hashes : {},
+      lastPolishSig: typeof entry?.lastPolishSig === "string" ? entry.lastPolishSig : "",
+    };
+  } catch {
+    return { hashes: {}, lastPolishSig: "" };
+  }
+}
+
+function saveDraftSectionState(draftId: string, state: DraftSectionState): void {
+  try {
+    const raw = localStorage.getItem(LIVE_SECTION_HASHES_KEY);
+    const all: Record<string, DraftSectionState> = raw ? JSON.parse(raw) : {};
+    all[draftId] = state;
+    localStorage.setItem(LIVE_SECTION_HASHES_KEY, JSON.stringify(all));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function generateDraftId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -481,6 +518,55 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       // ignore storage errors
     }
   }, [livePreviewOpen]);
+
+  const [liveAutoEnabled, setLiveAutoEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(LIVE_AUTO_KEY);
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
+  const [liveAutoStatus, setLiveAutoStatus] = useState<{
+    state: "idle" | "structuring" | "evaluating" | "updated";
+    label?: string;
+  }>({ state: "idle" });
+
+  const initialSectionState = useMemo(() => loadDraftSectionState(activeDraftId), [activeDraftId]);
+  const structuredHashesRef = useRef<Record<number, string>>(initialSectionState.hashes);
+  const lastEvaluatedSigRef = useRef<string>(initialSectionState.lastPolishSig);
+  const autoQueueRunningRef = useRef(false);
+  const evalSeqRef = useRef(0);
+  const liveDocRef = useRef<NotionDoc | null>(liveDoc);
+  const temaAulaRef = useRef(temaAula);
+  const extraInstrRef = useRef(extraInstr);
+
+  useEffect(() => {
+    liveDocRef.current = liveDoc;
+  }, [liveDoc]);
+
+  useEffect(() => {
+    temaAulaRef.current = temaAula;
+  }, [temaAula]);
+
+  useEffect(() => {
+    extraInstrRef.current = extraInstr;
+  }, [extraInstr]);
+
+  useEffect(() => {
+    structuredHashesRef.current = initialSectionState.hashes;
+    lastEvaluatedSigRef.current = initialSectionState.lastPolishSig;
+    evalSeqRef.current += 1;
+    setLiveAutoStatus({ state: "idle" });
+  }, [initialSectionState]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LIVE_AUTO_KEY, String(liveAutoEnabled));
+    } catch {
+      // ignore storage errors
+    }
+  }, [liveAutoEnabled]);
 
   // Optimize (Biblioteca Visual + Editor focado)
   const [searchQ, setSearchQ] = useState("");
@@ -1061,6 +1147,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
           instrucao_extra: directives.join(" "),
         });
         if (liveDoc) setUndoStack((prev) => [...prev.slice(-14), structuredClone(liveDoc)]);
+        evalSeqRef.current += 1;
         setLiveDoc(env.dados.doc);
         setLiveTouched(env.dados.touched_indices || []);
         setExtraInstr("");
@@ -1071,6 +1158,116 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       }
     });
   }
+
+  const runSilentLiveEvaluation = useCallback(
+    async (sig: string, draftId: string) => {
+      const target = liveDocRef.current;
+      if (!target) return;
+      const mySeq = ++evalSeqRef.current;
+      setLiveAutoStatus({ state: "evaluating" });
+      try {
+        const env = await api.notionPolish({
+          doc: target,
+          foco_estetico: extraInstrRef.current,
+          media_items: [],
+        });
+        if (mySeq !== evalSeqRef.current) return;
+        liveDocRef.current = env.dados.doc;
+        setLiveDoc(env.dados.doc);
+        setLiveTouched([]);
+        lastEvaluatedSigRef.current = sig;
+        saveDraftSectionState(draftId, {
+          hashes: structuredHashesRef.current,
+          lastPolishSig: sig,
+        });
+        setLiveAutoStatus({ state: "updated" });
+      } catch {
+        if (mySeq === evalSeqRef.current) {
+          setLiveAutoStatus({ state: "idle" });
+        }
+      }
+    },
+    [],
+  );
+
+  const runAutoSectionQueue = useCallback(async () => {
+    if (autoQueueRunningRef.current || actionLockRef.current || polishing) return;
+    if (!liveAutoEnabled || sub !== "live" || liveView !== "editor") return;
+
+    const draftId = activeDraftId;
+    const sections = splitLiveMarkdownSections(topicoRef.current);
+    const eligible = getEligibleAutoSections(sections, structuredHashesRef.current);
+    if (eligible.length === 0) return;
+
+    autoQueueRunningRef.current = true;
+    let structuredAny = false;
+
+    try {
+      for (const sec of eligible) {
+        if (!liveAutoEnabled) break;
+        evalSeqRef.current += 1;
+        setLiveAutoStatus({ state: "structuring", label: sec.heading });
+
+        const priorTitles = sections
+          .slice(0, sec.index)
+          .map((s) => s.heading)
+          .filter(Boolean);
+        const directives: string[] = [
+          "Respeite fielmente qualquer bloco explícito marcado pelo aluno ([BLOCO TABELA], [BLOCO 2 COLUNAS], [BLOCO CALLOUT], [BLOCO FLUXOGRAMA]) e suas cores semânticas, refinando redação e organização no padrão estruturado.",
+        ];
+        if (priorTitles.length > 0) {
+          directives.push(
+            `Títulos já presentes no documento: ${priorTitles.join(" | ")}. Mantenha coerência hierárquica e evite repetição.`,
+          );
+        }
+
+        const env = await api.notionLiveStep({
+          current_doc: liveDocRef.current,
+          tema_aula: temaAulaRef.current,
+          novo_topico: sec.raw,
+          instrucao_extra: directives.join(" "),
+        });
+
+        liveDocRef.current = env.dados.doc;
+        setLiveDoc(env.dados.doc);
+        setLiveTouched(env.dados.touched_indices || []);
+
+        structuredHashesRef.current = {
+          ...structuredHashesRef.current,
+          [sec.index]: sec.contentHash,
+        };
+        saveDraftSectionState(draftId, {
+          hashes: structuredHashesRef.current,
+          lastPolishSig: lastEvaluatedSigRef.current,
+        });
+        structuredAny = true;
+      }
+
+      if (structuredAny) {
+        const hashEntries = Object.entries(structuredHashesRef.current).sort(
+          ([a], [b]) => Number(a) - Number(b),
+        );
+        const currentSig = hashEntries.map(([k, v]) => `${k}:${v}`).join("|");
+        if (hashEntries.length >= 2 && currentSig !== lastEvaluatedSigRef.current) {
+          await runSilentLiveEvaluation(currentSig, draftId);
+        } else {
+          setLiveAutoStatus({ state: "updated" });
+        }
+      }
+    } catch {
+      setLiveAutoStatus({ state: "idle" });
+    } finally {
+      autoQueueRunningRef.current = false;
+    }
+  }, [activeDraftId, liveAutoEnabled, liveView, polishing, runSilentLiveEvaluation, sub]);
+
+  useEffect(() => {
+    if (sub !== "live" || liveView !== "editor" || !liveAutoEnabled) return;
+    const timer = window.setTimeout(() => {
+      void runAutoSectionQueue();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [liveEditorText, liveAutoEnabled, sub, liveView, activeDraftId, runAutoSectionQueue]);
 
   const cardSurface =
     "border-slate-200 bg-white text-slate-900 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#F0F6FC]";
@@ -1488,18 +1685,60 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
             {livePreviewOpen && (
               <div className="flex flex-col rounded-2xl border border-[#CBD5E1] bg-white shadow-sm lg:sticky lg:top-4 lg:max-h-[calc(100vh-110px)] dark:border-[#334155] dark:bg-[#111827]">
                 <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-[#334155]">
-                  <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
-                    Preview
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setLivePreviewOpen(false)}
-                    title="Recolher preview"
-                    className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-slate-50 px-2 py-1 text-[11px] font-medium text-[#334155] hover:bg-slate-100 dark:border-[#334155] dark:bg-slate-800 dark:text-[#CBD5E1] dark:hover:bg-slate-700"
-                  >
-                    <PanelRightClose className="h-3.5 w-3.5" />
-                    <span>Recolher</span>
-                  </button>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
+                      Preview
+                    </span>
+                    {liveAutoStatus.state === "structuring" && (
+                      <span className="inline-flex max-w-[180px] items-center gap-1 truncate rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                        <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin" />
+                        <span className="truncate">
+                          Estruturando &ldquo;{liveAutoStatus.label || "seção"}&rdquo;...
+                        </span>
+                      </span>
+                    )}
+                    {liveAutoStatus.state === "evaluating" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin" />
+                        <span>Avaliando estrutura...</span>
+                      </span>
+                    )}
+                    {liveAutoStatus.state === "updated" && (
+                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        Atualizado
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={liveAutoEnabled}
+                      onClick={() => setLiveAutoEnabled((v) => !v)}
+                      title="Estruturação automática ao abrir próximo título (# ou ##)"
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                        liveAutoEnabled
+                          ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/40 dark:bg-blue-950/50 dark:text-blue-300"
+                          : "border-[#CBD5E1] bg-slate-50 text-[#64748B] dark:border-[#334155] dark:bg-slate-800 dark:text-[#94A3B8]"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          liveAutoEnabled ? "bg-blue-600 dark:bg-blue-400" : "bg-slate-400"
+                        }`}
+                      />
+                      <span>Auto</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLivePreviewOpen(false)}
+                      title="Recolher preview"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-slate-50 px-2 py-1 text-[11px] font-medium text-[#334155] hover:bg-slate-100 dark:border-[#334155] dark:bg-slate-800 dark:text-[#CBD5E1] dark:hover:bg-slate-700"
+                    >
+                      <PanelRightClose className="h-3.5 w-3.5" />
+                      <span>Recolher</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-4 sm:p-5">
