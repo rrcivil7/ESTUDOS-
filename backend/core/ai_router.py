@@ -479,7 +479,7 @@ def _default_client_factory(api_key: str, timeout_s: float) -> Any:
 
     return genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(timeout=int(max(5.0, timeout_s) * 1000)),
+        http_options=types.HttpOptions(timeout=int(max(10.0, timeout_s) * 1000)),
     )
 
 
@@ -741,7 +741,7 @@ class AIRouter:
             self._recent_events.appendleft(entry)
 
     def _get_client(self, api_key: str, timeout_s: float) -> Any:
-        cache_key = (key_fingerprint(api_key), int(max(5.0, timeout_s)))
+        cache_key = (key_fingerprint(api_key), int(max(10.0, timeout_s)))
         with self._lock:
             client = self._clients.get(cache_key)
         if client is None:
@@ -1205,7 +1205,7 @@ class AIRouter:
                             f"Teto de {gemini_budget_s:.0f}s da fase Gemini esgotado.",
                             attempts=attempts,
                         )
-                    attempt_timeout = max(5.0, min(timeout_s, remaining))
+                    attempt_timeout = max(10.0, min(timeout_s, remaining))
                 client = self._get_client(raw_key, attempt_timeout)
                 kind: ErrorKind = "model_outage"
                 safe_msg = ""
