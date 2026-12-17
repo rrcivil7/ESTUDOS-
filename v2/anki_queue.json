@@ -1,6 +1,15 @@
 {
   "schema_version": 2,
-  "respostas_pendentes": [],
+  "respostas_pendentes": [
+    {
+      "card_id": 1781443846336,
+      "ease": 3,
+      "data": "2026-12-17",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Gestante no final do terceiro trimestre (35 semanas) desenvolve Pancreatite Aguda leve de origem biliar. Após suporte cl"
+    }
+  ],
   "edicoes_pendentes": [],
   "novos_pendentes": []
 }
