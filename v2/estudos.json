@@ -6,12 +6,34 @@
       "atualizado_em": "2026-12-17 22:13",
       "doc": {
         "titulo": "Ortopedia",
-        "blocos": []
+        "blocos": [
+          {
+            "tipo": "toc"
+          },
+          {
+            "tipo": "image_anchor",
+            "ref": "IMG_NEW_1",
+            "caption": ""
+          }
+        ]
       },
       "id": "ffc6054b-1167-40f2-830a-510ccd22ddb3",
       "area": "Cirurgia",
       "editor_markdown": "# Introdução às fraturas\n\n- Localização -> Diáfise / Metáfise / Epífise / Fise (Em crianças - Placa de crescimento!) \n- Partes moles -> FECHADA x ABERTA (Exposta) \n- Especiais:\n  - Galho verde => Uma cortical do osso fratura, mas a outra NÃO (Fratura incompleta)!\n    - Típica em ossos INFANTIS!\n    - \"Osso apenas amassou\"",
-      "updated_at": "2026-12-17T22:13:02.265Z"
+      "structured_doc": {
+        "titulo": "Ortopedia",
+        "blocos": [
+          {
+            "tipo": "toc"
+          },
+          {
+            "tipo": "image_anchor",
+            "ref": "IMG_NEW_1",
+            "caption": ""
+          }
+        ]
+      },
+      "updated_at": "2026-12-17T22:13:19.704Z"
     },
     {
       "data": "2026-12-10",
