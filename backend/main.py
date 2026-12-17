@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 import logging
 from pathlib import Path
@@ -1770,17 +1770,50 @@ def notion_publish_new(
 ) -> dict[str, Any]:
     try:
         tok, default_parent = _resolve_notion_creds(x_notion_token, x_notion_parent)
+        clean_default = format_notion_id(default_parent)
         parent_id = format_notion_id(body.parent_page_id or default_parent)
         if not parent_id:
-            raise ValueError("Informe o ID ou URL da página-mãe no Notion.")
+            raise ValueError("Nenhum parent válido encontrado. Informe o ID ou URL da página-mãe no Notion ou configure NOTION_PARENT_PAGE_ID.")
         client = NotionClient(token=tok)
         raw_blocks = build_notion_blocks(body.doc.get("blocos") or [])
         resolved = _upload_extra_images(client, raw_blocks, body.extra_images)
         final_blocks = resolve_image_anchors(raw_blocks, resolved) if find_image_anchors(raw_blocks) else raw_blocks
-        return client.create_child_page(
-            parent_id,
-            title=str(body.doc.get("titulo", "Resumo Médico")),
-            blocks=final_blocks,
+        title = str(body.doc.get("titulo", "Resumo Médico"))
+        try:
+            return client.create_child_page(
+                parent_id,
+                title=title,
+                blocks=final_blocks,
+            )
+        except Exception as primary_exc:
+            if clean_default and clean_default != parent_id:
+                return client.create_child_page(
+                    clean_default,
+                    title=title,
+                    blocks=final_blocks,
+                )
+            raise primary_exc
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+class NotionExportPdfIn(BaseModel):
+    title: str = "Resumo Médico"
+    markdown: str = ""
+
+
+@app.post("/api/notion/export-pdf", dependencies=[Depends(require_auth)])
+def notion_export_pdf(body: NotionExportPdfIn) -> Response:
+    try:
+        from backend.core.notion_tools import render_notion_markdown_pdf
+
+        title = str(body.title or "Resumo Médico").strip() or "Resumo Médico"
+        pdf_bytes = render_notion_markdown_pdf(title, body.markdown or "")
+        safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", title).strip("_")[:80] or "resumo"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}.pdf"'},
         )
     except Exception as exc:
         _raise_domain_error(exc)

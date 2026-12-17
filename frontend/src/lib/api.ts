@@ -539,7 +539,7 @@ export const api = {
       }>
     >("/api/notion/polish", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
   notionPublishNew: (parent_page_id: string, doc: NotionDoc, extra_images: Record<string, ExtraImageUpload>) =>
-    req<{ id: string; url: string; title: string }>("/api/notion/publish-new", { method: "POST", body: JSON.stringify({ parent_page_id, doc, extra_images: stripPreviewUrls(extra_images) }) }),
+    req<{ id: string; url: string; title: string; blocks_written?: number }>("/api/notion/publish-new", { method: "POST", body: JSON.stringify({ parent_page_id, doc, extra_images: stripPreviewUrls(extra_images) }) }),
   notionReplace: (body: {
     page_id: string;
     doc: NotionDoc;
@@ -553,6 +553,21 @@ export const api = {
   notionDrafts: () => req<{ drafts: Array<{ titulo: string; atualizado_em: string; doc: NotionDoc }> }>("/api/notion/drafts"),
   notionSaveDraft: (doc: NotionDoc) =>
     req<{ ok: boolean; count: number }>("/api/notion/drafts", { method: "POST", body: JSON.stringify({ doc }) }),
+  notionExportPdf: async (title: string, markdown: string): Promise<Blob> => {
+    const res = await fetch("/api/notion/export-pdf", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders(),
+      },
+      body: JSON.stringify({ title, markdown }),
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      throw new Error(txt || `Erro ao gerar PDF (${res.status})`);
+    }
+    return res.blob();
+  },
   testOpenRouter: () =>
     req<{ ok: boolean; model: string; elapsed_s: number; reply: string }>("/api/ai/test-openrouter", { method: "POST" }, true, 30_000),
 };

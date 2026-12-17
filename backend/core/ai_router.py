@@ -673,10 +673,52 @@ class AIRouter:
         gemini_budget_s: float | None = None,
         openrouter_max_tokens: int | None = None,
         use_openrouter: bool = True,
+        prefer_openrouter: bool = False,
         **_ignored: Any,
     ) -> AIResponse:
-        """Gemini (cascata) e, se falhar por indisponibilidade/quota/auth, fallback único no OpenRouter."""
+        """Gemini (cascata) e, se falhar por indisponibilidade/quota/auth, fallback único no OpenRouter.
+        Quando prefer_openrouter=True e OPENROUTER_API_KEY estiver configurada, tenta OpenRouter primeiro
+        e só cai para Gemini (modo rápido) se o OpenRouter falhar.
+        """
         t_start = self._clock()
+        cfg = get_openrouter_config()
+        if prefer_openrouter and use_openrouter and cfg["api_key"]:
+            or_max_tokens = int(openrouter_max_tokens or 8192)
+            or_error: AIRouterError | None = None
+            try:
+                return self._generate_openrouter(
+                    contents,
+                    cfg=cfg,
+                    gemini_error=None,
+                    t_start=t_start,
+                    system=system_instruction,
+                    max_tokens=or_max_tokens,
+                    temperature=temperature,
+                    json_mode=response_mime_type == "application/json",
+                    fallback_used=False,
+                )
+            except AIRouterError as exc:
+                or_error = exc
+            # Fallback para Gemini em modo rápido (respeitando piso mínimo de 10s da API Gemini)
+            resp = self._generate_gemini(
+                contents,
+                keys=keys,
+                extra_keys=extra_keys,
+                system_instruction=system_instruction,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                timeout_s=max(10.0, 12.0),
+                response_mime_type=response_mime_type,
+                response_schema=response_schema,
+                fast=True,
+                gemini_budget_s=18.0,
+            )
+            if or_error is not None:
+                resp.attempts = list(or_error.attempts) + list(resp.attempts)
+            resp.fallback_used = True
+            resp.wall_s = max(0.0, self._clock() - t_start)
+            return resp
+
         try:
             resp = self._generate_gemini(
                 contents,
@@ -694,7 +736,6 @@ class AIRouter:
             resp.wall_s = max(0.0, self._clock() - t_start)
             return resp
         except AIRouterError as exc:
-            cfg = get_openrouter_config()
             if not use_openrouter or not cfg["api_key"] or exc.kind not in OPENROUTER_FALLBACK_KINDS:
                 raise
             return self._generate_openrouter(
@@ -706,6 +747,7 @@ class AIRouter:
                 max_tokens=int(openrouter_max_tokens or max_output_tokens or 4096),
                 temperature=temperature,
                 json_mode=response_mime_type == "application/json",
+                fallback_used=True,
             )
 
     def _generate_openrouter(
@@ -713,15 +755,16 @@ class AIRouter:
         contents: Any,
         *,
         cfg: dict[str, str],
-        gemini_error: AIRouterError,
+        gemini_error: AIRouterError | None,
         t_start: float,
         system: str | None,
         max_tokens: int,
         temperature: float | None,
         json_mode: bool,
+        fallback_used: bool = True,
     ) -> AIResponse:
         prompt = _contents_to_text(contents)
-        attempts = list(gemini_error.attempts)
+        attempts = list(gemini_error.attempts) if gemini_error is not None else []
         models: list[str] = []
         for m in (cfg["model"], cfg["fallback_model"]):
             if m and m not in models:
@@ -751,7 +794,7 @@ class AIRouter:
             now = self._clock()
             elapsed = max(0.0, now - t0)
             attempts.append(AttemptLog(model=f"openrouter:{used}", key_index=0, status="ok", elapsed_s=elapsed))
-            self._push_event(event="ok", model=f"openrouter:{used}", key_index=0, detail="fallback", elapsed_s=elapsed)
+            self._push_event(event="ok", model=f"openrouter:{used}", key_index=0, detail="fallback" if fallback_used else "primary", elapsed_s=elapsed)
             return AIResponse(
                 text=text,
                 model=used,
@@ -760,12 +803,13 @@ class AIRouter:
                 total_s=elapsed,
                 attempts=attempts,
                 provider="openrouter",
-                fallback_used=True,
+                fallback_used=fallback_used,
                 wall_s=max(0.0, now - t_start),
             )
+        err_prefix = f"Gemini falhou ({gemini_error}) e OpenRouter também falhou" if gemini_error is not None else "OpenRouter falhou"
         raise AIRouterError(
             "model_outage",
-            f"Gemini falhou ({gemini_error}) e OpenRouter também falhou: {last_msg}",
+            f"{err_prefix}: {last_msg}",
             attempts=attempts,
         )
 

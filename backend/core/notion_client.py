@@ -549,6 +549,61 @@ class NotionClient:
             "snapshot": snap_ref,
         }
 
+    @staticmethod
+    def _sanitize_blocks_for_notion(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Garante que nenhum rich_text ultrapasse 1900 chars e que imagens inválidas/[[IMG_N]] não abortem o POST."""
+        max_len = 1900
+
+        def _split_rt_list(rt_list: list[Any]) -> list[dict[str, Any]]:
+            out: list[dict[str, Any]] = []
+            for item in rt_list:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "text" and isinstance(item.get("text"), dict):
+                    content = str(item["text"].get("content") or "")
+                    if len(content) <= max_len:
+                        out.append(item)
+                    else:
+                        for i in range(0, len(content), max_len):
+                            seg = copy.deepcopy(item)
+                            seg["text"]["content"] = content[i : i + max_len]
+                            out.append(seg)
+                else:
+                    out.append(item)
+            return out[:100]
+
+        def _clean_block(blk: dict[str, Any]) -> dict[str, Any] | None:
+            if not isinstance(blk, dict):
+                return None
+            b = copy.deepcopy(blk)
+            btype = str(b.get("type") or "").strip()
+            if btype == "image":
+                img = b.get("image") or {}
+                itype = img.get("type")
+                url = ""
+                if itype == "external":
+                    url = str((img.get("external") or {}).get("url") or "").strip()
+                elif itype == "file":
+                    url = str((img.get("file") or {}).get("url") or "").strip()
+                if not url or "[[IMG_" in url or not (url.startswith("http://") or url.startswith("https://")):
+                    return None
+            payload = b.get(btype)
+            if isinstance(payload, dict):
+                if isinstance(payload.get("rich_text"), list):
+                    payload["rich_text"] = _split_rt_list(payload["rich_text"])
+                if isinstance(payload.get("children"), list):
+                    cleaned_children = [_clean_block(c) for c in payload["children"]]
+                    payload["children"] = [c for c in cleaned_children if c is not None]
+                if btype == "table_row" and isinstance(payload.get("cells"), list):
+                    payload["cells"] = [_split_rt_list(cell) if isinstance(cell, list) else cell for cell in payload["cells"]]
+            if isinstance(b.get("_overflow_children"), list):
+                cleaned_ov = [_clean_block(c) for c in b["_overflow_children"]]
+                b["_overflow_children"] = [c for c in cleaned_ov if c is not None]
+            return b
+
+        cleaned = [_clean_block(blk) for blk in (blocks or [])]
+        return [c for c in cleaned if c is not None]
+
     def create_child_page(
         self,
         parent_page_id: str,
@@ -558,7 +613,7 @@ class NotionClient:
         icon_emoji: str = "",
     ) -> dict[str, Any]:
         clean_parent = format_notion_id(parent_page_id)
-        all_blocks = blocks or []
+        all_blocks = self._sanitize_blocks_for_notion(blocks or [])
         batches = chunk_blocks(all_blocks, batch_size=NOTION_MAX_BATCH)
         first_has_overflow = bool(batches and any(isinstance(b, dict) and "_overflow_children" in b for b in batches[0]))
         body: dict[str, Any] = {
@@ -569,15 +624,21 @@ class NotionClient:
         }
         if icon_emoji:
             body["icon"] = {"type": "emoji", "emoji": icon_emoji[:2]}
+        first_written = 0
         if batches and not first_has_overflow:
             clean_first, _ = self._detach_overflow(batches[0])
             body["children"] = clean_first
+            first_written = len(clean_first)
         created = self.request("POST", "pages", body)
         page_id = created.get("id", "")
         remaining = all_blocks if first_has_overflow else [b for batch in batches[1:] for b in batch]
-        if remaining:
-            self.append_blocks(page_id, remaining)
-        return {"id": page_id, "url": created.get("url", ""), "title": title}
+        appended = self.append_blocks(page_id, remaining) if remaining else 0
+        return {
+            "id": page_id,
+            "url": created.get("url", ""),
+            "title": title,
+            "blocks_written": first_written + appended,
+        }
 
 
 _PAGE_TITLE_CACHE: dict[str, str] = {}

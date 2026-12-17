@@ -742,6 +742,7 @@ def build_notion_live_step(
     patch, resp = router.generate_json(
         prompt,
         openrouter_max_tokens=8192,
+        prefer_openrouter=True,
         validator=_validate_notion_live_patch,
         keys=keys,
         extra_keys=extra_keys,
@@ -789,6 +790,7 @@ def optimize_notion_content(
     parsed, resp = router.generate_json(
         prompt,
         openrouter_max_tokens=8192,
+        prefer_openrouter=True,
         validator=_validate_notion_preserving_anchors(required_refs),
         keys=keys,
         extra_keys=extra_keys,
@@ -991,6 +993,7 @@ def generate_notion_section(
     parsed, resp = router.generate_json(
         prompt,
         openrouter_max_tokens=8192,
+        prefer_openrouter=True,
         validator=_validate_notion_section,
         keys=keys,
         extra_keys=extra_keys,
@@ -1088,6 +1091,7 @@ def consolidate_notion_sections(
     parsed, resp = router.generate_json(
         prompt,
         openrouter_max_tokens=8192,
+        prefer_openrouter=True,
         validator=_validate_notion_consolidation,
         keys=keys,
         extra_keys=extra_keys,
@@ -1193,6 +1197,7 @@ def generate_notion_from_material(
     parsed, resp = router.generate_json(
         prompt,
         openrouter_max_tokens=8192,
+        prefer_openrouter=True,
         validator=validate_notion_doc,
         keys=keys,
         extra_keys=extra_keys,
@@ -1343,6 +1348,7 @@ def polish_and_audit_notion_doc(
         fast=True,
         gemini_budget_s=18.0,
         openrouter_max_tokens=8192,
+        prefer_openrouter=True,
         validator=_validate_notion_preserving_anchors(required_refs),
         keys=keys,
         extra_keys=extra_keys,

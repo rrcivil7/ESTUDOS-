@@ -713,3 +713,169 @@ def summarize_unsupported_blocks(items: list[dict[str, str]]) -> str:
         t = str(it.get("type", "desconhecido"))
         counts[t] = counts.get(t, 0) + 1
     return ", ".join(f"{t} ({n})" for t, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def render_notion_markdown_pdf(title: str, markdown: str) -> bytes:
+    """Renderiza Markdown de estudo em PDF limpo (A4, fundo branco, suporte UTF-8 PT-BR)."""
+    import os
+    from fpdf import FPDF
+
+    dejavu_reg = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    dejavu_bold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    has_unicode_font = os.path.exists(dejavu_reg) and os.path.exists(dejavu_bold)
+
+    class _StudyPDF(FPDF):
+        def footer(self) -> None:
+            self.set_y(-12)
+            self.set_font(font_family, "", 8)
+            self.set_text_color(120, 125, 135)
+            self.cell(0, 8, f"Página {self.page_no()} / {{nb}}", align="R")
+
+    font_family = "DejaVu" if has_unicode_font else "Helvetica"
+    pdf = _StudyPDF(orientation="P", unit="mm", format="A4")
+    pdf.alias_nb_pages()
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.set_margins(16, 16, 16)
+    if has_unicode_font:
+        pdf.add_font("DejaVu", "", dejavu_reg)
+        pdf.add_font("DejaVu", "B", dejavu_bold)
+    pdf.add_page()
+
+    def _safe(text: str) -> str:
+        t = str(text or "")
+        if has_unicode_font:
+            return t
+        return t.encode("latin-1", "replace").decode("latin-1")
+
+    def _strip_inline_md(text: str) -> str:
+        t = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+        t = re.sub(r"`([^`]+)`", r"\1", t)
+        return t
+
+    clean_title = _safe(str(title or "Resumo Médico").strip() or "Resumo Médico")
+    pdf.set_font(font_family, "B", 16)
+    pdf.set_text_color(15, 23, 42)
+    pdf.multi_cell(0, 8, clean_title)
+    pdf.set_draw_color(203, 213, 225)
+    pdf.line(16, pdf.get_y() + 1, 194, pdf.get_y() + 1)
+    pdf.ln(5)
+
+    lines = (markdown or "").splitlines()
+    i = 0
+    while i < len(lines):
+        raw = lines[i]
+        line = raw.rstrip()
+        stripped = line.strip()
+
+        if not stripped:
+            pdf.ln(2.5)
+            i += 1
+            continue
+
+        if stripped.startswith("---"):
+            y = pdf.get_y() + 2
+            pdf.set_draw_color(226, 232, 240)
+            pdf.line(16, y, 194, y)
+            pdf.ln(4)
+            i += 1
+            continue
+
+        # Headings
+        if stripped.startswith("### "):
+            pdf.ln(2)
+            pdf.set_font(font_family, "B", 11.5)
+            pdf.set_text_color(30, 64, 175)
+            pdf.multi_cell(0, 6, _safe(_strip_inline_md(stripped[4:])))
+            pdf.ln(1)
+            i += 1
+            continue
+        if stripped.startswith("## "):
+            pdf.ln(3)
+            pdf.set_font(font_family, "B", 13)
+            pdf.set_text_color(15, 23, 42)
+            pdf.multi_cell(0, 6.5, _safe(_strip_inline_md(stripped[3:])))
+            pdf.ln(1)
+            i += 1
+            continue
+        if stripped.startswith("# "):
+            pdf.ln(3)
+            pdf.set_font(font_family, "B", 14.5)
+            pdf.set_text_color(15, 23, 42)
+            pdf.multi_cell(0, 7, _safe(_strip_inline_md(stripped[2:])))
+            pdf.ln(1.5)
+            i += 1
+            continue
+
+        # Callout / Quote
+        if stripped.startswith("> "):
+            quote_lines = []
+            while i < len(lines) and lines[i].strip().startswith("> "):
+                quote_lines.append(_strip_inline_md(lines[i].strip()[2:]))
+                i += 1
+            quote_text = _safe("\n".join(quote_lines))
+            pdf.set_fill_color(241, 245, 249)
+            pdf.set_draw_color(59, 130, 246)
+            pdf.set_font(font_family, "", 9.5)
+            pdf.set_text_color(30, 41, 59)
+            x0, y0 = pdf.get_x(), pdf.get_y()
+            pdf.set_x(20)
+            pdf.multi_cell(172, 5.2, quote_text, fill=True)
+            y1 = pdf.get_y()
+            pdf.rect(17, y0, 1.2, max(4, y1 - y0), style="F")
+            pdf.set_x(16)
+            pdf.ln(2)
+            continue
+
+        # Markdown Table
+        if stripped.startswith("|") and "|" in stripped[1:]:
+            table_rows: list[list[str]] = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                row_str = lines[i].strip().strip("|")
+                cells = [_strip_inline_md(c.strip()) for c in row_str.split("|")]
+                if not all(re.fullmatch(r":?-+:?", c or "-") for c in cells):
+                    table_rows.append(cells)
+                i += 1
+            if table_rows:
+                num_cols = max(len(r) for r in table_rows)
+                col_w = 178.0 / max(1, num_cols)
+                pdf.set_font(font_family, "", 8.5)
+                for r_idx, row in enumerate(table_rows):
+                    if r_idx == 0:
+                        pdf.set_fill_color(226, 232, 240)
+                        pdf.set_font(font_family, "B", 8.5)
+                        pdf.set_text_color(15, 23, 42)
+                    else:
+                        pdf.set_fill_color(248, 250, 252) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+                        pdf.set_font(font_family, "", 8.5)
+                        pdf.set_text_color(30, 41, 59)
+                    for c_idx in range(num_cols):
+                        val = _safe(row[c_idx] if c_idx < len(row) else "")
+                        pdf.cell(col_w, 6, val[:60], border=1, fill=True)
+                    pdf.ln()
+                pdf.ln(2)
+            continue
+
+        # Bullet / Numbered list
+        m_num = re.match(r"^(\s*)(\d+\.)\s+(.*)$", line)
+        m_bul = re.match(r"^(\s*)[-*]\s+(.*)$", line)
+        if m_bul or m_num:
+            indent_spaces = len((m_bul or m_num).group(1))
+            prefix = "• " if m_bul else f"{m_num.group(2)} "
+            body_txt = (m_bul.group(2) if m_bul else m_num.group(3))
+            pdf.set_font(font_family, "", 10)
+            pdf.set_text_color(30, 41, 59)
+            x_offset = 18 + min(18, (indent_spaces // 2) * 4)
+            pdf.set_x(x_offset)
+            pdf.multi_cell(194 - x_offset, 5.2, _safe(prefix + _strip_inline_md(body_txt)))
+            i += 1
+            continue
+
+        # Normal paragraph
+        pdf.set_font(font_family, "", 10)
+        pdf.set_text_color(30, 41, 59)
+        pdf.multi_cell(0, 5.3, _safe(_strip_inline_md(stripped)))
+        i += 1
+
+    out = pdf.output()
+    return bytes(out)
+

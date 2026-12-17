@@ -281,6 +281,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [sub, setSub] = useState<NotionSub>("live");
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
+  const [createdCopyUrl, setCreatedCopyUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [aiMeta, setAiMeta] = useState<AiMeta | null>(null);
   const [polishing, setPolishing] = useState(false);
@@ -595,9 +596,55 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   async function publishNew(doc: NotionDoc) {
     await runGuarded(async () => {
       clearFeedback();
+      setCreatedCopyUrl("");
       try {
         const created = await api.notionPublishNew(parentId, doc, extraImages);
-        setOkMsg(`Página criada no Notion: ${created.url || created.id}`);
+        setCreatedCopyUrl(created.url || "");
+        const countInfo = typeof created.blocks_written === "number" ? ` (${created.blocks_written} blocos)` : "";
+        setOkMsg(`Cópia criada no Notion${countInfo}.`);
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    });
+  }
+
+  function sanitizeFilename(name: string): string {
+    return (name || "resumo")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 80) || "resumo";
+  }
+
+  function downloadMarkdown(doc: NotionDoc) {
+    const md = docToMarkdown(doc);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${sanitizeFilename(doc.titulo || "resumo")}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function downloadPdf(doc: NotionDoc) {
+    await runGuarded(async () => {
+      clearFeedback();
+      try {
+        const title = doc.titulo || "Resumo Médico";
+        const md = docToMarkdown(doc);
+        const blob = await api.notionExportPdf(title, md);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${sanitizeFilename(title)}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
       } catch (e) {
         setError((e as Error).message);
       }
@@ -718,7 +765,19 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       {okMsg && (
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-950/45 dark:text-emerald-200">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <span>{okMsg}</span>
+          <span>
+            {okMsg}
+            {createdCopyUrl && (
+              <a
+                href={createdCopyUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="ml-2 underline font-semibold hover:opacity-80"
+              >
+                Abrir cópia no Notion
+              </a>
+            )}
+          </span>
         </div>
       )}
       {polishNotes.length > 0 && (
@@ -885,6 +944,21 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   >
                     <Layers className="h-3.5 w-3.5 text-sky-500" />
                     Gerar Cards V4
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadMarkdown(liveDoc)}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium ${subtleBtn}`}
+                  >
+                    Baixar .md
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => downloadPdf(liveDoc)}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}
+                  >
+                    Baixar .pdf
                   </button>
                 </div>
                 <details className="mt-3 border-t border-slate-100 pt-2.5 dark:border-[rgba(240,246,252,0.12)]">
@@ -1357,6 +1431,21 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                             >
                               Gerar Cards V4
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadMarkdown(optDoc)}
+                              className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}
+                            >
+                              Baixar .md
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => downloadPdf(optDoc)}
+                              className={`rounded-xl border px-4 py-2 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}
+                            >
+                              Baixar .pdf
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -1648,6 +1737,12 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   </button>
                   <button type="button" onClick={() => onSendToAnki(docToMarkdown(matDoc), matDoc.titulo)} className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}>
                     Gerar Cards V4
+                  </button>
+                  <button type="button" onClick={() => downloadMarkdown(matDoc)} className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}>
+                    Baixar .md
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => downloadPdf(matDoc)} className={`rounded-xl border px-4 py-2 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}>
+                    Baixar .pdf
                   </button>
                 </div>
               </div>

@@ -745,6 +745,119 @@ class TestPdfChunkerAndCar3Sanitizer(unittest.TestCase):
         self.assertEqual(last_blk["titulo"], "Correções técnicas aplicadas à fonte")
 
 
+class TestNotionSummaryPriorityCopyAndPdf(unittest.TestCase):
+    def test_prefer_openrouter_first_and_fallback_to_gemini(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from backend.core import ai_router as ar
+
+        gemini_calls: list[str] = []
+
+        def fake_gemini_factory(api_key: str, timeout_s: float):
+            class _Models:
+                def generate_content(self, *, model, contents, config):
+                    gemini_calls.append(model)
+                    return SimpleNamespace(text='{"ok": true, "via": "gemini"}')
+
+            return SimpleNamespace(models=_Models())
+
+        router = ar.AIRouter(client_factory=fake_gemini_factory)
+
+        # 1) prefer_openrouter=True com OPENROUTER_API_KEY configurada -> OpenRouter primeiro, sem chamar Gemini
+        with (
+            patch.object(ar, "get_openrouter_config", return_value={"api_key": "or-key", "model": "anthropic/claude-sonnet-5.5", "fallback_model": "openrouter/auto"}),
+            patch.object(ar, "_call_openrouter", return_value=('{"ok": true, "via": "openrouter"}', "anthropic/claude-sonnet-5.5")) as or_mock,
+        ):
+            resp = router.generate("teste", keys=["gem-key"], prefer_openrouter=True)
+            self.assertEqual(resp.provider, "openrouter")
+            self.assertFalse(resp.fallback_used)
+            self.assertEqual(or_mock.call_count, 1)
+            self.assertEqual(gemini_calls, [])
+
+        # 2) prefer_openrouter=True quando OpenRouter falha -> cai para Gemini em fallback
+        with (
+            patch.object(ar, "get_openrouter_config", return_value={"api_key": "or-key", "model": "m1", "fallback_model": "m2"}),
+            patch.object(ar, "_call_openrouter", side_effect=RuntimeError("503 OpenRouter down")),
+        ):
+            resp = router.generate("teste", keys=["gem-key"], prefer_openrouter=True)
+            self.assertEqual(resp.provider, "gemini")
+            self.assertTrue(resp.fallback_used)
+            self.assertTrue(len(gemini_calls) >= 1)
+
+    def test_anki_keeps_gemini_first(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from backend.core import ai_router as ar
+
+        gemini_calls: list[str] = []
+
+        def fake_gemini_factory(api_key: str, timeout_s: float):
+            class _Models:
+                def generate_content(self, *, model, contents, config):
+                    gemini_calls.append(model)
+                    return SimpleNamespace(text='{"cards": []}')
+
+            return SimpleNamespace(models=_Models())
+
+        router = ar.AIRouter(client_factory=fake_gemini_factory)
+        with (
+            patch.object(ar, "get_openrouter_config", return_value={"api_key": "or-key", "model": "m1", "fallback_model": "m2"}),
+            patch.object(ar, "_call_openrouter", side_effect=AssertionError("Não deveria chamar OpenRouter antes do Gemini")),
+        ):
+            resp = router.generate("flashcards", keys=["gem-key"], prefer_openrouter=False)
+            self.assertEqual(resp.provider, "gemini")
+            self.assertFalse(resp.fallback_used)
+            self.assertTrue(len(gemini_calls) >= 1)
+
+    def test_notion_create_copy_batches_over_100_and_splits_rich_text(self):
+        from backend.core.notion_client import NotionClient
+
+        calls: list[tuple[str, str, dict]] = []
+
+        def fake_transport(method: str, path: str, body: dict | None):
+            calls.append((method, path, body or {}))
+            if method == "POST" and path == "pages":
+                return {"id": "new-page-123", "url": "https://notion.so/new-page-123"}
+            if method == "PATCH" and path.endswith("/children"):
+                return {"results": [{"id": f"blk-{i}"} for i in range(len((body or {}).get("children") or []))]}
+            return {}
+
+        client = NotionClient(token="ntn_test")
+        client.request = fake_transport
+        long_text = "A" * 4200
+        blocks = [
+            {"object": "block", "type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "text": {"content": long_text}}]}},
+            {"object": "block", "type": "image", "image": {"type": "external", "external": {"url": "[[IMG_1]]"}}},
+        ] + [
+            {"object": "block", "type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "text": {"content": f"Bloco {i}"}}]}}
+            for i in range(150)
+        ]
+
+        res = client.create_child_page("parent-123", title="Cópia Teste", blocks=blocks)
+        self.assertEqual(res["id"], "new-page-123")
+        self.assertEqual(res["blocks_written"], 151)  # 150 + 1 parágrafo longo (imagem [[IMG_1]] ignorada)
+        # Primeiro POST pages com <= 100 blocos e rich_text fatiado <= 1900 chars
+        post_pages = [c for c in calls if c[0] == "POST" and c[1] == "pages"]
+        self.assertEqual(len(post_pages), 1)
+        first_children = post_pages[0][2]["children"]
+        self.assertEqual(len(first_children), 100)
+        rt_segments = first_children[0]["paragraph"]["rich_text"]
+        self.assertTrue(len(rt_segments) >= 3)
+        self.assertTrue(all(len(seg["text"]["content"]) <= 1900 for seg in rt_segments))
+        # Segundo lote via PATCH blocks/.../children com os 51 restantes
+        patch_calls = [c for c in calls if c[0] == "PATCH"]
+        self.assertEqual(len(patch_calls), 1)
+        self.assertEqual(len(patch_calls[0][2]["children"]), 51)
+
+    def test_notion_export_pdf_returns_valid_pdf_with_ptbr_accents(self):
+        from backend.core.notion_tools import render_notion_markdown_pdf
+
+        md = "# Síndrome Coronariana Aguda\n\n## Fisiopatologia\n- Ação plaquetária e trombose.\n> Atenção: revisão clínica.\n"
+        pdf_bytes = render_notion_markdown_pdf("Resumo: Síndrome Coronariana", md)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+        self.assertGreater(len(pdf_bytes), 1000)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
