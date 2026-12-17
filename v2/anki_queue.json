@@ -40,6 +40,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente com Lúpus (LES) em atividade apresenta quadro súbito de dor abdominal difusa e intensa . Qual é a principal eme"
+    },
+    {
+      "card_id": 1776700536368,
+      "ease": 3,
+      "data": "2026-12-17",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é o autoanticorpo de maior especificidade para o Lúpus Eritematoso Sistêmico (LES) e qual é a sua sensibilidade apr"
     }
   ],
   "edicoes_pendentes": [],
