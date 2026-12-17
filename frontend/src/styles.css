@@ -370,3 +370,18 @@
 .dark .notion-live-editor .ProseMirror hr {
   border-top-color: #334155;
 }
+
+.notion-live-editor .ProseMirror img {
+  max-width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  border-radius: 8px;
+  margin: 12px 0;
+  display: block;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.notion-live-editor .ProseMirror img.ProseMirror-selectednode {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}

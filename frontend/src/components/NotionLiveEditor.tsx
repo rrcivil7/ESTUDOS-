@@ -17,12 +17,14 @@ import {
   GitBranch,
   Heading1,
   Heading2,
+  Image as ImageIcon,
   Italic,
   Lightbulb,
   List,
   Minus,
   Table as TableIcon,
 } from "lucide-react";
+import { api } from "../lib/api";
 
 export interface NotionLiveEditorHandle {
   clear: () => void;
@@ -84,6 +86,15 @@ export function markdownToHtml(md: string): string {
 
     if (trimmed === "---" || trimmed === "***") {
       html.push("<hr />");
+      i++;
+      continue;
+    }
+
+    const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgMatch) {
+      const alt = escapeHtml(imgMatch[1] || "imagem");
+      const src = escapeHtml(imgMatch[2].trim());
+      html.push(`<img src="${src}" alt="${alt}" />`);
       i++;
       continue;
     }
@@ -328,6 +339,9 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
     onChangeRef.current = onChange;
     onSubmitRef.current = onSubmit;
     onPasteImageRef.current = onPasteImage;
+    const imageInputRef = useRef<HTMLInputElement | null>(null);
+    const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+    const insertImageFileRef = useRef<(file: File) => void>(() => {});
 
     const initialHtml = (() => {
       if (initialMarkdown) return markdownToHtml(initialMarkdown);
@@ -506,14 +520,33 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
             const item = items[i];
             if (item.type.startsWith("image/")) {
               const file = item.getAsFile();
-              if (file && onPasteImageRef.current) {
+              if (file) {
                 event.preventDefault();
-                onPasteImageRef.current(file);
+                insertImageFileRef.current(file);
+                onPasteImageRef.current?.(file);
                 return true;
               }
             }
           }
           return false;
+        },
+        handleDrop: (view, event) => {
+          const files = event.dataTransfer?.files;
+          if (!files || files.length === 0) return false;
+          const imageFile = Array.from(files).find((f) => f.type.startsWith("image/"));
+          if (!imageFile) return false;
+          event.preventDefault();
+          const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (coords) {
+            const sel = view.state.selection.constructor as unknown as {
+              near: (pos: ReturnType<typeof view.state.doc.resolve>) => typeof view.state.selection;
+            };
+            if (sel?.near) {
+              view.dispatch(view.state.tr.setSelection(sel.near(view.state.doc.resolve(coords.pos))));
+            }
+          }
+          insertImageFileRef.current(imageFile);
+          return true;
         },
       },
       onUpdate: ({ editor: ed }) => {
@@ -547,6 +580,63 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
         }
       },
     });
+
+    const replaceImageSrc = useCallback(
+      (targetSrc: string, nextSrc: string) => {
+        if (!editor) return;
+        const { doc, tr } = editor.state;
+        let updated = false;
+        doc.descendants((node, pos) => {
+          if (node.type.name === "image" && node.attrs?.src === targetSrc) {
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: nextSrc });
+            updated = true;
+          }
+        });
+        if (updated) {
+          editor.view.dispatch(tr);
+        }
+      },
+      [editor]
+    );
+
+    const insertImageFile = useCallback(
+      async (file: File) => {
+        if (!editor) return;
+        const tempUrl = URL.createObjectURL(file);
+        editor
+          .chain()
+          .focus()
+          .setImage({ src: tempUrl, alt: file.name || "imagem" })
+          .run();
+
+        try {
+          const res = await api.uploadLiveDraftImage(file);
+          if (res?.url) {
+            replaceImageSrc(tempUrl, res.url);
+            URL.revokeObjectURL(tempUrl);
+            return;
+          }
+          throw new Error("URL vazia");
+        } catch {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === "string") {
+              replaceImageSrc(tempUrl, reader.result);
+            }
+            URL.revokeObjectURL(tempUrl);
+          };
+          reader.onerror = () => {
+            URL.revokeObjectURL(tempUrl);
+          };
+          reader.readAsDataURL(file);
+          setUploadNotice("Upload indisponível; imagem salva localmente.");
+          window.setTimeout(() => setUploadNotice(null), 4000);
+        }
+      },
+      [editor, replaceImageSrc]
+    );
+
+    insertImageFileRef.current = insertImageFile;
 
     useEffect(() => {
       if (resetSignal === undefined || resetSignal === 0 || !editor) return;
@@ -643,6 +733,31 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
           >
             <List className="h-3.5 w-3.5" />
           </button>
+          <button
+            type="button"
+            title="Inserir imagem"
+            onClick={() => imageInputRef.current?.click()}
+            className={btnClass(false)}
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            <span>Imagem</span>
+          </button>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void insertImageFile(f);
+              e.target.value = "";
+            }}
+          />
+          {uploadNotice && (
+            <span className="ml-1 text-[11px] text-amber-600 dark:text-amber-400">
+              {uploadNotice}
+            </span>
+          )}
           <button
             type="button"
             title="Tabela 2x3"

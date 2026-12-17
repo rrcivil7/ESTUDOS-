@@ -1717,6 +1717,99 @@ def notion_read_page(
         _raise_domain_error(exc)
 
 
+@app.post("/api/live-drafts/upload-image", dependencies=[Depends(require_auth)])
+async def upload_live_draft_image(file: UploadFile = File(...)) -> dict[str, str]:
+    import base64
+    import io
+    import os
+    import uuid
+    import urllib.request
+    import urllib.error
+
+    allowed_mimes = {
+        "image/png": "png",
+        "image/jpeg": "jpg",
+        "image/jpg": "jpg",
+        "image/webp": "webp",
+    }
+    content_type = (file.content_type or "").lower().split(";")[0].strip()
+    if content_type not in allowed_mimes:
+        raise HTTPException(status_code=400, detail="Formato não suportado. Use PNG, JPEG ou WebP.")
+
+    raw_bytes = await file.read()
+    max_bytes = 8 * 1024 * 1024
+    if not raw_bytes or len(raw_bytes) > max_bytes:
+        raise HTTPException(status_code=400, detail="Imagem vazia ou maior que 8 MB.")
+
+    ext = allowed_mimes[content_type]
+    supabase_url = (os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
+    supabase_key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY") or "").strip()
+
+    if supabase_url and supabase_key:
+        bucket = "live-images"
+        filename = f"{uuid.uuid4().hex}.{ext}"
+        headers_base = {
+            "Authorization": f"Bearer {supabase_key}",
+            "apikey": supabase_key,
+        }
+        try:
+            req_bucket = urllib.request.Request(
+                f"{supabase_url}/storage/v1/bucket",
+                data=json.dumps({"id": bucket, "name": bucket, "public": True}).encode("utf-8"),
+                headers={**headers_base, "Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req_bucket, timeout=5):
+                    pass
+            except urllib.error.HTTPError as e:
+                if e.code not in (400, 409):
+                    raise
+
+            req_upload = urllib.request.Request(
+                f"{supabase_url}/storage/v1/object/{bucket}/{filename}",
+                data=raw_bytes,
+                headers={**headers_base, "Content-Type": content_type, "x-upsert": "true"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_upload, timeout=15) as resp:
+                if 200 <= resp.status < 300:
+                    return {"url": f"{supabase_url}/storage/v1/object/public/{bucket}/{filename}"}
+        except Exception:
+            pass
+
+    # Fallback seguro: comprimir/converter para Data URL compacta
+    out_bytes = raw_bytes
+    out_mime = "image/jpeg" if content_type == "image/jpg" else content_type
+    try:
+        if len(raw_bytes) > 180 * 1024:
+            from PIL import Image as PILImage
+
+            img = PILImage.open(io.BytesIO(raw_bytes))
+            if img.mode in ("RGBA", "P"):
+                img = img.convert("RGBA")
+                fmt = "WEBP"
+                out_mime = "image/webp"
+            else:
+                img = img.convert("RGB")
+                fmt = "WEBP"
+                out_mime = "image/webp"
+            max_w = 1280
+            if img.width > max_w:
+                ratio = max_w / float(img.width)
+                img = img.resize((max_w, max(1, int(img.height * ratio))), PILImage.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format=fmt, quality=80, method=6)
+            compressed = buf.getvalue()
+            if len(compressed) < len(raw_bytes):
+                out_bytes = compressed
+    except Exception:
+        pass
+
+    b64 = base64.b64encode(out_bytes).decode("ascii")
+    return {"url": f"data:{out_mime};base64,{b64}"}
+
+
 @app.post("/api/notion/live-step", dependencies=[Depends(require_auth)])
 def notion_live_step(body: NotionLiveStepIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:

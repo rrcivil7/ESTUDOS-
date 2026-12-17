@@ -551,6 +551,11 @@ export const api = {
     ),
   notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string }) =>
     req<AiEnvelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
+  uploadLiveDraftImage: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<{ url: string }>("/api/live-drafts/upload-image", { method: "POST", body: fd }, true, 30_000);
+  },
   notionOptimize: (
     body: {
       source_markdown: string;
