@@ -38,8 +38,9 @@ export interface NotionLiveEditorProps {
   resetSignal?: number;
   storageKey?: string;
   initialMarkdown?: string;
+  initialHtml?: string;
   placeholder?: string;
-  onChange?: (markdown: string, hasContent: boolean) => void;
+  onChange?: (markdown: string, hasContent: boolean, html?: string) => void;
   onSubmit?: (markdown: string) => void;
   onPasteImage?: (file: File) => void;
 }
@@ -73,7 +74,15 @@ export function markdownToHtml(md: string): string {
   if (!md || !md.trim()) return "";
   const lines = md.replace(/\r\n/g, "\n").split("\n");
   const html: string[] = [];
+  const listStack: Array<{ type: "ul" | "ol"; indent: number }> = [];
   let i = 0;
+
+  const closeAllLists = () => {
+    while (listStack.length > 0) {
+      const top = listStack.pop()!;
+      html.push(`</li></${top.type}>`);
+    }
+  };
 
   while (i < lines.length) {
     const line = lines[i];
@@ -83,6 +92,45 @@ export function markdownToHtml(md: string): string {
       i++;
       continue;
     }
+
+    const listMatch = line.match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
+    if (listMatch) {
+      const rawIndent = listMatch[1].replace(/\t/g, "  ").length;
+      const type: "ul" | "ol" = /^\d+\./.test(listMatch[2]) ? "ol" : "ul";
+      const content = inlineMdToHtml(listMatch[3]);
+
+      if (listStack.length === 0) {
+        html.push(`<${type}><li><p>${content}</p>`);
+        listStack.push({ type, indent: rawIndent });
+      } else {
+        const top = listStack[listStack.length - 1];
+        if (rawIndent > top.indent) {
+          html.push(`<${type}><li><p>${content}</p>`);
+          listStack.push({ type, indent: rawIndent });
+        } else {
+          while (listStack.length > 0 && listStack[listStack.length - 1].indent > rawIndent) {
+            const popped = listStack.pop()!;
+            html.push(`</li></${popped.type}>`);
+          }
+          const currentTop = listStack[listStack.length - 1];
+          if (!currentTop) {
+            html.push(`<${type}><li><p>${content}</p>`);
+            listStack.push({ type, indent: rawIndent });
+          } else if (currentTop.type !== type) {
+            const popped = listStack.pop()!;
+            html.push(`</li></${popped.type}>`);
+            html.push(`<${type}><li><p>${content}</p>`);
+            listStack.push({ type, indent: rawIndent });
+          } else {
+            html.push(`</li><li><p>${content}</p>`);
+          }
+        }
+      }
+      i++;
+      continue;
+    }
+
+    closeAllLists();
 
     if (trimmed === "---" || trimmed === "***") {
       html.push("<hr />");
@@ -149,32 +197,11 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
-    if (/^[-*]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        const content = lines[i].replace(/^\s*[-*]\s+/, "");
-        items.push(`<li><p>${inlineMdToHtml(content)}</p></li>`);
-        i++;
-      }
-      html.push(`<ul>${items.join("")}</ul>`);
-      continue;
-    }
-
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        const content = lines[i].replace(/^\s*\d+\.\s+/, "");
-        items.push(`<li><p>${inlineMdToHtml(content)}</p></li>`);
-        i++;
-      }
-      html.push(`<ol>${items.join("")}</ol>`);
-      continue;
-    }
-
     html.push(`<p>${inlineMdToHtml(line)}</p>`);
     i++;
   }
 
+  closeAllLists();
   return html.join("");
 }
 
@@ -321,6 +348,7 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
       resetSignal,
       storageKey,
       initialMarkdown = "",
+      initialHtml: initialHtmlProp = "",
       placeholder = "Escreva ou digite /",
       onChange,
       onSubmit,
@@ -344,6 +372,14 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
     const insertImageFileRef = useRef<(file: File) => void>(() => {});
 
     const initialHtml = (() => {
+      if (initialHtmlProp && initialHtmlProp.trim()) return initialHtmlProp;
+      if (storageKey && typeof window !== "undefined") {
+        const savedHtml = window.localStorage.getItem(`${storageKey}__html`);
+        const savedMd = window.localStorage.getItem(storageKey);
+        if (savedHtml && (!initialMarkdown || savedMd === initialMarkdown)) {
+          return savedHtml;
+        }
+      }
       if (initialMarkdown) return markdownToHtml(initialMarkdown);
       if (storageKey && typeof window !== "undefined") {
         const saved = window.localStorage.getItem(storageKey);
@@ -551,15 +587,18 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
       },
       onUpdate: ({ editor: ed }) => {
         const md = editorToMarkdown(ed.getJSON());
+        const html = ed.getHTML();
         const hasContent = md.trim().length > 0;
         if (storageKey && typeof window !== "undefined") {
           if (hasContent) {
             window.localStorage.setItem(storageKey, md);
+            window.localStorage.setItem(`${storageKey}__html`, html);
           } else {
             window.localStorage.removeItem(storageKey);
+            window.localStorage.removeItem(`${storageKey}__html`);
           }
         }
-        onChangeRef.current?.(md, hasContent);
+        onChangeRef.current?.(md, hasContent, hasContent ? html : "");
 
         const { from } = ed.state.selection;
         const $from = ed.state.selection.$from;
@@ -643,8 +682,9 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
       editor.commands.clearContent(true);
       if (storageKey && typeof window !== "undefined") {
         window.localStorage.removeItem(storageKey);
+        window.localStorage.removeItem(`${storageKey}__html`);
       }
-      onChangeRef.current?.("", false);
+      onChangeRef.current?.("", false, "");
     }, [resetSignal, editor, storageKey]);
 
     useImperativeHandle(
@@ -654,15 +694,19 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
           editor?.commands.clearContent(true);
           if (storageKey && typeof window !== "undefined") {
             window.localStorage.removeItem(storageKey);
+            window.localStorage.removeItem(`${storageKey}__html`);
           }
-          onChangeRef.current?.("", false);
+          onChangeRef.current?.("", false, "");
         },
         getMarkdown: () => (editor ? editorToMarkdown(editor.getJSON()) : ""),
         setMarkdown: (md: string) => {
           if (!editor) return;
-          editor.commands.setContent(markdownToHtml(md));
+          const current = editorToMarkdown(editor.getJSON());
+          if (current !== md) {
+            editor.commands.setContent(markdownToHtml(md));
+          }
           const serialized = editorToMarkdown(editor.getJSON());
-          onChangeRef.current?.(serialized, serialized.trim().length > 0);
+          onChangeRef.current?.(serialized, serialized.trim().length > 0, editor.getHTML());
         },
         focus: () => editor?.commands.focus(),
       }),

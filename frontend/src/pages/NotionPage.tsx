@@ -489,6 +489,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [activeEditorMarkdown, setActiveEditorMarkdown] = useState<string>(
     () => activeCatalogEntry?.editorMarkdown || "",
   );
+  const [activeEditorHtml, setActiveEditorHtml] = useState<string>("");
   const [liveEditorText, setLiveEditorText] = useState<string>(() => activeCatalogEntry?.editorMarkdown || "");
   const [hasTopicContent, setHasTopicContent] = useState(() => Boolean(activeCatalogEntry?.editorMarkdown?.trim()));
   const topicoRef = useRef(activeCatalogEntry?.editorMarkdown || "");
@@ -1616,6 +1617,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 setTemaAula(draft.title === "Sem título" ? "" : draft.title);
                 setLiveArea(draft.area);
                 setActiveEditorMarkdown(draft.editorMarkdown);
+                setActiveEditorHtml("");
                 setLiveEditorText(draft.editorMarkdown);
                 topicoRef.current = draft.editorMarkdown;
                 setHasTopicContent(Boolean(draft.editorMarkdown.trim()));
@@ -1706,9 +1708,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     resetSignal={composerReset}
                     storageKey={`${COMPOSER_DRAFT_KEY}_${activeDraftId}`}
                     initialMarkdown={activeEditorMarkdown}
-                    onChange={(ser, has) => {
+                    initialHtml={activeEditorHtml}
+                    onChange={(ser, has, html) => {
                       topicoRef.current = ser;
                       setLiveEditorText(ser);
+                      setActiveEditorHtml(html || "");
                       setHasTopicContent(has);
                       const trimmed = ser.trim();
                       const words = trimmed ? trimmed.split(/\s+/).length : 0;
