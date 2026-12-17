@@ -2336,6 +2336,33 @@ class TestCostShieldAndTelemetry(unittest.TestCase):
         self.assertEqual(alto_b64["alert_level"], "alto")
 
 
+    def test_markdown_to_notion_blocks_side_image_column_list(self) -> None:
+        from backend.core.notion_tools import markdown_to_notion_blocks
+
+        md = (
+            "Fratura incompleta pediátrica com cortical íntegra.\n\n"
+            "![Fratura em galho verde|side:right](https://exemplo.com/rx.png)"
+        )
+        blocks = markdown_to_notion_blocks(md)
+        self.assertEqual(len(blocks), 1)
+        col_list = blocks[0]
+        self.assertEqual(col_list["type"], "column_list")
+        cols = col_list["column_list"]["children"]
+        self.assertEqual(len(cols), 2)
+        self.assertEqual(cols[0]["type"], "column")
+        self.assertEqual(cols[1]["type"], "column")
+        self.assertEqual(cols[0]["column"]["children"][0]["type"], "paragraph")
+        img_blk = cols[1]["column"]["children"][0]
+        self.assertEqual(img_blk["type"], "image")
+        self.assertEqual(img_blk["image"]["external"]["url"], "https://exemplo.com/rx.png")
+        self.assertEqual(img_blk["image"]["caption"][0]["text"]["content"], "Fratura em galho verde")
+
+        md_data = "Texto mantido.\n\n![Local|side:left](data:image/png;base64,AAAA)"
+        blocks_data = markdown_to_notion_blocks(md_data)
+        self.assertEqual(len(blocks_data), 1)
+        self.assertEqual(blocks_data[0]["type"], "paragraph")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

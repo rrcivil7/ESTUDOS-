@@ -10,6 +10,22 @@ import { useEditor, EditorContent, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Image from "@tiptap/extension-image";
+
+const CustomImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      layout: {
+        default: "stacked",
+        parseHTML: (el) => el.getAttribute("data-layout") || "stacked",
+        renderHTML: (attrs) =>
+          attrs.layout && attrs.layout !== "stacked"
+            ? { "data-layout": attrs.layout }
+            : {},
+      },
+    };
+  },
+});
 import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table";
 import {
   AlertTriangle,
@@ -140,9 +156,20 @@ export function markdownToHtml(md: string): string {
 
     const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imgMatch) {
-      const alt = escapeHtml(imgMatch[1] || "imagem");
+      const rawAlt = imgMatch[1] || "imagem";
+      let layout = "stacked";
+      let cleanAlt = rawAlt;
+      if (/\|side:right$/i.test(rawAlt)) {
+        layout = "side:right";
+        cleanAlt = rawAlt.replace(/\|side:right$/i, "").trim() || "imagem";
+      } else if (/\|side:left$/i.test(rawAlt)) {
+        layout = "side:left";
+        cleanAlt = rawAlt.replace(/\|side:left$/i, "").trim() || "imagem";
+      }
+      const alt = escapeHtml(cleanAlt);
       const src = escapeHtml(imgMatch[2].trim());
-      html.push(`<img src="${src}" alt="${alt}" />`);
+      const layoutAttr = layout !== "stacked" ? ` data-layout="${layout}"` : "";
+      html.push(`<img src="${src}" alt="${alt}"${layoutAttr} />`);
       i++;
       continue;
     }
@@ -212,8 +239,11 @@ function serializeInline(nodes?: JSONContent[]): string {
       if (node.type === "hardBreak") return "\n";
       if (node.type === "image") {
         const src = (node.attrs?.src as string) || "";
-        const alt = (node.attrs?.alt as string) || "imagem";
-        return `![${alt}](${src})`;
+        const rawAlt = (node.attrs?.alt as string) || "imagem";
+        const cleanAlt = rawAlt.replace(/\|side:(right|left)$/i, "").trim() || "imagem";
+        const layout = (node.attrs?.layout as string) || "stacked";
+        const suffix = layout === "side:right" || layout === "side:left" ? `|${layout}` : "";
+        return `![${cleanAlt}${suffix}](${src})`;
       }
       if (node.type === "text") {
         let text = node.text || "";
@@ -327,8 +357,11 @@ export function editorToMarkdown(doc: JSONContent): string {
       }
       case "image": {
         const src = (node.attrs?.src as string) || "";
-        const alt = (node.attrs?.alt as string) || "imagem";
-        parts.push(`![${alt}](${src})`);
+        const rawAlt = (node.attrs?.alt as string) || "imagem";
+        const cleanAlt = rawAlt.replace(/\|side:(right|left)$/i, "").trim() || "imagem";
+        const layout = (node.attrs?.layout as string) || "stacked";
+        const suffix = layout === "side:right" || layout === "side:left" ? `|${layout}` : "";
+        parts.push(`![${cleanAlt}${suffix}](${src})`);
         break;
       }
       default: {
@@ -360,6 +393,13 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
     const [slashOpen, setSlashOpen] = useState(false);
     const [slashIndex, setSlashIndex] = useState(0);
     const [slashPos, setSlashPos] = useState<{ top: number; left: number }>({ top: 48, left: 16 });
+    const [selectedImage, setSelectedImage] = useState<{
+      pos: number;
+      layout: string;
+      top: number;
+      left: number;
+    } | null>(null);
+    const pendingImageLayoutRef = useRef<"stacked" | "side:right" | "side:left">("stacked");
 
     const onChangeRef = useRef(onChange);
     const onSubmitRef = useRef(onSubmit);
@@ -439,6 +479,16 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
         run: (ed) => ed.chain().focus().insertContent("🔄 Fluxo: ").run(),
       },
       {
+        id: "side-image",
+        label: "Imagem ao lado do texto",
+        hint: "2 col",
+        icon: <ImageIcon className="h-4 w-4 text-[#0284C7]" />,
+        run: () => {
+          pendingImageLayoutRef.current = "side:right";
+          imageInputRef.current?.click();
+        },
+      },
+      {
         id: "divisor",
         label: "Divisor",
         hint: "---",
@@ -476,7 +526,7 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
         Placeholder.configure({
           placeholder,
         }),
-        Image.configure({
+        CustomImage.configure({
           inline: false,
           allowBase64: true,
         }),
@@ -585,6 +635,24 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
           return true;
         },
       },
+      onSelectionUpdate: ({ editor: ed }) => {
+        const sel = ed.state.selection as { node?: { type?: { name?: string }; attrs?: Record<string, unknown> }; from: number };
+        if (sel.node?.type?.name === "image") {
+          const dom = ed.view.nodeDOM(sel.from) as HTMLElement | null;
+          const wrapRect = ed.view.dom.parentElement?.getBoundingClientRect();
+          if (dom && wrapRect) {
+            const rect = dom.getBoundingClientRect();
+            setSelectedImage({
+              pos: sel.from,
+              layout: (sel.node.attrs?.layout as string) || "stacked",
+              top: Math.max(8, rect.top - wrapRect.top - 38),
+              left: Math.max(8, rect.left - wrapRect.left),
+            });
+            return;
+          }
+        }
+        setSelectedImage(null);
+      },
       onUpdate: ({ editor: ed }) => {
         const md = editorToMarkdown(ed.getJSON());
         const html = ed.getHTML();
@@ -642,10 +710,13 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
       async (file: File) => {
         if (!editor) return;
         const tempUrl = URL.createObjectURL(file);
+        const layout = pendingImageLayoutRef.current;
+        pendingImageLayoutRef.current = "stacked";
         editor
           .chain()
           .focus()
           .setImage({ src: tempUrl, alt: file.name || "imagem" })
+          .updateAttributes("image", { layout })
           .run();
 
         try {
@@ -861,6 +932,50 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
 
         {/* Área do editor */}
         <EditorContent editor={editor} className="flex-1 flex flex-col" />
+
+        {/* Mini-barra flutuante ao clicar/selecionar imagem */}
+        {selectedImage && editor && (
+          <div
+            style={{ top: selectedImage.top, left: selectedImage.left }}
+            className="absolute z-40 flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 px-1.5 py-1 text-[11px] font-medium shadow-lg backdrop-blur dark:border-slate-700 dark:bg-[#1E293B]/95"
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {(
+              [
+                { id: "stacked", label: "Empilhada" },
+                { id: "side:right", label: "Ao lado (Dir)" },
+                { id: "side:left", label: "Ao lado (Esq)" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  editor.chain().focus().updateAttributes("image", { layout: opt.id }).run();
+                  setSelectedImage((prev) => (prev ? { ...prev, layout: opt.id } : null));
+                }}
+                className={`rounded px-2 py-0.5 transition-colors ${
+                  selectedImage.layout === opt.id
+                    ? "bg-[#2563EB] text-white"
+                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+            <span className="mx-0.5 h-3.5 w-px bg-slate-300 dark:bg-slate-600" />
+            <button
+              type="button"
+              onClick={() => {
+                editor.chain().focus().deleteSelection().run();
+                setSelectedImage(null);
+              }}
+              className="rounded px-2 py-0.5 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+            >
+              Remover
+            </button>
+          </div>
+        )}
 
         {/* Menu / leve em React puro */}
         {slashOpen && editor && (

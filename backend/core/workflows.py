@@ -227,6 +227,7 @@ _NOTION_BLOCKS_SHARED = """Tipos de blocos aceitos:
 - {"tipo": "fluxograma", "titulo": "Fluxograma de Conduta", "etapas": ["Passo 1", "Passo 2", "Conduta"]}
 - {"tipo": "revisar", "texto": "Explicação de trecho solto sem contexto"}
 - {"tipo": "image_anchor", "ref": "IMG_1"}
+- Preserve marcadores de alinhamento de imagem (`![...|side:right](...)` e `![...|side:left](...)`) intactos junto ao bloco de texto imediatamente associado, sem separar a imagem da explicação nem jogar imagens para o final.
 
 Padrão visual e didático estruturado (escaneável, zero paredão de texto; NUNCA inclua "CAR 3" no título ou no corpo do resumo gerado):
 - Hierarquia limpa H1 → H2 → H3 com separadores {"tipo": "divider"} entre grandes blocos H1:

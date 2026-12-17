@@ -398,6 +398,106 @@ def build_image_block(
     return {"object": "block", "type": "image", "image": img_body}
 
 
+_MD_IMG_LINE_RE = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\)$")
+
+
+def _parse_md_image_marker(raw_alt: str) -> tuple[str, str]:
+    alt = raw_alt.strip()
+    if re.search(r"\|side:right$", alt, re.IGNORECASE):
+        clean = re.sub(r"\|side:right$", "", alt, flags=re.IGNORECASE).strip()
+        return clean, "side:right"
+    if re.search(r"\|side:left$", alt, re.IGNORECASE):
+        clean = re.sub(r"\|side:left$", "", alt, flags=re.IGNORECASE).strip()
+        return clean, "side:left"
+    return alt, "stacked"
+
+
+def _is_public_http_url(url: str) -> bool:
+    u = url.strip().lower()
+    return u.startswith("https://") or u.startswith("http://")
+
+
+def _make_column_list_pair(
+    text_block: dict[str, Any],
+    image_block: dict[str, Any],
+    layout: str,
+) -> dict[str, Any]:
+    col_text = {"object": "block", "type": "column", "column": {"children": [text_block]}}
+    col_img = {"object": "block", "type": "column", "column": {"children": [image_block]}}
+    children = [col_img, col_text] if layout == "side:left" else [col_text, col_img]
+    return {"object": "block", "type": "column_list", "column_list": {"children": children}}
+
+
+def markdown_to_notion_blocks(markdown: str) -> list[dict[str, Any]]:
+    """Converte Markdown em blocos da API do Notion, transformando imagens |side:right/left em column_list."""
+    if not markdown or not markdown.strip():
+        return []
+
+    raw_items: list[dict[str, Any]] = []
+    for raw_line in markdown.replace("\r\n", "\n").split("\n"):
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        img_match = _MD_IMG_LINE_RE.match(line)
+        if img_match:
+            clean_caption, layout = _parse_md_image_marker(img_match.group(1))
+            url = img_match.group(2).strip()
+            raw_items.append({"kind": "image", "url": url, "caption": clean_caption, "layout": layout})
+            continue
+
+        if line in ("---", "***"):
+            raw_items.append({"kind": "block", "pairable": False, "block": {"object": "block", "type": "divider", "divider": {}}})
+        elif line.startswith("### "):
+            raw_items.append({"kind": "block", "pairable": False, "block": {"object": "block", "type": "heading_3", "heading_3": {"rich_text": to_rich_text(line[4:])}}})
+        elif line.startswith("## "):
+            raw_items.append({"kind": "block", "pairable": False, "block": {"object": "block", "type": "heading_2", "heading_2": {"rich_text": to_rich_text(line[3:])}}})
+        elif line.startswith("# "):
+            raw_items.append({"kind": "block", "pairable": False, "block": {"object": "block", "type": "heading_1", "heading_1": {"rich_text": to_rich_text(line[2:])}}})
+        elif line.startswith("> "):
+            raw_items.append({"kind": "block", "pairable": True, "block": {"object": "block", "type": "quote", "quote": {"rich_text": to_rich_text(line[2:])}}})
+        elif line.startswith("- ") or line.startswith("* "):
+            raw_items.append({"kind": "block", "pairable": True, "block": {"object": "block", "type": "bulleted_list_item", "bulleted_list_item": {"rich_text": to_rich_text(line[2:])}}})
+        elif re.match(r"^\d+\.\s+", line):
+            txt = re.sub(r"^\d+\.\s+", "", line)
+            raw_items.append({"kind": "block", "pairable": True, "block": {"object": "block", "type": "numbered_list_item", "numbered_list_item": {"rich_text": to_rich_text(txt)}}})
+        else:
+            raw_items.append({"kind": "block", "pairable": True, "block": {"object": "block", "type": "paragraph", "paragraph": {"rich_text": to_rich_text(line)}}})
+
+    blocks: list[dict[str, Any]] = []
+    i = 0
+    while i < len(raw_items):
+        item = raw_items[i]
+        if item["kind"] == "image":
+            url = item["url"]
+            layout = item["layout"]
+            caption = item["caption"]
+            if not _is_public_http_url(url):
+                logger.warning("Imagem ignorada na publicação Notion por não ser URL http(s) pública: %s", url[:64])
+                i += 1
+                continue
+            img_blk = build_image_block(external_url=url, caption=caption)
+            if layout in ("side:right", "side:left"):
+                if blocks and blocks[-1].get("type") in ("paragraph", "bulleted_list_item", "numbered_list_item", "quote"):
+                    prev_blk = blocks.pop()
+                    blocks.append(_make_column_list_pair(prev_blk, img_blk, layout))
+                    i += 1
+                    continue
+                if i + 1 < len(raw_items) and raw_items[i + 1]["kind"] == "block" and raw_items[i + 1]["pairable"]:
+                    next_blk = raw_items[i + 1]["block"]
+                    blocks.append(_make_column_list_pair(next_blk, img_blk, layout))
+                    i += 2
+                    continue
+            blocks.append(img_blk)
+            i += 1
+            continue
+
+        blocks.append(item["block"])
+        i += 1
+
+    return blocks
+
+
 def _append_paragraph_chunks(blocks: list[dict[str, Any]], texto: str, color: str) -> None:
     for chunk in split_text_chunks(texto, max_len=NOTION_MAX_TEXT):
         m = IMAGE_ANCHOR_RE.fullmatch(chunk.strip())
