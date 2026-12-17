@@ -1,0 +1,178 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  clearTokenUsageEvents,
+  getTokenUsageEvents,
+  subscribeTokenUsage,
+  type TokenAlertLevel,
+  type TokenUsageEvent,
+} from "../lib/tokenUsageStore";
+
+function formatTokens(n: number): string {
+  if (n >= 1000) {
+    return `${(n / 1000).toFixed(1)}k`;
+  }
+  return String(n);
+}
+
+function getSourceLabel(ev: TokenUsageEvent): "Cache" | "Grátis" | "Pago" {
+  if (ev.cache_hit || ev.provider === "cache") return "Cache";
+  if (ev.cost_usd <= 0 && ev.provider !== "openrouter") return "Grátis";
+  return "Pago";
+}
+
+export function TokenUsageBadge() {
+  const [events, setEvents] = useState<TokenUsageEvent[]>(() => getTokenUsageEvents());
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return subscribeTokenUsage(() => {
+      setEvents([...getTokenUsageEvents()]);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [open]);
+
+  const totalTokens = events.reduce((acc, e) => acc + e.total_tokens, 0);
+  const totalCost = events.reduce((acc, e) => acc + e.cost_usd, 0);
+  const freeOrCacheCount = events.filter((e) => getSourceLabel(e) !== "Pago").length;
+  const freePct = events.length > 0 ? Math.round((freeOrCacheCount / events.length) * 100) : 100;
+
+  let highestAlert: TokenAlertLevel = "normal";
+  for (const ev of events) {
+    if (ev.alert_level === "alto") {
+      highestAlert = "alto";
+      break;
+    }
+    if (ev.alert_level === "atencao") {
+      highestAlert = "atencao";
+    }
+  }
+
+  const heaviestEvent = events.reduce<TokenUsageEvent | null>((best, cur) => {
+    if (!best) return cur;
+    if (cur.cost_usd > best.cost_usd) return cur;
+    if (cur.cost_usd === best.cost_usd && cur.total_tokens > best.total_tokens) return cur;
+    return best;
+  }, null);
+
+  const pillClasses =
+    highestAlert === "alto"
+      ? "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400"
+      : highestAlert === "atencao"
+      ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+
+  const pillLabel =
+    highestAlert === "alto"
+      ? `🚨 ${formatTokens(totalTokens)} · Alto`
+      : highestAlert === "atencao"
+      ? `⚠ ${formatTokens(totalTokens)} · Atenção`
+      : totalCost > 0
+      ? `⚡ ${formatTokens(totalTokens)} · $${totalCost.toFixed(3)}`
+      : `⚡ ${formatTokens(totalTokens)} · Grátis`;
+
+  const recentEvents = events.slice(-8).reverse();
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title="Monitor de consumo de tokens da sessão"
+        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:opacity-90 ${pillClasses}`}
+      >
+        <span>{pillLabel}</span>
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">Consumo da Sessão</span>
+            <button
+              type="button"
+              onClick={() => clearTokenUsageEvents()}
+              className="rounded px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              Zerar
+            </button>
+          </div>
+
+          <div className="mb-3 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+            <div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">Tokens</div>
+              <div className="font-semibold text-slate-900 dark:text-slate-100">{formatTokens(totalTokens)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">Custo</div>
+              <div className="font-semibold text-slate-900 dark:text-slate-100">US$ {totalCost.toFixed(4)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">Grátis/Cache</div>
+              <div className="font-semibold text-emerald-600 dark:text-emerald-400">{freePct}%</div>
+            </div>
+          </div>
+
+          {heaviestEvent && (
+            <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-700 dark:bg-slate-800/40">
+              <div className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Maior consumo
+              </div>
+              <div className="mt-0.5 flex items-center justify-between font-medium text-slate-900 dark:text-slate-100">
+                <span className="truncate">{heaviestEvent.action}</span>
+                <span>{formatTokens(heaviestEvent.total_tokens)}</span>
+              </div>
+              {heaviestEvent.alert_reason && (
+                <div className="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
+                  {heaviestEvent.alert_reason}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Últimas ações
+          </div>
+          {recentEvents.length === 0 ? (
+            <div className="py-3 text-center text-slate-400 dark:text-slate-500">
+              Nenhuma chamada de IA registrada ainda.
+            </div>
+          ) : (
+            <ul className="mt-1.5 max-h-48 space-y-1 overflow-y-auto">
+              {recentEvents.map((ev) => {
+                const src = getSourceLabel(ev);
+                const srcColor =
+                  src === "Cache"
+                    ? "text-sky-600 dark:text-sky-400"
+                    : src === "Grátis"
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-amber-600 dark:text-amber-400";
+                return (
+                  <li
+                    key={ev.id}
+                    className="flex items-center justify-between rounded px-1.5 py-1 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                  >
+                    <span className="truncate pr-2 text-slate-700 dark:text-slate-300">{ev.action}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="text-slate-500 dark:text-slate-400">{formatTokens(ev.total_tokens)}</span>
+                      <span className={`font-medium ${srcColor}`}>{src}</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

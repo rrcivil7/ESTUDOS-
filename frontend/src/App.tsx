@@ -4,6 +4,7 @@ import { ConsoleDevDrawer } from "./components/ConsoleDevDrawer";
 import { checkAnkiLocal } from "./lib/ankiLocal";
 import { api, loadSessionCreds, saveSessionCreds } from "./lib/api";
 import { applyThemeToDocument, resolveInitialTheme, toggleThemeMode, type ThemeMode } from "./lib/theme";
+import { TokenUsageBadge } from "./components/TokenUsageBadge";
 import type { AppConfig } from "./lib/types";
 import { AnkiPage } from "./pages/AnkiPage";
 import { NotionPage } from "./pages/NotionPage";
@@ -222,6 +223,8 @@ export function App() {
             >
               {dark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </button>
+
+            <TokenUsageBadge />
 
             <div className="relative" ref={gearRef}>
               <button

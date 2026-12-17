@@ -81,6 +81,7 @@ class AIResponse:
     completion_tokens: int = 0
     cached_tokens: int = 0
     cost_usd: float = 0.0
+    base64_stripped: bool = False
 
 
 class AIRouterError(RuntimeError):
@@ -108,6 +109,87 @@ def mask_secrets(text: str, keys: list[str]) -> str:
         if k and len(k) >= 6 and k in masked:
             masked = masked.replace(k, f"***{k[-3:]}")
     return masked
+
+
+_RESIDUAL_BASE64_RE = re.compile(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{200,}")
+
+
+def _strip_residual_base64(value: Any) -> tuple[Any, bool]:
+    if isinstance(value, str):
+        cleaned, count = _RESIDUAL_BASE64_RE.subn("[IMAGEM_OMITIDA_BASE64]", value)
+        return cleaned, count > 0
+    if isinstance(value, list):
+        any_stripped = False
+        out = []
+        for item in value:
+            cleaned_item, stripped = _strip_residual_base64(item)
+            any_stripped = any_stripped or stripped
+            out.append(cleaned_item)
+        return out, any_stripped
+    if isinstance(value, tuple):
+        any_stripped = False
+        out = []
+        for item in value:
+            cleaned_item, stripped = _strip_residual_base64(item)
+            any_stripped = any_stripped or stripped
+            out.append(cleaned_item)
+        return tuple(out), any_stripped
+    if isinstance(value, dict):
+        any_stripped = False
+        out = {}
+        for k, v in value.items():
+            cleaned_v, stripped = _strip_residual_base64(v)
+            any_stripped = any_stripped or stripped
+            out[k] = cleaned_v
+        return out, any_stripped
+    return value, False
+
+
+def classify_token_usage(
+    prompt_tokens: int,
+    completion_tokens: int,
+    cost_usd: float,
+    provider: str,
+    action: str,
+    cache_hit: bool = False,
+    base64_stripped: bool = False,
+    escalated: bool = False,
+) -> dict[str, Any]:
+    p_tok = max(0, int(prompt_tokens or 0))
+    c_tok = max(0, int(completion_tokens or 0))
+    total_tokens = p_tok + c_tok
+    cost = float(cost_usd or 0.0)
+
+    alert_level = "normal"
+    alert_reason = ""
+    if total_tokens >= 25000 or cost >= 0.02 or bool(base64_stripped):
+        alert_level = "alto"
+        if base64_stripped:
+            alert_reason = "Base64 bloqueado automaticamente"
+        elif cost >= 0.02:
+            alert_reason = "Custo elevado nesta ação"
+        else:
+            alert_reason = "Consumo elevado nesta ação"
+    elif total_tokens >= 12000 or cost >= 0.008 or bool(escalated):
+        alert_level = "atencao"
+        if escalated:
+            alert_reason = "Escalado para modelo pago"
+        else:
+            alert_reason = "Consumo moderado nesta ação"
+
+    return {
+        "action": str(action or ""),
+        "provider": str(provider or ""),
+        "prompt_tokens": p_tok,
+        "completion_tokens": c_tok,
+        "total_tokens": total_tokens,
+        "cost_usd": round(cost, 6),
+        "cache_hit": bool(cache_hit),
+        "base64_stripped": bool(base64_stripped),
+        "escalated": bool(escalated),
+        "alert_level": alert_level,
+        "alert_reason": alert_reason,
+    }
 
 
 def classify_error(msg: str) -> ErrorKind:
@@ -861,12 +943,20 @@ class AIRouter:
         e só cai para Gemini (modo rápido) se o OpenRouter falhar.
         """
         t_start = self._clock()
+        contents, _c_b64 = _strip_residual_base64(contents)
+        if system_instruction is not None:
+            system_instruction, _s_b64 = _strip_residual_base64(system_instruction)
+        else:
+            _s_b64 = False
+        _b64_stripped = bool(_c_b64 or _s_b64)
+        if _b64_stripped:
+            logger.warning("Trava central AIRouter: base64 residual removido antes do envio à IA.")
         cfg = get_openrouter_config()
         if prefer_openrouter and use_openrouter and cfg["api_key"]:
             or_max_tokens = int(openrouter_max_tokens or 8192)
             or_error: AIRouterError | None = None
             try:
-                return self._generate_openrouter(
+                resp_or = self._generate_openrouter(
                     contents,
                     cfg=cfg,
                     gemini_error=None,
@@ -878,6 +968,9 @@ class AIRouter:
                     fallback_used=False,
                     reasoning_effort=reasoning_effort,
                 )
+                if _b64_stripped:
+                    resp_or.base64_stripped = True
+                return resp_or
             except AIRouterError as exc:
                 or_error = exc
             # Fallback para Gemini respeitando o modo fast solicitado (evita cair em flash-lite quando fast=False)
@@ -898,6 +991,8 @@ class AIRouter:
                 resp.attempts = list(or_error.attempts) + list(resp.attempts)
             resp.fallback_used = True
             resp.wall_s = max(0.0, self._clock() - t_start)
+            if _b64_stripped:
+                resp.base64_stripped = True
             return resp
 
         try:
@@ -915,11 +1010,13 @@ class AIRouter:
                 gemini_budget_s=gemini_budget_s,
             )
             resp.wall_s = max(0.0, self._clock() - t_start)
+            if _b64_stripped:
+                resp.base64_stripped = True
             return resp
         except AIRouterError as exc:
             if not use_openrouter or not cfg["api_key"] or exc.kind not in OPENROUTER_FALLBACK_KINDS:
                 raise
-            return self._generate_openrouter(
+            resp_fb = self._generate_openrouter(
                 contents,
                 cfg=cfg,
                 gemini_error=exc,
@@ -931,6 +1028,9 @@ class AIRouter:
                 fallback_used=True,
                 reasoning_effort=reasoning_effort,
             )
+            if _b64_stripped:
+                resp_fb.base64_stripped = True
+            return resp_fb
 
     def _generate_openrouter(
         self,

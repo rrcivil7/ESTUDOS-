@@ -98,6 +98,54 @@ def clear_ai_result_cache() -> None:
                 _AI_RESULT_CACHE_FILE.unlink()
         except Exception:
             pass
+
+
+_HEAVY_MEDIA_RE = re.compile(
+    r"!\[[^\]]*\]\(data:image/[^)]+\)"
+    r"|data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+"
+    r"|https?://[^\s)\"'>]{301,}"
+)
+
+
+def strip_heavy_media_for_ai(text: str) -> tuple[str, dict[str, str]]:
+    """Substitui Data URLs base64 e URLs longas (>300 chars) por [[IMG_N]] antes de enviar à IA."""
+    if not text:
+        return text, {}
+    media_map: dict[str, str] = {}
+    counter = 0
+
+    def _repl(match: re.Match[str]) -> str:
+        nonlocal counter
+        counter += 1
+        token = f"[[IMG_{counter}]]"
+        media_map[token] = match.group(0)
+        return token
+
+    cleaned = _HEAVY_MEDIA_RE.sub(_repl, text)
+    return cleaned, media_map
+
+
+def restore_heavy_media(text: str, media_map: dict[str, str]) -> str:
+    """Restaura placeholders [[IMG_N]] para as strings originais após o retorno da IA."""
+    if not text or not media_map:
+        return text
+    restored = text
+    for token, original in media_map.items():
+        if token in restored:
+            restored = restored.replace(token, original)
+    return restored
+
+
+def _restore_media_in_obj(obj: Any, media_map: dict[str, str]) -> Any:
+    if not media_map:
+        return obj
+    if isinstance(obj, str):
+        return restore_heavy_media(obj, media_map)
+    if isinstance(obj, list):
+        return [_restore_media_in_obj(item, media_map) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _restore_media_in_obj(v, media_map) for k, v in obj.items()}
+    return obj
 from backend.core.anki_tools import sanitize_tags
 from backend.core.anki_v4_compiler import (
     clean_v4_text,
@@ -819,6 +867,7 @@ def generate_v4_cards(
 ) -> dict[str, Any]:
     if not str(source_text or "").strip():
         return _envelope({"cards": []}, avisos=["Envie um tema ou texto antes de gerar flashcards."])
+    cleaned_source, media_map = strip_heavy_media_for_ai(source_text)
     norm_mode = _normalize_study_mode(study_mode)
     mode_guide = _study_mode_guidelines(norm_mode, is_batch=True)
     max_tok = 6000
@@ -828,7 +877,7 @@ def generate_v4_cards(
         + f"{mode_guide}\n"
         + (f"Foco/orientação específica do aluno: {foco_usuario.strip()}\n" if foco_usuario.strip() else "")
         + (f"Tag padrão sugerida: {default_tag.strip()}\n" if default_tag.strip() else "")
-        + f"\nConteúdo-base:\n{source_text.strip()[:24000]}"
+        + f"\nConteúdo-base:\n{cleaned_source.strip()[:24000]}"
     )
     parsed, resp = _call_v4_json_with_retry(
         router,
@@ -840,6 +889,7 @@ def generate_v4_cards(
         max_tokens=max_tok,
         retry_max_tokens=8192,
     )
+    parsed = _restore_media_in_obj(parsed, media_map)
     cards = render_v4_batch(parsed, study_mode=norm_mode, default_tag=default_tag, origem=f"Flashcard V4 ({resp.model})")
     return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=resp)
 
@@ -1396,10 +1446,12 @@ def optimize_notion_content(
     keys: list[str] | None = None,
     extra_keys: str = "",
     timeout_s: float = 95.0,
+    prefer_openrouter: bool = False,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(source_markdown or "").strip():
         return _envelope({"doc": None, "can_replace_original": False}, avisos=["Conteúdo original vazio."])
+    cleaned_source, media_map = strip_heavy_media_for_ai(source_markdown)
     required_refs = [m["ref"].upper() for m in (media_items or []) if m.get("ref")]
     prompt = (
         "Reestruture e otimize o resumo abaixo no padrão visual estruturado para o Notion.\n"
@@ -1411,12 +1463,14 @@ def optimize_notion_content(
             if required_refs
             else ""
         )
-        + f"\nConteúdo do resumo:\n{source_markdown.strip()[:30000]}"
+        + f"\nConteúdo do resumo:\n{cleaned_source.strip()[:30000]}"
     )
     parsed, resp = router.generate_json(
         prompt,
         openrouter_max_tokens=8192,
-        prefer_openrouter=True,
+        prefer_openrouter=prefer_openrouter,
+        fast=False,
+        reasoning_effort="low",
         validator=_validate_notion_preserving_anchors(required_refs),
         keys=keys,
         extra_keys=extra_keys,
@@ -1424,6 +1478,7 @@ def optimize_notion_content(
         max_output_tokens=16384,
         system_instruction=_NOTION_SYSTEM,
     )
+    parsed = _restore_media_in_obj(parsed, media_map)
     if not parsed.get("titulo") and titulo_atual.strip():
         parsed["titulo"] = titulo_atual.strip()
     parsed = sanitize_car3_doc(parsed)
@@ -2568,6 +2623,7 @@ def generate_notion_section(
     extra_keys: str = "",
     timeout_s: float = 95.0,
     force_refresh: bool = False,
+    prefer_openrouter: bool = False,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(section_text or "").strip():
@@ -2575,7 +2631,8 @@ def generate_notion_section(
             {"section_title": section_title, "blocos": [], "correcoes_tecnicas": []},
             avisos=[f"Seção '{section_title}' vazia."],
         )
-    expected_refs = list(dict.fromkeys(re.findall(r"\[\[(IMG_\d+)\]\]", section_text)))
+    cleaned_section_text, media_map = strip_heavy_media_for_ai(section_text)
+    expected_refs = list(dict.fromkeys(re.findall(r"\[\[(IMG_\d+)\]\]", cleaned_section_text)))
     anchor_note = (
         "\nOBRIGATÓRIO: preserve TODAS estas âncoras de imagem usando "
         '{"tipo": "image_anchor", "ref": "IMG_X"} na posição correspondente: '
@@ -2590,23 +2647,14 @@ def generate_notion_section(
         + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + anchor_note
         + "\nEstruture 100% do conteúdo deste trecho no padrão estruturado sem omitir mecanismos, valores de corte, exceções de subgrupos, histologia, exames ou condutas (do início até a última linha):\n"
-        + f"\n{section_text.strip()[:9000]}"
+        + f"\n{cleaned_section_text.strip()[:9000]}"
     )
 
-    # Nunca rotear seções médicas CAR 3 com fast=True (nunca usar flash-lite como 1ª escolha)
-    gemini_ok = router.is_gemini_healthy(keys=keys, extra_keys=extra_keys)
-    or_ok = router.is_openrouter_primary_healthy()
-    is_even_human = (section_index % 2) == 1
-    if total_sections >= 2 and gemini_ok and (is_even_human or not or_ok):
-        use_openrouter_first = False
-        eff_fast = False
-        eff_timeout = max(25.0, min(timeout_s, 45.0))
-        eff_budget = 35.0
-    else:
-        use_openrouter_first = True
-        eff_fast = False
-        eff_timeout = timeout_s
-        eff_budget = None
+    # Gemini grátis primeiro por padrão; só escala para OpenRouter se prefer_openrouter=True ou se Gemini falhar/truncar
+    use_openrouter_first = bool(prefer_openrouter)
+    eff_fast = False
+    eff_timeout = timeout_s
+    eff_budget = None if use_openrouter_first else 35.0
 
     sec_cache_key = "car3_sec:" + hashlib.sha256(
         json.dumps(
@@ -2761,11 +2809,11 @@ def generate_notion_section(
         except Exception as exc:
             logger.warning("Retry de cobertura na seção '%s' falhou (%s); mantendo melhor saída disponível.", section_title, exc)
 
-    dados = {
+    dados = _restore_media_in_obj({
         "section_title": sec_title_out,
         "blocos": sanitized_blocos,
         "correcoes_tecnicas": _sanitize_doc_spec(all_corr),
-    }
+    }, media_map)
     if sanitized_blocos:
         _ai_cache_set(sec_cache_key, dados)
     return _envelope(dados, resp=resp)
@@ -3143,6 +3191,7 @@ def polish_and_audit_notion_doc(
     keys: list[str] | None = None,
     extra_keys: str = "",
     timeout_s: float = 45.0,
+    prefer_openrouter: bool = False,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     """2ª camada enxuta: gera apenas síntese rápida e deduplica correções técnicas sem reescrever os blocos CAR 3."""
@@ -3198,8 +3247,9 @@ def polish_and_audit_notion_doc(
     content_blocos = _extract_inline_erratas(content_blocos, inline_erratas)
     all_existing_erratas = dedupe_correcoes_tecnicas(existing_erratas + inline_erratas)
 
-    compact_summary = "\n".join(compact_lines[:80])
-    erratas_text = "\n".join(f"- {e}" for e in all_existing_erratas[:30])
+    compact_summary, media_map_summary = strip_heavy_media_for_ai("\n".join(compact_lines[:80]))
+    erratas_text, media_map_err = strip_heavy_media_for_ai("\n".join(f"- {e}" for e in all_existing_erratas[:30]))
+    media_map = {**media_map_summary, **media_map_err}
     prompt = (
         f"Título atual: {str(doc.get('titulo') or 'Resumo Médico').strip()}\n"
         + (f"Foco do aluno: {foco_estetico.strip()}\n" if foco_estetico.strip() else "")
@@ -3218,7 +3268,7 @@ def polish_and_audit_notion_doc(
         fast=False,
         gemini_budget_s=20.0,
         openrouter_max_tokens=1200,
-        prefer_openrouter=True,
+        prefer_openrouter=prefer_openrouter,
         reasoning_effort="low",
         keys=keys,
         extra_keys=extra_keys,

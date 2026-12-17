@@ -1,3 +1,4 @@
+import { recordTokenUsage } from "./tokenUsageStore";
 import type {
   AgendaCard,
   AnkiCollectionResponse,
@@ -260,6 +261,13 @@ async function req<T>(
     const detail = isJsonDetail ? rawDetail || `Erro HTTP ${res.status}` : formatHttpErrorDetail(res.status, text, rawDetail);
     const transient = res.status >= 500 || res.status === 429;
     throw new ApiError(detail, res.status, transient, isJsonDetail ? rawDetailAny : undefined);
+  }
+  if (data && typeof data === "object") {
+    const obj = data as Record<string, unknown>;
+    const tel = obj.usage_telemetry ?? obj.telemetry ?? obj.telemetria;
+    if (tel && typeof tel === "object") {
+      recordTokenUsage(tel as Record<string, unknown>);
+    }
   }
   return data as T;
 }

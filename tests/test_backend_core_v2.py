@@ -1000,7 +1000,7 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
             patch("backend.core.ai_router._call_openrouter", side_effect=fake_or),
         ):
             # Seção 0 (ímpar 1): tenta OpenRouter primário -> 503 -> entra em cooldown 120s -> usa openrouter/auto
-            env0 = generate_notion_section("LES", section_title="S1", section_text="Texto 1", section_index=0, total_sections=4, keys=pool, router=r2)
+            env0 = generate_notion_section("LES", section_title="S1", section_text="Texto 1", section_index=0, total_sections=4, prefer_openrouter=True, keys=pool, router=r2)
             self.assertEqual(env0["telemetria"]["provider"], "openrouter")
             self.assertFalse(r2.is_openrouter_primary_healthy())
 
@@ -1476,8 +1476,8 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
             patch.object(ar, "get_openrouter_config", return_value={"api_key": "sk-or-test", "model": "anthropic/claude-haiku-5.5", "fallback_model": "openai/gpt-6-luna"}),
             patch.object(ar, "_call_openrouter", side_effect=fake_or),
         ):
-            generate_notion_section("Cefaleias", section_title="Sec 1", section_text=short_txt, section_index=0, total_sections=5, keys=["k1_xxxx"], router=r)
-            generate_notion_section("Cefaleias", section_title="Sec 5", section_text=long_txt, section_index=4, total_sections=5, keys=["k1_xxxx"], router=r)
+            generate_notion_section("Cefaleias", section_title="Sec 1", section_text=short_txt, section_index=0, total_sections=5, prefer_openrouter=True, keys=["k1_xxxx"], router=r)
+            generate_notion_section("Cefaleias", section_title="Sec 5", section_text=long_txt, section_index=4, total_sections=5, prefer_openrouter=True, keys=["k1_xxxx"], router=r)
 
         self.assertGreaterEqual(seen_or_tokens[0], 3200)
         self.assertEqual(seen_or_tokens[1], 8192)
@@ -2243,6 +2243,97 @@ class TestLiveDraftsSSEHub(unittest.TestCase):
             self.assertTrue(q.empty())
 
         asyncio.run(_run())
+
+
+class TestCostShieldAndTelemetry(unittest.TestCase):
+    def test_strip_and_restore_heavy_media_for_ai(self) -> None:
+        from backend.core.workflows import restore_heavy_media, strip_heavy_media_for_ai
+
+        b64 = "data:image/png;base64," + ("A" * 500)
+        src = f"Texto antes\n\n![Slide 1]({b64})\n\nTexto depois"
+        cleaned, media_map = strip_heavy_media_for_ai(src)
+        self.assertIn("[[IMG_1]]", cleaned)
+        self.assertNotIn("base64,", cleaned)
+        self.assertEqual(len(media_map), 1)
+        restored = restore_heavy_media(cleaned, media_map)
+        self.assertEqual(restored, src)
+
+    def test_ai_router_central_base64_guard_marks_base64_stripped(self) -> None:
+        from backend.core.ai_router import AIRouter, AIResponse
+
+        r = AIRouter()
+        captured: dict[str, str] = {}
+
+        def _fake_gemini(contents, **kwargs):
+            captured["contents"] = str(contents)
+            captured["system"] = str(kwargs.get("system_instruction") or "")
+            return AIResponse(text="ok", model="gemini-3.8-flash", key_index=1, ttft_s=0.1, total_s=0.2)
+
+        r._generate_gemini = _fake_gemini  # type: ignore[method-assign]
+        b64 = "data:image/jpeg;base64," + ("B" * 260)
+        resp = r.generate(f"Prompt com {b64}", system_instruction=f"Sys {b64}")
+        self.assertTrue(resp.base64_stripped)
+        self.assertIn("[IMAGEM_OMITIDA_BASE64]", captured["contents"])
+        self.assertIn("[IMAGEM_OMITIDA_BASE64]", captured["system"])
+        self.assertNotIn("BBBBBBBBBB", captured["contents"])
+
+    def test_generate_notion_section_uses_gemini_first_by_default(self) -> None:
+        from backend.core.ai_router import AIResponse
+        from backend.core.workflows import clear_ai_result_cache, generate_notion_section
+
+        clear_ai_result_cache()
+        calls: list[dict[str, object]] = []
+
+        class _FakeRouter:
+            def generate_json(self, prompt, **kwargs):
+                calls.append({"prefer_openrouter": kwargs.get("prefer_openrouter"), "fast": kwargs.get("fast")})
+                payload = {
+                    "section_title": "Cardiologia",
+                    "blocos": [
+                        {"tipo": "h2", "texto": "Cardiologia"},
+                        {"tipo": "bullet", "texto": "Insuficiência cardíaca com fração de ejeção reduzida."},
+                        {"tipo": "bullet", "texto": "IECA, betabloqueador, espironolactona e iSGLT2."},
+                    ],
+                    "correcoes_tecnicas": [],
+                }
+                return payload, AIResponse(
+                    text="{}",
+                    model="gemini-3.8-flash",
+                    key_index=1,
+                    ttft_s=0.1,
+                    total_s=0.2,
+                    provider="gemini",
+                )
+
+        res = generate_notion_section(
+            "Cardiologia",
+            section_title="ICFER",
+            section_text="Insuficiência cardíaca com fração de ejeção reduzida: IECA, BB, espironolactona, iSGLT2.",
+            router=_FakeRouter(),  # type: ignore[arg-type]
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(calls[0]["prefer_openrouter"])
+        self.assertFalse(calls[0]["fast"])
+        self.assertEqual(res["telemetria"]["provider"], "gemini")
+
+    def test_classify_token_usage_levels(self) -> None:
+        from backend.core.ai_router import classify_token_usage
+
+        normal = classify_token_usage(1000, 500, 0.0, "gemini", "notion_generate_section")
+        self.assertEqual(normal["alert_level"], "normal")
+        self.assertEqual(normal["total_tokens"], 1500)
+
+        atencao = classify_token_usage(10000, 3000, 0.002, "gemini", "notion_optimize")
+        self.assertEqual(atencao["alert_level"], "atencao")
+
+        atencao_esc = classify_token_usage(1000, 500, 0.001, "openrouter", "notion_optimize", escalated=True)
+        self.assertEqual(atencao_esc["alert_level"], "atencao")
+
+        alto = classify_token_usage(20000, 6000, 0.005, "gemini", "notion_polish")
+        self.assertEqual(alto["alert_level"], "alto")
+
+        alto_b64 = classify_token_usage(100, 50, 0.0, "gemini", "anki_generate", base64_stripped=True)
+        self.assertEqual(alto_b64["alert_level"], "alto")
 
 
 if __name__ == "__main__":

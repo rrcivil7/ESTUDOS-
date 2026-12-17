@@ -20,7 +20,36 @@ from pydantic import BaseModel
 import logging
 from pathlib import Path
 
-from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, get_openrouter_config, router as ai_router
+from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, classify_token_usage, get_openrouter_config, router as ai_router
+
+
+def _attach_usage_telemetry(res: Any, action: str) -> Any:
+    if not isinstance(res, dict):
+        return res
+    tel = res.get("telemetria") or res.get("telemetry") or {}
+    if not isinstance(tel, dict):
+        tel = {}
+    provider = str(tel.get("provider") or res.get("provider") or "")
+    model = str(tel.get("model") or res.get("model") or "")
+    prompt_tokens = int(tel.get("prompt_tokens") or 0)
+    completion_tokens = int(tel.get("completion_tokens") or 0)
+    cost_usd = float(tel.get("cost_usd") or 0.0)
+    cache_hit = provider == "cache" or model == "local-sha256"
+    base64_stripped = bool(tel.get("base64_stripped") or res.get("base64_stripped"))
+    escalated = bool(tel.get("fallback_used") or res.get("fallback_used")) and provider == "openrouter"
+    classified = classify_token_usage(
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        cost_usd=cost_usd,
+        provider=provider,
+        action=action,
+        cache_hit=cache_hit,
+        base64_stripped=base64_stripped,
+        escalated=escalated,
+    )
+    classified["model"] = model
+    res["usage_telemetry"] = classified
+    return res
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 from backend.core.anki_client import parse_apkg_bytes
@@ -1521,14 +1550,14 @@ class AnkiEditSpecBody(AnkiEditSpecIn):
 @app.post("/api/anki/generate", dependencies=[Depends(require_auth)])
 def anki_generate(body: AnkiGenerateBody, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:
-        return generate_v4_cards(
+        return _attach_usage_telemetry(generate_v4_cards(
             body.source_text,
             qtd=body.qtd,
             foco_usuario=body.foco_usuario,
             default_tag=body.default_tag,
             study_mode=getattr(body, "study_mode", "rapida") or "rapida",
             extra_keys=x_gemini_keys,
-        )
+        ), "anki_generate")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1548,7 +1577,7 @@ async def anki_generate_question(
     try:
         raw = await image.read()
         resp_map = json.loads(respostas_json) if respostas_json.strip() else {}
-        return generate_v4_from_question_image(
+        return _attach_usage_telemetry(generate_v4_from_question_image(
             raw,
             image.filename or "questao.png",
             gabarito_informado=gabarito_informado,
@@ -1559,7 +1588,7 @@ async def anki_generate_question(
             respostas_usuario=resp_map if isinstance(resp_map, dict) else {},
             forcar_continuar=forcar_continuar,
             extra_keys=x_gemini_keys,
-        )
+        ), "anki_generate_question")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1572,7 +1601,7 @@ def anki_optimize(body: AnkiOptimizeBody, x_gemini_keys: str = Header(default=""
             effective_card["frente"] = body.frente
         if body.verso and not effective_card.get("verso"):
             effective_card["verso"] = body.verso
-        return optimize_v4_card(
+        return _attach_usage_telemetry(optimize_v4_card(
             effective_card,
             objetivo=body.objetivo,
             instrucao_extra=body.instrucao_extra,
@@ -1582,7 +1611,7 @@ def anki_optimize(body: AnkiOptimizeBody, x_gemini_keys: str = Header(default=""
             respostas_usuario=body.respostas_usuario,
             forcar_continuar=body.forcar_continuar,
             extra_keys=x_gemini_keys,
-        )
+        ), "anki_optimize")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1595,14 +1624,14 @@ def anki_edit_spec(body: AnkiEditSpecBody, x_gemini_keys: str = Header(default="
             effective_card["frente"] = body.frente
         if body.verso and not effective_card.get("verso"):
             effective_card["verso"] = body.verso
-        return edit_v4_card_spec(
+        return _attach_usage_telemetry(edit_v4_card_spec(
             effective_card,
             body.instruction,
             trecho_selecionado=body.trecho_selecionado,
             instrucao_extra=body.instrucao_extra,
             study_mode=getattr(body, "study_mode", "rapida") or "rapida",
             extra_keys=x_gemini_keys,
-        )
+        ), "anki_edit_spec")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1822,7 +1851,7 @@ def notion_live_step(body: NotionLiveStepIn, x_gemini_keys: str = Header(default
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _attach_usage_telemetry(out, "notion_live_step")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1839,7 +1868,7 @@ def notion_optimize(body: NotionOptimizeIn, x_gemini_keys: str = Header(default=
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _attach_usage_telemetry(out, "notion_optimize")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1854,7 +1883,7 @@ def notion_generate_material(body: NotionMaterialIn, x_gemini_keys: str = Header
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _attach_usage_telemetry(out, "notion_generate_material")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1862,7 +1891,7 @@ def notion_generate_material(body: NotionMaterialIn, x_gemini_keys: str = Header
 @app.post("/api/notion/generate-section", dependencies=[Depends(require_auth)])
 def notion_generate_section(body: NotionSectionIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
     try:
-        return generate_notion_section(
+        return _attach_usage_telemetry(generate_notion_section(
             body.tema,
             section_title=body.section_title,
             section_text=body.section_text,
@@ -1870,7 +1899,7 @@ def notion_generate_section(body: NotionSectionIn, x_gemini_keys: str = Header(d
             total_sections=body.total_sections,
             instrucao_usuario=body.instrucao_usuario,
             extra_keys=x_gemini_keys,
-        )
+        ), "notion_generate_section")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1885,7 +1914,7 @@ def notion_consolidate(body: NotionConsolidateIn, x_gemini_keys: str = Header(de
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _attach_usage_telemetry(out, "notion_consolidate")
     except Exception as exc:
         _raise_domain_error(exc)
 
@@ -1900,7 +1929,7 @@ def notion_polish(body: NotionPolishIn, x_gemini_keys: str = Header(default=""))
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _attach_usage_telemetry(out, "notion_polish")
     except Exception as exc:
         _raise_domain_error(exc)
 
