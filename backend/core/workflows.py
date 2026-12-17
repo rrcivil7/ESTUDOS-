@@ -1312,7 +1312,7 @@ def polish_and_audit_notion_doc(
     media_items: list[dict[str, str]] | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 15.0,
+    timeout_s: float = 12.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     """2ª camada de IA: confere rigor clínico, reorganiza blocos e aplica o padrão estético CAR 3."""
@@ -1341,7 +1341,7 @@ def polish_and_audit_notion_doc(
     parsed, resp = router.generate_json(
         prompt,
         fast=True,
-        gemini_budget_s=25.0,
+        gemini_budget_s=18.0,
         openrouter_max_tokens=8192,
         validator=_validate_notion_preserving_anchors(required_refs),
         keys=keys,

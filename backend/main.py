@@ -285,6 +285,31 @@ def auth_check(body: AuthCheckIn) -> dict[str, bool]:
     return {"ok": True}
 
 
+@app.post("/api/ai/test-openrouter", dependencies=[Depends(require_auth)])
+def test_openrouter() -> dict[str, Any]:
+    cfg = get_openrouter_config()
+    if not cfg.get("api_key"):
+        raise HTTPException(status_code=503, detail="OpenRouter não configurado (OPENROUTER_API_KEY ausente).")
+    t0 = time.monotonic()
+    try:
+        resp = ai_router._generate_openrouter(
+            "Responda apenas com uma frase curta: OpenRouter conectado.",
+            max_tokens=32,
+            timeout_s=20.0,
+        )
+        elapsed_s = round(time.monotonic() - t0, 2)
+        return {
+            "ok": True,
+            "model": resp.model_used,
+            "elapsed_s": elapsed_s,
+            "reply": (resp.text or "").strip()[:120],
+        }
+    except AIRouterError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Falha ao testar OpenRouter: {exc}") from exc
+
+
 # --- Sistema e Config ---
 
 @app.get("/api/system/status", dependencies=[Depends(require_auth)])

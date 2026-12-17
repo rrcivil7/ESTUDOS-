@@ -126,6 +126,116 @@ function loadSavedLive(): { tema: string; doc: NotionDoc | null } {
   return { tema: "", doc: null };
 }
 
+function markdownToNotionDoc(title: string, markdown: string): NotionDoc {
+  const blocos: NotionBlockSpec[] = [];
+  const lines = (markdown || "").split(/\r?\n/);
+  let i = 0;
+
+  while (i < lines.length) {
+    const raw = lines[i];
+    const line = raw.trim();
+
+    if (!line) {
+      i += 1;
+      continue;
+    }
+
+    if (/^---+$/.test(line)) {
+      blocos.push({ tipo: "divider" });
+      i += 1;
+      continue;
+    }
+
+    if (line.startsWith("### ")) {
+      blocos.push({ tipo: "heading_3", texto: line.slice(4).trim() });
+      i += 1;
+      continue;
+    }
+    if (line.startsWith("## ")) {
+      blocos.push({ tipo: "heading_2", texto: line.slice(3).trim() });
+      i += 1;
+      continue;
+    }
+    if (line.startsWith("# ")) {
+      blocos.push({ tipo: "heading_1", texto: line.slice(2).trim() });
+      i += 1;
+      continue;
+    }
+
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgMatch) {
+      blocos.push({ tipo: "image_anchor", ref: imgMatch[1] || "IMG", caption: imgMatch[1] || "" });
+      i += 1;
+      continue;
+    }
+
+    const anchorMatch = line.match(/^\[(?:IMG|IMAGEM):\s*([^\]]+)\]$/i);
+    if (anchorMatch) {
+      blocos.push({ tipo: "image_anchor", ref: anchorMatch[1].trim() });
+      i += 1;
+      continue;
+    }
+
+    if (line.startsWith("|") && line.endsWith("|")) {
+      const tableRows: string[][] = [];
+      while (i < lines.length) {
+        const tLine = lines[i].trim();
+        if (!tLine.startsWith("|")) break;
+        if (/^\|[\s:-]+\|/.test(tLine) && !/[a-zA-Z0-9À-ÿ]/.test(tLine)) {
+          i += 1;
+          continue;
+        }
+        const cells = tLine
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+        tableRows.push(cells);
+        i += 1;
+      }
+      if (tableRows.length > 0) {
+        blocos.push({ tipo: "table", linhas: tableRows });
+      }
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*]\s+/, ""));
+        i += 1;
+      }
+      blocos.push({ tipo: "bulleted_list", itens: items });
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+        i += 1;
+      }
+      blocos.push({ tipo: "numbered_list", itens: items });
+      continue;
+    }
+
+    if (line.startsWith("> ")) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith("> ")) {
+        quoteLines.push(lines[i].trim().slice(2));
+        i += 1;
+      }
+      blocos.push({ tipo: "callout", cor: "gray_background", texto: quoteLines.join("\n") });
+      continue;
+    }
+
+    blocos.push({ tipo: "paragraph", texto: line });
+    i += 1;
+  }
+
+  return { titulo: title || "Resumo Original", blocos };
+}
+
 export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToAnki }: Props) {
   const initialLive = useRef(loadSavedLive());
   const actionLockRef = useRef(false);
@@ -1015,9 +1125,12 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           </button>
                         </div>
                         {showOriginal && (
-                          <pre className={`mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border p-3 font-mono text-xs leading-relaxed ${inputSurface}`}>
-                            {origPage.markdown.slice(0, 6000)}
-                          </pre>
+                          <div className="mt-3">
+                            <NotionDocPreview
+                              doc={markdownToNotionDoc(origPage.title, origPage.markdown)}
+                              mediaPreview={mediaPreviewMap}
+                            />
+                          </div>
                         )}
                       </div>
                       <input

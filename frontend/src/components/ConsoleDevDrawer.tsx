@@ -17,6 +17,8 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [testingOr, setTestingOr] = useState(false);
+  const [orResult, setOrResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadAll = async () => {
     try {
@@ -213,6 +215,79 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
               </button>
             </div>
           </div>
+
+          {(() => {
+            const orStatus = (status as (SystemStatus & {
+              openrouter?: { configured?: boolean; model?: string; fallback_model?: string };
+            }) | null)?.openrouter;
+            return (
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-[#9BA3B0]">
+                      OpenRouter (Fallback)
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        orStatus?.configured
+                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                      }`}
+                    >
+                      {orStatus?.configured ? "configurado" : "desativado"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={testingOr || !orStatus?.configured}
+                    onClick={async () => {
+                      setTestingOr(true);
+                      setOrResult(null);
+                      try {
+                        const res = await api.testOpenRouter();
+                        setOrResult({ ok: true, text: `${res.model} · ${res.elapsed_s}s` });
+                      } catch (e) {
+                        setOrResult({ ok: false, text: (e as Error).message });
+                      } finally {
+                        setTestingOr(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-[#28313D]"
+                  >
+                    <Zap className="h-3.5 w-3.5 text-amber-500" />
+                    {testingOr ? "Testando..." : "Testar OpenRouter"}
+                  </button>
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-slate-600 sm:grid-cols-3 dark:text-[#9BA3B0]">
+                  <div className="truncate">
+                    model: <strong className="text-slate-900 dark:text-[#F0F6FC]">{orStatus?.model || "—"}</strong>
+                  </div>
+                  <div className="truncate">
+                    fallback_model: <strong className="text-slate-900 dark:text-[#F0F6FC]">{orStatus?.fallback_model || "—"}</strong>
+                  </div>
+                  <div className="tabular-nums">
+                    ok / err:{" "}
+                    <strong className="text-slate-900 dark:text-[#F0F6FC]">
+                      {(status?.ai.recent_events || []).filter((e) => e.model?.includes("openrouter") || e.model?.includes("claude")).filter((e) => e.event === "ok").length}
+                      {" / "}
+                      {(status?.ai.recent_events || []).filter((e) => e.model?.includes("openrouter") || e.model?.includes("claude")).filter((e) => e.event !== "ok").length}
+                    </strong>
+                  </div>
+                </div>
+                {orResult && (
+                  <div
+                    className={`mt-2 rounded-lg px-2.5 py-1.5 text-xs ${
+                      orResult.ok
+                        ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+                        : "bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+                    }`}
+                  >
+                    {orResult.ok ? `OK · ${orResult.text}` : `Erro · ${orResult.text}`}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {status?.ai.recent_events && status.ai.recent_events.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">

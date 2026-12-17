@@ -165,6 +165,7 @@ async function req<T>(
   isJson = true,
   timeoutMs = 35000
 ): Promise<T> {
+  const startedAt = Date.now();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   if (init?.signal) {
@@ -182,8 +183,9 @@ async function req<T>(
   } catch (err) {
     window.clearTimeout(timer);
     if (err instanceof Error && err.name === "AbortError") {
+      const elapsedS = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       throw new ApiError(
-        "Tempo esgotado — o servidor pode estar acordando (cold start) ou a página do Notion demorou para responder.",
+        `Tempo esgotado após ${elapsedS}s — o servidor pode estar acordando (cold start) ou a página do Notion demorou para responder.`,
         0,
         true
       );
@@ -403,9 +405,9 @@ export const api = {
   },
 
   generateCards: (body: { source_text: string; qtd: number; foco_usuario: string; default_tag: string }, opts?: { signal?: AbortSignal }) =>
-    req<AiEnvelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 90000),
+    req<AiEnvelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 60_000),
   generateQuestion: (fd: FormData) =>
-    req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 90000),
+    req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 60_000),
   optimizeCard: (body: {
     card: V4Card;
     frente?: string;
@@ -417,7 +419,7 @@ export const api = {
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
   }, opts?: { signal?: AbortSignal }) =>
-    req<AiEnvelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 90000),
+    req<AiEnvelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 60_000),
   editCardSpec: (body: {
     card: V4Card;
     frente?: string;
@@ -488,16 +490,16 @@ export const api = {
       60000
     ),
   notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string }) =>
-    req<AiEnvelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+    req<AiEnvelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
   notionOptimize: (body: {
     source_markdown: string;
     titulo_atual: string;
     instrucao_usuario: string;
     media_items: NotionMediaItem[];
     unsupported_blocks: Array<{ id: string; type: string }>;
-  }) => req<AiEnvelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+  }) => req<AiEnvelope<{ doc: NotionDoc; audit: Record<string, number>; unsupported_blocks: Array<{ id: string; type: string }>; can_replace_original: boolean }>>("/api/notion/optimize", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
   notionFromMaterial: (body: { tema: string; material_trecho: string; instrucao_usuario: string }) =>
-    req<AiEnvelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+    req<AiEnvelope<{ doc: NotionDoc }>>("/api/notion/generate-material", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
   notionGenerateSection: (body: {
     tema: string;
     section_title: string;
@@ -510,7 +512,7 @@ export const api = {
       "/api/notion/generate-section",
       { method: "POST", body: JSON.stringify(body) },
       true,
-      90000
+      120_000
     ),
   notionConsolidate: (body: {
     tema: string;
@@ -521,7 +523,7 @@ export const api = {
       "/api/notion/consolidate",
       { method: "POST", body: JSON.stringify(body) },
       true,
-      90000
+      120_000
     ),
   notionPolish: (body: {
     doc: NotionDoc;
@@ -535,7 +537,7 @@ export const api = {
         melhorias_aplicadas: string[];
         stats: { blocos_antes: number; blocos_depois: number; chars_antes: number; chars_depois: number };
       }>
-    >("/api/notion/polish", { method: "POST", body: JSON.stringify(body) }, true, 90000),
+    >("/api/notion/polish", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
   notionPublishNew: (parent_page_id: string, doc: NotionDoc, extra_images: Record<string, ExtraImageUpload>) =>
     req<{ id: string; url: string; title: string }>("/api/notion/publish-new", { method: "POST", body: JSON.stringify({ parent_page_id, doc, extra_images: stripPreviewUrls(extra_images) }) }),
   notionReplace: (body: {
@@ -551,4 +553,6 @@ export const api = {
   notionDrafts: () => req<{ drafts: Array<{ titulo: string; atualizado_em: string; doc: NotionDoc }> }>("/api/notion/drafts"),
   notionSaveDraft: (doc: NotionDoc) =>
     req<{ ok: boolean; count: number }>("/api/notion/drafts", { method: "POST", body: JSON.stringify({ doc }) }),
+  testOpenRouter: () =>
+    req<{ ok: boolean; model: string; elapsed_s: number; reply: string }>("/api/ai/test-openrouter", { method: "POST" }, true, 30_000),
 };
