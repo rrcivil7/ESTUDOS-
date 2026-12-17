@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { NotionDocPreview } from "../components/NotionDocPreview";
 import { NotionLibraryBrowser } from "../components/NotionLibraryBrowser";
-import { RichNoteComposer } from "../components/RichNoteComposer";
+import { NotionLiveEditor } from "../components/NotionLiveEditor";
 import { api, extractAiMeta, formatAiMeta, formatBatchAiMeta, isTransientNetworkError, type AiMeta } from "../lib/api";
 import {
   buildNotionTree,
@@ -1011,7 +1011,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               )}
 
               <div className="mb-2.5">
-                <RichNoteComposer
+                <NotionLiveEditor
                   dark={dark}
                   resetSignal={composerReset}
                   storageKey={COMPOSER_DRAFT_KEY}

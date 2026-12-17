@@ -1,0 +1,738 @@
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { useEditor, EditorContent, type JSONContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Placeholder from "@tiptap/extension-placeholder";
+import Image from "@tiptap/extension-image";
+import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table";
+import {
+  AlertTriangle,
+  Bold,
+  GitBranch,
+  Heading1,
+  Heading2,
+  Italic,
+  Lightbulb,
+  List,
+  Minus,
+  Table as TableIcon,
+} from "lucide-react";
+
+export interface NotionLiveEditorHandle {
+  clear: () => void;
+  getMarkdown: () => string;
+  setMarkdown: (md: string) => void;
+  focus: () => void;
+}
+
+export interface NotionLiveEditorProps {
+  dark?: boolean;
+  resetSignal?: number;
+  storageKey?: string;
+  initialMarkdown?: string;
+  placeholder?: string;
+  onChange?: (markdown: string, hasContent: boolean) => void;
+  onSubmit?: (markdown: string) => void;
+  onPasteImage?: (file: File) => void;
+}
+
+const CLINICAL_SYMBOLS = ["→", "≥", "≤", "±", "β", "α", "↑", "↓"] as const;
+
+interface SlashItem {
+  id: string;
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
+  run: (editor: NonNullable<ReturnType<typeof useEditor>>) => void;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function inlineMdToHtml(text: string): string {
+  let out = escapeHtml(text);
+  out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  return out;
+}
+
+export function markdownToHtml(md: string): string {
+  if (!md || !md.trim()) return "";
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  const html: string[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    if (trimmed === "---" || trimmed === "***") {
+      html.push("<hr />");
+      i++;
+      continue;
+    }
+
+    if (trimmed.startsWith("### ")) {
+      html.push(`<h3>${inlineMdToHtml(trimmed.slice(4))}</h3>`);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("## ")) {
+      html.push(`<h2>${inlineMdToHtml(trimmed.slice(3))}</h2>`);
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("# ")) {
+      html.push(`<h1>${inlineMdToHtml(trimmed.slice(2))}</h1>`);
+      i++;
+      continue;
+    }
+
+    if (trimmed.startsWith("> ")) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith("> ")) {
+        quoteLines.push(`<p>${inlineMdToHtml(lines[i].trim().slice(2))}</p>`);
+        i++;
+      }
+      html.push(`<blockquote>${quoteLines.join("")}</blockquote>`);
+      continue;
+    }
+
+    if (trimmed.startsWith("|") && i + 1 < lines.length && /^\|?[\s:-]+\|/.test(lines[i + 1].trim())) {
+      const parseRow = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+
+      const headers = parseRow(lines[i]);
+      i += 2; // skip header & separator
+      const bodyRows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        bodyRows.push(parseRow(lines[i]));
+        i++;
+      }
+      const ths = headers.map((h) => `<th><p>${inlineMdToHtml(h)}</p></th>`).join("");
+      const trs = bodyRows
+        .map((r) => `<tr>${r.map((c) => `<td><p>${inlineMdToHtml(c)}</p></td>`).join("")}</tr>`)
+        .join("");
+      html.push(`<table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`);
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        const content = lines[i].replace(/^\s*[-*]\s+/, "");
+        items.push(`<li><p>${inlineMdToHtml(content)}</p></li>`);
+        i++;
+      }
+      html.push(`<ul>${items.join("")}</ul>`);
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        const content = lines[i].replace(/^\s*\d+\.\s+/, "");
+        items.push(`<li><p>${inlineMdToHtml(content)}</p></li>`);
+        i++;
+      }
+      html.push(`<ol>${items.join("")}</ol>`);
+      continue;
+    }
+
+    html.push(`<p>${inlineMdToHtml(line)}</p>`);
+    i++;
+  }
+
+  return html.join("");
+}
+
+function serializeInline(nodes?: JSONContent[]): string {
+  if (!nodes || !nodes.length) return "";
+  return nodes
+    .map((node) => {
+      if (node.type === "hardBreak") return "\n";
+      if (node.type === "image") {
+        const src = (node.attrs?.src as string) || "";
+        const alt = (node.attrs?.alt as string) || "imagem";
+        return `![${alt}](${src})`;
+      }
+      if (node.type === "text") {
+        let text = node.text || "";
+        const marks = node.marks || [];
+        const hasCode = marks.some((m) => m.type === "code");
+        const hasBold = marks.some((m) => m.type === "bold");
+        const hasItalic = marks.some((m) => m.type === "italic");
+        if (hasCode) text = `\`${text}\``;
+        if (hasBold) text = `**${text}**`;
+        if (hasItalic) text = `*${text}*`;
+        return text;
+      }
+      return serializeInline(node.content);
+    })
+    .join("");
+}
+
+function serializeList(node: JSONContent, ordered: boolean, depth: number): string {
+  const indent = "  ".repeat(depth);
+  const items = node.content || [];
+  return items
+    .map((item, idx) => {
+      const prefix = ordered ? `${idx + 1}. ` : "- ";
+      const children = item.content || [];
+      const lines: string[] = [];
+      children.forEach((child, cIdx) => {
+        if (child.type === "bulletList") {
+          lines.push(serializeList(child, false, depth + 1));
+        } else if (child.type === "orderedList") {
+          lines.push(serializeList(child, true, depth + 1));
+        } else {
+          const txt = serializeInline(child.content);
+          if (cIdx === 0) {
+            lines.push(`${indent}${prefix}${txt}`);
+          } else {
+            lines.push(`${indent}  ${txt}`);
+          }
+        }
+      });
+      return lines.join("\n");
+    })
+    .join("\n");
+}
+
+function serializeTable(node: JSONContent): string {
+  const rows = node.content || [];
+  if (!rows.length) return "";
+  const matrix = rows.map((row) =>
+    (row.content || []).map((cell) => {
+      const cellText = (cell.content || [])
+        .map((p) => serializeInline(p.content))
+        .join(" ")
+        .replace(/\|/g, "\\|")
+        .trim();
+      return cellText || " ";
+    })
+  );
+  const colCount = Math.max(...matrix.map((r) => r.length), 1);
+  const normalize = (r: string[]) =>
+    Array.from({ length: colCount }, (_, i) => r[i] ?? " ");
+
+  const header = `| ${normalize(matrix[0]).join(" | ")} |`;
+  const sep = `| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`;
+  const body = matrix
+    .slice(1)
+    .map((r) => `| ${normalize(r).join(" | ")} |`);
+  return [header, sep, ...body].join("\n");
+}
+
+export function editorToMarkdown(doc: JSONContent): string {
+  const blocks = doc.content || [];
+  const parts: string[] = [];
+
+  for (const node of blocks) {
+    switch (node.type) {
+      case "heading": {
+        const level = Math.min(Math.max(Number(node.attrs?.level || 1), 1), 3);
+        const hashes = "#".repeat(level);
+        parts.push(`${hashes} ${serializeInline(node.content)}`);
+        break;
+      }
+      case "paragraph": {
+        parts.push(serializeInline(node.content));
+        break;
+      }
+      case "bulletList": {
+        parts.push(serializeList(node, false, 0));
+        break;
+      }
+      case "orderedList": {
+        parts.push(serializeList(node, true, 0));
+        break;
+      }
+      case "blockquote": {
+        const inner = (node.content || [])
+          .map((child) => serializeInline(child.content))
+          .join("\n")
+          .split("\n")
+          .map((l) => `> ${l}`)
+          .join("\n");
+        parts.push(inner);
+        break;
+      }
+      case "table": {
+        parts.push(serializeTable(node));
+        break;
+      }
+      case "horizontalRule": {
+        parts.push("---");
+        break;
+      }
+      case "image": {
+        const src = (node.attrs?.src as string) || "";
+        const alt = (node.attrs?.alt as string) || "imagem";
+        parts.push(`![${alt}](${src})`);
+        break;
+      }
+      default: {
+        const txt = serializeInline(node.content);
+        if (txt) parts.push(txt);
+      }
+    }
+  }
+
+  return parts.join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEditorProps>(
+  function NotionLiveEditor(
+    {
+      dark = false,
+      resetSignal,
+      storageKey,
+      initialMarkdown = "",
+      placeholder = "Escreva sua nota ou digite / para comandos...",
+      onChange,
+      onSubmit,
+      onPasteImage,
+    },
+    ref
+  ) {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const [slashOpen, setSlashOpen] = useState(false);
+    const [slashIndex, setSlashIndex] = useState(0);
+    const [slashPos, setSlashPos] = useState<{ top: number; left: number }>({ top: 48, left: 16 });
+
+    const onChangeRef = useRef(onChange);
+    const onSubmitRef = useRef(onSubmit);
+    const onPasteImageRef = useRef(onPasteImage);
+    onChangeRef.current = onChange;
+    onSubmitRef.current = onSubmit;
+    onPasteImageRef.current = onPasteImage;
+
+    const initialHtml = (() => {
+      if (initialMarkdown) return markdownToHtml(initialMarkdown);
+      if (storageKey && typeof window !== "undefined") {
+        const saved = window.localStorage.getItem(storageKey);
+        if (saved) return markdownToHtml(saved);
+      }
+      return "";
+    })();
+
+    const slashItems: SlashItem[] = [
+      {
+        id: "h1",
+        label: "Título H1",
+        hint: "# ",
+        icon: <Heading1 className="h-4 w-4 text-slate-600 dark:text-slate-300" />,
+        run: (ed) => ed.chain().focus().toggleHeading({ level: 1 }).run(),
+      },
+      {
+        id: "h2",
+        label: "Subtítulo H2",
+        hint: "## ",
+        icon: <Heading2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
+        run: (ed) => ed.chain().focus().toggleHeading({ level: 2 }).run(),
+      },
+      {
+        id: "list",
+        label: "Lista",
+        hint: "- ",
+        icon: <List className="h-4 w-4 text-slate-600 dark:text-slate-300" />,
+        run: (ed) => ed.chain().focus().toggleBulletList().run(),
+      },
+      {
+        id: "table",
+        label: "Tabela 2x3",
+        hint: "| | |",
+        icon: <TableIcon className="h-4 w-4 text-slate-600 dark:text-slate-300" />,
+        run: (ed) => ed.chain().focus().insertTable({ rows: 2, cols: 3, withHeaderRow: true }).run(),
+      },
+      {
+        id: "alerta",
+        label: "Alerta",
+        hint: "> ⚠️",
+        icon: <AlertTriangle className="h-4 w-4 text-[#DC2626]" />,
+        run: (ed) => ed.chain().focus().setBlockquote().insertContent("⚠️ Alerta: ").run(),
+      },
+      {
+        id: "bizu",
+        label: "Bizu",
+        hint: "> 💡",
+        icon: <Lightbulb className="h-4 w-4 text-[#D97706]" />,
+        run: (ed) => ed.chain().focus().setBlockquote().insertContent("💡 Bizu: ").run(),
+      },
+      {
+        id: "fluxo",
+        label: "Fluxo",
+        hint: "→",
+        icon: <GitBranch className="h-4 w-4 text-[#059669]" />,
+        run: (ed) => ed.chain().focus().insertContent("🔄 Fluxo: ").run(),
+      },
+      {
+        id: "divisor",
+        label: "Divisor",
+        hint: "---",
+        icon: <Minus className="h-4 w-4 text-slate-500 dark:text-slate-400" />,
+        run: (ed) => ed.chain().focus().setHorizontalRule().run(),
+      },
+    ];
+
+    const slashOpenRef = useRef(slashOpen);
+    const slashIndexRef = useRef(slashIndex);
+    slashOpenRef.current = slashOpen;
+    slashIndexRef.current = slashIndex;
+
+    const executeSlashItem = useCallback(
+      (ed: NonNullable<ReturnType<typeof useEditor>>, item: SlashItem) => {
+        const { from } = ed.state.selection;
+        const $from = ed.state.selection.$from;
+        const startOfBlock = $from.start();
+        const textBefore = ed.state.doc.textBetween(startOfBlock, from, "\n", "\0");
+        if (textBefore === "/") {
+          ed.chain().focus().deleteRange({ from: startOfBlock, to: from }).run();
+        }
+        item.run(ed);
+        setSlashOpen(false);
+        setSlashIndex(0);
+      },
+      []
+    );
+
+    const editor = useEditor({
+      extensions: [
+        StarterKit.configure({
+          heading: { levels: [1, 2, 3] },
+        }),
+        Placeholder.configure({
+          placeholder,
+        }),
+        Image.configure({
+          inline: false,
+          allowBase64: true,
+        }),
+        Table.configure({
+          resizable: false,
+        }),
+        TableRow,
+        TableHeader,
+        TableCell,
+      ],
+      content: initialHtml,
+      editorProps: {
+        attributes: {
+          class: "ProseMirror focus:outline-none",
+        },
+        handleKeyDown: (_view, event) => {
+          if (slashOpenRef.current) {
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              setSlashIndex((prev) => (prev + 1) % slashItems.length);
+              return true;
+            }
+            if (event.key === "ArrowUp") {
+              event.preventDefault();
+              setSlashIndex((prev) => (prev - 1 + slashItems.length) % slashItems.length);
+              return true;
+            }
+            if (event.key === "Enter") {
+              event.preventDefault();
+              if (editor) {
+                executeSlashItem(editor, slashItems[slashIndexRef.current]);
+              }
+              return true;
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setSlashOpen(false);
+              return true;
+            }
+          }
+
+          if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+            event.preventDefault();
+            if (editor) {
+              const md = editorToMarkdown(editor.getJSON());
+              onSubmitRef.current?.(md);
+            }
+            return true;
+          }
+
+          if (event.key === "Tab") {
+            if (!editor) return false;
+            if (editor.isActive("table")) {
+              return false;
+            }
+            event.preventDefault();
+            if (editor.isActive("listItem")) {
+              if (event.shiftKey) {
+                editor.chain().focus().liftListItem("listItem").run();
+              } else {
+                editor.chain().focus().sinkListItem("listItem").run();
+              }
+              return true;
+            }
+            if (!event.shiftKey) {
+              editor.chain().focus().insertContent("\u00A0\u00A0\u00A0\u00A0").run();
+            }
+            return true;
+          }
+
+          return false;
+        },
+        handlePaste: (_view, event) => {
+          const items = event.clipboardData?.items;
+          if (!items) return false;
+          for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (item.type.startsWith("image/")) {
+              const file = item.getAsFile();
+              if (file && onPasteImageRef.current) {
+                event.preventDefault();
+                onPasteImageRef.current(file);
+                return true;
+              }
+            }
+          }
+          return false;
+        },
+      },
+      onUpdate: ({ editor: ed }) => {
+        const md = editorToMarkdown(ed.getJSON());
+        const hasContent = md.trim().length > 0;
+        if (storageKey && typeof window !== "undefined") {
+          if (hasContent) {
+            window.localStorage.setItem(storageKey, md);
+          } else {
+            window.localStorage.removeItem(storageKey);
+          }
+        }
+        onChangeRef.current?.(md, hasContent);
+
+        const { from } = ed.state.selection;
+        const $from = ed.state.selection.$from;
+        const textBefore = ed.state.doc.textBetween($from.start(), from, "\n", "\0");
+        if (textBefore === "/" && $from.parent.textContent === "/") {
+          const coords = ed.view.coordsAtPos(from);
+          const rect = containerRef.current?.getBoundingClientRect();
+          if (rect) {
+            setSlashPos({
+              top: Math.max(44, coords.bottom - rect.top + 6),
+              left: Math.max(12, Math.min(coords.left - rect.left, rect.width - 220)),
+            });
+          }
+          setSlashOpen(true);
+          setSlashIndex(0);
+        } else if (slashOpenRef.current) {
+          setSlashOpen(false);
+        }
+      },
+    });
+
+    useEffect(() => {
+      if (resetSignal === undefined || resetSignal === 0 || !editor) return;
+      editor.commands.clearContent(true);
+      if (storageKey && typeof window !== "undefined") {
+        window.localStorage.removeItem(storageKey);
+      }
+      onChangeRef.current?.("", false);
+    }, [resetSignal, editor, storageKey]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        clear: () => {
+          editor?.commands.clearContent(true);
+          if (storageKey && typeof window !== "undefined") {
+            window.localStorage.removeItem(storageKey);
+          }
+          onChangeRef.current?.("", false);
+        },
+        getMarkdown: () => (editor ? editorToMarkdown(editor.getJSON()) : ""),
+        setMarkdown: (md: string) => {
+          if (!editor) return;
+          editor.commands.setContent(markdownToHtml(md));
+          const serialized = editorToMarkdown(editor.getJSON());
+          onChangeRef.current?.(serialized, serialized.trim().length > 0);
+        },
+        focus: () => editor?.commands.focus(),
+      }),
+      [editor, storageKey]
+    );
+
+    const btnClass = (active: boolean) =>
+      `inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+        active
+          ? "bg-[#DBEAFE] text-[#2563EB] dark:bg-[#1E3A8A] dark:text-[#93C5FD]"
+          : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+      }`;
+
+    return (
+      <div
+        ref={containerRef}
+        className={`notion-live-editor relative rounded-xl border transition-shadow ${
+          dark
+            ? "dark border-[#334155] bg-[#0F172A] text-[#F1F5F9]"
+            : "border-[#CBD5E1] bg-white text-[#0F172A]"
+        }`}
+      >
+        {/* Barra única compacta */}
+        <div
+          className={`flex flex-wrap items-center gap-0.5 border-b px-2 py-1.5 ${
+            dark ? "border-[#334155] bg-[#1E293B]/60" : "border-[#E2E8F0] bg-[#F8FAFC]"
+          }`}
+        >
+          <button
+            type="button"
+            title="Título H1"
+            onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
+            className={btnClass(Boolean(editor?.isActive("heading", { level: 1 })))}
+          >
+            <Heading1 className="h-3.5 w-3.5" />
+            <span>H1</span>
+          </button>
+          <button
+            type="button"
+            title="Subtítulo H2"
+            onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+            className={btnClass(Boolean(editor?.isActive("heading", { level: 2 })))}
+          >
+            <Heading2 className="h-3.5 w-3.5" />
+            <span>H2</span>
+          </button>
+          <button
+            type="button"
+            title="Negrito (Ctrl+B)"
+            onClick={() => editor?.chain().focus().toggleBold().run()}
+            className={btnClass(Boolean(editor?.isActive("bold")))}
+          >
+            <Bold className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Itálico (Ctrl+I)"
+            onClick={() => editor?.chain().focus().toggleItalic().run()}
+            className={btnClass(Boolean(editor?.isActive("italic")))}
+          >
+            <Italic className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Lista"
+            onClick={() => editor?.chain().focus().toggleBulletList().run()}
+            className={btnClass(Boolean(editor?.isActive("bulletList")))}
+          >
+            <List className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Tabela 2x3"
+            onClick={() =>
+              editor?.chain().focus().insertTable({ rows: 2, cols: 3, withHeaderRow: true }).run()
+            }
+            className={btnClass(Boolean(editor?.isActive("table")))}
+          >
+            <TableIcon className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Alerta"
+            onClick={() =>
+              editor?.chain().focus().setBlockquote().insertContent("⚠️ Alerta: ").run()
+            }
+            className={btnClass(false)}
+          >
+            <AlertTriangle className="h-3.5 w-3.5 text-[#DC2626]" />
+            <span>Alerta</span>
+          </button>
+          <button
+            type="button"
+            title="Bizu"
+            onClick={() =>
+              editor?.chain().focus().setBlockquote().insertContent("💡 Bizu: ").run()
+            }
+            className={btnClass(false)}
+          >
+            <Lightbulb className="h-3.5 w-3.5 text-[#D97706]" />
+            <span>Bizu</span>
+          </button>
+          <button
+            type="button"
+            title="Fluxo"
+            onClick={() => editor?.chain().focus().insertContent("🔄 Fluxo: ").run()}
+            className={btnClass(false)}
+          >
+            <GitBranch className="h-3.5 w-3.5 text-[#059669]" />
+            <span>Fluxo</span>
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-slate-300 dark:bg-slate-600" />
+
+          {CLINICAL_SYMBOLS.map((sym) => (
+            <button
+              key={sym}
+              type="button"
+              title={`Inserir ${sym}`}
+              onClick={() => editor?.chain().focus().insertContent(sym).run()}
+              className="rounded px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-700 hover:bg-slate-200/70 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {sym}
+            </button>
+          ))}
+        </div>
+
+        {/* Área do editor */}
+        <EditorContent editor={editor} />
+
+        {/* Menu / leve em React puro */}
+        {slashOpen && editor && (
+          <div
+            style={{ top: slashPos.top, left: slashPos.left }}
+            className="absolute z-50 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-[#1E293B]"
+          >
+            {slashItems.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  executeSlashItem(editor, item);
+                }}
+                className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                  idx === slashIndex
+                    ? "bg-[#DBEAFE] text-[#2563EB] dark:bg-[#1E3A8A] dark:text-[#93C5FD]"
+                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">{item.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+);
