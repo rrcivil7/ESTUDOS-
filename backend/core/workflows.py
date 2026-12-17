@@ -361,7 +361,7 @@ def generate_v4_cards(
     default_tag: str = "",
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 10.0,
+    timeout_s: float = 15.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     if not str(source_text or "").strip():
@@ -375,8 +375,8 @@ def generate_v4_cards(
     )
     parsed, resp = router.generate_json(
         prompt,
-        fast=True,
-        gemini_budget_s=18.0,
+        fast=False,
+        gemini_budget_s=20.0,
         openrouter_max_tokens=4096,
         validator=validate_v4_payload,
         keys=keys,
@@ -511,7 +511,7 @@ def optimize_v4_card(
     forcar_continuar: bool = False,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 10.0,
+    timeout_s: float = 15.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     frente_raw = str(card.get("frente", ""))
@@ -603,8 +603,8 @@ def optimize_v4_card(
     )
     parsed, resp = router.generate_json(
         prompt,
-        fast=True,
-        gemini_budget_s=15.0,
+        fast=False,
+        gemini_budget_s=20.0,
         openrouter_max_tokens=2200,
         validator=validate_v4_payload,
         keys=keys,
@@ -637,7 +637,7 @@ def edit_v4_card_spec(
     instrucao_extra: str = "",
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 10.0,
+    timeout_s: float = 15.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     effective_instr = "\n".join(p.strip() for p in (instruction, instrucao_extra) if p and p.strip())
@@ -678,8 +678,8 @@ def edit_v4_card_spec(
         )
     parsed, resp = router.generate_json(
         prompt,
-        fast=True,
-        gemini_budget_s=15.0,
+        fast=False,
+        gemini_budget_s=20.0,
         openrouter_max_tokens=2200,
         validator=validate_v4_payload,
         keys=keys,
@@ -1457,9 +1457,9 @@ def generate_notion_section(
     is_even_human = (section_index % 2) == 1
     if total_sections >= 2 and gemini_ok and (is_even_human or not or_ok):
         use_openrouter_first = False
-        eff_fast = True
-        eff_timeout = 15.0
-        eff_budget = 22.0
+        eff_fast = False
+        eff_timeout = 18.0
+        eff_budget = 24.0
     else:
         use_openrouter_first = True
         eff_fast = False
@@ -1842,7 +1842,7 @@ def polish_and_audit_notion_doc(
     media_items: list[dict[str, str]] | None = None,
     keys: list[str] | None = None,
     extra_keys: str = "",
-    timeout_s: float = 12.0,
+    timeout_s: float = 45.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
     """2ª camada de IA: confere rigor clínico, reorganiza blocos e aplica o padrão estético CAR 3."""
@@ -1870,8 +1870,8 @@ def polish_and_audit_notion_doc(
 
     parsed, resp = router.generate_json(
         prompt,
-        fast=True,
-        gemini_budget_s=18.0,
+        fast=False,
+        gemini_budget_s=25.0,
         openrouter_max_tokens=8192,
         prefer_openrouter=True,
         validator=_validate_notion_preserving_anchors(required_refs),

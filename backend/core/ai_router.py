@@ -19,21 +19,26 @@ TIER_LITE = "lite"
 TIER_FLASH = "flash"
 TIER_PRO = "pro"
 
-DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_MODEL = "gemini-3.8-flash"
 MODEL_CASCADE: list[str] = [
-    "gemini-4-hydrogen",
     "gemini-3.8-flash",
+    "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
-    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+]
+FAST_MODEL_CASCADE: list[str] = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
     "gemini-3.5-flash",
 ]
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "anthropic/claude-sonnet-5.5"
-DEFAULT_OPENROUTER_FALLBACK_MODEL = "openrouter/auto"
+DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5.5"
+DEFAULT_OPENROUTER_FALLBACK_MODEL = "openai/gpt-6-luna"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
-OPENROUTER_TIMEOUT_S = 60.0
+OPENROUTER_TIMEOUT_S = 45.0
 
 ErrorKind = Literal[
     "thinking_400",
@@ -437,9 +442,17 @@ def _call_openrouter(
     """Uma única chamada HTTP (zero retry). Retorna (texto, modelo_efetivo)."""
     import httpx
 
-    messages: list[dict[str, str]] = []
+    messages: list[dict[str, Any]] = []
     if system:
-        messages.append({"role": "system", "content": system})
+        if len(system) >= 1024:
+            messages.append(
+                {
+                    "role": "system",
+                    "content": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                }
+            )
+        else:
+            messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
     payload: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": int(max_tokens)}
     if temperature is not None:
@@ -560,8 +573,8 @@ class AIRouter:
             return [k.strip() for k in keys if k and k.strip()]
         return get_gemini_keys(extra_keys)
 
-    def _build_model_order(self, now: float) -> list[str]:
-        base = list(MODEL_CASCADE)
+    def _build_model_order(self, now: float, *, fast: bool = False) -> list[str]:
+        base = list(FAST_MODEL_CASCADE if fast else MODEL_CASCADE)
         with self._lock:
             active = [m for m in base if m not in self._model_disabled]
             if not active:
@@ -904,7 +917,7 @@ class AIRouter:
         deadline = (self._clock() + gemini_budget_s) if gemini_budget_s else None
 
         now = self._clock()
-        models = self._build_model_order(now)
+        models = self._build_model_order(now, fast=fast)
         attempts: list[AttemptLog] = []
 
         for model in models:
@@ -917,7 +930,7 @@ class AIRouter:
                     attempts=attempts,
                 )
 
-            base_thinking = "MINIMAL" if fast else resolve_thinking_level(model)
+            base_thinking = resolve_thinking_level(model)
             tried_fps: set[str] = set()
 
             for key_idx, raw_key, kfp in candidates:

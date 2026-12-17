@@ -256,19 +256,23 @@ class TestFailClosedWorkflows(unittest.TestCase):
         self.assertEqual(p2["perguntas_pendentes"][0]["id"], "decisao_gabarito")
 
     def test_live_touched_indices_protected_toc_and_failover_aviso(self) -> None:
+        from unittest.mock import patch
+        import backend.core.ai_router as ar
+
         def handler(model, contents, config):
-            if model == "gemini-4-hydrogen":
+            if model == ar.MODEL_CASCADE[0]:
                 raise RuntimeError("503 UNAVAILABLE")
             return json.dumps({"acao": "replace_index", "indice": 0, "blocos_novos": [{"tipo": "h2", "texto": "Novo"}]})
 
         r = AIRouter(client_factory=lambda k, t: _FakeClient(handler), clock=lambda: 1000.0)
-        out = build_notion_live_step(
-            {"titulo": "Ciclo", "blocos": [{"tipo": "toc"}, {"tipo": "h2", "texto": "Intro"}]},
-            tema_aula="Ciclo",
-            novo_topico="Fase lútea",
-            keys=["k1_xxxx"],
-            router=r,
-        )
+        with patch.object(ar, "get_openrouter_config", return_value={"api_key": "", "model": "", "fallback_model": ""}):
+            out = build_notion_live_step(
+                {"titulo": "Ciclo", "blocos": [{"tipo": "toc"}, {"tipo": "h2", "texto": "Intro"}]},
+                tema_aula="Ciclo",
+                novo_topico="Fase lútea",
+                keys=["k1_xxxx"],
+                router=r,
+            )
         self.assertEqual(out["dados"]["touched_indices"], [2])
         self.assertEqual(out["dados"]["acao_aplicada"], "append_protected")
 
