@@ -319,26 +319,18 @@ class TestFailClosedWorkflows(unittest.TestCase):
                 {"tipo": "image_anchor", "ref": "IMG_NEW_1", "caption": "ECG"},
             ],
         }
-        replies = [
-            json.dumps({"titulo": "SCA", "blocos": [{"tipo": "paragraph", "texto": "Sem imagem"}]}),
-            json.dumps({
-                "titulo": "SCA",
-                "blocos": [
-                    {"tipo": "h1", "texto": "SCA"},
-                    {"tipo": "paragraph", "texto": "Repetir $FC>110$ e $(ng/L)\\rightarrow 1-2~h$"},
-                    {"tipo": "image_anchor", "ref": "IMG_NEW_1", "caption": "ECG"},
-                ],
-                "melhorias_aplicadas": ["Hierarquia ajustada para H1"],
-            }),
-        ]
-        r = AIRouter(client_factory=lambda k, t: _FakeClient(lambda m, c, cfg: replies.pop(0)), clock=lambda: 1000.0)
+        reply = json.dumps({
+            "titulo_final": "SCA",
+            "sintese_rapida": ["**Troponina**: **seriada 0/1-2h** na suspeita de SCA."],
+            "correcoes_tecnicas": [],
+        })
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(lambda m, c, cfg: reply), clock=lambda: 1000.0)
         out = polish_and_audit_notion_doc(orig_doc, keys=["k1_xxxx"], router=r)
         blocos = out["dados"]["doc"]["blocos"]
         self.assertEqual(blocos[0]["tipo"], "toc")
-        self.assertIn("FC > 110", blocos[2]["texto"])
-        self.assertIn("(ng/L) → 1-2 h", blocos[2]["texto"])
-        self.assertEqual(out["dados"]["melhorias_aplicadas"], ["Hierarquia ajustada para H1"])
-        self.assertTrue(any("volume de texto caiu" in a for a in out["avisos"]))
+        self.assertEqual(blocos[1]["titulo"], "Síntese Rápida")
+        self.assertTrue(any(b.get("tipo") == "image_anchor" and b.get("ref") == "IMG_NEW_1" for b in blocos))
+        self.assertTrue(any("Texto clinico detalhado" in str(b.get("texto", "")) for b in blocos))
 
     def test_no_streamlit_top_level_in_backend_core(self) -> None:
         for p in sorted(Path("backend/core").glob("*.py")):
@@ -1260,6 +1252,165 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
         ]
         self.assertEqual(len(errata_callouts), 1)
         self.assertEqual(len(errata_callouts[0]["itens"]), 1)
+
+    def test_openrouter_reasoning_effort_and_400_fallback(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from backend.core import ai_router
+
+        ai_router._OPENROUTER_NO_REASONING_MODELS.clear()
+        calls: list[dict] = []
+
+        def fake_post(url, json=None, headers=None, timeout=None):
+            calls.append(dict(json or {}))
+            resp = MagicMock()
+            if len(calls) == 1:
+                resp.status_code = 400
+                resp.text = "Unsupported parameter: reasoning.effort"
+                return resp
+            resp.status_code = 200
+            resp.json.return_value = {
+                "model": "anthropic/claude-haiku-5.5",
+                "choices": [{"message": {"content": '{"ok": true}'}}],
+                "usage": {
+                    "prompt_tokens": 1000,
+                    "completion_tokens": 200,
+                    "prompt_tokens_details": {"cached_tokens": 700},
+                },
+            }
+            return resp
+
+        fake_httpx = MagicMock(post=fake_post)
+        with patch.dict("sys.modules", {"httpx": fake_httpx}):
+            text, used, usage = ai_router._call_openrouter(
+                "sk-test",
+                "anthropic/claude-haiku-5.5",
+                "Oi",
+                system="Sys",
+                max_tokens=1000,
+                temperature=0.2,
+                json_mode=True,
+                timeout_s=10.0,
+                reasoning_effort="low",
+            )
+        self.assertEqual(text, '{"ok": true}')
+        self.assertEqual(used, "anthropic/claude-haiku-5.5")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0].get("reasoning"), {"effort": "low"})
+        self.assertNotIn("reasoning", calls[1])
+        self.assertIn("anthropic/claude-haiku-5.5", ai_router._OPENROUTER_NO_REASONING_MODELS)
+        self.assertEqual(usage["cached_tokens"], 700)
+        self.assertGreater(usage["cost_usd"], 0.0)
+
+    def test_cache_warmup_section_1_before_parallel_sections(self) -> None:
+        import asyncio
+
+        events: list[str] = []
+
+        async def run_pool(to_run: list[int]) -> list[int]:
+            results: dict[int, int] = {}
+            cursor = 0
+
+            async def process_one(idx: int) -> None:
+                events.append(f"start-{idx}")
+                await asyncio.sleep(0.01)
+                results[idx] = idx
+                events.append(f"end-{idx}")
+
+            async def worker() -> None:
+                nonlocal cursor
+                while cursor < len(to_run):
+                    c = to_run[cursor]
+                    cursor += 1
+                    await process_one(c)
+
+            if len(to_run) > 1:
+                cursor = 1
+                await process_one(to_run[0])
+            if cursor < len(to_run):
+                await asyncio.gather(*(worker() for _ in range(min(3, len(to_run) - cursor))))
+            return [results[i] for i in to_run]
+
+        ordered = asyncio.run(run_pool([0, 1, 2, 3]))
+        self.assertEqual(ordered, [0, 1, 2, 3])
+        self.assertLess(events.index("end-0"), events.index("start-1"))
+        self.assertLess(events.index("end-0"), events.index("start-2"))
+        self.assertLess(events.index("end-0"), events.index("start-3"))
+
+    def test_polish_slim_preserves_all_section_blocks_and_adds_sintese(self) -> None:
+        from backend.core.workflows import polish_and_audit_notion_doc
+
+        doc = {
+            "titulo": "Asma",
+            "blocos": [
+                {"tipo": "h2", "texto": "Diagnóstico"},
+                {"tipo": "paragraph", "texto": "Espirometria com VEF1/CVF < 0,7."},
+                {"tipo": "image_anchor", "ref": "IMG_1", "caption": "Espirometria"},
+                {
+                    "tipo": "callout",
+                    "titulo": "Correções Técnicas",
+                    "itens": [{"texto": "Item A"}, {"texto": "Item A repetido"}],
+                },
+            ],
+        }
+        fake_router = type(
+            "_R",
+            (),
+            {
+                "generate_json": lambda *a, **kw: (
+                    {
+                        "titulo_final": "Asma Brônquica",
+                        "sintese_rapida": ["**Diagnóstico**: **VEF1/CVF < 0,7** com resposta ao BD."],
+                        "correcoes_tecnicas": ["Item A"],
+                    },
+                    None,
+                )
+            },
+        )()
+        out = polish_and_audit_notion_doc(doc, router=fake_router)
+        res_doc = out["dados"]["doc"]
+        self.assertEqual(res_doc["titulo"], "Asma Brônquica")
+        blocos = res_doc["blocos"]
+        self.assertTrue(any(b.get("tipo") == "image_anchor" and b.get("ref") == "IMG_1" for b in blocos))
+        self.assertTrue(any("Espirometria com VEF1/CVF < 0,7." in str(b.get("texto", "")) for b in blocos))
+        self.assertTrue(any(b.get("titulo") == "Síntese Rápida" for b in blocos))
+
+    def test_aggregate_batch_telemetry_cache_and_cost(self) -> None:
+        from backend.core.workflows import aggregate_batch_telemetry
+
+        metas = [
+            {
+                "provider": "openrouter",
+                "model_used": "anthropic/claude-haiku-5.5",
+                "elapsed_s": 4.0,
+                "prompt_tokens": 1000,
+                "completion_tokens": 300,
+                "cached_tokens": 0,
+                "cost_usd": 0.004,
+            },
+            {
+                "provider": "openrouter",
+                "model_used": "anthropic/claude-haiku-5.5",
+                "elapsed_s": 3.0,
+                "prompt_tokens": 1000,
+                "completion_tokens": 300,
+                "cached_tokens": 800,
+                "cost_usd": 0.002,
+            },
+            {
+                "provider": "gemini",
+                "model_used": "gemini-3.8-flash",
+                "elapsed_s": 5.0,
+                "prompt_tokens": 500,
+                "completion_tokens": 200,
+                "cached_tokens": 0,
+                "cost_usd": 99.0,  # Gemini gratuito deve somar 0.0
+            },
+        ]
+        agg = aggregate_batch_telemetry(metas, wall_total_s=12.0)
+        self.assertEqual(agg["cache_hit_pct"], round(100 * 800 / 2500))
+        self.assertAlmostEqual(agg["estimated_cost_usd"], 0.006, places=6)
+        self.assertIn("Cache: 32%", agg["summary"])
+        self.assertIn("~US$ 0,006", agg["summary"])
 
 
 if __name__ == "__main__":

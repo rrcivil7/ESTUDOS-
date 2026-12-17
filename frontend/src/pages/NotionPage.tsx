@@ -549,59 +549,70 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       return blocos;
     };
 
+    const processOne = async (c: (typeof opts.toRun)[number]) => {
+      if (opts.signal.aborted) return;
+      const origIdx = opts.chosen.findIndex((x) => x.index === c.index);
+      opts.setProgress((prev) =>
+        prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
+      );
+      try {
+        const secEnv = await api.notionGenerateSection(
+          {
+            tema: opts.tema,
+            section_title: c.title,
+            section_text: c.text,
+            section_index: Math.max(0, origIdx),
+            total_sections: opts.chosen.length,
+            instrucao_usuario: opts.instrucao,
+          },
+          { signal: opts.signal }
+        );
+        if (opts.signal.aborted) return;
+        const m = extractAiMeta(secEnv);
+        if (m) metas.push(m);
+        const secData = secEnv.dados;
+        resultsMap[c.index] = {
+          section_title: secData.section_title || c.title,
+          blocos: secData.blocos || [],
+          correcoes_tecnicas: secData.correcoes_tecnicas || [],
+        };
+        opts.setSectionResults({ ...resultsMap });
+        opts.setDoc({ titulo: opts.tema, blocos: buildPreview(resultsMap) });
+        opts.setProgress((prev) =>
+          prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
+        );
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError" || opts.signal.aborted) {
+          opts.setProgress((prev) =>
+            prev.map((item) => (item.index === c.index ? { ...item, status: "error" } : item))
+          );
+          return;
+        }
+        errors.push(`${c.title}: ${(err as Error).message}`);
+        opts.setProgress((prev) =>
+          prev.map((item) => (item.index === c.index ? { ...item, status: "error" } : item))
+        );
+      }
+    };
+
     const worker = async () => {
       while (cursor < opts.toRun.length) {
         if (opts.signal.aborted) return;
         const c = opts.toRun[cursor];
         cursor += 1;
-        const origIdx = opts.chosen.findIndex((x) => x.index === c.index);
-        opts.setProgress((prev) =>
-          prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
-        );
-        try {
-          const secEnv = await api.notionGenerateSection(
-            {
-              tema: opts.tema,
-              section_title: c.title,
-              section_text: c.text,
-              section_index: Math.max(0, origIdx),
-              total_sections: opts.chosen.length,
-              instrucao_usuario: opts.instrucao,
-            },
-            { signal: opts.signal }
-          );
-          if (opts.signal.aborted) return;
-          const m = extractAiMeta(secEnv);
-          if (m) metas.push(m);
-          const secData = secEnv.dados;
-          resultsMap[c.index] = {
-            section_title: secData.section_title || c.title,
-            blocos: secData.blocos || [],
-            correcoes_tecnicas: secData.correcoes_tecnicas || [],
-          };
-          opts.setSectionResults({ ...resultsMap });
-          opts.setDoc({ titulo: opts.tema, blocos: buildPreview(resultsMap) });
-          opts.setProgress((prev) =>
-            prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
-          );
-        } catch (err) {
-          if ((err as Error)?.name === "AbortError" || opts.signal.aborted) {
-            opts.setProgress((prev) =>
-              prev.map((item) => (item.index === c.index ? { ...item, status: "error" } : item))
-            );
-            return;
-          }
-          errors.push(`${c.title}: ${(err as Error).message}`);
-          opts.setProgress((prev) =>
-            prev.map((item) => (item.index === c.index ? { ...item, status: "error" } : item))
-          );
-        }
+        await processOne(c);
       }
     };
 
-    await Promise.all(
-      Array.from({ length: Math.min(CONCURRENCY, opts.toRun.length) }, () => worker())
-    );
+    if (opts.toRun.length > 1 && !opts.signal.aborted) {
+      cursor = 1;
+      await processOne(opts.toRun[0]);
+    }
+    if (cursor < opts.toRun.length && !opts.signal.aborted) {
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, opts.toRun.length - cursor) }, () => worker())
+      );
+    }
     if (opts.signal.aborted) {
       throw new DOMException("Operação cancelada pelo usuário.", "AbortError");
     }

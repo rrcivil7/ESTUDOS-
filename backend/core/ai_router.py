@@ -77,6 +77,10 @@ class AIResponse:
     provider: str = "gemini"
     fallback_used: bool = False
     wall_s: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+    cost_usd: float = 0.0
 
 
 class AIRouterError(RuntimeError):
@@ -428,6 +432,26 @@ def _contents_to_text(contents: Any) -> str:
     return text if isinstance(text, str) else ""
 
 
+_OPENROUTER_NO_REASONING_MODELS: set[str] = set()
+
+
+def _estimate_openrouter_cost_usd(
+    model: str, prompt_tokens: int, cached_tokens: int, completion_tokens: int
+) -> float:
+    m = (model or "").lower()
+    if "sonnet" in m:
+        in_rate, cache_rate, out_rate = 2.00, 0.10, 10.00
+    else:
+        # claude-haiku-5.5, gpt-6-luna e demais modelos econômicos
+        in_rate, cache_rate, out_rate = 0.10, 0.01, 0.50
+    non_cached_in = max(0, int(prompt_tokens) - int(cached_tokens))
+    return (
+        non_cached_in * in_rate
+        + int(cached_tokens) * cache_rate
+        + int(completion_tokens) * out_rate
+    ) / 1_000_000.0
+
+
 def _call_openrouter(
     api_key: str,
     model: str,
@@ -438,8 +462,9 @@ def _call_openrouter(
     temperature: float | None,
     json_mode: bool,
     timeout_s: float,
-) -> tuple[str, str]:
-    """Uma única chamada HTTP (zero retry). Retorna (texto, modelo_efetivo)."""
+    reasoning_effort: str | None = None,
+) -> tuple[str, str, dict[str, Any]]:
+    """Uma única chamada HTTP (zero retry, exceto fallback de reasoning 400). Retorna (texto, modelo_efetivo, usage_meta)."""
     import httpx
 
     messages: list[dict[str, Any]] = []
@@ -459,19 +484,55 @@ def _call_openrouter(
         payload["temperature"] = temperature
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
+    if reasoning_effort and model not in _OPENROUTER_NO_REASONING_MODELS:
+        payload["reasoning"] = {"effort": reasoning_effort}
+
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     resp = httpx.post(
         OPENROUTER_URL,
         json=payload,
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        headers=headers,
         timeout=timeout_s,
     )
+    if (
+        resp.status_code == 400
+        and "reasoning" in payload
+        and ("reasoning" in resp.text.lower() or "effort" in resp.text.lower())
+    ):
+        _OPENROUTER_NO_REASONING_MODELS.add(model)
+        payload.pop("reasoning", None)
+        resp = httpx.post(
+            OPENROUTER_URL,
+            json=payload,
+            headers=headers,
+            timeout=timeout_s,
+        )
+
     if resp.status_code >= 400:
         raise RuntimeError(f"OpenRouter HTTP {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
     text = (((data.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
     if not str(text).strip():
         raise RuntimeError("OpenRouter resposta vazia")
-    return str(text), str(data.get("model") or model)
+    used_model = str(data.get("model") or model)
+    usage = data.get("usage") or {}
+    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+    completion_tokens = int(usage.get("completion_tokens") or 0)
+    details = usage.get("prompt_tokens_details") or {}
+    cached_tokens = int(details.get("cached_tokens") or usage.get("cache_read_input_tokens") or 0)
+    raw_cost = usage.get("cost")
+    cost_usd = (
+        float(raw_cost)
+        if raw_cost is not None
+        else _estimate_openrouter_cost_usd(used_model, prompt_tokens, cached_tokens, completion_tokens)
+    )
+    usage_meta = {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "cached_tokens": cached_tokens,
+        "cost_usd": cost_usd,
+    }
+    return str(text), used_model, usage_meta
 
 
 class AIRouter:
@@ -732,6 +793,7 @@ class AIRouter:
         openrouter_max_tokens: int | None = None,
         use_openrouter: bool = True,
         prefer_openrouter: bool = False,
+        reasoning_effort: str | None = None,
         **_ignored: Any,
     ) -> AIResponse:
         """Gemini (cascata) e, se falhar por indisponibilidade/quota/auth, fallback único no OpenRouter.
@@ -754,6 +816,7 @@ class AIRouter:
                     temperature=temperature,
                     json_mode=response_mime_type == "application/json",
                     fallback_used=False,
+                    reasoning_effort=reasoning_effort,
                 )
             except AIRouterError as exc:
                 or_error = exc
@@ -806,6 +869,7 @@ class AIRouter:
                 temperature=temperature,
                 json_mode=response_mime_type == "application/json",
                 fallback_used=True,
+                reasoning_effort=reasoning_effort,
             )
 
     def _generate_openrouter(
@@ -821,6 +885,7 @@ class AIRouter:
         json_mode: bool,
         fallback_used: bool = True,
         models_override: list[str] | None = None,
+        reasoning_effort: str | None = None,
     ) -> AIResponse:
         prompt = _contents_to_text(contents)
         attempts = list(gemini_error.attempts) if gemini_error is not None else []
@@ -843,7 +908,7 @@ class AIRouter:
                 continue
             t0 = self._clock()
             try:
-                text, used = _call_openrouter(
+                call_res = _call_openrouter(
                     cfg["api_key"],
                     model,
                     prompt,
@@ -852,7 +917,13 @@ class AIRouter:
                     temperature=temperature,
                     json_mode=json_mode,
                     timeout_s=OPENROUTER_TIMEOUT_S,
+                    reasoning_effort=reasoning_effort,
                 )
+                if isinstance(call_res, tuple) and len(call_res) == 3:
+                    text, used, usage_meta = call_res
+                else:
+                    text, used = call_res  # type: ignore[misc]
+                    usage_meta = {}
             except Exception as exc:
                 err_now = self._clock()
                 elapsed = max(0.0, err_now - t0)
@@ -888,6 +959,10 @@ class AIRouter:
                 provider="openrouter",
                 fallback_used=fallback_used,
                 wall_s=max(0.0, now - t_start),
+                prompt_tokens=int(usage_meta.get("prompt_tokens") or 0),
+                completion_tokens=int(usage_meta.get("completion_tokens") or 0),
+                cached_tokens=int(usage_meta.get("cached_tokens") or 0),
+                cost_usd=float(usage_meta.get("cost_usd") or 0.0),
             )
         err_prefix = f"Gemini falhou ({gemini_error}) e OpenRouter também falhou" if gemini_error is not None else "OpenRouter falhou"
         raise AIRouterError(

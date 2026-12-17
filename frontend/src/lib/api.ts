@@ -107,6 +107,10 @@ export interface AiMeta {
   model_used: string;
   elapsed_s: number;
   fallback_used: boolean;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cached_tokens?: number;
+  cost_usd?: number;
 }
 
 export type AiEnvelope<T> = Envelope<T> & Partial<AiMeta>;
@@ -127,15 +131,22 @@ export function extractAiMeta(env?: Partial<AiMeta> | null): AiMeta | null {
     model_used: env.model_used,
     elapsed_s: Number(env.elapsed_s ?? 0),
     fallback_used: Boolean(env.fallback_used),
+    prompt_tokens: Number(env.prompt_tokens ?? 0),
+    completion_tokens: Number(env.completion_tokens ?? 0),
+    cached_tokens: Number(env.cached_tokens ?? 0),
+    cost_usd: Number(env.cost_usd ?? 0),
   };
 }
 
-/** Ex.: `Total: 41,8s · 3x OpenRouter (claude-sonnet-5.5) · 2x Gemini (gemini-3.8-flash)` */
+/** Ex.: `Total: 24,3s · 6x OpenRouter (claude-haiku-5.5) · Cache: 72% · ~US$ 0,009` */
 export function formatBatchAiMeta(
   metas: Array<Partial<AiMeta> | null | undefined>,
   wallTotalS: number
 ): string {
   const counts = new Map<string, number>();
+  let totalPromptTokens = 0;
+  let totalCachedTokens = 0;
+  let totalCostUsd = 0;
   for (const m of metas) {
     if (!m || !m.provider || !m.model_used) continue;
     const provider =
@@ -147,10 +158,18 @@ export function formatBatchAiMeta(
     const model = String(m.model_used).replace(/^[^/]+\//, "");
     const key = `${provider} (${model})`;
     counts.set(key, (counts.get(key) || 0) + 1);
+    totalPromptTokens += Number(m.prompt_tokens ?? 0);
+    totalCachedTokens += Number(m.cached_tokens ?? 0);
+    if (String(m.provider).toLowerCase() !== "gemini") {
+      totalCostUsd += Number(m.cost_usd ?? 0);
+    }
   }
   const totalStr = `Total: ${wallTotalS.toFixed(1).replace(".", ",")}s`;
   if (counts.size === 0) return totalStr;
   const parts = Array.from(counts.entries()).map(([label, cnt]) => `${cnt}x ${label}`);
+  const cachePct = totalPromptTokens > 0 ? Math.round((100 * totalCachedTokens) / totalPromptTokens) : 0;
+  if (cachePct > 0) parts.push(`Cache: ${cachePct}%`);
+  if (totalCostUsd > 0) parts.push(`~US$ ${totalCostUsd.toFixed(3).replace(".", ",")}`);
   return `${totalStr} · ${parts.join(" · ")}`;
 }
 

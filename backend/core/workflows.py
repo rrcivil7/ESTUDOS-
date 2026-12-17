@@ -197,6 +197,10 @@ def _ai_meta(resp: AIResponse | None) -> dict[str, Any]:
         "model_used": resp.model,
         "elapsed_s": round(resp.wall_s or resp.total_s, 1),
         "fallback_used": bool(resp.fallback_used),
+        "prompt_tokens": int(getattr(resp, "prompt_tokens", 0) or 0),
+        "completion_tokens": int(getattr(resp, "completion_tokens", 0) or 0),
+        "cached_tokens": int(getattr(resp, "cached_tokens", 0) or 0),
+        "cost_usd": float(getattr(resp, "cost_usd", 0.0) or 0.0),
     }
 
 
@@ -1693,13 +1697,15 @@ def generate_notion_section(
         eff_timeout = timeout_s
         eff_budget = None
 
+    or_max_tokens = min(4096, max(1200, int(len(section_text) * 1.1)))
     parsed, resp = router.generate_json(
         prompt,
-        openrouter_max_tokens=8192,
+        openrouter_max_tokens=or_max_tokens,
         prefer_openrouter=use_openrouter_first,
         use_openrouter=True,
         fast=eff_fast,
         gemini_budget_s=eff_budget,
+        reasoning_effort="low",
         validator=_validate_notion_section,
         keys=keys,
         extra_keys=extra_keys,
@@ -1860,9 +1866,13 @@ def aggregate_batch_telemetry(
     *,
     wall_total_s: float | None = None,
 ) -> dict[str, Any]:
-    """Agrega telemetria de múltiplas chamadas (provedor/modelo/contagem e tempo total)."""
+    """Agrega telemetria de múltiplas chamadas (provedor/modelo/contagem, cache e custo)."""
     counts: dict[tuple[str, str], int] = {}
     sum_elapsed = 0.0
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    total_cached_tokens = 0
+    total_cost_usd = 0.0
     for m in metas or []:
         if not isinstance(m, dict):
             continue
@@ -1878,17 +1888,38 @@ def aggregate_batch_telemetry(
             sum_elapsed += float(m.get("elapsed_s") or 0.0)
         except (TypeError, ValueError):
             pass
+        try:
+            total_prompt_tokens += int(m.get("prompt_tokens") or 0)
+            total_completion_tokens += int(m.get("completion_tokens") or 0)
+            total_cached_tokens += int(m.get("cached_tokens") or 0)
+            if raw_prov != "gemini":
+                total_cost_usd += float(m.get("cost_usd") or 0.0)
+        except (TypeError, ValueError):
+            pass
 
     total_s = float(wall_total_s) if wall_total_s is not None else sum_elapsed
+    cache_hit_pct = round(100 * total_cached_tokens / max(1, total_prompt_tokens)) if total_prompt_tokens > 0 else 0
+    estimated_cost_usd = round(total_cost_usd, 6)
+
     parts = [f"{cnt}x {prov} ({mod})" for (prov, mod), cnt in counts.items()]
     total_str = f"Total: {total_s:.1f}s".replace(".", ",")
-    summary = " · ".join([total_str, *parts]) if parts else total_str
+    summary_parts = [total_str, *parts]
+    if cache_hit_pct > 0:
+        summary_parts.append(f"Cache: {cache_hit_pct}%")
+    if estimated_cost_usd > 0:
+        summary_parts.append(f"~US$ {estimated_cost_usd:.3f}".replace(".", ","))
+    summary = " · ".join(summary_parts) if parts else total_str
     return {
         "total_s": round(total_s, 2),
         "breakdown": [
             {"provider": prov, "model": mod, "count": cnt}
             for (prov, mod), cnt in counts.items()
         ],
+        "prompt_tokens": total_prompt_tokens,
+        "completion_tokens": total_completion_tokens,
+        "cached_tokens": total_cached_tokens,
+        "cache_hit_pct": cache_hit_pct,
+        "estimated_cost_usd": estimated_cost_usd,
         "summary": summary,
     }
 
@@ -2076,91 +2107,122 @@ def polish_and_audit_notion_doc(
     timeout_s: float = 45.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
-    """2ª camada de IA: confere rigor clínico, reorganiza blocos e aplica o padrão estético CAR 3."""
+    """2ª camada enxuta: gera apenas síntese rápida e deduplica correções técnicas sem reescrever os blocos CAR 3."""
     if not isinstance(doc, dict) or not (doc.get("blocos") or []):
         return _envelope({"doc": doc, "melhorias_aplicadas": []}, avisos=["Resumo vazio: nada para conferir ou polir."])
 
-    existing_anchors = find_image_anchors(build_notion_blocks(doc.get("blocos") or []))
-    media_refs = [str(m.get("ref", "")).upper() for m in (media_items or []) if m.get("ref")]
-    required_refs = list(dict.fromkeys(media_refs + existing_anchors))
-    orig_len = _doc_text_length(doc.get("blocos") or [])
-    orig_count = len(doc.get("blocos") or [])
+    orig_blocos = [b for b in (doc.get("blocos") or []) if isinstance(b, dict)]
+    orig_len = _doc_text_length(orig_blocos)
+    orig_count = len(orig_blocos)
 
-    anchor_line = (
-        f'OBRIGATÓRIO: preserve TODAS estas âncoras de imagem usando {{"tipo": "image_anchor", "ref": "..."}}: {", ".join(required_refs)}.\n'
-        if required_refs
-        else ""
-    )
-    prompt = (
-        "Revise, audite clinicamente e eleve a organização estética do resumo JSON abaixo "
-        "seguindo o padrão visual CAR 3.\n"
-        + (f"Pedido específico do aluno para este polimento: {foco_estetico.strip()}\n" if foco_estetico.strip() else "")
-        + anchor_line
-        + f"\nResumo atual (JSON):\n{json.dumps(doc, ensure_ascii=False)}"
-    )
-
-    parsed, resp = router.generate_json(
-        prompt,
-        fast=False,
-        gemini_budget_s=25.0,
-        openrouter_max_tokens=8192,
-        prefer_openrouter=True,
-        validator=_validate_notion_preserving_anchors(required_refs),
-        keys=keys,
-        extra_keys=extra_keys,
-        timeout_s=timeout_s,
-        max_output_tokens=16384,
-        system_instruction=_NOTION_POLISH_SYSTEM,
-    )
-
-    raw_melhorias = parsed.pop("melhorias_aplicadas", None)
-    melhorias = [str(m).strip() for m in raw_melhorias if str(m).strip()][:10] if isinstance(raw_melhorias, list) else []
-
-    if not str(parsed.get("titulo", "")).strip():
-        parsed["titulo"] = str(doc.get("titulo", "Resumo Médico")).strip() or "Resumo Médico"
-
-    blocos = [b for b in (parsed.get("blocos") or []) if isinstance(b, dict)]
-    if not any(str(b.get("tipo", "")).lower() in ("toc", "table_of_contents") for b in blocos):
-        blocos.insert(0, {"tipo": "toc"})
     existing_erratas: list[str] = []
     content_blocos: list[dict[str, Any]] = []
-    for b in blocos:
-        if (
-            str(b.get("tipo", "")).lower() == "callout"
-            and "correcoes tecnicas" in normalize_for_search(str(b.get("titulo", "")))
-        ):
+    compact_lines: list[str] = []
+    for b in orig_blocos:
+        tipo = str(b.get("tipo", "")).lower()
+        if tipo == "callout" and "correcoes tecnicas" in normalize_for_search(str(b.get("titulo", ""))):
             if str(b.get("texto") or "").strip():
                 existing_erratas.append(str(b.get("texto")).strip())
             for it in b.get("itens") or []:
                 txt = str(it.get("texto") if isinstance(it, dict) else it).strip()
                 if txt:
                     existing_erratas.append(txt)
-        else:
-            content_blocos.append(b)
-    inline_erratas: list[str] = []
-    content_blocos = _extract_inline_erratas(content_blocos, inline_erratas)
-    blocos = _append_errata_callout(content_blocos, existing_erratas + inline_erratas)
-    parsed["blocos"] = blocos
+            continue
+        content_blocos.append(b)
+        if tipo in ("h1", "h2", "h3", "heading_1", "heading_2", "heading_3"):
+            t = str(b.get("texto") or "").strip()
+            if t:
+                compact_lines.append(f"## {t}")
+        elif tipo in ("bullet", "numbered", "callout", "paragraph", "paragrafo"):
+            t = str(b.get("texto") or "").strip()
+            if t:
+                compact_lines.append(f"- {t[:160]}")
 
-    polished_doc = _sanitize_doc_spec({"titulo": parsed["titulo"], "blocos": parsed["blocos"]})
+    compact_summary = "\n".join(compact_lines[:45])
+    erratas_text = "\n".join(f"- {e}" for e in existing_erratas[:30])
+    prompt = (
+        f"Título atual: {str(doc.get('titulo') or 'Resumo Médico').strip()}\n"
+        + (f"Foco do aluno: {foco_estetico.strip()}\n" if foco_estetico.strip() else "")
+        + "\nRetorne APENAS um JSON mínimo com:\n"
+        + '- "titulo_final": string (opcional, apenas se precisar normalizar o título)\n'
+        + '- "sintese_rapida": lista de 5 a 6 bullets telegráficos (máx. 2 linhas cada, iniciando com **Tema em negrito** + **palavras-chave em negrito**)\n'
+        + '- "correcoes_tecnicas": lista deduplicada e enxuta das correções abaixo (sem repetir itens com redações parecidas)\n\n'
+        + f"Resumo compacto do conteúdo:\n{compact_summary}\n"
+        + (f"\nCorreções técnicas brutas:\n{erratas_text}\n" if erratas_text else "")
+    )
+
+    parsed, resp = router.generate_json(
+        prompt,
+        fast=False,
+        gemini_budget_s=20.0,
+        openrouter_max_tokens=1000,
+        prefer_openrouter=True,
+        reasoning_effort="low",
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=timeout_s,
+        max_output_tokens=1000,
+        system_instruction=(
+            "Você é um auditor médico conciso. Retorne APENAS JSON válido com "
+            "titulo_final, sintese_rapida (5-6 bullets) e correcoes_tecnicas (lista deduplicada). "
+            "Não reescreva nem devolva os blocos das seções."
+        ),
+    )
+
+    titulo_final = str(parsed.get("titulo_final") or doc.get("titulo") or "Resumo Médico").strip() or "Resumo Médico"
+    raw_sintese = parsed.get("sintese_rapida") or []
+    sintese_itens = [str(s).strip() for s in raw_sintese if str(s).strip()][:6] if isinstance(raw_sintese, list) else []
+    raw_corr = parsed.get("correcoes_tecnicas")
+    if isinstance(raw_corr, list):
+        corr_list = [str(c).strip() for c in raw_corr if str(c).strip()]
+    else:
+        corr_list = existing_erratas
+
+    final_blocos: list[dict[str, Any]] = []
+    has_toc = any(str(b.get("tipo", "")).lower() in ("toc", "table_of_contents") for b in content_blocos)
+    if not has_toc:
+        final_blocos.append({"tipo": "toc"})
+
+    inserted_sintese = False
+    for b in content_blocos:
+        final_blocos.append(b)
+        if not inserted_sintese and str(b.get("tipo", "")).lower() in ("toc", "table_of_contents") and sintese_itens:
+            final_blocos.append(
+                {
+                    "tipo": "callout",
+                    "titulo": "Síntese Rápida",
+                    "icone": "⚡",
+                    "cor": "blue_background",
+                    "itens": [{"texto": s} for s in sintese_itens],
+                }
+            )
+            inserted_sintese = True
+
+    if not inserted_sintese and sintese_itens:
+        insert_idx = 1 if final_blocos and str(final_blocos[0].get("tipo", "")).lower() in ("toc", "table_of_contents") else 0
+        final_blocos.insert(
+            insert_idx,
+            {
+                "tipo": "callout",
+                "titulo": "Síntese Rápida",
+                "icone": "⚡",
+                "cor": "blue_background",
+                "itens": [{"texto": s} for s in sintese_itens],
+            },
+        )
+
+    final_blocos = _append_errata_callout(final_blocos, corr_list)
+    polished_doc = _sanitize_doc_spec({"titulo": titulo_final, "blocos": final_blocos})
     api_blocks = build_notion_blocks(polished_doc["blocos"])
     audit = count_audit_markers(polished_doc["blocos"])
     new_len = _doc_text_length(polished_doc["blocos"])
-
-    avisos: list[str] = []
-    if orig_len >= 180 and new_len < int(orig_len * 0.60):
-        drop_pct = round((1.0 - (new_len / orig_len)) * 100)
-        avisos.append(
-            f"Atenção: o volume de texto caiu {drop_pct}% ({orig_len} → {new_len} chars) durante o polimento. "
-            "Confira se algum detalhe clínico foi omitido ou clique em Desfazer."
-        )
 
     return _envelope(
         {
             "doc": polished_doc,
             "api_blocks": api_blocks,
             "audit": audit,
-            "melhorias_aplicadas": melhorias,
+            "melhorias_aplicadas": ["Síntese rápida adicionada", "Correções técnicas deduplicadas"],
             "stats": {
                 "blocos_antes": orig_count,
                 "blocos_depois": len(polished_doc["blocos"]),
@@ -2168,6 +2230,6 @@ def polish_and_audit_notion_doc(
                 "chars_depois": new_len,
             },
         },
-        avisos=avisos,
+        avisos=[],
         resp=resp,
     )
