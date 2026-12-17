@@ -129,6 +129,8 @@ function loadSavedLive(): { tema: string; doc: NotionDoc | null } {
 export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToAnki }: Props) {
   const initialLive = useRef(loadSavedLive());
   const actionLockRef = useRef(false);
+  const [showOriginal, setShowOriginal] = useState(true);
+  const optAbortRef = useRef<AbortController | null>(null);
   const [sub, setSub] = useState<NotionSub>("live");
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
@@ -999,14 +1001,25 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           </div>
                         </div>
                       )}
-                      <details className="mb-3">
-                        <summary className="cursor-pointer text-xs font-medium text-slate-700 tabular-nums dark:text-[#9BA3B0]">
-                          Original: {origPage.title} ({origPage.markdown.length} chars · {origPage.media.length} img)
-                        </summary>
-                        <pre className={`mt-2 max-h-60 overflow-auto rounded-lg border p-3 font-mono text-xs ${inputSurface}`}>
-                          {origPage.markdown.slice(0, 6000)}
-                        </pre>
-                      </details>
+                      <div className="mb-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-700/60 dark:bg-slate-900/40">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-slate-700 tabular-nums dark:text-[#9BA3B0]">
+                            Original: {origPage.title} ({origPage.markdown.length} chars · {origPage.media.length} img)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowOriginal((v) => !v)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${subtleBtn}`}
+                          >
+                            {showOriginal ? "Recolher" : "Expandir"}
+                          </button>
+                        </div>
+                        {showOriginal && (
+                          <pre className={`mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border p-3 font-mono text-xs leading-relaxed ${inputSurface}`}>
+                            {origPage.markdown.slice(0, 6000)}
+                          </pre>
+                        )}
+                      </div>
                       <input
                         className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
                         value={optInstr}
@@ -1020,21 +1033,37 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           onClick={() =>
                             runGuarded(async () => {
                               clearFeedback();
+                              const controller = new AbortController();
+                              optAbortRef.current = controller;
                               try {
-                                const env = await api.notionOptimize({
-                                  source_markdown: origPage.markdown,
-                                  titulo_atual: origPage.title,
-                                  instrucao_usuario: optInstr,
-                                  media_items: origPage.media,
-                                  unsupported_blocks: origPage.unsupported_blocks,
-                                });
+                                const env = await Promise.race([
+                                  api.notionOptimize({
+                                    source_markdown: origPage.markdown,
+                                    titulo_atual: origPage.title,
+                                    instrucao_usuario: optInstr,
+                                    media_items: origPage.media,
+                                    unsupported_blocks: origPage.unsupported_blocks,
+                                  }),
+                                  new Promise<never>((_, reject) => {
+                                    controller.signal.addEventListener("abort", () =>
+                                      reject(new DOMException("Auditoria cancelada pelo usuário.", "AbortError")),
+                                    );
+                                  }),
+                                ]);
+                                if (controller.signal.aborted) return;
                                 setOptDoc(env.dados.doc);
                                 setOptUndo(null);
                                 setOptAudit(env.dados.audit || {});
                                 setFormattedIds(markNotionPageFormatted(origPage.page_id));
                                 setOkMsg(`Otimizado no padrão CAR 3${aiLabel(env)}`);
                               } catch (e) {
-                                setError((e as Error).message);
+                                if ((e as Error)?.name === "AbortError" || controller.signal.aborted) {
+                                  setError("Auditoria/otimização cancelada.");
+                                } else {
+                                  setError((e as Error).message);
+                                }
+                              } finally {
+                                optAbortRef.current = null;
                               }
                             })
                           }
@@ -1042,6 +1071,15 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         >
                           {busy ? "Auditando..." : "Otimizar no molde CAR 3"}
                         </button>
+                        {busy && optAbortRef.current && (
+                          <button
+                            type="button"
+                            onClick={() => optAbortRef.current?.abort()}
+                            className={`rounded-xl border px-3 py-2 text-xs font-medium ${subtleBtn}`}
+                          >
+                            Cancelar
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onSendToAnki(origPage.markdown, origPage.title)}
