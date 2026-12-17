@@ -3,7 +3,7 @@
   "resumos_notion": [
     {
       "titulo": "Ortopedia",
-      "atualizado_em": "2026-12-17 22:13",
+      "atualizado_em": "2026-12-17 22:14",
       "doc": {
         "titulo": "Ortopedia",
         "blocos": [
@@ -19,7 +19,7 @@
       },
       "id": "ffc6054b-1167-40f2-830a-510ccd22ddb3",
       "area": "Cirurgia",
-      "editor_markdown": "# Introdução às fraturas\n\n- Localização -> Diáfise / Metáfise / Epífise / Fise (Em crianças - Placa de crescimento!) \n- Partes moles -> FECHADA x ABERTA (Exposta) \n- Especiais:\n  - Galho verde => Uma cortical do osso fratura, mas a outra NÃO (Fratura incompleta)!\n    - Típica em ossos INFANTIS!\n    - \"Osso apenas amassou\" \n    - COLOCAR AQUI A IMAGEM!\n  - Tórus",
+      "editor_markdown": "# Introdução às fraturas\n\n- Localização -> Diáfise / Metáfise / Epífise / Fise (Em crianças - Placa de crescimento!) \n- Partes moles -> FECHADA x ABERTA (Exposta) \n- Especiais:\n  - Galho verde => Uma cortical do osso fratura, mas a outra NÃO (Fratura incompleta)!\n    - Típica em ossos INFANTIS!\n    - \"Osso apenas amassou\" \n    - COLOCAR AQUI A IMAGEM!\n  - Tórus/Em fivela",
       "structured_doc": {
         "titulo": "Ortopedia",
         "blocos": [
@@ -33,7 +33,7 @@
           }
         ]
       },
-      "updated_at": "2026-12-17T22:13:38.617Z"
+      "updated_at": "2026-12-17T22:13:45.304Z"
     },
     {
       "data": "2026-12-10",
