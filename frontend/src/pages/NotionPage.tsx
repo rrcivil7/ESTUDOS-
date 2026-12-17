@@ -26,6 +26,12 @@ import {
 import { NotionDocPreview } from "../components/NotionDocPreview";
 import { NotionLibraryBrowser } from "../components/NotionLibraryBrowser";
 import { NotionLiveEditor } from "../components/NotionLiveEditor";
+import {
+  GRANDE_AREAS,
+  LiveDraftsLibrary,
+  type GrandeArea,
+  type LiveDraftRecord,
+} from "../components/LiveDraftsLibrary";
 import { api, extractAiMeta, formatAiMeta, formatBatchAiMeta, isTransientNetworkError, type AiMeta } from "../lib/api";
 import {
   buildNotionTree,
@@ -52,7 +58,90 @@ import type {
 type NotionSub = "live" | "optimize" | "material";
 const MAX_IMG_BYTES = 5 * 1024 * 1024;
 const LIVE_STATE_KEY = "estudos_v2_notion_live_state";
+const LIVE_CATALOG_KEY = "estudos_v2_notion_live_catalog_v1";
+const LIVE_ACTIVE_ID_KEY = "estudos_v2_notion_live_active_id_v1";
 const COMPOSER_DRAFT_KEY = "estudos_v2_notion_composer_draft";
+
+function generateDraftId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `draft_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function normalizeGrandeArea(raw?: string): GrandeArea {
+  if (raw && (GRANDE_AREAS as string[]).includes(raw)) return raw as GrandeArea;
+  return "Clínica Médica";
+}
+
+function loadLiveCatalog(): LiveDraftRecord[] {
+  try {
+    const raw = localStorage.getItem(LIVE_CATALOG_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLiveCatalog(catalog: LiveDraftRecord[]): void {
+  try {
+    localStorage.setItem(LIVE_CATALOG_KEY, JSON.stringify(catalog.slice(0, 100)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function mergeDraftCatalogs(
+  local: LiveDraftRecord[],
+  remote: Array<{
+    id?: string;
+    titulo: string;
+    area?: string;
+    atualizado_em: string;
+    created_at?: string;
+    updated_at?: string;
+    editor_markdown?: string;
+    structured_doc?: NotionDoc;
+    doc: NotionDoc;
+  }>,
+): LiveDraftRecord[] {
+  const byId = new Map<string, LiveDraftRecord>();
+  for (const item of local) {
+    byId.set(item.id, item);
+  }
+  for (const r of remote) {
+    const id = r.id || `legacy_${r.titulo || "sem_titulo"}`;
+    const remoteUpdated = r.updated_at || r.atualizado_em || new Date().toISOString();
+    const candidate: LiveDraftRecord = {
+      id,
+      title: r.titulo || r.doc?.titulo || "Sem título",
+      area: normalizeGrandeArea(r.area),
+      editorMarkdown: r.editor_markdown ?? "",
+      structuredDoc: r.structured_doc ?? r.doc ?? null,
+      createdAt: r.created_at || remoteUpdated,
+      updatedAt: remoteUpdated,
+    };
+    const existing = byId.get(id);
+    if (!existing) {
+      byId.set(id, candidate);
+    } else {
+      const existingTs = new Date(existing.updatedAt).getTime() || 0;
+      const remoteTs = new Date(candidate.updatedAt).getTime() || 0;
+      if (remoteTs > existingTs) {
+        byId.set(id, {
+          ...candidate,
+          editorMarkdown: candidate.editorMarkdown || existing.editorMarkdown,
+          structuredDoc: candidate.structuredDoc || existing.structuredDoc,
+        });
+      }
+    }
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => (new Date(b.updatedAt).getTime() || 0) - (new Date(a.updatedAt).getTime() || 0),
+  );
+}
 
 interface Props {
   dark?: boolean;
@@ -341,16 +430,40 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [imgCaption, setImgCaption] = useState("");
 
   // Live
-  const [temaAula, setTemaAula] = useState(initialLive.current.tema);
-  const [hasTopicContent, setHasTopicContent] = useState(false);
-  const topicoRef = useRef("");
+  const [liveView, setLiveView] = useState<"editor" | "history">("editor");
+  const [liveCatalog, setLiveCatalog] = useState<LiveDraftRecord[]>(() => loadLiveCatalog());
+  const [activeDraftId, setActiveDraftId] = useState<string>(() => {
+    try {
+      const savedId = localStorage.getItem(LIVE_ACTIVE_ID_KEY);
+      const catalog = loadLiveCatalog();
+      if (savedId && catalog.some((d) => d.id === savedId)) return savedId;
+      if (catalog.length > 0) return catalog[0].id;
+    } catch {
+      // ignore
+    }
+    return generateDraftId();
+  });
+  const activeCatalogEntry = useMemo(
+    () => liveCatalog.find((d) => d.id === activeDraftId) || null,
+    [liveCatalog, activeDraftId],
+  );
+  const [temaAula, setTemaAula] = useState(() => activeCatalogEntry?.title || initialLive.current.tema);
+  const [liveArea, setLiveArea] = useState<GrandeArea>(() => activeCatalogEntry?.area || "Clínica Médica");
+  const [activeEditorMarkdown, setActiveEditorMarkdown] = useState<string>(
+    () => activeCatalogEntry?.editorMarkdown || "",
+  );
+  const [liveEditorText, setLiveEditorText] = useState<string>(() => activeCatalogEntry?.editorMarkdown || "");
+  const [hasTopicContent, setHasTopicContent] = useState(() => Boolean(activeCatalogEntry?.editorMarkdown?.trim()));
+  const topicoRef = useRef(activeCatalogEntry?.editorMarkdown || "");
   const [composerReset, setComposerReset] = useState(0);
   const [targetHeadingIdx, setTargetHeadingIdx] = useState("auto");
   const [extraInstr, setExtraInstr] = useState("");
-  const [liveDoc, setLiveDoc] = useState<NotionDoc | null>(initialLive.current.doc);
+  const [liveDoc, setLiveDoc] = useState<NotionDoc | null>(
+    () => activeCatalogEntry?.structuredDoc ?? initialLive.current.doc,
+  );
   const [liveTouched, setLiveTouched] = useState<number[]>([]);
   const [undoStack, setUndoStack] = useState<NotionDoc[]>([]);
-  const [drafts, setDrafts] = useState<Array<{ titulo: string; atualizado_em: string; doc: NotionDoc }>>([]);
+  const [liveSyncStatus, setLiveSyncStatus] = useState<"local" | "saving" | "synced">("local");
   const [livePreviewOpen, setLivePreviewOpen] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem("notion_live_preview_open");
@@ -359,7 +472,6 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       return true;
     }
   });
-  const [draftsPopoverOpen, setDraftsPopoverOpen] = useState(false);
   const [liveStats, setLiveStats] = useState<{ words: number; chars: number }>({ words: 0, chars: 0 });
 
   useEffect(() => {
@@ -430,10 +542,73 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   useEffect(() => {
     try {
       localStorage.setItem(LIVE_STATE_KEY, JSON.stringify({ tema: temaAula, doc: liveDoc }));
+      localStorage.setItem(LIVE_ACTIVE_ID_KEY, activeDraftId);
     } catch {
       // ignora quota
     }
-  }, [temaAula, liveDoc]);
+  }, [temaAula, liveDoc, activeDraftId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .notionDrafts()
+      .then((res) => {
+        if (cancelled) return;
+        setLiveCatalog((prev) => {
+          const merged = mergeDraftCatalogs(prev, res.drafts || []);
+          saveLiveCatalog(merged);
+          return merged;
+        });
+      })
+      .catch(() => {
+        // Offline or auth not ready: keep local catalog intact
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const hasAnyContent = Boolean(temaAula.trim() || liveEditorText.trim() || liveDoc);
+    if (!hasAnyContent) return;
+
+    const nowIso = new Date().toISOString();
+    setLiveCatalog((prev) => {
+      const existing = prev.find((d) => d.id === activeDraftId);
+      const updatedRecord: LiveDraftRecord = {
+        id: activeDraftId,
+        title: temaAula.trim() || liveDoc?.titulo || "Sem título",
+        area: liveArea,
+        editorMarkdown: liveEditorText,
+        structuredDoc: liveDoc,
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      const next = [updatedRecord, ...prev.filter((d) => d.id !== activeDraftId)];
+      saveLiveCatalog(next);
+      return next;
+    });
+
+    setLiveSyncStatus("saving");
+    const timer = window.setTimeout(() => {
+      const docToSync: NotionDoc = liveDoc ?? {
+        titulo: temaAula.trim() || "Sem título",
+        blocos: [],
+      };
+      api
+        .notionSaveDraft(docToSync, {
+          id: activeDraftId,
+          area: liveArea,
+          editor_markdown: liveEditorText,
+          structured_doc: liveDoc,
+          updated_at: nowIso,
+        })
+        .then(() => setLiveSyncStatus("synced"))
+        .catch(() => setLiveSyncStatus("local"));
+    }, 1500);
+
+    return () => window.clearTimeout(timer);
+  }, [activeDraftId, temaAula, liveArea, liveEditorText, liveDoc]);
 
   useEffect(() => {
     if (!loadingPageId && !loadingList) {
@@ -890,7 +1065,6 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         setLiveTouched(env.dados.touched_indices || []);
         setExtraInstr("");
         setTargetHeadingIdx("auto");
-        setComposerReset((n) => n + 1);
         if (env.telemetria.model) setOkMsg(`Organizado no resumo${aiLabel(env)}`);
       } catch (e) {
         setError((e as Error).message);
@@ -998,98 +1172,44 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
 
       {sub === "live" && (
         <div className="rounded-2xl bg-[#F1F5F9] p-3 sm:p-4 dark:bg-transparent dark:p-0">
-          {/* Cabeçalho compacto da aba Ao vivo: Rascunhos + Modo Foco */}
+          {/* Navegação da aba Ao vivo: Editor | Resumos anteriores (N) + Modo Foco */}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="relative">
+            <div className="inline-flex rounded-xl border border-[#CBD5E1] bg-white p-1 shadow-2xs dark:border-[#334155] dark:bg-[#111827]">
               <button
                 type="button"
-                onClick={async () => {
-                  const next = !draftsPopoverOpen;
-                  setDraftsPopoverOpen(next);
-                  if (next && drafts.length === 0) {
-                    try {
-                      setDrafts((await api.notionDrafts()).drafts);
-                    } catch (e) {
-                      setError((e as Error).message);
-                    }
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] shadow-2xs transition hover:bg-slate-50 dark:border-[#334155] dark:bg-[#111827] dark:text-[#CBD5E1] dark:hover:bg-slate-800"
+                onClick={() => setLiveView("editor")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  liveView === "editor"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-[#475569] hover:text-[#0F172A] dark:text-[#CBD5E1] dark:hover:text-white"
+                }`}
               >
-                <FolderOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                <span>Rascunhos</span>
-                {drafts.length > 0 && (
-                  <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-[#334155] dark:bg-slate-700 dark:text-[#CBD5E1]">
-                    {drafts.length}
-                  </span>
-                )}
+                Editor
               </button>
-
-              {draftsPopoverOpen && (
-                <div className="absolute left-0 top-full z-40 mt-2 w-80 rounded-xl border border-[#CBD5E1] bg-white p-3 shadow-lg dark:border-[#334155] dark:bg-[#111827]">
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                      Rascunhos salvos na nuvem
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            setDrafts((await api.notionDrafts()).drafts);
-                          } catch (e) {
-                            setError((e as Error).message);
-                          }
-                        }}
-                        className="rounded-md border border-[#CBD5E1] bg-slate-50 px-2 py-1 text-[11px] font-medium text-[#334155] hover:bg-slate-100 dark:border-[#334155] dark:bg-slate-800 dark:text-[#CBD5E1] dark:hover:bg-slate-700"
-                      >
-                        Atualizar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDraftsPopoverOpen(false)}
-                        className="rounded-md p-1 text-[#475569] hover:bg-slate-100 dark:text-[#CBD5E1] dark:hover:bg-slate-800"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="max-h-64 space-y-1.5 overflow-y-auto">
-                    {drafts.length === 0 ? (
-                      <p className="py-3 text-center text-xs text-[#475569] dark:text-[#CBD5E1]">
-                        Nenhum rascunho encontrado.
-                      </p>
-                    ) : (
-                      drafts.map((d, i) => (
-                        <div
-                          key={i}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[#CBD5E1] bg-slate-50/80 px-2.5 py-2 text-xs dark:border-[#334155] dark:bg-[#0D1117]/80"
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{d.titulo}</div>
-                            <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">{d.atualizado_em}</div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLiveDoc(d.doc);
-                              setTemaAula(d.titulo);
-                              setLiveTouched([]);
-                              setDraftsPopoverOpen(false);
-                            }}
-                            className="inline-flex shrink-0 items-center gap-1 font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-                          >
-                            Abrir <ArrowRight className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setLiveView("history")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  liveView === "history"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-[#475569] hover:text-[#0F172A] dark:text-[#CBD5E1] dark:hover:text-white"
+                }`}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>Resumos anteriores</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    liveView === "history"
+                      ? "bg-blue-500 text-white"
+                      : "bg-slate-200 text-[#334155] dark:bg-slate-700 dark:text-[#CBD5E1]"
+                  }`}
+                >
+                  {liveCatalog.length}
+                </span>
+              </button>
             </div>
 
-            {!livePreviewOpen && (
+            {liveView === "editor" && !livePreviewOpen && (
               <button
                 type="button"
                 onClick={() => setLivePreviewOpen(true)}
@@ -1101,6 +1221,48 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
             )}
           </div>
 
+          {liveView === "history" ? (
+            <LiveDraftsLibrary
+              drafts={liveCatalog}
+              activeDraftId={activeDraftId}
+              onSelectDraft={(draft) => {
+                setActiveDraftId(draft.id);
+                setTemaAula(draft.title === "Sem título" ? "" : draft.title);
+                setLiveArea(draft.area);
+                setActiveEditorMarkdown(draft.editorMarkdown);
+                setLiveEditorText(draft.editorMarkdown);
+                topicoRef.current = draft.editorMarkdown;
+                setHasTopicContent(Boolean(draft.editorMarkdown.trim()));
+                setLiveDoc(draft.structuredDoc);
+                setUndoStack([]);
+                setLiveTouched([]);
+                setComposerReset((n) => n + 1);
+                setLiveView("editor");
+              }}
+              onDeleteDraft={(id) => {
+                setLiveCatalog((prev) => {
+                  const next = prev.filter((d) => d.id !== id);
+                  saveLiveCatalog(next);
+                  return next;
+                });
+                if (id === activeDraftId) {
+                  const newId = generateDraftId();
+                  setActiveDraftId(newId);
+                  setTemaAula("");
+                  setLiveArea("Clínica Médica");
+                  setActiveEditorMarkdown("");
+                  setLiveEditorText("");
+                  topicoRef.current = "";
+                  setHasTopicContent(false);
+                  setLiveDoc(null);
+                  setUndoStack([]);
+                  setLiveTouched([]);
+                  setComposerReset((n) => n + 1);
+                }
+                api.notionDeleteDraft(id).catch(() => {});
+              }}
+            />
+          ) : (
           <div
             className={`grid grid-cols-1 items-start gap-5 ${
               livePreviewOpen ? "lg:grid-cols-[minmax(0,1.85fr)_minmax(340px,1fr)]" : "lg:grid-cols-1"
@@ -1109,13 +1271,27 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
             {/* Coluna esquerda: Folha contínua limpa (Editor) */}
             <div className="space-y-3">
               <div className="rounded-2xl border border-[#CBD5E1] bg-white p-5 sm:p-6 shadow-sm dark:border-[#334155] dark:bg-[#111827]">
-                {/* Título grande integrado ao topo da folha */}
-                <input
-                  className="mb-3 w-full border-b border-slate-200 bg-transparent pb-2 text-2xl font-bold tracking-tight text-[#0F172A] placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#334155] dark:text-[#F8FAFC] dark:placeholder:text-slate-500 dark:focus:border-blue-400"
-                  value={temaAula}
-                  onChange={(e) => setTemaAula(e.target.value)}
-                  placeholder="Título"
-                />
+                {/* Título grande + seletor discreto de Grande Área */}
+                <div className="mb-3 flex flex-col gap-2 border-b border-slate-200 pb-2 sm:flex-row sm:items-center sm:justify-between dark:border-[#334155]">
+                  <input
+                    className="w-full bg-transparent text-2xl font-bold tracking-tight text-[#0F172A] placeholder:text-slate-400 focus:outline-none dark:text-[#F8FAFC] dark:placeholder:text-slate-500"
+                    value={temaAula}
+                    onChange={(e) => setTemaAula(e.target.value)}
+                    placeholder="Título"
+                  />
+                  <select
+                    aria-label="Grande Área"
+                    value={liveArea}
+                    onChange={(e) => setLiveArea(e.target.value as GrandeArea)}
+                    className="shrink-0 rounded-lg border border-[#CBD5E1] bg-slate-50 px-2.5 py-1 text-xs font-semibold text-[#334155] focus:border-blue-600 focus:outline-none dark:border-[#334155] dark:bg-[#0D1117] dark:text-[#CBD5E1] dark:focus:border-blue-400"
+                  >
+                    {GRANDE_AREAS.map((area) => (
+                      <option key={area} value={area} className="bg-white text-slate-900 dark:bg-[#111827] dark:text-[#F8FAFC]">
+                        {area}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
                 {liveHeadings.length > 0 && (
                   <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -1139,11 +1315,14 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
 
                 <div className="min-h-[62vh]">
                   <NotionLiveEditor
+                    key={activeDraftId}
                     dark={dark}
                     resetSignal={composerReset}
-                    storageKey={COMPOSER_DRAFT_KEY}
+                    storageKey={`${COMPOSER_DRAFT_KEY}_${activeDraftId}`}
+                    initialMarkdown={activeEditorMarkdown}
                     onChange={(ser, has) => {
                       topicoRef.current = ser;
+                      setLiveEditorText(ser);
                       setHasTopicContent(has);
                       const trimmed = ser.trim();
                       const words = trimmed ? trimmed.split(/\s+/).length : 0;
@@ -1162,7 +1341,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     </span>
                     <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Salvo localmente
+                      {liveSyncStatus === "saving"
+                        ? "Sincronizando..."
+                        : liveSyncStatus === "synced"
+                          ? "Salvo na nuvem"
+                          : "Salvo localmente"}
                     </span>
                   </div>
 
@@ -1184,6 +1367,13 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     <button
                       type="button"
                       onClick={() => {
+                        setActiveDraftId(generateDraftId());
+                        setTemaAula("");
+                        setLiveArea("Clínica Médica");
+                        setActiveEditorMarkdown("");
+                        setLiveEditorText("");
+                        topicoRef.current = "";
+                        setHasTopicContent(false);
                         setLiveDoc(null);
                         setUndoStack([]);
                         setLiveTouched([]);
@@ -1353,6 +1543,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 

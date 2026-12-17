@@ -635,9 +635,47 @@ export const api = {
     method: "POST",
     body: JSON.stringify({ ...body, extra_images: stripPreviewUrls(body.extra_images) }),
   }),
-  notionDrafts: () => req<{ drafts: Array<{ titulo: string; atualizado_em: string; doc: NotionDoc }> }>("/api/notion/drafts"),
-  notionSaveDraft: (doc: NotionDoc) =>
-    req<{ ok: boolean; count: number }>("/api/notion/drafts", { method: "POST", body: JSON.stringify({ doc }) }),
+  notionDrafts: () =>
+    req<{
+      drafts: Array<{
+        id?: string;
+        titulo: string;
+        area?: string;
+        atualizado_em: string;
+        created_at?: string;
+        updated_at?: string;
+        editor_markdown?: string;
+        structured_doc?: NotionDoc;
+        doc: NotionDoc;
+      }>;
+    }>("/api/notion/drafts"),
+  notionSaveDraft: (
+    doc: NotionDoc,
+    meta?: {
+      id?: string;
+      area?: string;
+      editor_markdown?: string;
+      structured_doc?: NotionDoc | null;
+      created_at?: string;
+      updated_at?: string;
+    },
+  ) =>
+    req<{ ok: boolean; count: number }>("/api/notion/drafts", {
+      method: "POST",
+      body: JSON.stringify({
+        doc,
+        ...(meta?.id ? { id: meta.id } : {}),
+        ...(meta?.area !== undefined ? { area: meta.area } : {}),
+        ...(meta?.editor_markdown !== undefined ? { editor_markdown: meta.editor_markdown } : {}),
+        ...(meta?.structured_doc ? { structured_doc: meta.structured_doc } : {}),
+        ...(meta?.created_at ? { created_at: meta.created_at } : {}),
+        ...(meta?.updated_at ? { updated_at: meta.updated_at } : {}),
+      }),
+    }),
+  notionDeleteDraft: (draftId: string) =>
+    req<{ ok: boolean; count: number }>(`/api/notion/drafts/${encodeURIComponent(draftId)}`, {
+      method: "DELETE",
+    }),
   notionExportPdf: async (title: string, markdown: string): Promise<Blob> => {
     const res = await fetch("/api/notion/export-pdf", {
       method: "POST",

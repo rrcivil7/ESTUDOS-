@@ -1901,13 +1901,41 @@ def notion_list_drafts() -> dict[str, Any]:
 def notion_save_draft(body: NotionDraftSaveIn) -> dict[str, Any]:
     repo = get_repo()
     est = repo.load_estudos()
-    entry = {
+    now_iso = datetime.now().isoformat()
+    entry: dict[str, Any] = {
         "titulo": str(body.doc.get("titulo", "Sem título")),
         "atualizado_em": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "doc": body.doc,
     }
-    drafts = [d for d in (est.get("resumos_notion") or []) if d.get("titulo") != entry["titulo"]][:19]
+    if body.id:
+        entry["id"] = body.id
+    if body.area is not None:
+        entry["area"] = body.area
+    if body.editor_markdown is not None:
+        entry["editor_markdown"] = body.editor_markdown
+    if body.structured_doc is not None:
+        entry["structured_doc"] = body.structured_doc
+    if body.created_at:
+        entry["created_at"] = body.created_at
+    entry["updated_at"] = body.updated_at or now_iso
+
+    existing = est.get("resumos_notion") or []
+    if body.id:
+        drafts = [d for d in existing if d.get("id") != body.id][:49]
+    else:
+        drafts = [d for d in existing if d.get("titulo") != entry["titulo"]][:49]
     drafts.insert(0, entry)
+    est["resumos_notion"] = drafts
+    repo.save_estudos(est)
+    return {"ok": True, "count": len(drafts)}
+
+
+@app.delete("/api/notion/drafts/{draft_id}", dependencies=[Depends(require_auth)])
+def notion_delete_draft(draft_id: str) -> dict[str, Any]:
+    repo = get_repo()
+    est = repo.load_estudos()
+    existing = est.get("resumos_notion") or []
+    drafts = [d for d in existing if d.get("id") != draft_id and d.get("titulo") != draft_id]
     est["resumos_notion"] = drafts
     repo.save_estudos(est)
     return {"ok": True, "count": len(drafts)}

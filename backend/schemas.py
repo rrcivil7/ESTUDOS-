@@ -196,6 +196,12 @@ class NotionReplaceIn(BaseModel):
 
 class NotionDraftSaveIn(BaseModel):
     doc: dict[str, Any]
+    id: str | None = None
+    area: str | None = None
+    editor_markdown: str | None = None
+    structured_doc: dict[str, Any] | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 class NotionPolishIn(BaseModel):
