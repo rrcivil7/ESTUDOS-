@@ -3,7 +3,7 @@
   "resumos_notion": [
     {
       "titulo": "Ortopedia",
-      "atualizado_em": "2026-12-17 23:24",
+      "atualizado_em": "2026-12-17 23:28",
       "doc": {
         "titulo": "Ortopedia",
         "blocos": [
@@ -11,14 +11,221 @@
             "tipo": "toc"
           },
           {
-            "tipo": "image_anchor",
-            "ref": "IMG_NEW_1",
-            "caption": ""
+            "tipo": "callout",
+            "titulo": "Síntese Rápida — 3 Pontos-Chave",
+            "cor": "blue_background",
+            "icone": "⚡",
+            "itens": [
+              {
+                "texto": "**Localização:** **diáfise**, **metáfise**, **epífise** e **fise** (placa de crescimento, exclusiva de crianças)."
+              },
+              {
+                "texto": "**Partes moles:** fratura **fechada** x **aberta** (exposta), com comunicação com o meio externo."
+              },
+              {
+                "texto": "**Tratamento:** **redução + estabilização**, sempre com avaliação **neurovascular** antes e depois."
+              }
+            ]
           },
           {
             "tipo": "image_anchor",
-            "ref": "IMG_NEW_2",
-            "caption": ""
+            "ref": "IMG_NEW_1"
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🦴 Introdução às fraturas"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Localização"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Região",
+              "Características"
+            ],
+            "linhas": [
+              [
+                "**Diáfise**",
+                "Porção média do osso (corpo)"
+              ],
+              [
+                "**Metáfise**",
+                "Região entre a diáfise e a epífise"
+              ],
+              [
+                "**Epífise**",
+                "Extremidade óssea, com cartilagem articular"
+              ],
+              [
+                "**Fise**",
+                "**Placa de crescimento**: fratura exclusiva de crianças"
+              ]
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Partes moles"
+          },
+          {
+            "tipo": "columns",
+            "colunas": [
+              {
+                "titulo": "FRATURA FECHADA",
+                "cor": "blue",
+                "itens": [
+                  "Pele íntegra",
+                  "Sem comunicação com o meio externo",
+                  "Risco infeccioso baixo"
+                ]
+              },
+              {
+                "titulo": "FRATURA ABERTA (EXPOSTA)",
+                "cor": "red",
+                "itens": [
+                  "**Comunicação** do foco com o meio externo",
+                  "Risco de **infecção** elevado",
+                  "Urgência: antibiótico e desbridamento (conferir: graduação pela classificação de Gustilo-Anderson)"
+                ]
+              }
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Fraturas especiais"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Tipo",
+              "Mecanismo / característica"
+            ],
+            "linhas": [
+              [
+                "**Galho verde**",
+                "Uma cortical fratura e a outra não (**fratura incompleta**)\n“O osso apenas amassou”\nTípica de **ossos infantis**"
+              ],
+              [
+                "**Tórus (em fivela)**",
+                "Compressão com o osso **amassado**"
+              ],
+              [
+                "**Estresse**",
+                "**Trauma crônico repetitivo**\nComum em atletas e trabalhadores manuais"
+              ],
+              [
+                "**Patológica**",
+                "Ocorre em osso **previamente acometido** por doença"
+              ]
+            ]
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🩺 Tratamento"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Conceito"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              "**Redução** + **estabilização** do foco fraturário",
+              "Avaliação **neurovascular** obrigatória antes e depois do procedimento"
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Avaliação neurovascular obrigatória",
+            "cor": "red_background",
+            "icone": "🚨",
+            "itens": [
+              "**Pulso distal:** comprometimento **vascular**",
+              "**Sensibilidade distal:** comprometimento **nervoso**"
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Formas de tratamento"
+          },
+          {
+            "tipo": "columns",
+            "colunas": [
+              {
+                "titulo": "CONSERVADORA",
+                "cor": "blue",
+                "itens": [
+                  "Redução e imobilização externa (gesso ou órtese)",
+                  "Indicada quando não há critérios cirúrgicos"
+                ]
+              },
+              {
+                "titulo": "CIRÚRGICA",
+                "cor": "purple",
+                "itens": [
+                  "Indicação: critérios no macete abaixo",
+                  "Correção com placa e parafuso, haste intramedular ou fixador externo"
+                ]
+              }
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Cirurgia sempre indicada",
+            "cor": "green_background",
+            "icone": "✅",
+            "itens": [
+              "**Exposta** (aberta)",
+              "**Intra-articular**",
+              "**Lesão vascular**",
+              "**Grande desvio** ou **instabilidade**"
+            ]
+          },
+          {
+            "tipo": "h3",
+            "texto": "Tipos de correção cirúrgica"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Método",
+              "Indicação típica"
+            ],
+            "linhas": [
+              [
+                "**Placa e parafuso**",
+                "Redução anatômica, fraturas articulares e de diáfise"
+              ],
+              [
+                "**Haste intramedular**",
+                "Fraturas diafisárias de ossos longos"
+              ],
+              [
+                "**Fixador externo**",
+                "Fraturas expostas com contaminação ou lesão de partes moles extensa"
+              ]
+            ]
+          },
+          {
+            "tipo": "fluxograma",
+            "titulo": "Fluxograma de conduta",
+            "etapas": [
+              "Avaliação neurovascular",
+              "Redução",
+              "Estabilização (conservadora ou cirúrgica)",
+              "Reabilitação"
+            ]
+          },
+          {
+            "tipo": "image_anchor",
+            "ref": "IMG_NEW_2"
           }
         ]
       },
@@ -32,18 +239,225 @@
             "tipo": "toc"
           },
           {
-            "tipo": "image_anchor",
-            "ref": "IMG_NEW_1",
-            "caption": ""
+            "tipo": "callout",
+            "titulo": "Síntese Rápida — 3 Pontos-Chave",
+            "cor": "blue_background",
+            "icone": "⚡",
+            "itens": [
+              {
+                "texto": "**Localização:** **diáfise**, **metáfise**, **epífise** e **fise** (placa de crescimento, exclusiva de crianças)."
+              },
+              {
+                "texto": "**Partes moles:** fratura **fechada** x **aberta** (exposta), com comunicação com o meio externo."
+              },
+              {
+                "texto": "**Tratamento:** **redução + estabilização**, sempre com avaliação **neurovascular** antes e depois."
+              }
+            ]
           },
           {
             "tipo": "image_anchor",
-            "ref": "IMG_NEW_2",
-            "caption": ""
+            "ref": "IMG_NEW_1"
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🦴 Introdução às fraturas"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Localização"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Região",
+              "Características"
+            ],
+            "linhas": [
+              [
+                "**Diáfise**",
+                "Porção média do osso (corpo)"
+              ],
+              [
+                "**Metáfise**",
+                "Região entre a diáfise e a epífise"
+              ],
+              [
+                "**Epífise**",
+                "Extremidade óssea, com cartilagem articular"
+              ],
+              [
+                "**Fise**",
+                "**Placa de crescimento**: fratura exclusiva de crianças"
+              ]
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Partes moles"
+          },
+          {
+            "tipo": "columns",
+            "colunas": [
+              {
+                "titulo": "FRATURA FECHADA",
+                "cor": "blue",
+                "itens": [
+                  "Pele íntegra",
+                  "Sem comunicação com o meio externo",
+                  "Risco infeccioso baixo"
+                ]
+              },
+              {
+                "titulo": "FRATURA ABERTA (EXPOSTA)",
+                "cor": "red",
+                "itens": [
+                  "**Comunicação** do foco com o meio externo",
+                  "Risco de **infecção** elevado",
+                  "Urgência: antibiótico e desbridamento (conferir: graduação pela classificação de Gustilo-Anderson)"
+                ]
+              }
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Fraturas especiais"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Tipo",
+              "Mecanismo / característica"
+            ],
+            "linhas": [
+              [
+                "**Galho verde**",
+                "Uma cortical fratura e a outra não (**fratura incompleta**)\n“O osso apenas amassou”\nTípica de **ossos infantis**"
+              ],
+              [
+                "**Tórus (em fivela)**",
+                "Compressão com o osso **amassado**"
+              ],
+              [
+                "**Estresse**",
+                "**Trauma crônico repetitivo**\nComum em atletas e trabalhadores manuais"
+              ],
+              [
+                "**Patológica**",
+                "Ocorre em osso **previamente acometido** por doença"
+              ]
+            ]
+          },
+          {
+            "tipo": "divider"
+          },
+          {
+            "tipo": "h1",
+            "texto": "🩺 Tratamento"
+          },
+          {
+            "tipo": "h2",
+            "texto": "Conceito"
+          },
+          {
+            "tipo": "bullet",
+            "itens": [
+              "**Redução** + **estabilização** do foco fraturário",
+              "Avaliação **neurovascular** obrigatória antes e depois do procedimento"
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Avaliação neurovascular obrigatória",
+            "cor": "red_background",
+            "icone": "🚨",
+            "itens": [
+              "**Pulso distal:** comprometimento **vascular**",
+              "**Sensibilidade distal:** comprometimento **nervoso**"
+            ]
+          },
+          {
+            "tipo": "h2",
+            "texto": "Formas de tratamento"
+          },
+          {
+            "tipo": "columns",
+            "colunas": [
+              {
+                "titulo": "CONSERVADORA",
+                "cor": "blue",
+                "itens": [
+                  "Redução e imobilização externa (gesso ou órtese)",
+                  "Indicada quando não há critérios cirúrgicos"
+                ]
+              },
+              {
+                "titulo": "CIRÚRGICA",
+                "cor": "purple",
+                "itens": [
+                  "Indicação: critérios no macete abaixo",
+                  "Correção com placa e parafuso, haste intramedular ou fixador externo"
+                ]
+              }
+            ]
+          },
+          {
+            "tipo": "callout",
+            "titulo": "Cirurgia sempre indicada",
+            "cor": "green_background",
+            "icone": "✅",
+            "itens": [
+              "**Exposta** (aberta)",
+              "**Intra-articular**",
+              "**Lesão vascular**",
+              "**Grande desvio** ou **instabilidade**"
+            ]
+          },
+          {
+            "tipo": "h3",
+            "texto": "Tipos de correção cirúrgica"
+          },
+          {
+            "tipo": "table",
+            "colunas": [
+              "Método",
+              "Indicação típica"
+            ],
+            "linhas": [
+              [
+                "**Placa e parafuso**",
+                "Redução anatômica, fraturas articulares e de diáfise"
+              ],
+              [
+                "**Haste intramedular**",
+                "Fraturas diafisárias de ossos longos"
+              ],
+              [
+                "**Fixador externo**",
+                "Fraturas expostas com contaminação ou lesão de partes moles extensa"
+              ]
+            ]
+          },
+          {
+            "tipo": "fluxograma",
+            "titulo": "Fluxograma de conduta",
+            "etapas": [
+              "Avaliação neurovascular",
+              "Redução",
+              "Estabilização (conservadora ou cirúrgica)",
+              "Reabilitação"
+            ]
+          },
+          {
+            "tipo": "image_anchor",
+            "ref": "IMG_NEW_2"
           }
         ]
       },
-      "updated_at": "2026-12-17T23:24:51.458Z"
+      "updated_at": "2026-12-17T23:28:41.118Z"
     },
     {
       "titulo": "Ortopedia",
