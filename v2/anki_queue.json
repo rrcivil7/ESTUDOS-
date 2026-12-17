@@ -56,6 +56,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "No paciente cirrótico com sangramento ativo, qual é o principal risco do uso do Fator VII ativado recombinante (rFVIIa) "
+    },
+    {
+      "card_id": 1775748955228,
+      "ease": 3,
+      "data": "2026-12-17",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são as três fases cronológicas do Fenômeno de Raynaud e qual sua causa principal?"
     }
   ],
   "edicoes_pendentes": [],
