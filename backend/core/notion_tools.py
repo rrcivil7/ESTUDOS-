@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from typing import Any
 
 from backend.core.anki_v4_compiler import strip_inline_latex
 from backend.core.text_tools import normalize_clinical_unicode
+
+logger = logging.getLogger("estudos.notion_tools")
 
 NOTION_MAX_TEXT = 2000
 NOTION_MAX_BATCH = 100
@@ -154,11 +157,105 @@ def to_rich_text(text: str, *, max_len: int = NOTION_MAX_TEXT) -> list[dict[str,
     return out
 
 
+_BLOCK_KEY_SYNONYMS: tuple[tuple[str, str], ...] = (
+    ("type", "tipo"),
+    ("text", "texto"),
+    ("content", "texto"),
+    ("items", "itens"),
+    ("rows", "linhas"),
+    ("headers", "colunas"),
+    ("title", "titulo"),
+    ("color", "cor"),
+    ("icon", "icone"),
+    ("children", "filhos"),
+    ("steps", "etapas"),
+)
+
+
+def _sanitize_car3_blocks(blocks: Any) -> list[dict[str, Any]]:
+    """Normaliza chaves sinônimas, infere 'tipo' ausente e descarta blocos vazios/corrompidos sem quebrar a seção."""
+    if not isinstance(blocks, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for raw_blk in blocks:
+        if isinstance(raw_blk, str):
+            txt = raw_blk.strip()
+            if txt:
+                out.append({"tipo": "paragrafo", "texto": txt})
+            continue
+        if not isinstance(raw_blk, dict):
+            logger.warning("Bloco CAR 3 descartado (não é dict): %r", raw_blk)
+            continue
+
+        blk = dict(raw_blk)
+        for src_key, dst_key in _BLOCK_KEY_SYNONYMS:
+            if src_key in blk:
+                val = blk[src_key]
+                if not blk.get(dst_key) and val is not None and val != "" and val != []:
+                    blk[dst_key] = val
+
+        # Recursivamente saneia filhos e colunas aninhadas
+        if isinstance(blk.get("filhos"), list):
+            blk["filhos"] = _sanitize_car3_blocks(blk["filhos"])
+        if isinstance(blk.get("colunas"), list) and blk["colunas"] and isinstance(blk["colunas"][0], dict):
+            new_cols: list[Any] = []
+            for col in blk["colunas"]:
+                if isinstance(col, dict) and isinstance(col.get("blocos"), list):
+                    c_copy = dict(col)
+                    c_copy["blocos"] = _sanitize_car3_blocks(c_copy["blocos"])
+                    new_cols.append(c_copy)
+                else:
+                    new_cols.append(col)
+            blk["colunas"] = new_cols
+
+        raw_tipo = str(blk.get("tipo") or "").strip()
+        if not raw_tipo:
+            cols = blk.get("colunas")
+            rows = blk.get("linhas")
+            itens = blk.get("itens")
+            titulo = str(blk.get("titulo") or "").strip()
+            texto = str(blk.get("texto") or "").strip()
+            cor = str(blk.get("cor") or "").strip()
+            etapas = blk.get("etapas")
+            filhos = blk.get("filhos")
+            ref = str(blk.get("ref") or "").strip()
+
+            if isinstance(cols, list) and cols and isinstance(cols[0], dict):
+                blk["tipo"] = "columns"
+            elif rows or cols:
+                blk["tipo"] = "tabela"
+            elif itens:
+                blk["tipo"] = "lista"
+            elif titulo and (texto or cor or filhos):
+                blk["tipo"] = "callout"
+            elif texto:
+                blk["tipo"] = "paragrafo"
+            elif etapas:
+                blk["tipo"] = "fluxograma"
+            elif filhos:
+                blk["tipo"] = "toggle"
+            elif ref:
+                blk["tipo"] = "image_anchor"
+            elif titulo:
+                blk["tipo"] = "h3"
+                blk["texto"] = titulo
+            else:
+                logger.warning("Bloco CAR 3 descartado por estar vazio/corrompido: %r", raw_blk)
+                continue
+
+        out.append(blk)
+    return out
+
+
 def validate_notion_doc(payload: Any) -> tuple[bool, str]:
     if not isinstance(payload, dict):
         return False, "Documento Notion deve ser um objeto JSON."
-    blocks = payload.get("blocos")
-    if not isinstance(blocks, list) or not blocks:
+    raw_blocks = payload.get("blocos")
+    if not isinstance(raw_blocks, list) or not raw_blocks:
+        return False, "Documento Notion precisa de lista não vazia em 'blocos'."
+    blocks = _sanitize_car3_blocks(raw_blocks)
+    payload["blocos"] = blocks
+    if not blocks:
         return False, "Documento Notion precisa de lista não vazia em 'blocos'."
     for idx, blk in enumerate(blocks, start=1):
         if not isinstance(blk, dict) or not blk.get("tipo"):
@@ -377,7 +474,7 @@ def build_notion_blocks(specs: list[Any], *, _in_column: bool = False) -> list[d
                         mapped: {"rich_text": to_rich_text(heading_txt[:NOTION_MAX_TEXT]), "color": sanitize_color(spec.get("cor"))},
                     }
                 )
-        elif btype in ("bullet", "bulleted_list_item", "number", "numbered_list_item"):
+        elif btype in ("bullet", "bulleted_list_item", "number", "numbered_list_item", "lista"):
             ordered = btype in ("number", "numbered_list_item")
             itens = _coerce_items_list(spec.get("itens"), texto)
             for it in itens:
@@ -508,6 +605,136 @@ def _plain_from_rich_text(rich: list[dict[str, Any]] | None) -> str:
     return "".join(str(item.get("plain_text") or item.get("text", {}).get("content", "")) for item in rich)
 
 
+def _md_table_cell(val: Any) -> str:
+    return re.sub(r"\r?\n", "<br>", str(val if val is not None else "")).replace("|", "\\|").strip()
+
+
+def _format_md_table(rows: list[list[Any]]) -> list[str]:
+    clean_rows = [[_md_table_cell(c) for c in (r if isinstance(r, list) else [r])] for r in rows if r]
+    if not clean_rows:
+        return []
+    ncols = max(len(r) for r in clean_rows)
+    if ncols <= 0:
+        return []
+    norm = [r + [""] * (ncols - len(r)) for r in clean_rows]
+    out = ["| " + " | ".join(norm[0]) + " |", "| " + " | ".join("---" for _ in range(ncols)) + " |"]
+    for row in norm[1:]:
+        out.append("| " + " | ".join(row) + " |")
+    return out
+
+
+def doc_to_markdown(doc: dict[str, Any]) -> str:
+    """Exporta documento CAR 3 para Markdown válido (tabelas com separador e <br>, callouts com corpo completo)."""
+    if not isinstance(doc, dict):
+        return ""
+    lines: list[str] = []
+    titulo = str(doc.get("titulo") or "").strip()
+    if titulo:
+        lines.append(f"# {titulo}")
+
+    def _walk(blocos: list[Any]) -> list[str]:
+        out: list[str] = []
+        for raw_b in blocos or []:
+            if not isinstance(raw_b, dict):
+                continue
+            bt = str(raw_b.get("tipo") or "").strip().lower()
+            txt = str(raw_b.get("texto") or "").strip()
+            if bt in ("h1", "heading_1") and txt:
+                out.append(f"## {txt}")
+            elif bt in ("h2", "heading_2") and txt:
+                out.append(f"### {txt}")
+            elif bt in ("h3", "heading_3") and txt:
+                out.append(f"#### {txt}")
+            elif bt in ("bullet", "bulleted_list_item", "number", "numbered_list_item", "lista"):
+                ordered = bt in ("number", "numbered_list_item")
+                itens = raw_b.get("itens") or ([txt] if txt else [])
+                for idx_i, it in enumerate(itens, start=1):
+                    prefix = f"{idx_i}." if ordered else "-"
+                    if isinstance(it, dict):
+                        it_txt = str(it.get("texto") or it.get("titulo") or "").strip()
+                        if it_txt:
+                            out.append(f"{prefix} {it_txt}")
+                        for sub in it.get("subitens") or []:
+                            sub_txt = str(sub or "").strip()
+                            if sub_txt:
+                                out.append(f"  - {sub_txt}")
+                    else:
+                        it_txt = str(it or "").strip()
+                        if it_txt:
+                            out.append(f"{prefix} {it_txt}")
+            elif bt in ("table", "tabela"):
+                rows: list[list[Any]] = []
+                if isinstance(raw_b.get("colunas"), list) and raw_b["colunas"]:
+                    rows.append(list(raw_b["colunas"]))
+                if isinstance(raw_b.get("linhas"), list):
+                    for r in raw_b["linhas"]:
+                        if isinstance(r, list):
+                            rows.append(list(r))
+                out.extend(_format_md_table(rows))
+            elif bt in ("columns", "column_list"):
+                for col in raw_b.get("colunas") or []:
+                    if not isinstance(col, dict):
+                        continue
+                    if col.get("titulo"):
+                        out.append(f"#### {str(col['titulo']).strip()}")
+                    if col.get("texto"):
+                        out.append(str(col["texto"]).strip())
+                    for it in col.get("itens") or []:
+                        it_txt = str(it.get("texto") if isinstance(it, dict) else it).strip()
+                        if it_txt:
+                            out.append(f"- {it_txt}")
+                    if isinstance(col.get("blocos"), list):
+                        out.extend(_walk(col["blocos"]))
+            elif bt in ("fluxograma", "flow"):
+                etapas = raw_b.get("etapas") if isinstance(raw_b.get("etapas"), list) else []
+                if etapas:
+                    head = f"{str(raw_b['titulo']).strip()}: " if raw_b.get("titulo") else ""
+                    out.append(f"- {head}{' → '.join(str(e).strip() for e in etapas if str(e).strip())}")
+            elif bt in ("callout", "revisar"):
+                b_title = "REVISAR" if bt == "revisar" else str(raw_b.get("titulo") or "").strip()
+                has_body = bool(txt or raw_b.get("itens") or raw_b.get("filhos"))
+                if not b_title and not has_body:
+                    continue
+                if b_title:
+                    out.append(f"> **{b_title}**")
+                if txt:
+                    for ln in txt.splitlines():
+                        out.append(f"> {ln}" if ln.strip() else ">")
+                for it in raw_b.get("itens") or []:
+                    if isinstance(it, dict):
+                        it_txt = str(it.get("texto") or it.get("titulo") or "").strip()
+                        if it_txt:
+                            out.append(f"> - {it_txt}")
+                        for sub in it.get("subitens") or []:
+                            sub_txt = str(sub or "").strip()
+                            if sub_txt:
+                                out.append(f">   - {sub_txt}")
+                    else:
+                        it_txt = str(it or "").strip()
+                        if it_txt:
+                            out.append(f"> - {it_txt}")
+                if isinstance(raw_b.get("filhos"), list) and raw_b["filhos"]:
+                    for child_ln in _walk(raw_b["filhos"]):
+                        out.append(f"> {child_ln}" if child_ln.strip() else ">")
+            elif bt == "toggle" and (txt or raw_b.get("filhos") or raw_b.get("itens")):
+                if txt:
+                    out.append(f"**{txt}**")
+                for it in raw_b.get("itens") or []:
+                    it_txt = str(it.get("texto") if isinstance(it, dict) else it).strip()
+                    if it_txt:
+                        out.append(f"- {it_txt}")
+                if isinstance(raw_b.get("filhos"), list):
+                    out.extend(_walk(raw_b["filhos"]))
+            elif bt == "divider":
+                out.append("---")
+            elif txt and bt not in ("toc", "table_of_contents", "image_anchor"):
+                out.append(txt)
+        return out
+
+    lines.extend(_walk(doc.get("blocos") or []))
+    return "\n".join(lines).strip()
+
+
 def blocks_to_markdown_with_media(
     blocks: list[dict[str, Any]], *, indent: int = 0, _media: list[dict[str, str]] | None = None
 ) -> tuple[str, list[dict[str, str]]]:
@@ -526,6 +753,17 @@ def blocks_to_markdown_with_media(
                 caption = _plain_from_rich_text(data.get("caption")).strip()
                 media.append({"ref": ref, "kind": kind, "url": url, "caption": caption})
                 lines.append(f"[[{ref}]]" + (f" ({caption})" if caption else ""))
+            continue
+
+        if btype == "table":
+            children = blk.get("_children")
+            if isinstance(children, list) and children:
+                t_rows: list[list[str]] = []
+                for ch in children:
+                    if ch.get("type") == "table_row":
+                        cdata = ch.get("table_row") or {}
+                        t_rows.append([_plain_from_rich_text(c) for c in (cdata.get("cells") or [])])
+                lines.extend(_format_md_table(t_rows))
             continue
 
         txt = _plain_from_rich_text(data.get("rich_text")).strip()
@@ -553,7 +791,7 @@ def blocks_to_markdown_with_media(
             dtitle = str(data.get("title") or "Base de dados").strip()
             lines.append(f"{pad}- 🗃️ Base de dados: {dtitle}")
         elif btype == "table_row":
-            cells = [_plain_from_rich_text(c).strip() for c in (data.get("cells") or [])]
+            cells = [_md_table_cell(_plain_from_rich_text(c)) for c in (data.get("cells") or [])]
             lines.append("| " + " | ".join(cells) + " |")
         elif txt:
             lines.append(f"{pad}{txt}")
@@ -562,7 +800,11 @@ def blocks_to_markdown_with_media(
         if isinstance(children, list) and children:
             sub, _ = blocks_to_markdown_with_media(children, indent=indent + 1, _media=media)
             if sub:
-                lines.append(sub)
+                if btype == "callout":
+                    for sub_ln in sub.splitlines():
+                        lines.append(f"{pad}> {sub_ln.lstrip()}" if sub_ln.strip() else f"{pad}>")
+                else:
+                    lines.append(sub)
     return "\n".join(lines).strip(), media
 
 

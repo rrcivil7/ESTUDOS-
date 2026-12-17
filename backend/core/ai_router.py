@@ -481,6 +481,7 @@ class AIRouter:
         key_429_cooldown_s: float = 60.0,
         auth_cooldown_s: float = 3600.0,
         not_found_cooldown_s: float = 86400.0,
+        openrouter_cooldown_s: float = 120.0,
     ) -> None:
         self._client_factory = client_factory or _default_client_factory
         self._clock = clock or time.time
@@ -489,6 +490,7 @@ class AIRouter:
         self._key_429_cooldown_s = key_429_cooldown_s
         self._auth_cooldown_s = auth_cooldown_s
         self._not_found_cooldown_s = not_found_cooldown_s
+        self._openrouter_cooldown_s = openrouter_cooldown_s
 
         self._lock = threading.Lock()
         self._clients: dict[tuple[str, int], Any] = {}
@@ -500,6 +502,8 @@ class AIRouter:
         self._key_429_until: dict[str, float] = {}
         self._pair_429_until: dict[tuple[str, str], float] = {}
         self._key_dead_until: dict[str, float] = {}
+        self._openrouter_open_until: dict[str, float] = {}
+        self._rr_cursor: int = 0
         self._model_stats: dict[str, dict[str, Any]] = {}
         self._last_response_meta: dict[str, Any] = {}
         self._recent_events: deque[dict[str, Any]] = deque(maxlen=40)
@@ -513,6 +517,8 @@ class AIRouter:
             self._key_429_until.clear()
             self._pair_429_until.clear()
             self._key_dead_until.clear()
+            self._openrouter_open_until.clear()
+            self._rr_cursor = 0
             self._recent_events.clear()
 
     def _push_event(
@@ -602,6 +608,7 @@ class AIRouter:
             st = self._model_stats.setdefault(model, {"ok": 0, "err": 0, "ttft_sum": 0.0})
             st["ok"] += 1
             st["ttft_sum"] += ttft_s
+            self._rr_cursor = max(0, int(key_index))
             self._last_response_meta = {
                 "model": model,
                 "key_index": key_index,
@@ -630,11 +637,16 @@ class AIRouter:
     def _eligible_keys_for_model(
         self, model: str, keys: list[str], now: float
     ) -> list[tuple[int, str, str]]:
-        """Ordena chaves livres primeiro (sem cooldown 429 nem auth), depois por menor cooldown."""
+        """Ordena chaves em round-robin global: livres primeiro (sem cooldown 429 nem auth), depois por menor cooldown."""
+        if not keys:
+            return []
         with self._lock:
+            start = self._rr_cursor % len(keys)
+            indexed = list(enumerate(keys, start=1))
+            rotated = indexed[start:] + indexed[:start]
             alive = [
                 (idx, raw, key_fingerprint(raw))
-                for idx, raw in enumerate(keys, start=1)
+                for idx, raw in rotated
                 if self._key_dead_until.get(key_fingerprint(raw), 0.0) <= now
             ]
             # 1) Totalmente livres (nem globalmente nem no par modelo+chave)
@@ -656,6 +668,31 @@ class AIRouter:
                 key=lambda t: self._pair_429_until.get((model, t[2]), 0.0),
             )
         return fully_free + model_free + cooled
+
+    def is_gemini_healthy(self, keys: list[str] | None = None, extra_keys: str = "") -> bool:
+        pool = self._resolve_keys(keys, extra_keys)
+        if not pool:
+            return False
+        now = self._clock()
+        with self._lock:
+            has_model = any(
+                m not in self._model_disabled and self._model_open_until.get(m, 0.0) <= now
+                for m in MODEL_CASCADE
+            )
+            has_key = any(
+                self._key_dead_until.get(key_fingerprint(k), 0.0) <= now
+                and self._key_429_until.get(key_fingerprint(k), 0.0) <= now
+                for k in pool
+            )
+        return has_model and has_key
+
+    def is_openrouter_primary_healthy(self) -> bool:
+        cfg = get_openrouter_config()
+        if not cfg.get("api_key"):
+            return False
+        now = self._clock()
+        with self._lock:
+            return self._openrouter_open_until.get(cfg["model"], 0.0) <= now
 
     def generate(
         self,
@@ -762,15 +799,27 @@ class AIRouter:
         temperature: float | None,
         json_mode: bool,
         fallback_used: bool = True,
+        models_override: list[str] | None = None,
     ) -> AIResponse:
         prompt = _contents_to_text(contents)
         attempts = list(gemini_error.attempts) if gemini_error is not None else []
         models: list[str] = []
-        for m in (cfg["model"], cfg["fallback_model"]):
+        raw_models = models_override if models_override is not None else [cfg["model"], cfg["fallback_model"]]
+        for m in raw_models:
             if m and m not in models:
                 models.append(m)
         last_msg = ""
         for model in models:  # no máximo 1 tentativa por modelo
+            now = self._clock()
+            with self._lock:
+                open_until = self._openrouter_open_until.get(model, 0.0)
+            if open_until > now:
+                rem = int(round(open_until - now))
+                last_msg = f"Modelo {model} em cooldown ({rem}s restantes)."
+                attempts.append(
+                    AttemptLog(model=f"openrouter:{model}", key_index=0, status="skipped", kind="model_outage", detail=last_msg)
+                )
+                continue
             t0 = self._clock()
             try:
                 text, used = _call_openrouter(
@@ -784,15 +833,28 @@ class AIRouter:
                     timeout_s=OPENROUTER_TIMEOUT_S,
                 )
             except Exception as exc:
-                elapsed = max(0.0, self._clock() - t0)
+                err_now = self._clock()
+                elapsed = max(0.0, err_now - t0)
                 last_msg = mask_secrets(str(exc), [cfg["api_key"]])
+                kind = classify_error(last_msg)
+                if kind in ("rate_limit", "model_outage"):
+                    with self._lock:
+                        self._openrouter_open_until[model] = err_now + self._openrouter_cooldown_s
+                    logger.warning(
+                        "OpenRouter %s em %s; cooldown %.0fs e desviando imediatamente.",
+                        kind,
+                        model,
+                        self._openrouter_cooldown_s,
+                    )
                 attempts.append(
-                    AttemptLog(model=f"openrouter:{model}", key_index=0, status="error", kind="model_outage", detail=last_msg[:180], elapsed_s=elapsed)
+                    AttemptLog(model=f"openrouter:{model}", key_index=0, status="error", kind=kind, detail=last_msg[:180], elapsed_s=elapsed)
                 )
-                self._push_event(event="error", model=f"openrouter:{model}", key_index=0, kind="model_outage", detail=last_msg, elapsed_s=elapsed)
+                self._push_event(event="error", model=f"openrouter:{model}", key_index=0, kind=kind, detail=last_msg, elapsed_s=elapsed)
                 continue
             now = self._clock()
             elapsed = max(0.0, now - t0)
+            with self._lock:
+                self._openrouter_open_until.pop(model, None)
             attempts.append(AttemptLog(model=f"openrouter:{used}", key_index=0, status="ok", elapsed_s=elapsed))
             self._push_event(event="ok", model=f"openrouter:{used}", key_index=0, detail="fallback" if fallback_used else "primary", elapsed_s=elapsed)
             return AIResponse(
@@ -971,6 +1033,20 @@ class AIRouter:
             attempts=attempts,
         )
 
+    def _try_parse_and_validate(
+        self,
+        text: str,
+        validator: Callable[[Any], tuple[bool, str]] | None,
+    ) -> tuple[bool, Any, str]:
+        try:
+            parsed = repair_and_parse_json(text)
+        except ValueError as exc:
+            return False, None, str(exc)
+        if validator is None:
+            return True, parsed, ""
+        ok, err_reason = validator(parsed)
+        return ok, parsed, err_reason
+
     def generate_json(
         self,
         contents: Any,
@@ -984,51 +1060,133 @@ class AIRouter:
         if response_schema is not None:
             kwargs["response_schema"] = response_schema
 
+        t_start = self._clock()
         resp = self.generate(contents, **kwargs)
-        err_reason = ""
-        try:
-            parsed = repair_and_parse_json(resp.text)
-            if validator is None:
-                return parsed, resp
-            ok, err_reason = validator(parsed)
-            if ok:
-                return parsed, resp
-        except ValueError as exc:
-            err_reason = str(exc)
+        ok, parsed, err_reason = self._try_parse_and_validate(resp.text, validator)
+        if ok:
+            return parsed, resp
 
-        if not retry_on_invalid or resp.provider == "openrouter":
-            raise AIRouterError(
-                "client_error",
-                f"Saída estruturada inválida ({resp.model}): {err_reason}",
-                attempts=resp.attempts,
-                partial_text=resp.text,
+        attempts = list(resp.attempts)
+        attempts.append(
+            AttemptLog(
+                model=resp.model,
+                key_index=resp.key_index,
+                status="error",
+                kind="model_outage",
+                detail=f"schema: {err_reason[:150]}",
             )
-
-        repair_prompt = (
-            "Corrija a saída abaixo para retornar APENAS um JSON válido que resolva este erro: "
-            f"{err_reason}.\n\nSaída anterior:\n{resp.text[:6000]}"
         )
-        resp2 = self.generate(repair_prompt, **kwargs)
-        try:
-            parsed2 = repair_and_parse_json(resp2.text)
-        except ValueError as exc:
-            raise AIRouterError(
-                "model_outage",
-                f"Falha ao obter JSON válido após retry ({resp2.model}): {exc}",
-                attempts=resp.attempts + resp2.attempts,
-                partial_text=resp2.text,
-            ) from exc
+        logger.warning(
+            "Saída estruturada inválida em %s (%s): %s; iniciando fallback.",
+            resp.provider,
+            resp.model,
+            err_reason[:160],
+        )
 
-        if validator is not None:
-            ok2, err2 = validator(parsed2)
-            if not ok2:
-                raise AIRouterError(
-                    "client_error",
-                    f"JSON fora do contrato após retry ({resp2.model}): {err2}",
-                    attempts=resp.attempts + resp2.attempts,
-                    partial_text=resp2.text,
+        cfg = get_openrouter_config()
+        use_openrouter = bool(kwargs.get("use_openrouter", True))
+
+        if resp.provider == "openrouter":
+            # 1) Se falhou no modelo primário do OpenRouter, tenta o modelo fallback do OpenRouter
+            fb_model = cfg.get("fallback_model", "")
+            if fb_model and resp.model != fb_model and cfg.get("api_key"):
+                try:
+                    resp_fb = self._generate_openrouter(
+                        contents,
+                        cfg=cfg,
+                        gemini_error=None,
+                        t_start=t_start,
+                        system=kwargs.get("system_instruction"),
+                        max_tokens=int(kwargs.get("openrouter_max_tokens") or 8192),
+                        temperature=kwargs.get("temperature"),
+                        json_mode=True,
+                        fallback_used=True,
+                        models_override=[fb_model],
+                    )
+                    ok_fb, parsed_fb, err_fb = self._try_parse_and_validate(resp_fb.text, validator)
+                    if ok_fb:
+                        resp_fb.attempts = attempts + list(resp_fb.attempts)
+                        return parsed_fb, resp_fb
+                    attempts.extend(resp_fb.attempts)
+                    err_reason = err_fb
+                except AIRouterError as exc:
+                    attempts.extend(exc.attempts)
+
+            # 2) Fallback para Gemini saudável em modo rápido
+            try:
+                resp_gem = self._generate_gemini(
+                    contents,
+                    keys=kwargs.get("keys"),
+                    extra_keys=kwargs.get("extra_keys", ""),
+                    system_instruction=kwargs.get("system_instruction"),
+                    temperature=kwargs.get("temperature"),
+                    max_output_tokens=kwargs.get("max_output_tokens"),
+                    timeout_s=max(10.0, 15.0),
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                    fast=True,
+                    gemini_budget_s=22.0,
                 )
-        return parsed2, resp2
+                ok_g, parsed_g, err_g = self._try_parse_and_validate(resp_gem.text, validator)
+                if ok_g:
+                    resp_gem.attempts = attempts + list(resp_gem.attempts)
+                    resp_gem.fallback_used = True
+                    resp_gem.wall_s = max(0.0, self._clock() - t_start)
+                    return parsed_g, resp_gem
+                attempts.extend(resp_gem.attempts)
+                err_reason = err_g
+            except AIRouterError as exc:
+                attempts.extend(exc.attempts)
+
+        else:
+            # Gemini retornou JSON inválido: tenta 1 reparo em Gemini e, se persistir, cai para OpenRouter
+            if retry_on_invalid:
+                repair_prompt = (
+                    "Corrija a saída abaixo para retornar APENAS um JSON válido que resolva este erro: "
+                    f"{err_reason}.\n\nSaída anterior:\n{resp.text[:6000]}"
+                )
+                gemini_kwargs = dict(kwargs)
+                gemini_kwargs["use_openrouter"] = False
+                gemini_kwargs["prefer_openrouter"] = False
+                try:
+                    resp2 = self.generate(repair_prompt, **gemini_kwargs)
+                    ok2, parsed2, err2 = self._try_parse_and_validate(resp2.text, validator)
+                    if ok2:
+                        resp2.attempts = attempts + list(resp2.attempts)
+                        return parsed2, resp2
+                    attempts.extend(resp2.attempts)
+                    err_reason = err2
+                except AIRouterError as exc:
+                    attempts.extend(exc.attempts)
+
+            if use_openrouter and cfg.get("api_key"):
+                try:
+                    resp_or = self._generate_openrouter(
+                        contents,
+                        cfg=cfg,
+                        gemini_error=None,
+                        t_start=t_start,
+                        system=kwargs.get("system_instruction"),
+                        max_tokens=int(kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 8192),
+                        temperature=kwargs.get("temperature"),
+                        json_mode=True,
+                        fallback_used=True,
+                    )
+                    ok_or, parsed_or, err_or = self._try_parse_and_validate(resp_or.text, validator)
+                    if ok_or:
+                        resp_or.attempts = attempts + list(resp_or.attempts)
+                        return parsed_or, resp_or
+                    attempts.extend(resp_or.attempts)
+                    err_reason = err_or
+                except AIRouterError as exc:
+                    attempts.extend(exc.attempts)
+
+        raise AIRouterError(
+            "model_outage",
+            f"Saída estruturada inválida após fallback ({resp.model}): {err_reason}",
+            attempts=attempts,
+            partial_text=resp.text,
+        )
 
     def generate_stream(
         self,

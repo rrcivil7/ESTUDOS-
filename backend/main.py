@@ -70,6 +70,7 @@ from backend.core.workflows import (
     optimize_notion_content,
     optimize_v4_card,
     polish_and_audit_notion_doc,
+    segment_topic_sections,
 )
 from backend.schemas import (
     AnkiAgendaCardSaveIn,
@@ -1594,11 +1595,20 @@ def anki_export(body: AnkiExportIn) -> dict[str, Any]:
 # --- PDF ---
 
 @app.post("/api/pdf/chunks", dependencies=[Depends(require_auth)])
-async def pdf_chunks(file: UploadFile = File(...), max_chars: int = Form(default=5500)) -> dict[str, Any]:
+async def pdf_chunks(
+    file: UploadFile = File(...),
+    max_chars: int = Form(default=2800),
+    x_gemini_keys: str = Header(default=""),
+) -> dict[str, Any]:
     try:
         raw = await file.read()
         cleaned = extract_document_text(file.filename or "", raw)
-        chunks = chunk_text_by_headings(cleaned, max_chars=max(1000, min(max_chars, 6000)))
+        chunks = segment_topic_sections(
+            cleaned,
+            max_chars=max(1000, min(max_chars, 2800)),
+            use_ai=True,
+            extra_keys=x_gemini_keys,
+        )
         return {"filename": file.filename, "total_chars": len(cleaned), "chunks": chunks}
     except Exception as exc:
         _raise_domain_error(exc)
@@ -1659,11 +1669,18 @@ def notion_read_page(
     page_id: str,
     refresh: bool = False,
     x_notion_token: str = Header(default=""),
+    x_gemini_keys: str = Header(default=""),
 ) -> dict[str, Any]:
     try:
         tok, _ = _resolve_notion_creds(x_notion_token)
         data = NotionClient(token=tok).read_page_audited(page_id, use_cache=not refresh)
         data.pop("raw_blocks", None)
+        data["sections"] = segment_topic_sections(
+            str(data.get("markdown") or ""),
+            max_chars=2800,
+            use_ai=True,
+            extra_keys=x_gemini_keys,
+        )
         return data
     except Exception as exc:
         _raise_domain_error(exc)

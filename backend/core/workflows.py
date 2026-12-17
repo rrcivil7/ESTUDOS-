@@ -24,6 +24,7 @@ from backend.core.anki_v4_compiler import (
     validate_v4_payload,
 )
 from backend.core.notion_tools import (
+    _sanitize_car3_blocks,
     build_notion_blocks,
     count_audit_markers,
     find_image_anchors,
@@ -256,8 +257,12 @@ def _serialize_indexed_blocks(blocos: list[dict[str, Any]]) -> list[dict[str, An
 def _validate_notion_live_patch(payload: Any) -> tuple[bool, str]:
     if not isinstance(payload, dict):
         return False, "Esperado objeto JSON com 'acao' e 'blocos_novos'."
-    novos = payload.get("blocos_novos")
-    if not isinstance(novos, list) or not novos:
+    raw_novos = payload.get("blocos_novos")
+    if not isinstance(raw_novos, list) or not raw_novos:
+        return False, "Campo 'blocos_novos' deve ser uma lista não vazia de blocos."
+    novos = _sanitize_car3_blocks(raw_novos)
+    payload["blocos_novos"] = novos
+    if not novos:
         return False, "Campo 'blocos_novos' deve ser uma lista não vazia de blocos."
     for idx, blk in enumerate(novos, start=1):
         if not isinstance(blk, dict) or not blk.get("tipo"):
@@ -826,8 +831,12 @@ def optimize_notion_content(
 def _validate_notion_section(payload: Any) -> tuple[bool, str]:
     if not isinstance(payload, dict):
         return False, "Seção deve ser um objeto JSON."
-    blocks = payload.get("blocos")
-    if not isinstance(blocks, list) or not blocks:
+    raw_blocks = payload.get("blocos")
+    if not isinstance(raw_blocks, list) or not raw_blocks:
+        return False, "Seção precisa de lista não vazia em 'blocos'."
+    blocks = _sanitize_car3_blocks(raw_blocks)
+    payload["blocos"] = blocks
+    if not blocks:
         return False, "Seção precisa de lista não vazia em 'blocos'."
     for idx, blk in enumerate(blocks, start=1):
         if not isinstance(blk, dict) or not blk.get("tipo"):
@@ -965,6 +974,251 @@ def _section_digest(sec_title: str, blocos: list[dict[str, Any]]) -> str:
     return f"- Seção '{sec_title}': tópicos={headings[:6]} | destaques={sample_items[:5]}"
 
 
+_KNOWN_TOPIC_HEADERS: set[str] = {
+    "introducao",
+    "definicao",
+    "conceito",
+    "epidemiologia",
+    "etiologia",
+    "fisiopatologia",
+    "patogenese",
+    "quadro clinico",
+    "manifestacoes clinicas",
+    "diagnostico",
+    "criterios diagnosticos",
+    "exames complementares",
+    "diagnostico diferencial",
+    "classificacao",
+    "tratamento",
+    "conduta",
+    "manejo",
+    "prognostico",
+    "complicacoes",
+    "prevencao",
+    "seguimento",
+    "saf/saaf",
+}
+
+_BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*•◦▪‣–—]|\d+\s*[)\]])\s+")
+_MD_HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.+?)\s*$")
+_NUMBERED_HEADING_RE = re.compile(r"^\s*(?:\d+(?:\.\d+)*|[IVXLCDM]+)[.)]\s+(.+?)\s*$")
+
+
+def _detect_clean_structural_heading(line: str) -> str | None:
+    """Camada 1: detecta cabeçalhos estruturais reais. NUNCA trata frases > 60 chars ou bullets em CAIXA ALTA como título."""
+    s = str(line or "").strip()
+    if len(s) < 2:
+        return None
+
+    # 1) Markdown explícito (#, ##, ###)
+    m_md = _MD_HEADING_RE.match(s)
+    if m_md:
+        title = m_md.group(1).strip().rstrip(":").strip()
+        return title[:80] if title else None
+
+    # 2) NUNCA bullets ou frases longas (> 60 chars)
+    if _BULLET_PREFIX_RE.match(s) or len(s) > 60:
+        return None
+
+    # Ignora linhas que terminam como frase comum
+    if s.endswith((".", ",", ";", "?", "!")):
+        return None
+
+    # 3) Linhas curtas terminadas em ':' (ex.: Epidemiologia:, Manifestações renais:)
+    if s.endswith(":"):
+        candidate = s[:-1].strip()
+        if len(candidate) >= 2 and len(candidate.split()) <= 7 and not re.match(r"^\d+:\d+$", s):
+            return candidate
+        return None
+
+    # 4) Títulos numerados curtos (ex.: 1. Epidemiologia, 2.1 Manifestações Renais)
+    m_num = _NUMBERED_HEADING_RE.match(s)
+    if m_num:
+        cand = m_num.group(1).strip()
+        if 2 <= len(cand) <= 55 and len(cand.split()) <= 7:
+            return s
+
+    # 5) Cabeçalhos médicos conhecidos ou siglas curtas (ex.: SAF/SAAF)
+    norm = normalize_for_search(s)
+    if norm in _KNOWN_TOPIC_HEADERS:
+        return s
+
+    # 6) CAIXA ALTA curta e sem pontuação de frase (ex.: SAF/SAAF, QUADRO CLÍNICO) — nunca frases longas
+    alpha = [ch for ch in s if ch.isalpha()]
+    if alpha and all(ch.isupper() for ch in alpha) and len(s) <= 40 and len(s.split()) <= 4:
+        return s
+
+    return None
+
+
+def _subdivide_oversized_section(title: str, body: str, max_chars: int = 2800) -> list[tuple[str, str]]:
+    """Subdivide deterministicamente uma seção > max_chars em blocos completos de ~1.800–2.500 chars (<= max_chars)."""
+    clean = body.strip()
+    if len(clean) <= max_chars:
+        return [(title, clean)]
+
+    target_chars = min(max_chars, max(1600, int(max_chars * 0.85)))
+    # Quebra por parágrafos, depois linhas, depois frases
+    raw_units = [u.strip() for u in re.split(r"\n\s*\n", clean) if u.strip()]
+    units: list[str] = []
+    for u in raw_units:
+        if len(u) <= max_chars:
+            units.append(u)
+            continue
+        lines = [ln.strip() for ln in u.splitlines() if ln.strip()]
+        for ln in lines:
+            if len(ln) <= max_chars:
+                units.append(ln)
+            else:
+                sents = [st.strip() for st in re.split(r"(?<=[.!?;])\s+", ln) if st.strip()]
+                for st in sents:
+                    if len(st) <= max_chars:
+                        units.append(st)
+                    else:
+                        # Quebra segura por espaço de palavras
+                        pos = 0
+                        while pos < len(st):
+                            end = min(len(st), pos + target_chars)
+                            if end < len(st):
+                                sp = st.rfind(" ", pos, end)
+                                if sp > pos + 200:
+                                    end = sp
+                            piece = st[pos:end].strip()
+                            if piece:
+                                units.append(piece)
+                            pos = end
+
+    parts: list[str] = []
+    buf: list[str] = []
+    buf_len = 0
+    for unit in units:
+        add_len = len(unit) + (2 if buf else 0)
+        if buf and (buf_len + add_len > max_chars or (buf_len >= 1800 and buf_len + add_len > target_chars)):
+            parts.append("\n\n".join(buf))
+            buf = [unit]
+            buf_len = len(unit)
+        else:
+            buf.append(unit)
+            buf_len += add_len
+    if buf:
+        parts.append("\n\n".join(buf))
+
+    total = len(parts)
+    if total <= 1:
+        return [(title, clean[:max_chars])]
+    return [(f"{title} (parte {i}/{total})", p) for i, p in enumerate(parts, start=1)]
+
+
+def segment_topic_sections(
+    text: str,
+    *,
+    max_chars: int = 2800,
+    use_ai: bool = True,
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    router: AIRouter = default_router,
+) -> list[dict[str, Any]]:
+    """Pipeline em 2 camadas:
+    1) Detecção estrutural limpa (determinística, sem falsos positivos em frases >60 chars em CAIXA ALTA).
+    2) Refinamento por IA leve (Gemini rápido) se <3 seções ou qualquer seção >2800 chars + subdivisão determinística <=2800 chars.
+    """
+    clean = str(text or "").strip()
+    if not clean:
+        return []
+    eff_max = max(800, min(int(max_chars or 2800), 2800))
+
+    # Camada 1: detecção estrutural determinística
+    sections: list[tuple[str, str]] = []
+    cur_title = "Visão Geral"
+    cur_lines: list[str] = []
+    for line in clean.splitlines():
+        heading = _detect_clean_structural_heading(line)
+        if heading:
+            prev = "\n".join(cur_lines).strip()
+            if prev:
+                sections.append((cur_title, prev))
+            cur_title = heading
+            cur_lines = [line.strip()]
+        else:
+            cur_lines.append(line)
+    tail = "\n".join(cur_lines).strip()
+    if tail:
+        sections.append((cur_title, tail))
+    if not sections:
+        sections = [("Visão Geral", clean)]
+
+    # Camada 2: refinamento leve por Gemini rápido se <3 seções válidas ou alguma seção > eff_max
+    needs_ai = use_ai and len(clean) > 1200 and (len(sections) < 3 or any(len(body) > eff_max for _, body in sections))
+    if needs_ai:
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", clean) if p.strip()]
+        if len(paragraphs) < 4:
+            paragraphs = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+        if len(paragraphs) >= 3:
+            # Agrupa em no máximo 80 blocos numerados para caber no prompt rápido
+            step = max(1, (len(paragraphs) + 79) // 80)
+            grouped_p: list[str] = [
+                "\n\n".join(paragraphs[i : i + step]) for i in range(0, len(paragraphs), step)
+            ]
+            preview_lines = [f"[P{idx}] {p[:140].replace(chr(10), ' ')}" for idx, p in enumerate(grouped_p)]
+            ai_prompt = (
+                "Identifique os títulos temáticos reais e onde começa cada seção neste material médico.\n"
+                f"Retorne JSON: {{\"secoes\": [{{\"titulo\": \"Título curto e limpo\", \"inicio_p\": 0}}]}} "
+                f"(índices entre 0 e {len(grouped_p) - 1}, em ordem crescente, para que cada seção tenha no máximo ~2500 chars).\n\n"
+                + "\n".join(preview_lines)
+            )
+            try:
+                parsed, _ = router.generate_json(
+                    ai_prompt,
+                    prefer_openrouter=False,
+                    use_openrouter=False,
+                    fast=True,
+                    max_output_tokens=1024,
+                    timeout_s=15.0,
+                    gemini_budget_s=18.0,
+                    keys=keys,
+                    extra_keys=extra_keys,
+                    system_instruction="Você segmenta textos médicos em tópicos limpos. Responda APENAS JSON válido.",
+                )
+                raw_secs = parsed.get("secoes") if isinstance(parsed, dict) else None
+                if isinstance(raw_secs, list) and len(raw_secs) >= 2:
+                    markers: list[tuple[int, str]] = []
+                    last_idx = -1
+                    for item in raw_secs:
+                        if not isinstance(item, dict):
+                            continue
+                        try:
+                            p_idx = int(item.get("inicio_p"))
+                        except (TypeError, ValueError):
+                            continue
+                        t = str(item.get("titulo") or "").strip()
+                        if 0 <= p_idx < len(grouped_p) and p_idx > last_idx and t:
+                            markers.append((p_idx, t[:70]))
+                            last_idx = p_idx
+                    if len(markers) >= 2:
+                        if markers[0][0] > 0:
+                            markers.insert(0, (0, "Visão Geral"))
+                        ai_sections: list[tuple[str, str]] = []
+                        for i_m, (start_p, m_title) in enumerate(markers):
+                            end_p = markers[i_m + 1][0] if i_m + 1 < len(markers) else len(grouped_p)
+                            body = "\n\n".join(grouped_p[start_p:end_p]).strip()
+                            if body:
+                                ai_sections.append((m_title, body))
+                        if ai_sections:
+                            sections = ai_sections
+            except Exception as exc:
+                logger.info("Refinamento leve de tópicos via Gemini pulado (%s); usando divisão determinística.", exc)
+
+    # Garantia rígida de limite <= eff_max (2800 chars) em todas as seções
+    bounded: list[tuple[str, str]] = []
+    for title, body in sections:
+        bounded.extend(_subdivide_oversized_section(title, body, max_chars=eff_max))
+
+    return [
+        {"index": idx, "title": t, "text": b, "chars": len(b)}
+        for idx, (t, b) in enumerate(bounded)
+    ]
+
+
 def generate_notion_section(
     tema: str,
     *,
@@ -990,14 +1244,33 @@ def generate_notion_section(
         + "\nEstruture 100% do conteúdo deste trecho no padrão CAR 3 sem omitir mecanismos, valores de corte, exceções de subgrupos, histologia, exames ou condutas (do início até a última linha):\n"
         + f"\n{section_text.strip()[:9000]}"
     )
+
+    # Balanceamento em lotes multi-seção: intercala OpenRouter (seções ímpares 1, 3, ...) e Gemini saudável (seções pares 2, 4, ...)
+    gemini_ok = router.is_gemini_healthy(keys=keys, extra_keys=extra_keys)
+    or_ok = router.is_openrouter_primary_healthy()
+    is_even_human = (section_index % 2) == 1
+    if total_sections >= 2 and gemini_ok and (is_even_human or not or_ok):
+        use_openrouter_first = False
+        eff_fast = True
+        eff_timeout = 15.0
+        eff_budget = 22.0
+    else:
+        use_openrouter_first = True
+        eff_fast = False
+        eff_timeout = timeout_s
+        eff_budget = None
+
     parsed, resp = router.generate_json(
         prompt,
         openrouter_max_tokens=8192,
-        prefer_openrouter=True,
+        prefer_openrouter=use_openrouter_first,
+        use_openrouter=True,
+        fast=eff_fast,
+        gemini_budget_s=eff_budget,
         validator=_validate_notion_section,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=timeout_s,
+        timeout_s=eff_timeout,
         max_output_tokens=16384,
         system_instruction=_NOTION_PDF_SECTION_SYSTEM,
     )
@@ -1286,6 +1559,8 @@ def _sanitize_doc_spec(node: Any) -> Any:
             k: (v if k in _STRUCTURAL_SPEC_KEYS else _sanitize_doc_spec(v))
             for k, v in node.items()
         }
+        if isinstance(sanitized.get("blocos"), list):
+            sanitized["blocos"] = _sanitize_car3_blocks(sanitized["blocos"])
         if str(sanitized.get("tipo", "")).strip().lower() in ("fluxograma", "flow"):
             etapas = _coerce_flow_etapas(sanitized)
             if etapas:

@@ -481,6 +481,7 @@ export const api = {
       markdown: string;
       media: NotionMediaItem[];
       child_pages?: NotionChildPageRef[];
+      sections?: Array<{ index: number; title: string; text: string; chars: number }>;
       unsupported_blocks: Array<{ id: string; type: string }>;
       can_replace_original: boolean;
     }>(

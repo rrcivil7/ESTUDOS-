@@ -858,6 +858,160 @@ class TestNotionSummaryPriorityCopyAndPdf(unittest.TestCase):
         self.assertGreater(len(pdf_bytes), 1000)
 
 
+class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
+    def test_topic_segmentation_ignores_long_uppercase_sentences_and_caps_at_2800(self) -> None:
+        from backend.core.workflows import segment_topic_sections
+
+        long_para = " ".join(["Critério clínico e fisiopatológico relevante para residência médica."] * 65)
+        text = (
+            "Epidemiologia:\n"
+            "Prevalência maior em mulheres jovens.\n"
+            "TODOS ESTES FATORES PROPICIAM O DESENVOLVIMENTO DE TROMBOSE ARTERIAL E VENOSA NO LÚPUS ERITEMATOSO SISTÊMICO.\n"
+            "- LIVEDO RETICULAR DIFUSO E ÚLCERAS DE MEMBROS INFERIORES\n\n"
+            "Fisiopatologia:\n"
+            + long_para
+            + "\n\nSAF/SAAF\n"
+            "Anticorpos antifosfolípides incluem anticardiolipina, anti-beta2-glicoproteína I e anticoagulante lúpico.\n"
+        )
+        sections = segment_topic_sections(text, max_chars=2800, use_ai=False)
+        self.assertGreaterEqual(len(sections), 3)
+        titles = [s["title"] for s in sections]
+        self.assertFalse(any("TODOS ESTES FATORES" in t for t in titles))
+        self.assertFalse(any("LIVEDO RETICULAR" in t for t in titles))
+        self.assertTrue(any("Epidemiologia" in t for t in titles))
+        self.assertTrue(any("SAF/SAAF" in t for t in titles))
+        self.assertTrue(all(s["chars"] <= 2800 for s in sections))
+
+    def test_sanitize_car3_blocks_recovers_missing_tipo_and_schema_fallback(self) -> None:
+        from unittest.mock import patch
+        from backend.core.notion_tools import _sanitize_car3_blocks, validate_notion_doc
+
+        raw_blocks = [
+            {"type": "h2", "text": "Critérios Diagnósticos"},
+            {"headers": ["Exame", "Ponto de Corte"], "rows": [["Anti-dsDNA", "Positivo"]]},
+            {"items": ["Fan positivo", "Complemento baixo"]},
+            {"titulo": "Atenção", "cor": "yellow_background", "content": "Não confundir com AR."},
+            {"text": "Parágrafo sem tipo explícito."},
+            {},  # corrompido/vazio deve ser descartado sem quebrar
+        ]
+        cleaned = _sanitize_car3_blocks(raw_blocks)
+        self.assertEqual(len(cleaned), 5)
+        self.assertEqual(cleaned[0]["tipo"], "h2")
+        self.assertEqual(cleaned[1]["tipo"], "tabela")
+        self.assertEqual(cleaned[2]["tipo"], "lista")
+        self.assertEqual(cleaned[3]["tipo"], "callout")
+        self.assertEqual(cleaned[4]["tipo"], "paragrafo")
+
+        ok, err = validate_notion_doc({"titulo": "LES", "blocos": raw_blocks})
+        self.assertTrue(ok, err)
+
+        # Erro de schema no OpenRouter deve acionar fallback automático para Gemini
+        r = AIRouter(
+            client_factory=lambda k, t: _FakeClient(
+                lambda m, c, cfg: json.dumps({"titulo": "LES", "blocos": [{"texto": "Recuperado via Gemini"}]})
+            ),
+            clock=lambda: 1000.0,
+        )
+        with (
+            patch(
+                "backend.core.ai_router.get_openrouter_config",
+                return_value={"api_key": "sk-or-test", "model": "anthropic/claude-sonnet-5.5", "fallback_model": ""},
+            ),
+            patch("backend.core.ai_router._call_openrouter", return_value=('{"blocos": [}', "anthropic/claude-sonnet-5.5")),
+        ):
+            parsed, resp = r.generate_json(
+                "Gere JSON",
+                prefer_openrouter=True,
+                validator=validate_notion_doc,
+                keys=["k1_xxxx"],
+            )
+            self.assertEqual(resp.provider, "gemini")
+            self.assertTrue(resp.fallback_used)
+            self.assertEqual(parsed["blocos"][0]["tipo"], "paragrafo")
+
+    def test_gemini_global_round_robin_and_multisection_interleaving_with_cooldown(self) -> None:
+        from unittest.mock import patch
+        from backend.core.workflows import generate_notion_section
+
+        seen_keys: list[str] = []
+        r = AIRouter(
+            client_factory=lambda k, t: _FakeClient(lambda m, c, cfg: seen_keys.append(k) or '{"ok": true}'),
+            clock=lambda: 1000.0,
+        )
+        pool = ["key1_aaaa", "key2_bbbb", "key3_cccc", "key4_dddd"]
+        got_indices = [r.generate("Oi", keys=pool, use_openrouter=False).key_index for _ in range(5)]
+        self.assertEqual(got_indices, [1, 2, 3, 4, 1])
+
+        # Intercalação multi-seção + cooldown 120s no OpenRouter após 503
+        now_box = [2000.0]
+        or_calls: list[str] = []
+        gem_calls: list[str] = []
+        r2 = AIRouter(
+            client_factory=lambda k, t: _FakeClient(
+                lambda m, c, cfg: gem_calls.append(k)
+                or json.dumps({"titulo_secao": "Sec", "blocos": [{"tipo": "paragraph", "texto": "Via Gemini"}]})
+            ),
+            clock=lambda: now_box[0],
+            openrouter_cooldown_s=120.0,
+        )
+
+        def fake_or(api_key, model, prompt, **kwargs):
+            or_calls.append(model)
+            if model == "anthropic/claude-sonnet-5.5":
+                raise RuntimeError("OpenRouter HTTP 503: overloaded")
+            return json.dumps({"titulo_secao": "Sec", "blocos": [{"tipo": "paragraph", "texto": "Via OR Fallback"}]}), model
+
+        with (
+            patch(
+                "backend.core.ai_router.get_openrouter_config",
+                return_value={"api_key": "sk-or-test", "model": "anthropic/claude-sonnet-5.5", "fallback_model": "openrouter/auto"},
+            ),
+            patch("backend.core.ai_router._call_openrouter", side_effect=fake_or),
+        ):
+            # Seção 0 (ímpar 1): tenta OpenRouter primário -> 503 -> entra em cooldown 120s -> usa openrouter/auto
+            env0 = generate_notion_section("LES", section_title="S1", section_text="Texto 1", section_index=0, total_sections=4, keys=pool, router=r2)
+            self.assertEqual(env0["telemetria"]["provider"], "openrouter")
+            self.assertFalse(r2.is_openrouter_primary_healthy())
+
+            # Seção 1 (par 2): vai direto para Gemini saudável
+            env1 = generate_notion_section("LES", section_title="S2", section_text="Texto 2", section_index=1, total_sections=4, keys=pool, router=r2)
+            self.assertEqual(env1["telemetria"]["provider"], "gemini")
+
+            # Seção 2 (ímpar 3): como primário do OpenRouter está em cooldown 120s, vai direto para Gemini saudável sem bater no 503
+            or_count_before = len(or_calls)
+            env2 = generate_notion_section("LES", section_title="S3", section_text="Texto 3", section_index=2, total_sections=4, keys=pool, router=r2)
+            self.assertEqual(env2["telemetria"]["provider"], "gemini")
+            self.assertEqual(len(or_calls), or_count_before)
+
+    def test_markdown_export_has_valid_table_separator_br_and_full_callout_body(self) -> None:
+        from backend.core.notion_tools import doc_to_markdown
+
+        doc = {
+            "titulo": "Lúpus Eritematoso Sistêmico",
+            "blocos": [
+                {
+                    "tipo": "tabela",
+                    "colunas": ["Classe", "Histologia"],
+                    "linhas": [["Classe III", "Proliferativa focal\n< 50% glomérulos"]],
+                },
+                {
+                    "tipo": "callout",
+                    "titulo": "Síntese Rápida — Pontos-Chave",
+                    "cor": "blue_background",
+                    "texto": "Resumo essencial de prova:",
+                    "itens": ["Anti-dsDNA correlaciona-se com atividade renal", "Hidroxicloroquina para todos os pacientes"],
+                },
+            ],
+        }
+        md = doc_to_markdown(doc)
+        self.assertIn("| Classe | Histologia |\n| --- | --- |\n| Classe III | Proliferativa focal<br>< 50% glomérulos |", md)
+        self.assertIn("> **Síntese Rápida — Pontos-Chave**", md)
+        self.assertIn("> Resumo essencial de prova:", md)
+        self.assertIn("> - Anti-dsDNA correlaciona-se com atividade renal", md)
+        self.assertIn("> - Hidroxicloroquina para todos os pacientes", md)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 

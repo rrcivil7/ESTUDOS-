@@ -59,48 +59,94 @@ interface Props {
   onSendToAnki: (text: string, tag: string) => void;
 }
 
+function mdTableCell(val: unknown): string {
+  return String(val ?? "")
+    .replace(/\r?\n/g, "<br>")
+    .replace(/\|/g, "\\|")
+    .trim();
+}
+
 function docToMarkdown(doc: NotionDoc): string {
   const lines: string[] = [];
   if (doc.titulo) lines.push(`# ${doc.titulo}`);
-  const walk = (blocos: NotionBlockSpec[]) => {
+  const walk = (blocos: NotionBlockSpec[]): string[] => {
+    const out: string[] = [];
     for (const b of blocos) {
       const bt = String(b.tipo || "").toLowerCase();
       const txt = String(b.texto || "").trim();
-      if (bt === "h1" && txt) lines.push(`## ${txt}`);
-      else if (bt === "h2" && txt) lines.push(`### ${txt}`);
-      else if (bt === "h3" && txt) lines.push(`#### ${txt}`);
-      else if (bt === "bullet" || bt === "number") {
-        for (const it of b.itens || (txt ? [txt] : [])) {
-          if (typeof it === "string") lines.push(`- ${it}`);
-          else {
-            lines.push(`- ${it.texto}`);
-            (it.subitens || []).forEach((s) => lines.push(`  - ${s}`));
+      if ((bt === "h1" || bt === "heading_1") && txt) out.push(`## ${txt}`);
+      else if ((bt === "h2" || bt === "heading_2") && txt) out.push(`### ${txt}`);
+      else if ((bt === "h3" || bt === "heading_3") && txt) out.push(`#### ${txt}`);
+      else if (bt === "bullet" || bt === "bulleted_list_item" || bt === "number" || bt === "numbered_list_item" || bt === "lista") {
+        const ordered = bt === "number" || bt === "numbered_list_item";
+        const itens = b.itens || (txt ? [txt] : []);
+        itens.forEach((it, idx) => {
+          const prefix = ordered ? `${idx + 1}.` : "-";
+          if (typeof it === "string") {
+            if (it.trim()) out.push(`${prefix} ${it.trim()}`);
+          } else {
+            if (it.texto?.trim()) out.push(`${prefix} ${it.texto.trim()}`);
+            (it.subitens || []).forEach((s) => {
+              if (s?.trim()) out.push(`  - ${s.trim()}`);
+            });
           }
+        });
+      } else if (bt === "table" || bt === "tabela") {
+        const rawRows = [
+          ...(Array.isArray(b.colunas) && b.colunas.length ? [b.colunas as unknown[]] : []),
+          ...((b.linhas || []) as unknown[][]),
+        ].filter((r) => Array.isArray(r) && r.length > 0);
+        if (rawRows.length > 0) {
+          const ncols = Math.max(...rawRows.map((r) => r.length));
+          const norm = rawRows.map((r) => [...r.map(mdTableCell), ...Array(Math.max(0, ncols - r.length)).fill("")]);
+          out.push(`| ${norm[0].join(" | ")} |`);
+          out.push(`| ${Array(ncols).fill("---").join(" | ")} |`);
+          norm.slice(1).forEach((r) => out.push(`| ${r.join(" | ")} |`));
         }
-      } else if (bt === "table") {
-        const rows = [...(b.colunas ? [b.colunas as string[]] : []), ...(b.linhas || [])];
-        rows.forEach((r) => lines.push(`| ${r.join(" | ")} |`));
-      } else if (bt === "columns") {
+      } else if (bt === "columns" || bt === "column_list") {
         ((b.colunas || []) as NotionBlockSpec[]).forEach((c) => {
-          if (c.titulo) lines.push(`#### ${c.titulo}`);
-          if (c.texto) lines.push(c.texto);
-          (c.itens || []).forEach((it) => lines.push(`- ${typeof it === "string" ? it : it.texto}`));
-          if (c.blocos) walk(c.blocos);
+          if (c.titulo) out.push(`#### ${c.titulo}`);
+          if (c.texto) out.push(c.texto);
+          (c.itens || []).forEach((it) => out.push(`- ${typeof it === "string" ? it : it.texto}`));
+          if (c.blocos) out.push(...walk(c.blocos));
         });
       } else if (bt === "fluxograma" || bt === "flow") {
         const etapas = Array.isArray(b.etapas) ? b.etapas : [];
-        if (etapas.length) lines.push(`- ${b.titulo ? `${b.titulo}: ` : ""}${etapas.join(" → ")}`);
-      } else if ((bt === "callout" || bt === "revisar") && (b.titulo || txt)) {
-        lines.push(`> **${bt === "revisar" ? "REVISAR" : b.titulo || ""}** ${txt}`.trim());
-      } else if (bt === "toggle" && txt) {
-        lines.push(`**${txt}**`);
-        if (b.filhos) walk(b.filhos);
-      } else if (txt && bt !== "toc" && bt !== "image_anchor") {
-        lines.push(txt);
+        if (etapas.length) out.push(`- ${b.titulo ? `${b.titulo}: ` : ""}${etapas.join(" → ")}`);
+      } else if (bt === "callout" || bt === "revisar") {
+        const titleStr = bt === "revisar" ? "REVISAR" : String(b.titulo || "").trim();
+        const hasBody = Boolean(txt || (b.itens && b.itens.length) || (b.filhos && b.filhos.length));
+        if (!titleStr && !hasBody) continue;
+        if (titleStr) out.push(`> **${titleStr}**`);
+        if (txt) {
+          txt.split(/\r?\n/).forEach((ln) => out.push(ln.trim() ? `> ${ln}` : ">"));
+        }
+        (b.itens || []).forEach((it) => {
+          if (typeof it === "string") {
+            if (it.trim()) out.push(`> - ${it.trim()}`);
+          } else {
+            if (it.texto?.trim()) out.push(`> - ${it.texto.trim()}`);
+            (it.subitens || []).forEach((s) => {
+              if (s?.trim()) out.push(`>   - ${s.trim()}`);
+            });
+          }
+        });
+        if (b.filhos && b.filhos.length) {
+          walk(b.filhos).forEach((ln) => out.push(ln.trim() ? `> ${ln}` : ">"));
+        }
+      } else if (bt === "toggle" && (txt || b.filhos?.length || b.itens?.length)) {
+        if (txt) out.push(`**${txt}**`);
+        (b.itens || []).forEach((it) => out.push(`- ${typeof it === "string" ? it : it.texto}`));
+        if (b.filhos) out.push(...walk(b.filhos));
+      } else if (bt === "divider") {
+        out.push("---");
+      } else if (txt && bt !== "toc" && bt !== "table_of_contents" && bt !== "image_anchor") {
+        out.push(txt);
       }
     }
+    return out;
   };
-  walk(doc.blocos || []);
+  lines.push(...walk(doc.blocos || []));
   return lines.join("\n").trim();
 }
 
@@ -324,10 +370,20 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     markdown: string;
     media: NotionMediaItem[];
     child_pages?: NotionChildPageRef[];
+    sections?: Array<{ index: number; title: string; text: string; chars: number }>;
     unsupported_blocks: Array<{ id: string; type: string }>;
     can_replace_original: boolean;
   } | null>(null);
   const [optInstr, setOptInstr] = useState("");
+  const [optChunks, setOptChunks] = useState<Array<{ index: number; title: string; text: string; chars: number }>>([]);
+  const [optSelected, setOptSelected] = useState<number[]>([]);
+  const [optProgress, setOptProgress] = useState<
+    Array<{ index: number; title: string; status: "pending" | "running" | "done" | "error" }>
+  >([]);
+  const [optSectionResults, setOptSectionResults] = useState<
+    Record<number, { section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }>
+  >({});
+  const [optConsolidating, setOptConsolidating] = useState(false);
   const [optDoc, setOptDoc] = useState<NotionDoc | null>(null);
   const [optUndo, setOptUndo] = useState<NotionDoc | null>(null);
   const [optAudit, setOptAudit] = useState<Record<string, number>>({});
@@ -342,6 +398,9 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [matProgress, setMatProgress] = useState<
     Array<{ index: number; title: string; status: "pending" | "running" | "done" | "error" }>
   >([]);
+  const [matSectionResults, setMatSectionResults] = useState<
+    Record<number, { section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }>
+  >({});
   const [matConsolidating, setMatConsolidating] = useState(false);
   const [matDoc, setMatDoc] = useState<NotionDoc | null>(null);
   const [matUndo, setMatUndo] = useState<NotionDoc | null>(null);
@@ -457,6 +516,12 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       try {
         const data = await api.notionReadPage(rawId, refresh);
         setOrigPage(data);
+        const secs = Array.isArray(data.sections) ? data.sections : [];
+        setOptChunks(secs);
+        setOptSelected(secs.map((s) => s.index));
+        setOptProgress([]);
+        setOptSectionResults({});
+        setOptConsolidating(false);
         setOptDoc(null);
         setOptUndo(null);
         setConfirmReplace(false);
@@ -1231,43 +1296,203 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           </div>
                         </div>
                       )}
+                      {optChunks.length > 0 && (
+                        <div className="mb-3 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-[#9BA3B0]">
+                            <span className="tabular-nums">
+                              {optSelected.length}/{optChunks.length} seção(ões) selecionada(s)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOptSelected((prev) =>
+                                  prev.length === optChunks.length ? [] : optChunks.map((c) => c.index)
+                                )
+                              }
+                              className="font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400"
+                            >
+                              {optSelected.length === optChunks.length ? "Desmarcar todas" : "Selecionar todas"}
+                            </button>
+                          </div>
+                          <div className={`max-h-48 space-y-1 overflow-y-auto rounded-lg border p-2.5 ${inputSurface}`}>
+                            {optChunks.map((c) => {
+                              const label = /^\d+(?:\.\d+)*[.)]\s/.test(c.title.trim()) ? c.title : `${c.index + 1}. ${c.title}`;
+                              return (
+                                <label key={c.index} className="flex cursor-pointer items-center gap-2 text-xs">
+                                  <input
+                                    type="checkbox"
+                                    checked={optSelected.includes(c.index)}
+                                    onChange={(e) =>
+                                      setOptSelected((prev) =>
+                                        e.target.checked ? [...prev, c.index] : prev.filter((x) => x !== c.index)
+                                      )
+                                    }
+                                  />
+                                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                                  <span className="shrink-0 text-[11px] text-slate-400 tabular-nums">({c.chars} chars)</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                       <input
                         className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
                         value={optInstr}
                         onChange={(e) => setOptInstr(e.target.value)}
                         placeholder="O que melhorar? (opcional)"
                       />
+                      {optProgress.length > 0 && (
+                        <div className="mb-3 rounded-xl border border-sky-200/80 bg-sky-50/70 p-3 text-xs dark:border-sky-500/30 dark:bg-sky-950/35">
+                          <div className="mb-2 font-semibold text-sky-900 dark:text-sky-200">
+                            Progresso da otimização por seção (CAR 3)
+                          </div>
+                          <div className="space-y-1">
+                            {optProgress.map((p) => {
+                              const label = /^\d+(?:\.\d+)*[.)]\s/.test(p.title.trim()) ? p.title : `${p.index + 1}. ${p.title}`;
+                              return (
+                                <div key={p.index} className="flex items-center gap-2">
+                                  {p.status === "running" ? (
+                                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-600 dark:text-sky-400" />
+                                  ) : p.status === "done" ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                  ) : p.status === "error" ? (
+                                    <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-rose-500" />
+                                  ) : (
+                                    <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600" />
+                                  )}
+                                  <span
+                                    className={`min-w-0 flex-1 truncate ${
+                                      p.status === "running"
+                                        ? "font-semibold text-sky-950 dark:text-sky-100"
+                                        : p.status === "done"
+                                        ? "text-slate-700 dark:text-[#D1D9E0]"
+                                        : p.status === "error"
+                                        ? "font-medium text-rose-700 dark:text-rose-300"
+                                        : "text-slate-500 dark:text-[#9BA3B0]"
+                                    }`}
+                                  >
+                                    {label}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                            {optConsolidating && (
+                              <div className="mt-1.5 flex items-center gap-2 border-t border-sky-200/70 pt-1.5 font-semibold text-indigo-800 dark:border-sky-500/25 dark:text-indigo-300">
+                                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                                <span>Consolidando resumo CAR 3...</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || (optChunks.length > 0 && optSelected.length === 0)}
                           onClick={() =>
                             runGuarded(async () => {
                               clearFeedback();
                               const controller = new AbortController();
                               optAbortRef.current = controller;
                               try {
-                                const env = await Promise.race([
-                                  api.notionOptimize({
-                                    source_markdown: origPage.markdown,
-                                    titulo_atual: origPage.title,
-                                    instrucao_usuario: optInstr,
-                                    media_items: origPage.media,
-                                    unsupported_blocks: origPage.unsupported_blocks,
-                                  }),
-                                  new Promise<never>((_, reject) => {
-                                    controller.signal.addEventListener("abort", () =>
-                                      reject(new DOMException("Auditoria cancelada pelo usuário.", "AbortError")),
+                                const chosen = optChunks.filter((c) => optSelected.includes(c.index));
+                                if (chosen.length >= 2) {
+                                  const resultsMap: Record<
+                                    number,
+                                    { section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }
+                                  > = {};
+                                  setOptSectionResults({});
+                                  setOptProgress(chosen.map((c) => ({ index: c.index, title: c.title, status: "pending" })));
+                                  setOptConsolidating(false);
+                                  let totalSecs = 0;
+
+                                  const buildPreview = (map: typeof resultsMap) => {
+                                    const blocos: NotionDoc["blocos"] = [];
+                                    for (const ch of chosen) {
+                                      const s = map[ch.index];
+                                      if (!s) continue;
+                                      if (blocos.length > 0) blocos.push({ tipo: "divider" });
+                                      blocos.push(...(s.blocos || []));
+                                    }
+                                    return blocos;
+                                  };
+
+                                  const anchorInstr =
+                                    origPage.media.length > 0
+                                      ? `${optInstr ? `${optInstr}\n` : ""}Preserve todas as âncoras [[IMG_k]] presentes no trecho usando {"tipo": "image_anchor", "ref": "IMG_k"}.`
+                                      : optInstr;
+
+                                  for (let i = 0; i < chosen.length; i += 1) {
+                                    if (controller.signal.aborted) throw new DOMException("Auditoria cancelada pelo usuário.", "AbortError");
+                                    const c = chosen[i];
+                                    setOptProgress((prev) =>
+                                      prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
                                     );
-                                  }),
-                                ]);
-                                if (controller.signal.aborted) return;
-                                setOptDoc(env.dados.doc);
-                                setOptUndo(null);
-                                setOptAudit(env.dados.audit || {});
-                                setFormattedIds(markNotionPageFormatted(origPage.page_id));
-                                setOkMsg(`Otimizado no padrão CAR 3${aiLabel(env)}`);
+                                    const secEnv = await api.notionGenerateSection({
+                                      tema: origPage.title,
+                                      section_title: c.title,
+                                      section_text: c.text,
+                                      section_index: i,
+                                      total_sections: chosen.length,
+                                      instrucao_usuario: anchorInstr,
+                                    });
+                                    totalSecs += secEnv.telemetria.total_s || 0;
+                                    const secData = secEnv.dados;
+                                    resultsMap[c.index] = {
+                                      section_title: secData.section_title || c.title,
+                                      blocos: secData.blocos || [],
+                                      correcoes_tecnicas: secData.correcoes_tecnicas || [],
+                                    };
+                                    setOptSectionResults({ ...resultsMap });
+                                    setOptDoc({ titulo: origPage.title, blocos: buildPreview(resultsMap) });
+                                    setOptProgress((prev) =>
+                                      prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
+                                    );
+                                  }
+
+                                  setOptConsolidating(true);
+                                  const consEnv = await api.notionConsolidate({
+                                    tema: origPage.title,
+                                    sections: chosen.map((c) => resultsMap[c.index]).filter(Boolean),
+                                    instrucao_usuario: optInstr,
+                                  });
+                                  totalSecs += consEnv.telemetria.total_s || 0;
+                                  setOptConsolidating(false);
+                                  setOptDoc(consEnv.dados.doc);
+                                  setOptUndo(null);
+                                  setOptAudit({});
+                                  setFormattedIds(markNotionPageFormatted(origPage.page_id));
+                                  setOkMsg(`Otimizado no padrão CAR 3 (${chosen.length} seções · ${totalSecs.toFixed(1)}s)${aiLabel(consEnv)}`);
+                                } else {
+                                  setOptProgress([]);
+                                  const sourceMd = chosen.length === 1 && optChunks.length > 1 ? chosen[0].text : origPage.markdown;
+                                  const env = await Promise.race([
+                                    api.notionOptimize({
+                                      source_markdown: sourceMd,
+                                      titulo_atual: origPage.title,
+                                      instrucao_usuario: optInstr,
+                                      media_items: origPage.media,
+                                      unsupported_blocks: origPage.unsupported_blocks,
+                                    }),
+                                    new Promise<never>((_, reject) => {
+                                      controller.signal.addEventListener("abort", () =>
+                                        reject(new DOMException("Auditoria cancelada pelo usuário.", "AbortError")),
+                                      );
+                                    }),
+                                  ]);
+                                  if (controller.signal.aborted) return;
+                                  setOptDoc(env.dados.doc);
+                                  setOptUndo(null);
+                                  setOptAudit(env.dados.audit || {});
+                                  setFormattedIds(markNotionPageFormatted(origPage.page_id));
+                                  setOkMsg(`Otimizado no padrão CAR 3${aiLabel(env)}`);
+                                }
                               } catch (e) {
+                                setOptConsolidating(false);
+                                setOptProgress((prev) =>
+                                  prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
+                                );
                                 if ((e as Error)?.name === "AbortError" || controller.signal.aborted) {
                                   setError("Auditoria/otimização cancelada.");
                                 } else {
@@ -1282,6 +1507,82 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         >
                           {busy ? "Auditando..." : "Otimizar no molde CAR 3"}
                         </button>
+                        {!busy && optProgress.some((p) => p.status === "error" || (p.status === "pending" && optProgress.some((x) => x.status === "done"))) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runGuarded(async () => {
+                                clearFeedback();
+                                try {
+                                  const chosen = optChunks.filter((c) => optSelected.includes(c.index));
+                                  const resultsMap = { ...optSectionResults };
+                                  const pendingOrErr = chosen.filter((c) => {
+                                    const st = optProgress.find((p) => p.index === c.index)?.status;
+                                    return st === "error" || st === "pending" || !resultsMap[c.index];
+                                  });
+                                  const anchorInstr =
+                                    origPage.media.length > 0
+                                      ? `${optInstr ? `${optInstr}\n` : ""}Preserve todas as âncoras [[IMG_k]] presentes no trecho usando {"tipo": "image_anchor", "ref": "IMG_k"}.`
+                                      : optInstr;
+
+                                  for (const c of pendingOrErr) {
+                                    const i = chosen.findIndex((x) => x.index === c.index);
+                                    setOptProgress((prev) =>
+                                      prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
+                                    );
+                                    const secEnv = await api.notionGenerateSection({
+                                      tema: origPage.title,
+                                      section_title: c.title,
+                                      section_text: c.text,
+                                      section_index: Math.max(0, i),
+                                      total_sections: chosen.length,
+                                      instrucao_usuario: anchorInstr,
+                                    });
+                                    const secData = secEnv.dados;
+                                    resultsMap[c.index] = {
+                                      section_title: secData.section_title || c.title,
+                                      blocos: secData.blocos || [],
+                                      correcoes_tecnicas: secData.correcoes_tecnicas || [],
+                                    };
+                                    setOptSectionResults({ ...resultsMap });
+                                    const preview: NotionDoc["blocos"] = [];
+                                    for (const ch of chosen) {
+                                      const s = resultsMap[ch.index];
+                                      if (!s) continue;
+                                      if (preview.length > 0) preview.push({ tipo: "divider" });
+                                      preview.push(...(s.blocos || []));
+                                    }
+                                    setOptDoc({ titulo: origPage.title, blocos: preview });
+                                    setOptProgress((prev) =>
+                                      prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
+                                    );
+                                  }
+
+                                  setOptConsolidating(true);
+                                  const consEnv = await api.notionConsolidate({
+                                    tema: origPage.title,
+                                    sections: chosen.map((c) => resultsMap[c.index]).filter(Boolean),
+                                    instrucao_usuario: optInstr,
+                                  });
+                                  setOptConsolidating(false);
+                                  setOptDoc(consEnv.dados.doc);
+                                  setOptUndo(null);
+                                  setFormattedIds(markNotionPageFormatted(origPage.page_id));
+                                  setOkMsg(`Seções recuperadas e consolidadas no padrão CAR 3${aiLabel(consEnv)}`);
+                                } catch (e) {
+                                  setOptConsolidating(false);
+                                  setOptProgress((prev) =>
+                                    prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
+                                  );
+                                  setError((e as Error).message);
+                                }
+                              })
+                            }
+                            className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200"
+                          >
+                            Tentar novamente só seções com erro
+                          </button>
+                        )}
                         {busy && optAbortRef.current && (
                           <button
                             type="button"
@@ -1481,10 +1782,11 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   if (!f) return;
                   await runGuarded(async () => {
                     try {
-                      const r = await api.pdfChunks(f, 5500);
+                      const r = await api.pdfChunks(f, 2800);
                       setMatChunks(r.chunks);
                       setMatSelected(r.chunks.map((c) => c.index));
                       setMatProgress([]);
+                      setMatSectionResults({});
                       setMatConsolidating(false);
                     } catch (err) {
                       setError((err as Error).message);
@@ -1561,6 +1863,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-600 dark:text-sky-400" />
                         ) : p.status === "done" ? (
                           <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        ) : p.status === "error" ? (
+                          <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-rose-500" />
                         ) : (
                           <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600" />
                         )}
@@ -1570,6 +1874,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                               ? "font-semibold text-sky-950 dark:text-sky-100"
                               : p.status === "done"
                               ? "text-slate-700 dark:text-[#D1D9E0]"
+                              : p.status === "error"
+                              ? "font-medium text-rose-700 dark:text-rose-300"
                               : "text-slate-500 dark:text-[#9BA3B0]"
                           }`}
                         >
@@ -1587,106 +1893,186 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 </div>
               </div>
             )}
-            <button
-              type="button"
-              disabled={busy || !matTema.trim() || (matChunks.length > 0 && matSelected.length === 0)}
-              onClick={() =>
-                runGuarded(async () => {
-                  clearFeedback();
-                  try {
-                    const chosen = matChunks.filter((c) => matSelected.includes(c.index));
-                    if (chosen.length >= 2) {
-                      setMatProgress(
-                        chosen.map((c) => ({ index: c.index, title: c.title, status: "pending" }))
-                      );
-                      setMatConsolidating(false);
-                      const generatedSections: Array<{
-                        section_title: string;
-                        blocos: NotionDoc["blocos"];
-                        correcoes_tecnicas?: string[];
-                      }> = [];
-                      const previewBlocos: NotionDoc["blocos"] = [];
-                      let totalSecs = 0;
-
-                      for (let i = 0; i < chosen.length; i += 1) {
-                        const c = chosen[i];
-                        setMatProgress((prev) =>
-                          prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                disabled={busy || !matTema.trim() || (matChunks.length > 0 && matSelected.length === 0)}
+                onClick={() =>
+                  runGuarded(async () => {
+                    clearFeedback();
+                    try {
+                      const chosen = matChunks.filter((c) => matSelected.includes(c.index));
+                      if (chosen.length >= 2) {
+                        setMatProgress(
+                          chosen.map((c) => ({ index: c.index, title: c.title, status: "pending" }))
                         );
-                        const secEnv = await api.notionGenerateSection({
+                        setMatSectionResults({});
+                        setMatConsolidating(false);
+                        const resultsMap: Record<
+                          number,
+                          { section_title: string; blocos: NotionDoc["blocos"]; correcoes_tecnicas?: string[] }
+                        > = {};
+                        let totalSecs = 0;
+
+                        const buildPreview = (map: typeof resultsMap) => {
+                          const blocos: NotionDoc["blocos"] = [];
+                          for (const ch of chosen) {
+                            const s = map[ch.index];
+                            if (!s) continue;
+                            if (blocos.length > 0) blocos.push({ tipo: "divider" });
+                            blocos.push(...(s.blocos || []));
+                          }
+                          return blocos;
+                        };
+
+                        for (let i = 0; i < chosen.length; i += 1) {
+                          const c = chosen[i];
+                          setMatProgress((prev) =>
+                            prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
+                          );
+                          const secEnv = await api.notionGenerateSection({
+                            tema: matTema,
+                            section_title: c.title,
+                            section_text: c.text,
+                            section_index: i,
+                            total_sections: chosen.length,
+                            instrucao_usuario: matInstr,
+                          });
+                          totalSecs += secEnv.telemetria.total_s || 0;
+                          const secData = secEnv.dados;
+                          resultsMap[c.index] = {
+                            section_title: secData.section_title || c.title,
+                            blocos: secData.blocos || [],
+                            correcoes_tecnicas: secData.correcoes_tecnicas || [],
+                          };
+                          setMatSectionResults({ ...resultsMap });
+                          setMatDoc({ titulo: matTema, blocos: buildPreview(resultsMap) });
+                          setMatProgress((prev) =>
+                            prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
+                          );
+                        }
+
+                        setMatConsolidating(true);
+                        const consEnv = await api.notionConsolidate({
                           tema: matTema,
-                          section_title: c.title,
-                          section_text: c.text,
-                          section_index: i,
-                          total_sections: chosen.length,
+                          sections: chosen.map((c) => resultsMap[c.index]).filter(Boolean),
                           instrucao_usuario: matInstr,
                         });
-                        totalSecs += secEnv.telemetria.total_s || 0;
-                        const secData = secEnv.dados;
-                        generatedSections.push({
-                          section_title: secData.section_title || c.title,
-                          blocos: secData.blocos || [],
-                          correcoes_tecnicas: secData.correcoes_tecnicas || [],
-                        });
-                        if (previewBlocos.length > 0) previewBlocos.push({ tipo: "divider" });
-                        previewBlocos.push(...(secData.blocos || []));
-                        setMatDoc({ titulo: matTema, blocos: [...previewBlocos] });
-                        setMatProgress((prev) =>
-                          prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
+                        totalSecs += consEnv.telemetria.total_s || 0;
+                        setMatConsolidating(false);
+                        setMatDoc(consEnv.dados.doc);
+                        setMatUndo(null);
+                        setOkMsg(
+                          `Resumo CAR 3 consolidado (${chosen.length} seções · ${totalSecs.toFixed(1)}s)${aiLabel(consEnv)}`
                         );
-                      }
-
-                      setMatConsolidating(true);
-                      const consEnv = await api.notionConsolidate({
-                        tema: matTema,
-                        sections: generatedSections,
-                        instrucao_usuario: matInstr,
-                      });
-                      totalSecs += consEnv.telemetria.total_s || 0;
-                      setMatConsolidating(false);
-                      setMatDoc(consEnv.dados.doc);
-                      setMatUndo(null);
-                      setOkMsg(
-                        `Resumo CAR 3 consolidado (${chosen.length} seções · ${totalSecs.toFixed(1)}s)${aiLabel(consEnv)}`
-                      );
-                    } else {
-                      const trecho = chosen.length === 1 ? chosen[0].text : matText;
-                      if (chosen.length === 1) {
-                        setMatProgress([{ index: chosen[0].index, title: chosen[0].title, status: "running" }]);
                       } else {
-                        setMatProgress([]);
+                        const trecho = chosen.length === 1 ? chosen[0].text : matText;
+                        if (chosen.length === 1) {
+                          setMatProgress([{ index: chosen[0].index, title: chosen[0].title, status: "running" }]);
+                        } else {
+                          setMatProgress([]);
+                        }
+                        const env = await api.notionFromMaterial({
+                          tema: matTema,
+                          material_trecho: trecho,
+                          instrucao_usuario: matInstr,
+                        });
+                        if (chosen.length === 1) {
+                          setMatProgress([{ index: chosen[0].index, title: chosen[0].title, status: "done" }]);
+                        }
+                        setMatDoc(env.dados.doc);
+                        setMatUndo(null);
+                        setOkMsg(`Resumo CAR 3 gerado${aiLabel(env)}`);
                       }
-                      const env = await api.notionFromMaterial({
-                        tema: matTema,
-                        material_trecho: trecho,
-                        instrucao_usuario: matInstr,
-                      });
-                      if (chosen.length === 1) {
-                        setMatProgress([{ index: chosen[0].index, title: chosen[0].title, status: "done" }]);
-                      }
-                      setMatDoc(env.dados.doc);
-                      setMatUndo(null);
-                      setOkMsg(`Resumo CAR 3 gerado${aiLabel(env)}`);
+                    } catch (e) {
+                      setMatConsolidating(false);
+                      setMatProgress((prev) =>
+                        prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
+                      );
+                      setError((e as Error).message);
                     }
-                  } catch (e) {
-                    setMatConsolidating(false);
-                    setMatProgress((prev) =>
-                      prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
-                    );
-                    setError((e as Error).message);
+                  })
+                }
+                className="flex-1 rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+              >
+                {busy
+                  ? matConsolidating
+                    ? "Consolidando resumo CAR 3..."
+                    : matProgress.find((p) => p.status === "running")
+                    ? `Gerando: ${matProgress.find((p) => p.status === "running")?.title}...`
+                    : "Gerando resumo..."
+                  : "Gerar resumo completo"}
+              </button>
+              {!busy && matProgress.some((p) => p.status === "error" || (p.status === "pending" && matProgress.some((x) => x.status === "done"))) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    runGuarded(async () => {
+                      clearFeedback();
+                      try {
+                        const chosen = matChunks.filter((c) => matSelected.includes(c.index));
+                        const resultsMap = { ...matSectionResults };
+                        const pendingOrErr = chosen.filter((c) => {
+                          const st = matProgress.find((p) => p.index === c.index)?.status;
+                          return st === "error" || st === "pending" || !resultsMap[c.index];
+                        });
+                        for (const c of pendingOrErr) {
+                          const i = chosen.findIndex((x) => x.index === c.index);
+                          setMatProgress((prev) =>
+                            prev.map((item) => (item.index === c.index ? { ...item, status: "running" } : item))
+                          );
+                          const secEnv = await api.notionGenerateSection({
+                            tema: matTema,
+                            section_title: c.title,
+                            section_text: c.text,
+                            section_index: Math.max(0, i),
+                            total_sections: chosen.length,
+                            instrucao_usuario: matInstr,
+                          });
+                          const secData = secEnv.dados;
+                          resultsMap[c.index] = {
+                            section_title: secData.section_title || c.title,
+                            blocos: secData.blocos || [],
+                            correcoes_tecnicas: secData.correcoes_tecnicas || [],
+                          };
+                          setMatSectionResults({ ...resultsMap });
+                          const preview: NotionDoc["blocos"] = [];
+                          for (const ch of chosen) {
+                            const s = resultsMap[ch.index];
+                            if (!s) continue;
+                            if (preview.length > 0) preview.push({ tipo: "divider" });
+                            preview.push(...(s.blocos || []));
+                          }
+                          setMatDoc({ titulo: matTema, blocos: preview });
+                          setMatProgress((prev) =>
+                            prev.map((item) => (item.index === c.index ? { ...item, status: "done" } : item))
+                          );
+                        }
+                        setMatConsolidating(true);
+                        const consEnv = await api.notionConsolidate({
+                          tema: matTema,
+                          sections: chosen.map((c) => resultsMap[c.index]).filter(Boolean),
+                          instrucao_usuario: matInstr,
+                        });
+                        setMatConsolidating(false);
+                        setMatDoc(consEnv.dados.doc);
+                        setMatUndo(null);
+                        setOkMsg(`Seções recuperadas e consolidadas (${chosen.length} seções)${aiLabel(consEnv)}`);
+                      } catch (e) {
+                        setMatConsolidating(false);
+                        setMatProgress((prev) =>
+                          prev.map((item) => (item.status === "running" ? { ...item, status: "error" } : item))
+                        );
+                        setError((e as Error).message);
+                      }
+                    })
                   }
-                })
-              }
-              className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-            >
-              {busy
-                ? matConsolidating
-                  ? "Consolidando resumo CAR 3..."
-                  : matProgress.find((p) => p.status === "running")
-                  ? `Gerando: ${matProgress.find((p) => p.status === "running")?.title}...`
-                  : "Gerando resumo..."
-                : "Gerar resumo completo"}
-            </button>
+                  className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200"
+                >
+                  Tentar novamente só seções com erro
+                </button>
+              )}
+            </div>
             {aiLegend}
           </div>
 
