@@ -15,7 +15,7 @@ import { AvisosBanner } from "../components/AvisosBanner";
 import { FlashcardV4Compare, FlashcardV4Preview } from "../components/FlashcardV4Preview";
 import { PerguntasCard } from "../components/PerguntasCard";
 import { getAnkiDecks, pullDueTodayFromAnki, sendCardsToAnki, syncQueueWithAnki } from "../lib/ankiLocal";
-import { api } from "../lib/api";
+import { api, formatAiBadge } from "../lib/api";
 import type { AgendaCard, AnkiQueue, PerguntaPendente, V4Card } from "../lib/types";
 
 type SubTab = "revisar" | "criar" | "reciclar" | "sync";
@@ -51,19 +51,17 @@ export function AnkiPage({
   const [avisos, setAvisos] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
+  const [aiBadge, setAiBadge] = useState("");
   const [busy, setBusy] = useState(false);
   const [optRunning, setOptRunning] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  function providerLabel(t: unknown): string {
-    const p = (t as { provider?: string } | null)?.provider;
-    return p === "openrouter" ? "OpenRouter" : p === "gemini" ? "Gemini" : "";
-  }
   function cancelOptimize() {
     abortRef.current?.abort();
   }
-  function optimizedMsg(t: unknown): string {
-    const label = providerLabel(t);
+  function optimizedMsg(env: Parameters<typeof formatAiBadge>[0]): string {
+    const label = formatAiBadge(env);
+    setAiBadge(label);
     return label ? `Card melhorado · ${label}` : "Card melhorado";
   }
 
@@ -200,7 +198,7 @@ export function AnkiPage({
       setAvisos(env.avisos);
       setRevPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
       setRevOptDraft(env.dados.card);
-      if (env.dados.card) setOkMsg(optimizedMsg(env.telemetria));
+      if (env.dados.card) setOkMsg(optimizedMsg(env));
     } catch (e) {
       if ((e as Error).name === "AbortError") setError("Operação cancelada.");
       else setError((e as Error).message);
@@ -251,7 +249,7 @@ export function AnkiPage({
       setQPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
       setQInfo({ gab: env.dados.gabarito_identificado, raciocinio: env.dados.raciocinio_curto });
       setGenCards(env.dados.cards || []);
-      if (env.telemetria.model) setOkMsg(`${env.dados.cards.length} card(s) via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
+      if (env.telemetria.model) { const b = formatAiBadge(env); setAiBadge(b); setOkMsg(`${env.dados.cards.length} card(s) · ${b}`); }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -277,7 +275,7 @@ export function AnkiPage({
       setQPerguntas([]);
       setQInfo(null);
       setGenCards(env.dados.cards || []);
-      setOkMsg(`${env.dados.cards.length} card(s) via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
+      { const b = formatAiBadge(env); setAiBadge(b); setOkMsg(`${env.dados.cards.length} card(s) · ${b}`); }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -295,7 +293,7 @@ export function AnkiPage({
       setAvisos(env.avisos);
       setGenCards((prev) => prev.map((c, i) => (i === idx ? env.dados.card : c)));
       setEditInputs((prev) => ({ ...prev, [idx]: "" }));
-      setOkMsg(`Card ${idx + 1} atualizado.`);
+      { const b = formatAiBadge(env); setAiBadge(b); setOkMsg(`Card ${idx + 1} atualizado${b ? " · " + b : ""}`); }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -386,7 +384,7 @@ export function AnkiPage({
       setAvisos(env.avisos);
       setRecPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
       setRecCand(env.dados.card);
-      if (env.dados.card) setOkMsg(optimizedMsg(env.telemetria));
+      if (env.dados.card) setOkMsg(optimizedMsg(env));
     } catch (e) {
       if ((e as Error).name === "AbortError") setError("Operação cancelada.");
       else setError((e as Error).message);
@@ -511,6 +509,11 @@ export function AnkiPage({
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
           <span>{okMsg}</span>
+        </div>
+      )}
+      {aiBadge && (
+        <div data-testid="ai-badge" className="mb-3 text-[11px] text-slate-500">
+          IA: <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono">{aiBadge}</span>
         </div>
       )}
 
@@ -983,7 +986,7 @@ export function AnkiPage({
                               setAvisos(env.avisos);
                               setRecCand(env.dados.card);
                               setRecRefino("");
-                              setOkMsg(optimizedMsg(env.telemetria));
+                              setOkMsg(optimizedMsg(env));
                             } catch (e) {
                               if ((e as Error).name === "AbortError") setError("Operação cancelada.");
                               else setError((e as Error).message);

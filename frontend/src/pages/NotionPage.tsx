@@ -17,7 +17,7 @@ import {
 import { AvisosBanner } from "../components/AvisosBanner";
 import { NotionDocPreview } from "../components/NotionDocPreview";
 import { RichNoteComposer } from "../components/RichNoteComposer";
-import { api } from "../lib/api";
+import { api, formatAiBadge } from "../lib/api";
 import type { ExtraImageUpload, NotionBlockSpec, NotionDoc, NotionMediaItem } from "../lib/types";
 
 type NotionSub = "live" | "optimize" | "material";
@@ -103,6 +103,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
   const [avisos, setAvisos] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
+  const [aiBadge, setAiBadge] = useState("");
   const [busy, setBusy] = useState(false);
   const [polishing, setPolishing] = useState(false);
   const [polishNotes, setPolishNotes] = useState<string[]>([]);
@@ -162,6 +163,11 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
     onSubChange(next);
   };
 
+  const noteBadge = (env: Parameters<typeof formatAiBadge>[0]): string => {
+    const b = formatAiBadge(env);
+    setAiBadge(b);
+    return b;
+  };
   const clearFeedback = () => {
     setError("");
     setOkMsg("");
@@ -223,7 +229,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       setPolishNotes(env.dados.melhorias_aplicadas || []);
       const st = env.dados.stats;
       setOkMsg(
-        `Conferência estética concluída via ${env.telemetria.model} (${env.telemetria.total_s}s) · ${st.blocos_antes} → ${st.blocos_depois} blocos.`
+        `Conferência estética concluída · ${noteBadge(env)} · ${st.blocos_antes} → ${st.blocos_depois} blocos.`
       );
     } catch (e) {
       setError((e as Error).message);
@@ -290,7 +296,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
       setExtraInstr("");
       setTargetHeadingIdx("auto");
       setComposerReset((n) => n + 1);
-      if (env.telemetria.model) setOkMsg(`Organizado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
+      setOkMsg(`Organizado · ${noteBadge(env)}`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -333,6 +339,11 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
           <span>{okMsg}</span>
+        </div>
+      )}
+      {aiBadge && (
+        <div data-testid="ai-badge" className="mb-3 text-[11px] text-slate-500">
+          IA: <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono">{aiBadge}</span>
         </div>
       )}
       {polishNotes.length > 0 && (
@@ -695,7 +706,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                       setOptDoc(env.dados.doc);
                       setOptUndo(null);
                       setOptAudit(env.dados.audit || {});
-                      setOkMsg(`Otimizado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
+                      setOkMsg(`Otimizado · ${noteBadge(env)}`);
                     } catch (e) {
                       setError((e as Error).message);
                     } finally {
@@ -904,7 +915,7 @@ export function NotionPage({ aiMode, modelOverride, defaultParent, onSubChange, 
                   setAvisos(env.avisos);
                   setMatDoc(env.dados.doc);
                   setMatUndo(null);
-                  setOkMsg(`Resumo gerado via ${env.telemetria.model} (${env.telemetria.total_s}s).`);
+                  setOkMsg(`Resumo gerado · ${noteBadge(env)}`);
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {

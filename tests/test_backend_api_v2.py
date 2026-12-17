@@ -117,6 +117,25 @@ class TestBackendApiV2(unittest.TestCase):
             body = r.json()
             self.assertNotIn("api_blocks", body["dados"])
             self.assertEqual(body["dados"]["melhorias_aplicadas"], ["Tabela criada"])
+            self.assertEqual(body["provider"], "gemini")
+            self.assertEqual(body["model_used"], "gemini-4-hydrogen")
+            self.assertIsInstance(body["elapsed_s"], float)
+            self.assertIs(body["fallback_used"], False)
+
+    def test_ai_meta_openrouter_fallback_and_error_elapsed(self) -> None:
+        import time as _t
+        out = api_mod._ai_meta(
+            {"dados": {}, "telemetria": {"provider": "openrouter", "model_used": "anthropic/claude-sonnet-5.5"}},
+            _t.perf_counter(),
+        )
+        self.assertEqual(out["provider"], "openrouter")
+        self.assertEqual(out["model_used"], "anthropic/claude-sonnet-5.5")
+        self.assertTrue(out["fallback_used"])
+        self.assertIn("elapsed_s", out)
+        from backend.core.ai_router import AIRouterError
+        with self.assertRaises(api_mod.HTTPException) as cm:
+            api_mod._raise_domain_error(AIRouterError("timeout", "x"), _t.perf_counter())
+        self.assertTrue(cm.exception.detail.startswith("Falha após "))
 
     def test_notion_drafts_and_system_status(self) -> None:
         self.assertEqual(

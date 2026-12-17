@@ -2,7 +2,7 @@ import type {
   AgendaCard,
   AnkiQueue,
   AppConfig,
-  Envelope,
+  Envelope as BaseEnvelope,
   ExtraImageUpload,
   NotionDoc,
   NotionMediaItem,
@@ -10,6 +10,28 @@ import type {
   SystemStatus,
   V4Card,
 } from "./types";
+
+export interface AiMeta {
+  provider?: "gemini" | "openrouter" | string;
+  model_used?: string;
+  elapsed_s?: number;
+  fallback_used?: boolean;
+}
+type Envelope<T> = BaseEnvelope<T> & AiMeta;
+
+/** Ex.: "Gemini · gemini-3.8-flash · 3,1s" / "OpenRouter · claude-sonnet-5.5 · 2,4s". Tolera campos ausentes. */
+export function formatAiBadge(env: (AiMeta & { telemetria?: { model?: string; total_s?: number; provider?: string } }) | null | undefined): string {
+  if (!env) return "";
+  const tel = env.telemetria || {};
+  const provider = env.provider || tel.provider || "";
+  const model = (env.model_used || tel.model || "").replace(/^anthropic\//, "");
+  const secs = typeof env.elapsed_s === "number" ? env.elapsed_s : tel.total_s;
+  const parts: string[] = [];
+  if (provider) parts.push(provider === "openrouter" ? "OpenRouter" : provider === "gemini" ? "Gemini" : provider);
+  if (model) parts.push(model);
+  if (typeof secs === "number") parts.push(`${secs.toFixed(1).replace(".", ",")}s`);
+  return parts.join(" · ");
+}
 
 const CREDS_KEY = "estudos_v2_session_creds";
 

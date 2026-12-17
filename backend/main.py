@@ -1,5 +1,6 @@
 """API FastAPI da migracao-v2: núcleo fail-closed exposto para o frontend React/PWA."""
 import base64
+import time
 from datetime import date, datetime
 import hmac
 import json
@@ -174,7 +175,27 @@ def _resolve_notion_creds(x_notion_token: str = "", x_notion_parent: str = "") -
     return (x_notion_token or srv_tok).strip(), (x_notion_parent or srv_parent).strip()
 
 
-def _raise_domain_error(exc: Exception) -> None:
+def _ai_meta(out: dict[str, Any], t0: float) -> dict[str, Any]:
+    """Injeta provider/model_used/elapsed_s/fallback_used no topo da resposta de IA."""
+    tel = out.get("telemetria") or {}
+    provider = str(tel.get("provider") or "gemini")
+    meta = {
+        "provider": provider,
+        "model_used": str(tel.get("model_used") or tel.get("model") or ""),
+        "elapsed_s": round(time.perf_counter() - t0, 1),
+        "fallback_used": provider == "openrouter",
+    }
+    return {**meta, **{k: v for k, v in out.items() if k not in meta}}
+
+
+def _raise_domain_error(exc: Exception, t0: float | None = None) -> None:
+    if t0 is not None and not isinstance(exc, HTTPException):
+        try:
+            _raise_domain_error(exc)
+        except HTTPException as h:
+            if h.status_code in (502, 503, 504):
+                h.detail = f"Falha após {time.perf_counter() - t0:.1f}s: {h.detail}"
+            raise h from exc
     if isinstance(exc, HTTPException):
         raise exc
     if isinstance(exc, UnsupportedNotionBlocksError):
@@ -494,8 +515,9 @@ async def acervo_import(file: UploadFile = File(...)) -> dict[str, Any]:
 
 @app.post("/api/anki/generate", dependencies=[Depends(require_auth)])
 def anki_generate(body: AnkiGenerateIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    t0 = time.perf_counter()
     try:
-        return generate_v4_cards(
+        return _ai_meta(generate_v4_cards(
             body.source_text,
             qtd=body.qtd,
             foco_usuario=body.foco_usuario,
@@ -503,9 +525,9 @@ def anki_generate(body: AnkiGenerateIn, x_gemini_keys: str = Header(default=""))
             mode=body.mode,
             model_override=body.model_override,
             extra_keys=x_gemini_keys,
-        )
+        ), t0)
     except Exception as exc:
-        _raise_domain_error(exc)
+        _raise_domain_error(exc, t0)
 
 
 @app.post("/api/anki/generate-question", dependencies=[Depends(require_auth)])
@@ -521,10 +543,11 @@ async def anki_generate_question(
     model_override: str = Form(default=""),
     x_gemini_keys: str = Header(default=""),
 ) -> dict[str, Any]:
+    t0 = time.perf_counter()
     try:
         raw = await image.read()
         resp_map = json.loads(respostas_json) if respostas_json.strip() else {}
-        return generate_v4_from_question_image(
+        return _ai_meta(generate_v4_from_question_image(
             raw,
             image.filename or "questao.png",
             gabarito_informado=gabarito_informado,
@@ -536,15 +559,16 @@ async def anki_generate_question(
             mode=mode,
             model_override=model_override.strip() or None,
             extra_keys=x_gemini_keys,
-        )
+        ), t0)
     except Exception as exc:
-        _raise_domain_error(exc)
+        _raise_domain_error(exc, t0)
 
 
 @app.post("/api/anki/optimize", dependencies=[Depends(require_auth)])
 def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    t0 = time.perf_counter()
     try:
-        return optimize_v4_card(
+        return _ai_meta(optimize_v4_card(
             body.card,
             objetivo=body.objetivo,
             instrucao_pontual=body.instrucao_pontual,
@@ -553,23 +577,24 @@ def anki_optimize(body: AnkiOptimizeIn, x_gemini_keys: str = Header(default=""))
             mode=body.mode,
             model_override=body.model_override,
             extra_keys=x_gemini_keys,
-        )
+        ), t0)
     except Exception as exc:
-        _raise_domain_error(exc)
+        _raise_domain_error(exc, t0)
 
 
 @app.post("/api/anki/edit-spec", dependencies=[Depends(require_auth)])
 def anki_edit_spec(body: AnkiEditSpecIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    t0 = time.perf_counter()
     try:
-        return edit_v4_card_spec(
+        return _ai_meta(edit_v4_card_spec(
             body.card,
             body.instruction,
             mode=body.mode,
             model_override=body.model_override,
             extra_keys=x_gemini_keys,
-        )
+        ), t0)
     except Exception as exc:
-        _raise_domain_error(exc)
+        _raise_domain_error(exc, t0)
 
 
 @app.post("/api/anki/export", dependencies=[Depends(require_auth)])
@@ -618,6 +643,7 @@ def notion_read_page(page_id: str, x_notion_token: str = Header(default="")) -> 
 
 @app.post("/api/notion/live-step", dependencies=[Depends(require_auth)])
 def notion_live_step(body: NotionLiveStepIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    t0 = time.perf_counter()
     try:
         out = build_notion_live_step(
             body.current_doc,
@@ -629,13 +655,14 @@ def notion_live_step(body: NotionLiveStepIn, x_gemini_keys: str = Header(default
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _ai_meta(out, t0)
     except Exception as exc:
-        _raise_domain_error(exc)
+        _raise_domain_error(exc, t0)
 
 
 @app.post("/api/notion/optimize", dependencies=[Depends(require_auth)])
 def notion_optimize(body: NotionOptimizeIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    t0 = time.perf_counter()
     try:
         out = optimize_notion_content(
             body.source_markdown,
@@ -648,13 +675,14 @@ def notion_optimize(body: NotionOptimizeIn, x_gemini_keys: str = Header(default=
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _ai_meta(out, t0)
     except Exception as exc:
-        _raise_domain_error(exc)
+        _raise_domain_error(exc, t0)
 
 
 @app.post("/api/notion/generate-material", dependencies=[Depends(require_auth)])
 def notion_generate_material(body: NotionMaterialIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    t0 = time.perf_counter()
     try:
         out = generate_notion_from_material(
             body.tema,
@@ -665,14 +693,15 @@ def notion_generate_material(body: NotionMaterialIn, x_gemini_keys: str = Header
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _ai_meta(out, t0)
     except Exception as exc:
-        _raise_domain_error(exc)
+        _raise_domain_error(exc, t0)
 
 
 
 @app.post("/api/notion/polish", dependencies=[Depends(require_auth)])
 def notion_polish(body: NotionPolishIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    t0 = time.perf_counter()
     try:
         out = polish_and_audit_notion_doc(
             body.doc,
@@ -683,9 +712,9 @@ def notion_polish(body: NotionPolishIn, x_gemini_keys: str = Header(default=""))
             extra_keys=x_gemini_keys,
         )
         out["dados"].pop("api_blocks", None)
-        return out
+        return _ai_meta(out, t0)
     except Exception as exc:
-        _raise_domain_error(exc)
+        _raise_domain_error(exc, t0)
 
 
 @app.post("/api/notion/publish-new", dependencies=[Depends(require_auth)])
