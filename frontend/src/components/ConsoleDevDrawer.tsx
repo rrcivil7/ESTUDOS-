@@ -217,9 +217,35 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
           </div>
 
           {(() => {
-            const orStatus = (status as (SystemStatus & {
-              openrouter?: { configured?: boolean; model?: string; fallback_model?: string };
-            }) | null)?.openrouter;
+            const statusAny = status as (SystemStatus & {
+              openrouter?: {
+                configured?: boolean;
+                enabled?: boolean;
+                model?: string;
+                fallback_model?: string;
+                ok?: number;
+                err?: number;
+                last_used_at?: string | null;
+              };
+              ai?: SystemStatus["ai"] & {
+                openrouter?: {
+                  configured?: boolean;
+                  enabled?: boolean;
+                  model?: string;
+                  fallback_model?: string;
+                  ok?: number;
+                  err?: number;
+                  last_used_at?: string | null;
+                };
+              };
+            }) | null;
+            const orStatus = statusAny?.openrouter ?? statusAny?.ai?.openrouter;
+            const orActive = Boolean(orStatus?.configured || orStatus?.enabled);
+            const orEvents = (status?.ai.recent_events || []).filter(
+              (e) => e.model?.includes("openrouter") || e.model?.includes("claude"),
+            );
+            const orOk = orStatus?.ok ?? orEvents.filter((e) => e.event === "ok").length;
+            const orErr = orStatus?.err ?? orEvents.filter((e) => e.event !== "ok").length;
             return (
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -229,17 +255,17 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                     </span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                        orStatus?.configured
+                        orActive
                           ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                           : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
                       }`}
                     >
-                      {orStatus?.configured ? "configurado" : "desativado"}
+                      {orActive ? "ativo" : "desativado"}
                     </span>
                   </div>
                   <button
                     type="button"
-                    disabled={testingOr || !orStatus?.configured}
+                    disabled={testingOr || !orActive}
                     onClick={async () => {
                       setTestingOr(true);
                       setOrResult(null);
@@ -268,9 +294,7 @@ export function ConsoleDevDrawer({ open, onClose, onCredsChanged }: Props) {
                   <div className="tabular-nums">
                     ok / err:{" "}
                     <strong className="text-slate-900 dark:text-[#F0F6FC]">
-                      {(status?.ai.recent_events || []).filter((e) => e.model?.includes("openrouter") || e.model?.includes("claude")).filter((e) => e.event === "ok").length}
-                      {" / "}
-                      {(status?.ai.recent_events || []).filter((e) => e.model?.includes("openrouter") || e.model?.includes("claude")).filter((e) => e.event !== "ok").length}
+                      {orOk} / {orErr}
                     </strong>
                   </div>
                 </div>

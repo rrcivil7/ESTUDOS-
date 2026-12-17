@@ -250,12 +250,24 @@ def _upload_extra_images(
 
 # --- Saúde e Auth ---
 
-def _openrouter_health() -> dict[str, Any]:
+def _openrouter_health(recent_events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     cfg = get_openrouter_config()
+    configured = bool(cfg["api_key"])
+    events = [
+        e for e in (recent_events or [])
+        if "openrouter" in str(e.get("model") or "").lower() or "claude" in str(e.get("model") or "").lower()
+    ]
+    ok_count = sum(1 for e in events if e.get("event") == "ok")
+    err_count = sum(1 for e in events if e.get("event") != "ok")
+    last_used_at = events[0].get("ts") if events else None
     return {
-        "configured": bool(cfg["api_key"]),
+        "configured": configured,
+        "enabled": configured,
         "model": cfg["model"],
         "fallback_model": cfg["fallback_model"],
+        "ok": ok_count,
+        "err": err_count,
+        "last_used_at": last_used_at,
     }
 
 
@@ -271,7 +283,7 @@ def health() -> dict[str, Any]:
         "gemini_keys_total": len(pool),
         "gemini_keys_active": active_keys,
         "ai": snap,
-        "openrouter": _openrouter_health(),
+        "openrouter": _openrouter_health(snap.get("recent_events")),
     }
 
 

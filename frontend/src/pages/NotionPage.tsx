@@ -162,6 +162,13 @@ function markdownToNotionDoc(title: string, markdown: string): NotionDoc {
       continue;
     }
 
+    const doubleAnchorMatch = line.match(/^\[\[(IMG_\d+)\]\]$/i);
+    if (doubleAnchorMatch) {
+      blocos.push({ tipo: "image_anchor", ref: doubleAnchorMatch[1].toUpperCase() });
+      i += 1;
+      continue;
+    }
+
     const imgMatch = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imgMatch) {
       blocos.push({ tipo: "image_anchor", ref: imgMatch[1] || "IMG", caption: imgMatch[1] || "" });
@@ -173,6 +180,32 @@ function markdownToNotionDoc(title: string, markdown: string): NotionDoc {
     if (anchorMatch) {
       blocos.push({ tipo: "image_anchor", ref: anchorMatch[1].trim() });
       i += 1;
+      continue;
+    }
+
+    if (line.startsWith("<details>") || line.startsWith("<details ")) {
+      let summary = "Detalhes";
+      const bodyLines: string[] = [];
+      i += 1;
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (cur === "</details>") {
+          i += 1;
+          break;
+        }
+        const sumMatch = cur.match(/^<summary>(.*)<\/summary>$/i);
+        if (sumMatch) {
+          summary = sumMatch[1].trim();
+        } else if (cur) {
+          bodyLines.push(cur);
+        }
+        i += 1;
+      }
+      blocos.push({
+        tipo: "toggle",
+        titulo: summary,
+        texto: bodyLines.join("\n"),
+      });
       continue;
     }
 
@@ -199,10 +232,12 @@ function markdownToNotionDoc(title: string, markdown: string): NotionDoc {
       continue;
     }
 
-    if (/^[-*]\s+/.test(line)) {
+    if (/^[-*+]\s+/.test(line)) {
       const items: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^[-*]\s+/, ""));
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+        const indent = lines[i].match(/^(\s*)/)?.[1].length ?? 0;
+        const prefix = indent >= 2 ? "  ".repeat(Math.floor(indent / 2)) : "";
+        items.push(prefix + lines[i].trim().replace(/^[-*+]\s+/, ""));
         i += 1;
       }
       blocos.push({ tipo: "bulleted_list", itens: items });
@@ -212,7 +247,9 @@ function markdownToNotionDoc(title: string, markdown: string): NotionDoc {
     if (/^\d+\.\s+/.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+        const indent = lines[i].match(/^(\s*)/)?.[1].length ?? 0;
+        const prefix = indent >= 2 ? "  ".repeat(Math.floor(indent / 2)) : "";
+        items.push(prefix + lines[i].trim().replace(/^\d+\.\s+/, ""));
         i += 1;
       }
       blocos.push({ tipo: "numbered_list", itens: items });
@@ -485,6 +522,15 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
 
   const mediaPreviewMap: Record<string, string> = {};
   for (const [k, v] of Object.entries(extraImages)) mediaPreviewMap[k] = v.preview_url;
+  if (origPage?.media) {
+    for (const m of origPage.media) {
+      const ref = m.ref;
+      const url = m.url;
+      if (ref && url && !mediaPreviewMap[ref]) {
+        mediaPreviewMap[ref] = url;
+      }
+    }
+  }
 
   async function attachImage(file: File | null, targetSetter: (fn: (prev: NotionDoc | null) => NotionDoc | null) => void) {
     if (!file) return;
@@ -1111,28 +1157,6 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           </div>
                         </div>
                       )}
-                      <div className="mb-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-700/60 dark:bg-slate-900/40">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-slate-700 tabular-nums dark:text-[#9BA3B0]">
-                            Original: {origPage.title} ({origPage.markdown.length} chars · {origPage.media.length} img)
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setShowOriginal((v) => !v)}
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${subtleBtn}`}
-                          >
-                            {showOriginal ? "Recolher" : "Expandir"}
-                          </button>
-                        </div>
-                        {showOriginal && (
-                          <div className="mt-3">
-                            <NotionDocPreview
-                              doc={markdownToNotionDoc(origPage.title, origPage.markdown)}
-                              mediaPreview={mediaPreviewMap}
-                            />
-                          </div>
-                        )}
-                      </div>
                       <input
                         className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
                         value={optInstr}
@@ -1202,11 +1226,9 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         </button>
                       </div>
                       {aiLegend}
-                    </div>
 
-                    {optDoc && (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {optDoc && (
+                        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                           <div className={`rounded-xl border p-3.5 ${cardSurface}`}>
                             <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Correções (antes:)</div>
                             <div className="mt-1 text-xl font-bold tabular-nums">{optAudit.correcoes || 0}</div>
@@ -1226,6 +1248,34 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                             </div>
                           </div>
                         </div>
+                      )}
+
+                      <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-700/60 dark:bg-slate-900/40">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-slate-700 tabular-nums dark:text-[#9BA3B0]">
+                            Original: {origPage.title} ({origPage.markdown.length} chars · {origPage.media.length} img)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowOriginal((v) => !v)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${subtleBtn}`}
+                          >
+                            {showOriginal ? "Recolher" : "Expandir"}
+                          </button>
+                        </div>
+                        {showOriginal && (
+                          <div className="mt-3">
+                            <NotionDocPreview
+                              doc={markdownToNotionDoc(origPage.title, origPage.markdown)}
+                              mediaPreview={mediaPreviewMap}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {optDoc && (
+                      <div className="space-y-3">
 
                         <div className={`rounded-2xl border p-5 sm:p-8 shadow-2xs ${cardSurface}`}>
                           <NotionDocPreview
