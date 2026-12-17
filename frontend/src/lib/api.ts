@@ -654,6 +654,10 @@ export const api = {
         doc: NotionDoc;
       }>;
     }>("/api/notion/drafts"),
+  liveDraftsEventsUrl: () => {
+    const pw = authHeaders()["X-App-Password"]?.trim();
+    return pw ? `/api/live-drafts/events?token=${encodeURIComponent(pw)}` : "/api/live-drafts/events";
+  },
   notionSaveDraft: (
     doc: NotionDoc,
     meta?: {
@@ -663,10 +667,14 @@ export const api = {
       structured_doc?: NotionDoc | null;
       created_at?: string;
       updated_at?: string;
+      deviceId?: string;
+      keepalive?: boolean;
     },
   ) =>
     req<{ ok: boolean; count: number }>("/api/notion/drafts", {
       method: "POST",
+      ...(meta?.deviceId ? { headers: { "X-Device-Id": meta.deviceId } } : {}),
+      ...(meta?.keepalive ? { keepalive: true } : {}),
       body: JSON.stringify({
         doc,
         ...(meta?.id ? { id: meta.id } : {}),
@@ -677,9 +685,10 @@ export const api = {
         ...(meta?.updated_at ? { updated_at: meta.updated_at } : {}),
       }),
     }),
-  notionDeleteDraft: (draftId: string) =>
+  notionDeleteDraft: (draftId: string, deviceId?: string) =>
     req<{ ok: boolean; count: number }>(`/api/notion/drafts/${encodeURIComponent(draftId)}`, {
       method: "DELETE",
+      ...(deviceId ? { headers: { "X-Device-Id": deviceId } } : {}),
     }),
   notionExportPdf: async (title: string, markdown: string): Promise<Blob> => {
     const res = await fetch("/api/notion/export-pdf", {

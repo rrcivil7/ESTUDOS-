@@ -1,4 +1,5 @@
 """API FastAPI da migracao-v2: núcleo fail-closed exposto para o frontend React/PWA."""
+import asyncio
 import base64
 import copy
 from datetime import date, datetime
@@ -13,7 +14,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import logging
@@ -1984,6 +1985,78 @@ def notion_replace(body: NotionReplaceIn, x_notion_token: str = Header(default="
         _raise_domain_error(exc)
 
 
+class _LiveDraftsHub:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._clients: set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[str]]] = set()
+
+    def subscribe(self, loop: asyncio.AbstractEventLoop) -> asyncio.Queue[str]:
+        q: asyncio.Queue[str] = asyncio.Queue(maxsize=64)
+        with self._lock:
+            self._clients.add((loop, q))
+        return q
+
+    def unsubscribe(self, loop: asyncio.AbstractEventLoop, q: asyncio.Queue[str]) -> None:
+        with self._lock:
+            self._clients.discard((loop, q))
+
+    def publish(self, event: dict[str, Any]) -> None:
+        payload = json.dumps(event, ensure_ascii=False)
+        with self._lock:
+            clients = list(self._clients)
+        for loop, q in clients:
+            def _put(queue: asyncio.Queue[str] = q, msg: str = payload) -> None:
+                if queue.full():
+                    try:
+                        queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                try:
+                    queue.put_nowait(msg)
+                except asyncio.QueueFull:
+                    pass
+
+            try:
+                loop.call_soon_threadsafe(_put)
+            except RuntimeError:
+                self.unsubscribe(loop, q)
+
+
+_live_drafts_hub = _LiveDraftsHub()
+
+
+@app.get("/api/live-drafts/events")
+async def live_drafts_events(
+    token: str = Query(default=""),
+    x_app_password: str = Header(default=""),
+) -> StreamingResponse:
+    require_auth(x_app_password or token)
+    loop = asyncio.get_running_loop()
+    queue = _live_drafts_hub.subscribe(loop)
+
+    async def event_stream():
+        try:
+            yield "retry: 3000\n\n"
+            while True:
+                try:
+                    msg = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    yield f"data: {msg}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            _live_drafts_hub.unsubscribe(loop, queue)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.get("/api/notion/drafts", dependencies=[Depends(require_auth)])
 def notion_list_drafts() -> dict[str, Any]:
     est = get_repo().load_estudos()
@@ -1991,7 +2064,10 @@ def notion_list_drafts() -> dict[str, Any]:
 
 
 @app.post("/api/notion/drafts", dependencies=[Depends(require_auth)])
-def notion_save_draft(body: NotionDraftSaveIn) -> dict[str, Any]:
+def notion_save_draft(
+    body: NotionDraftSaveIn,
+    x_device_id: str = Header(default=""),
+) -> dict[str, Any]:
     repo = get_repo()
     est = repo.load_estudos()
     now_iso = datetime.now().isoformat()
@@ -2020,17 +2096,30 @@ def notion_save_draft(body: NotionDraftSaveIn) -> dict[str, Any]:
     drafts.insert(0, entry)
     est["resumos_notion"] = drafts
     repo.save_estudos(est)
+    _live_drafts_hub.publish({
+        "type": "draft_updated",
+        "device_id": x_device_id.strip(),
+        "draft": entry,
+    })
     return {"ok": True, "count": len(drafts)}
 
 
 @app.delete("/api/notion/drafts/{draft_id}", dependencies=[Depends(require_auth)])
-def notion_delete_draft(draft_id: str) -> dict[str, Any]:
+def notion_delete_draft(
+    draft_id: str,
+    x_device_id: str = Header(default=""),
+) -> dict[str, Any]:
     repo = get_repo()
     est = repo.load_estudos()
     existing = est.get("resumos_notion") or []
     drafts = [d for d in existing if d.get("id") != draft_id and d.get("titulo") != draft_id]
     est["resumos_notion"] = drafts
     repo.save_estudos(est)
+    _live_drafts_hub.publish({
+        "type": "draft_deleted",
+        "device_id": x_device_id.strip(),
+        "id": draft_id,
+    })
     return {"ok": True, "count": len(drafts)}
 
 

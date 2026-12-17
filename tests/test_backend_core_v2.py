@@ -2221,6 +2221,30 @@ class TestUnifiedV4AndCacheFixes(unittest.TestCase):
         clear_ai_result_cache()
 
 
+class TestLiveDraftsSSEHub(unittest.TestCase):
+    def test_hub_subscribe_publish_unsubscribe(self) -> None:
+        import asyncio
+        from backend.main import _LiveDraftsHub
+
+        async def _run() -> None:
+            hub = _LiveDraftsHub()
+            loop = asyncio.get_running_loop()
+            q = hub.subscribe(loop)
+            hub.publish({"type": "draft_updated", "device_id": "dev-1", "draft": {"id": "d1", "titulo": "Teste"}})
+            await asyncio.sleep(0)
+            msg = q.get_nowait()
+            data = json.loads(msg)
+            self.assertEqual(data["type"], "draft_updated")
+            self.assertEqual(data["device_id"], "dev-1")
+            self.assertEqual(data["draft"]["id"], "d1")
+            hub.unsubscribe(loop, q)
+            hub.publish({"type": "draft_deleted", "device_id": "dev-1", "id": "d1"})
+            await asyncio.sleep(0)
+            self.assertTrue(q.empty())
+
+        asyncio.run(_run())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

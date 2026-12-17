@@ -501,6 +501,35 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   const [liveTouched, setLiveTouched] = useState<number[]>([]);
   const [undoStack, setUndoStack] = useState<NotionDoc[]>([]);
   const [liveSyncStatus, setLiveSyncStatus] = useState<"local" | "saving" | "synced">("local");
+  const deviceIdRef = useRef<string>("");
+  if (!deviceIdRef.current) {
+    try {
+      const existing = sessionStorage.getItem("notion_live_device_id");
+      if (existing) {
+        deviceIdRef.current = existing;
+      } else {
+        const generated =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        sessionStorage.setItem("notion_live_device_id", generated);
+        deviceIdRef.current = generated;
+      }
+    } catch {
+      deviceIdRef.current = `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+  }
+  const isApplyingRemoteUpdateRef = useRef(false);
+  const lastLocalEditAtRef = useRef<number>(0);
+  const pendingRemoteTimerRef = useRef<number | null>(null);
+  const latestDraftStateRef = useRef({
+    activeDraftId: "",
+    temaAula: "",
+    liveArea: "",
+    liveEditorText: "",
+    liveDoc: null as NotionDoc | null,
+    hasDirty: false,
+  });
   const [livePreviewOpen, setLivePreviewOpen] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem("notion_live_preview_open");
@@ -634,29 +663,151 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     }
   }, [temaAula, liveDoc, activeDraftId]);
 
-  useEffect(() => {
-    let cancelled = false;
+  const applyRemoteDraftIfNewer = useCallback(
+    (remote: {
+      id?: string;
+      titulo?: string;
+      area?: string;
+      editor_markdown?: string;
+      structured_doc?: NotionDoc;
+      updated_at?: string;
+      doc?: NotionDoc;
+    }) => {
+      const remoteId = remote.id || "";
+      if (!remoteId || remoteId !== latestDraftStateRef.current.activeDraftId) return;
+      const remoteUpdatedAt = remote.updated_at || "";
+      const localRecord = liveCatalog.find((d) => d.id === remoteId);
+      const localUpdatedAt = localRecord?.updatedAt || "";
+      if (remoteUpdatedAt && localUpdatedAt && remoteUpdatedAt <= localUpdatedAt) return;
+
+      const applyNow = () => {
+        isApplyingRemoteUpdateRef.current = true;
+        const nextTitle = remote.titulo || remote.doc?.titulo || "";
+        if (nextTitle) setTemaAula(nextTitle);
+        if (remote.area !== undefined) setLiveArea(remote.area as GrandeArea);
+        if (remote.editor_markdown !== undefined) setLiveEditorText(remote.editor_markdown);
+        if (remote.structured_doc !== undefined) setLiveDoc(remote.structured_doc || null);
+        latestDraftStateRef.current.hasDirty = false;
+        setLiveSyncStatus("synced");
+      };
+
+      const msSinceEdit = Date.now() - lastLocalEditAtRef.current;
+      if (msSinceEdit < 1500) {
+        if (pendingRemoteTimerRef.current) window.clearTimeout(pendingRemoteTimerRef.current);
+        pendingRemoteTimerRef.current = window.setTimeout(() => {
+          pendingRemoteTimerRef.current = null;
+          applyNow();
+        }, 1500);
+      } else {
+        applyNow();
+      }
+    },
+    [liveCatalog],
+  );
+
+  const syncLiveDraftsFromCloud = useCallback(() => {
     api
       .notionDrafts()
       .then((res) => {
-        if (cancelled) return;
+        const cloudDrafts = res.drafts || [];
         setLiveCatalog((prev) => {
-          const merged = mergeDraftCatalogs(prev, res.drafts || []);
+          const merged = mergeDraftCatalogs(prev, cloudDrafts);
           saveLiveCatalog(merged);
           return merged;
         });
+        const activeRemote = cloudDrafts.find((d) => d.id === latestDraftStateRef.current.activeDraftId);
+        if (activeRemote) {
+          applyRemoteDraftIfNewer(activeRemote);
+        }
       })
       .catch(() => {
         // Offline or auth not ready: keep local catalog intact
       });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [applyRemoteDraftIfNewer]);
 
   useEffect(() => {
+    syncLiveDraftsFromCloud();
+    const onFocus = () => syncLiveDraftsFromCloud();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncLiveDraftsFromCloud();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [syncLiveDraftsFromCloud]);
+
+  useEffect(() => {
+    if (sub !== "live") return;
+    const es = new EventSource(api.liveDraftsEventsUrl());
+    es.onmessage = (ev) => {
+      try {
+        const payload = JSON.parse(ev.data) as {
+          type?: string;
+          device_id?: string;
+          id?: string;
+          draft?: {
+            id?: string;
+            titulo: string;
+            area?: string;
+            atualizado_em: string;
+            created_at?: string;
+            updated_at?: string;
+            editor_markdown?: string;
+            structured_doc?: NotionDoc;
+            doc: NotionDoc;
+          };
+        };
+        if (payload.device_id && payload.device_id === deviceIdRef.current) return;
+        if (payload.type === "draft_updated" && payload.draft) {
+          const remoteDraft = payload.draft;
+          setLiveCatalog((prev) => {
+            const merged = mergeDraftCatalogs(prev, [remoteDraft]);
+            saveLiveCatalog(merged);
+            return merged;
+          });
+          applyRemoteDraftIfNewer(remoteDraft);
+        } else if (payload.type === "draft_deleted" && payload.id) {
+          const deletedId = payload.id;
+          setLiveCatalog((prev) => {
+            const next = prev.filter((d) => d.id !== deletedId);
+            saveLiveCatalog(next);
+            return next;
+          });
+        }
+      } catch {
+        // Ignore malformed SSE payload
+      }
+    };
+    return () => {
+      es.close();
+    };
+  }, [sub, applyRemoteDraftIfNewer]);
+
+  useEffect(() => {
+    latestDraftStateRef.current = {
+      ...latestDraftStateRef.current,
+      activeDraftId,
+      temaAula,
+      liveArea,
+      liveEditorText,
+      liveDoc,
+    };
+
+    if (isApplyingRemoteUpdateRef.current) {
+      isApplyingRemoteUpdateRef.current = false;
+      return;
+    }
+
     const hasAnyContent = Boolean(temaAula.trim() || liveEditorText.trim() || liveDoc);
     if (!hasAnyContent) return;
+
+    lastLocalEditAtRef.current = Date.now();
+    latestDraftStateRef.current.hasDirty = true;
 
     const nowIso = new Date().toISOString();
     setLiveCatalog((prev) => {
@@ -688,13 +839,51 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
           editor_markdown: liveEditorText,
           structured_doc: liveDoc,
           updated_at: nowIso,
+          deviceId: deviceIdRef.current,
         })
-        .then(() => setLiveSyncStatus("synced"))
+        .then(() => {
+          latestDraftStateRef.current.hasDirty = false;
+          setLiveSyncStatus("synced");
+        })
         .catch(() => setLiveSyncStatus("local"));
-    }, 1500);
+    }, 800);
 
     return () => window.clearTimeout(timer);
   }, [activeDraftId, temaAula, liveArea, liveEditorText, liveDoc]);
+
+  useEffect(() => {
+    const flushOnExit = () => {
+      const s = latestDraftStateRef.current;
+      if (!s.hasDirty) return;
+      const hasAnyContent = Boolean(s.temaAula.trim() || s.liveEditorText.trim() || s.liveDoc);
+      if (!hasAnyContent) return;
+      s.hasDirty = false;
+      const docToSync: NotionDoc = s.liveDoc ?? {
+        titulo: s.temaAula.trim() || "Sem título",
+        blocos: [],
+      };
+      api
+        .notionSaveDraft(docToSync, {
+          id: s.activeDraftId,
+          area: s.liveArea,
+          editor_markdown: s.liveEditorText,
+          structured_doc: s.liveDoc,
+          updated_at: new Date().toISOString(),
+          deviceId: deviceIdRef.current,
+          keepalive: true,
+        })
+        .catch(() => {});
+    };
+    const onVisibilityHide = () => {
+      if (document.visibilityState === "hidden") flushOnExit();
+    };
+    document.addEventListener("visibilitychange", onVisibilityHide);
+    window.addEventListener("pagehide", flushOnExit);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityHide);
+      window.removeEventListener("pagehide", flushOnExit);
+    };
+  }, []);
 
   useEffect(() => {
     if (!loadingPageId && !loadingList) {
@@ -1456,7 +1645,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   setLiveTouched([]);
                   setComposerReset((n) => n + 1);
                 }
-                api.notionDeleteDraft(id).catch(() => {});
+                api.notionDeleteDraft(id, deviceIdRef.current).catch(() => {});
               }}
             />
           ) : (
@@ -1536,13 +1725,16 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     <span className="tabular-nums">
                       {liveStats.words} {liveStats.words === 1 ? "palavra" : "palavras"} · {liveStats.chars} chars
                     </span>
-                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {liveSyncStatus === "saving"
-                        ? "Sincronizando..."
-                        : liveSyncStatus === "synced"
-                          ? "Salvo na nuvem"
-                          : "Salvo localmente"}
+                    <span
+                      className={`inline-flex items-center gap-1.5 ${
+                        liveSyncStatus === "synced"
+                          ? "text-emerald-700 dark:text-emerald-400"
+                          : liveSyncStatus === "saving"
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-slate-500 dark:text-slate-400"
+                      }`}
+                    >
+                      {liveSyncStatus === "synced" ? "● Sincronizado" : liveSyncStatus === "saving" ? "Sincronizando..." : "Salvo local (offline)"}
                     </span>
                   </div>
 
