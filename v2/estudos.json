@@ -2,6 +2,18 @@
   "schema_version": 2,
   "resumos_notion": [
     {
+      "titulo": "Ortopedia",
+      "atualizado_em": "2026-12-17 22:10",
+      "doc": {
+        "titulo": "Ortopedia",
+        "blocos": []
+      },
+      "id": "ffc6054b-1167-40f2-830a-510ccd22ddb3",
+      "area": "Clínica Médica",
+      "editor_markdown": "",
+      "updated_at": "2026-12-17T22:10:18.005Z"
+    },
+    {
       "data": "2026-12-10",
       "titulo": "As Colagenoses: LES, Síndrome de Sjögren, SAAF e Esclerose Sistêmica",
       "doc": {
