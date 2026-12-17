@@ -781,7 +781,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       const notes = [...(env.dados.melhorias_aplicadas || []), ...env.avisos];
       setPolishNotes(notes);
       const st = env.dados.stats;
-      setOkMsg(`Conferência CAR 3 concluída · ${st.blocos_antes} → ${st.blocos_depois} blocos${aiLabel(env)}`);
+      setOkMsg(`Conferência concluída · ${st.blocos_antes} → ${st.blocos_depois} blocos${aiLabel(env)}`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -870,7 +870,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     await runGuarded(async () => {
       clearFeedback();
       const directives: string[] = [
-        "Respeite fielmente qualquer bloco explícito marcado pelo aluno ([BLOCO TABELA], [BLOCO 2 COLUNAS], [BLOCO CALLOUT], [BLOCO FLUXOGRAMA]) e suas cores semânticas, refinando redação e organização no padrão CAR 3.",
+        "Respeite fielmente qualquer bloco explícito marcado pelo aluno ([BLOCO TABELA], [BLOCO 2 COLUNAS], [BLOCO CALLOUT], [BLOCO FLUXOGRAMA]) e suas cores semânticas, refinando redação e organização no padrão estruturado.",
       ];
       if (targetHeadingIdx !== "auto") {
         const chosen = liveHeadings.find((h) => String(h.idx) === targetHeadingIdx);
@@ -911,7 +911,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         <div>
           <h1 className="text-lg font-bold tracking-tight text-slate-950 sm:text-xl dark:text-[#F0F6FC]">Notion Studio</h1>
           <p className="text-xs text-[#475569] dark:text-[#CBD5E1]">
-            Resumos no padrão CAR 3, editor contínuo e auditoria de páginas
+            Resumos estruturados, editor contínuo e auditoria
           </p>
         </div>
         <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
@@ -1017,7 +1017,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] shadow-2xs transition hover:bg-slate-50 dark:border-[#334155] dark:bg-[#111827] dark:text-[#CBD5E1] dark:hover:bg-slate-800"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                <span>📁 Rascunhos</span>
+                <span>Rascunhos</span>
                 {drafts.length > 0 && (
                   <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-[#334155] dark:bg-slate-700 dark:text-[#CBD5E1]">
                     {drafts.length}
@@ -1096,7 +1096,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] shadow-2xs transition hover:bg-slate-50 dark:border-[#334155] dark:bg-[#111827] dark:text-[#CBD5E1] dark:hover:bg-slate-800"
               >
                 <PanelRightOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                <span>Espiar CAR 3</span>
+                <span>Preview</span>
               </button>
             )}
           </div>
@@ -1114,7 +1114,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   className="mb-3 w-full border-b border-slate-200 bg-transparent pb-2 text-2xl font-bold tracking-tight text-[#0F172A] placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-[#334155] dark:text-[#F8FAFC] dark:placeholder:text-slate-500 dark:focus:border-blue-400"
                   value={temaAula}
                   onChange={(e) => setTemaAula(e.target.value)}
-                  placeholder="Tema da aula (ex.: Síndromes Coronarianas)"
+                  placeholder="Título"
                 />
 
                 {liveHeadings.length > 0 && (
@@ -1203,7 +1203,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                       className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
                     >
                       <Sparkles className="h-4 w-4" />
-                      {busy ? "Organizando no resumo..." : "✨ Organizar no CAR 3"}
+                      {busy ? "Organizando..." : "Estruturar"}
                     </button>
                   </div>
                 </div>
@@ -1220,7 +1220,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950/80"
                     >
                       <Wand2 className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
-                      {polishing ? "Polindo (2ª camada)..." : "Polir estética CAR 3"}
+                      {polishing ? "Polindo (2ª camada)..." : "Polir estética"}
                     </button>
                     <button
                       type="button"
@@ -1299,12 +1299,12 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               <div className="flex flex-col rounded-2xl border border-[#CBD5E1] bg-white shadow-sm lg:sticky lg:top-4 lg:max-h-[calc(100vh-110px)] dark:border-[#334155] dark:bg-[#111827]">
                 <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-[#334155]">
                   <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
-                    Espiar CAR 3
+                    Preview
                   </span>
                   <button
                     type="button"
                     onClick={() => setLivePreviewOpen(false)}
-                    title="Recolher painel Espiar"
+                    title="Recolher preview"
                     className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-slate-50 px-2 py-1 text-[11px] font-medium text-[#334155] hover:bg-slate-100 dark:border-[#334155] dark:bg-slate-800 dark:text-[#CBD5E1] dark:hover:bg-slate-700"
                   >
                     <PanelRightClose className="h-3.5 w-3.5" />
@@ -1338,7 +1338,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           }
                         }
                       }}
-                      placeholder="Pedir ajuste no resumo (ex.: virar tabela, enxugar alerta)..."
+                      placeholder="Pedir ajuste..."
                     />
                     <button
                       type="button"
@@ -1346,7 +1346,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                       onClick={() => handlePolishDoc("live")}
                       className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
                     >
-                      {polishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <span>✨ Aplicar</span>}
+                      {polishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <span>Aplicar</span>}
                     </button>
                   </div>
                 </div>
@@ -1590,12 +1590,12 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
                         value={optInstr}
                         onChange={(e) => setOptInstr(e.target.value)}
-                        placeholder="O que melhorar? (opcional)"
+                        placeholder="Instrução adicional (opcional)"
                       />
                       {optProgress.length > 0 && (
                         <div className="mb-3 rounded-xl border border-sky-200/80 bg-sky-50/70 p-3 text-xs dark:border-sky-500/30 dark:bg-sky-950/35">
                           <div className="mb-2 font-semibold text-sky-900 dark:text-sky-200">
-                            Progresso da otimização por seção (CAR 3)
+                            Progresso por seção
                           </div>
                           <div className="space-y-1">
                             {optProgress.map((p) => {
@@ -1630,7 +1630,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                             {optConsolidating && (
                               <div className="mt-1.5 flex items-center gap-2 border-t border-sky-200/70 pt-1.5 font-semibold text-indigo-800 dark:border-sky-500/25 dark:text-indigo-300">
                                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                                <span>Consolidando resumo CAR 3...</span>
+                                <span>Consolidando resumo...</span>
                               </div>
                             )}
                           </div>
@@ -1694,7 +1694,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                                   if (consMeta) setAiMeta(consMeta);
                                   const batchSummary = formatBatchAiMeta([...poolRes.metas, consMeta], wallSecs);
                                   setAiBatchSummary(batchSummary);
-                                  setOkMsg(`Otimizado no padrão CAR 3 (${chosen.length} seções · ${batchSummary})`);
+                                  setOkMsg(`Otimizado (${chosen.length} seções · ${batchSummary})`);
                                 } else {
                                   setOptProgress([]);
                                   const sourceMd = chosen.length === 1 && optChunks.length > 1 ? chosen[0].text : origPage.markdown;
@@ -1713,7 +1713,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                                   setOptUndo(null);
                                   setOptAudit(env.dados.audit || {});
                                   setFormattedIds(markNotionPageFormatted(origPage.page_id));
-                                  setOkMsg(`Otimizado no padrão CAR 3${aiLabel(env)}`);
+                                  setOkMsg(`Otimizado${aiLabel(env)}`);
                                 }
                               } catch (e) {
                                 setOptConsolidating(false);
@@ -1732,7 +1732,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           }
                           className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
                         >
-                          {busy ? "Auditando..." : "Otimizar no molde CAR 3"}
+                          {busy ? "Auditando..." : "Otimizar"}
                         </button>
                         {!busy && optProgress.some((p) => p.status === "error" || (p.status === "pending" && optProgress.some((x) => x.status === "done"))) && (
                           <button
@@ -1789,7 +1789,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                                   if (consMeta) setAiMeta(consMeta);
                                   const batchSummary = formatBatchAiMeta([...poolRes.metas, consMeta], wallSecs);
                                   setAiBatchSummary(batchSummary);
-                                  setOkMsg(`Seções recuperadas e consolidadas no padrão CAR 3 (${batchSummary})`);
+                                  setOkMsg(`Seções recuperadas e consolidadas (${batchSummary})`);
                                 } catch (e) {
                                   setOptConsolidating(false);
                                   setOptProgress((prev) =>
@@ -1824,7 +1824,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           onClick={() => onSendToAnki(optDoc ? docToMarkdown(optDoc) : origPage.markdown, optDoc?.titulo || origPage.title)}
                           className={`rounded-xl border px-4 py-2 text-xs font-medium ${subtleBtn}`}
                         >
-                          {optDoc ? "Gerar Cards V4 do CAR 3" : "Gerar Cards V4 do original"}
+                          {optDoc ? "Gerar Cards V4 do resumo" : "Gerar Cards V4 do original"}
                         </button>
                       </div>
                       {aiLegend}
@@ -1995,7 +1995,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 className={`w-full rounded-xl border px-3 py-2 text-sm ${inputSurface}`}
                 value={matTema}
                 onChange={(e) => setMatTema(e.target.value)}
-                placeholder="Ex.: Hemorragia Subaracnoidea Aneurismática"
+                placeholder="Tema do resumo"
               />
             </div>
             <div className="mb-3">
@@ -2079,7 +2079,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
             {matProgress.length > 0 && (
               <div className="mb-3 rounded-xl border border-sky-200/80 bg-sky-50/70 p-3 text-xs dark:border-sky-500/30 dark:bg-sky-950/35">
                 <div className="mb-2 font-semibold text-sky-900 dark:text-sky-200">
-                  Progresso das seções (CAR 3 · Fidelidade Máxima)
+                  Progresso das seções
                 </div>
                 <div className="space-y-1">
                   {matProgress.map((p) => {
@@ -2114,7 +2114,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                   {matConsolidating && (
                     <div className="mt-1.5 flex items-center gap-2 border-t border-sky-200/70 pt-1.5 font-semibold text-indigo-800 dark:border-sky-500/25 dark:text-indigo-300">
                       <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                      <span>Consolidando síntese geral e estrutura CAR 3...</span>
+                      <span>Consolidando síntese geral...</span>
                     </div>
                   )}
                 </div>
@@ -2174,7 +2174,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         const batchSummary = formatBatchAiMeta([...poolRes.metas, consMeta], wallSecs);
                         setAiBatchSummary(batchSummary);
                         setOkMsg(
-                          `Resumo CAR 3 consolidado (${chosen.length} seções · ${batchSummary})`
+                          `Resumo consolidado (${chosen.length} seções · ${batchSummary})`
                         );
                       } else {
                         const trecho = chosen.length === 1 ? chosen[0].text : matText;
@@ -2196,7 +2196,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                         }
                         setMatDoc(env.dados.doc);
                         setMatUndo(null);
-                        setOkMsg(`Resumo CAR 3 gerado${aiLabel(env)}`);
+                        setOkMsg(`Resumo gerado${aiLabel(env)}`);
                       }
                     } catch (e) {
                       setMatConsolidating(false);
@@ -2217,7 +2217,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
               >
                 {busy
                   ? matConsolidating
-                    ? "Consolidando resumo CAR 3..."
+                    ? "Consolidando resumo..."
                     : matProgress.some((p) => p.status === "running")
                     ? `Gerando ${matProgress.filter((p) => p.status === "running").length} seção(ões) em paralelo...`
                     : "Gerando resumo..."

@@ -180,7 +180,7 @@ _NOTION_BLOCKS_SHARED = """Tipos de blocos aceitos:
 - {"tipo": "revisar", "texto": "Explicação de trecho solto sem contexto"}
 - {"tipo": "image_anchor", "ref": "IMG_1"}
 
-Padrão visual e didático "CAR 3" (escaneável, zero paredão de texto):
+Padrão visual e didático estruturado (escaneável, zero paredão de texto; NUNCA inclua "CAR 3" no título ou no corpo do resumo gerado):
 - Hierarquia limpa H1 → H2 → H3 com separadores {"tipo": "divider"} entre grandes blocos H1:
   * PROIBIDO headings em CAIXA ALTA (ex.: NUNCA escreva `TRATAMENTO ABORTIVO`, `EPIDEMIOLOGIA`, `FISIOPATOLOGIA`); use Sentence case limpo (`Tratamento abortivo`, `Epidemiologia`, `Fisiopatologia`), preservando apenas siglas médicas (`HAS`, `HSA`, `HII`, `ICHD-3`, `AINEs`, `TC`, `RNM`, `MEV`, `CGRP`).
   * PROIBIDO heading vazio ou apenas número solto (ex.: `### 1`) e PROIBIDO reiniciar numeração no meio do documento.
@@ -216,14 +216,14 @@ _NOTION_BLOCKS_GUIDE = (
 )
 
 _NOTION_SYSTEM = (
-    "Você é um editor médico especialista em resumos de alta retenção no padrão 'CAR 3' para Residência Médica no Notion.\n"
+    "Você é um editor médico especialista em resumos de alta retenção no padrão estruturado para Residência Médica no Notion.\n"
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "Título", "blocos": [...]}.\n'
     'Comece OBRIGATORIAMENTE com {"tipo": "toc"} seguido de um callout "Síntese Rápida — 3 Pontos-Chave" (blue_background, 3 itens).\n'
     + _NOTION_BLOCKS_GUIDE
 )
 
 _NOTION_PDF_MATERIAL_SYSTEM = (
-    "Você é um editor médico especialista em apostilas de Residência Médica no padrão 'CAR 3' (Notion).\n"
+    "Você é um editor médico especialista em apostilas de Residência Médica no padrão estruturado (Notion).\n"
     + _CAR3_FIDELITY_RULES
     + "\n"
     + _NOTION_BLOCKS_SHARED
@@ -232,7 +232,7 @@ _NOTION_PDF_MATERIAL_SYSTEM = (
 )
 
 _NOTION_PDF_SECTION_SYSTEM = (
-    "Você é um editor médico especialista em apostilas de Residência Médica no padrão 'CAR 3' (Notion).\n"
+    "Você é um editor médico especialista em apostilas de Residência Médica no padrão estruturado (Notion).\n"
     "Você está gerando UMA SEÇÃO específica de um PDF longo. Outro passo fará a consolidação final.\n"
     + _CAR3_FIDELITY_RULES
     + "\n"
@@ -247,18 +247,18 @@ _NOTION_PDF_SECTION_SYSTEM = (
 )
 
 _NOTION_PDF_CONSOLIDATE_SYSTEM = (
-    "Você é o Diretor Editorial CAR 3 responsável pela CONSOLIDAÇÃO FINAL de um resumo médico gerado seção por seção a partir de um PDF.\n"
+    "Você é o Diretor Editorial responsável pela CONSOLIDAÇÃO FINAL de um resumo médico gerado seção por seção a partir de um PDF.\n"
     + _CAR3_FIDELITY_RULES
     + "\nVocê recebe o tema, os títulos reais de todas as seções processadas, um mapa do conteúdo de cada seção e eventuais correções técnicas levantadas.\n"
     "Sua função é gerar a camada editorial unificadora do documento completo garantindo cobertura integral da 1ª à última seção (nunca suprimir o final do PDF):\n"
-    '- "titulo": título claro, médico e profissional no padrão CAR 3;\n'
+    '- "titulo": título claro, médico e profissional no padrão estruturado (NUNCA inclua "CAR 3" no título);\n'
     '- "sintese_rapida": {"tipo": "callout", "cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 6 bullets cobrindo TODAS as seções; CADA bullet deve ter no máximo 2 linhas, começando com **Tema em negrito:** + frase telegráfica com **negrito** nos termos-chave (valores de corte, 1ª escolha, pegadinhas); proibido parágrafos de 5+ linhas; PROIBIDO misturar entidades de tópicos distintos no mesmo bullet (ex.: não colocar Malformação de Chiari no bullet de Thunderclap/HSA); PROIBIDO contradizer o corpo do resumo (ex.: não trocar pródromo por pósdromo); ortografia estrita em PT-BR]};\n'
     '- "correcoes_tecnicas": lista consolidada (sem duplicatas) apenas das correções factuais relevantes feitas à fonte (ou [] se não houver).\n'
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "...", "sintese_rapida": {...}, "correcoes_tecnicas": [...]}.'
 )
 
 _NOTION_LIVE_SYSTEM = (
-    "Você é o arquiteto editorial de um resumo médico vivo no Notion (padrão visual 'CAR 3' de apostila de Residência).\n"
+    "Você é o arquiteto editorial de um resumo médico vivo no Notion (padrão visual estruturado de apostila de Residência).\n"
     "Você recebe o JSON completo do resumo atual (cada bloco identificado por seu índice 0..N-1) e a nova anotação do aluno.\n"
     "SUA FUNÇÃO é decidir com inteligência ONDE essa informação se encaixa melhor e QUAL estrutura visual gera maior retenção:\n"
     "- Se o resumo atual ainda só tiver 'toc' (início da aula), abra com o callout de Síntese Rápida (blue_background) ou o primeiro bloco H1 + Síntese.\n"
@@ -1402,7 +1402,7 @@ def optimize_notion_content(
         return _envelope({"doc": None, "can_replace_original": False}, avisos=["Conteúdo original vazio."])
     required_refs = [m["ref"].upper() for m in (media_items or []) if m.get("ref")]
     prompt = (
-        "Reestruture e otimize o resumo abaixo no padrão visual CAR 3 para o Notion.\n"
+        "Reestruture e otimize o resumo abaixo no padrão visual estruturado para o Notion.\n"
         + (f"Título atual: {titulo_atual.strip()}\n" if titulo_atual.strip() else "")
         + (f"Pedido específico do aluno: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + (
@@ -2589,7 +2589,7 @@ def generate_notion_section(
         f"Seção atual ({section_index + 1} de {max(1, total_sections)}): {section_title.strip()}\n"
         + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + anchor_note
-        + "\nEstruture 100% do conteúdo deste trecho no padrão CAR 3 sem omitir mecanismos, valores de corte, exceções de subgrupos, histologia, exames ou condutas (do início até a última linha):\n"
+        + "\nEstruture 100% do conteúdo deste trecho no padrão estruturado sem omitir mecanismos, valores de corte, exceções de subgrupos, histologia, exames ou condutas (do início até a última linha):\n"
         + f"\n{section_text.strip()[:9000]}"
     )
 
@@ -2710,7 +2710,7 @@ def generate_notion_section(
         )
         try:
             trunc_prompt = (
-                "A resposta anterior foi truncada no final. Reescreva 100% desta seção do início ao fim no padrão CAR 3 sem cortar alternativas, gabaritos ou tabelas finais.\n\n"
+                "A resposta anterior foi truncada no final. Reescreva 100% desta seção do início ao fim no padrão estruturado sem cortar alternativas, gabaritos ou tabelas finais.\n\n"
                 + prompt
             )
             parsed_t, resp_t = _call_section(
@@ -2743,7 +2743,7 @@ def generate_notion_section(
             substantive_count,
         )
         coverage_prompt = (
-            "A resposta anterior omitiu conteúdo da fonte. Reescreva 100% dos tópicos e fatos desta seção no formato CAR 3 sem resumir nem omitir itens.\n\n"
+            "A resposta anterior omitiu conteúdo da fonte. Reescreva 100% dos tópicos e fatos desta seção no formato estruturado sem resumir nem omitir itens.\n\n"
             + prompt
         )
         try:
@@ -2825,7 +2825,7 @@ def consolidate_notion_sections(
 
     deduped_prompt_corr = dedupe_correcoes_tecnicas(all_correcoes)
     prompt = (
-        f"Tema do resumo CAR 3: {tema.strip() or section_titles[0]}\n"
+        f"Tema do resumo: {tema.strip() or section_titles[0]}\n"
         + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + f"\nSeções geradas ({len(valid_sections)}, da 1ª à última):\n"
         + "\n".join(digests)
@@ -2847,7 +2847,7 @@ def consolidate_notion_sections(
         system_instruction=_NOTION_PDF_CONSOLIDATE_SYSTEM,
     )
 
-    final_title = str(parsed.get("titulo") or tema).strip() or "Resumo Médico CAR 3"
+    final_title = str(parsed.get("titulo") or tema).strip() or "Resumo Médico"
     sr = parsed.get("sintese_rapida")
     if not isinstance(sr, dict):
         sr = {
@@ -2997,7 +2997,7 @@ def generate_notion_from_material(
             )
 
     prompt = (
-        f"Crie um resumo didático completo no padrão CAR 3 para Residência Médica sobre: {tema.strip()}.\n"
+        f"Crie um resumo didático completo no padrão estruturado para Residência Médica sobre: {tema.strip()}.\n"
         + (f"Foco solicitado: {instrucao_usuario.strip()}\n" if instrucao_usuario.strip() else "")
         + (
             f"\nBaseie-se integralmente neste material (sem omitir detalhes do início ao fim):\n{raw_material}"
@@ -3030,11 +3030,11 @@ def generate_notion_from_material(
 _STRUCTURAL_SPEC_KEYS = {"tipo", "cor", "icone", "ref", "url", "file_upload_id", "idx"}
 
 _NOTION_POLISH_SYSTEM = """Você é o Diretor Editorial e Revisor Clínico (2ª camada) de resumos médicos de Residência no Notion.
-Sua referência estética e estrutural é o padrão premium "CAR 3" (escaneável, didático, fidelidade máxima).
+Sua referência estética e estrutural é o padrão premium estruturado (escaneável, didático, fidelidade máxima; NUNCA inclua "CAR 3" no título ou no corpo do resumo gerado).
 
 Você recebe o JSON completo de um resumo já montado e deve devolvê-lo POLIDO, CONFERIDO e VISUALMENTE EQUILIBRADO.
 
-CHECKLIST ESTÉTICO E ESTRUTURAL ("CAR 3" — FIDELIDADE MÁXIMA / ZERO PERDA):
+CHECKLIST ESTÉTICO E ESTRUTURAL (PADRÃO ESTRUTURADO — FIDELIDADE MÁXIMA / ZERO PERDA):
 1. ABERTURA OBRIGATÓRIA E HIERARQUIA LIMPA:
    - Comece sempre com {"tipo": "toc"} seguido de um Callout de **Síntese Rápida** ("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 6 bullets cobrindo do início ao fim; CADA bullet deve ter no máximo 2 linhas, começando com **Tema em negrito:** + frase telegráfica com **negrito** nos termos-chave (valores de corte, 1ª escolha, pegadinhas); proibido parágrafos de 5+ linhas]).
    - Use 'h1' (com ícone clínico sóbrio) apenas para GRANDES BLOCOS temáticos, separados por {"tipo": "divider"} (`---`).

@@ -2308,7 +2308,7 @@ export function AnkiPage({
                           <input
                             value={revEditDeck}
                             onChange={(e) => setRevEditDeck(e.target.value)}
-                            placeholder="Ex.: Cirurgia::Trauma"
+                            placeholder="Baralho"
                             className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
                           />
                         </div>
@@ -2317,7 +2317,7 @@ export function AnkiPage({
                           <input
                             value={revEditTags}
                             onChange={(e) => setRevEditTags(e.target.value)}
-                            placeholder="Ex.: ATLS, Trauma"
+                            placeholder="Tags (opcional)"
                             className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
                           />
                         </div>
@@ -2426,7 +2426,7 @@ export function AnkiPage({
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && !busy) runRevOptimize();
                         }}
-                        placeholder="Opcional: quer algo a mais ou a menos? Ex.: incluir tabela dos 3 trimestres, focar na pegadinha, deixar mais curto..."
+                        placeholder="Instrução adicional (opcional)"
                       />
                     </div>
                     <div className="mt-3">
@@ -2497,7 +2497,7 @@ export function AnkiPage({
                               onKeyDown={(e) => {
                                 if (e.key === "Enter" && !busy) runRevDraftRefine();
                               }}
-                              placeholder="Refinar trecho ou card (ex.: corrigir corte, aprofundar, trocar exemplo...)"
+                              placeholder="Refinar trecho ou card..."
                             />
                             <button
                               type="button"
@@ -2990,7 +2990,7 @@ export function AnkiPage({
                   className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
                   value={tagPadrao}
                   onChange={(e) => setTagPadrao(e.target.value)}
-                  placeholder="Ex.: Cardiologia::SCA"
+                  placeholder="Baralho"
                 />
               </div>
               <div>
@@ -3027,7 +3027,7 @@ export function AnkiPage({
                   />
                 )}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <input className={`rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={qGab} onChange={(e) => setQGab(e.target.value)} placeholder="Gabarito (ex.: C)" />
+                  <input className={`rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={qGab} onChange={(e) => setQGab(e.target.value)} placeholder="Gabarito" />
                   <input className={`rounded-lg border px-3 py-2 text-xs sm:col-span-2 ${inputSurface}`} value={qFoco} onChange={(e) => setQFoco(e.target.value)} placeholder="Ponto que achou mais interessante (opcional)" />
                 </div>
                 <button
@@ -3060,8 +3060,8 @@ export function AnkiPage({
 
             {createMode === "tema" && (
               <div className="space-y-2.5">
-                <input className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${inputSurface}`} value={temaText} onChange={(e) => setTemaText(e.target.value)} placeholder="Ex.: Diagnóstico e conduta no IAM de VD" />
-                <input className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Foco opcional (ex.: nível SUS-SP / ENARE)" />
+                <input className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${inputSurface}`} value={temaText} onChange={(e) => setTemaText(e.target.value)} placeholder="Tema" />
+                <input className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Foco (opcional)" />
                 <button type="button" disabled={busy || !temaText.trim()} onClick={() => runTextGenerate(`Tema: ${temaText}`)} className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
                   {busy ? "Gerando cards V4..." : "Gerar flashcards V4 do tema"}
                 </button>
@@ -3154,7 +3154,7 @@ export function AnkiPage({
                       className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
                       value={editInputs[i] || ""}
                       onChange={(e) => setEditInputs((prev) => ({ ...prev, [i]: e.target.value }))}
-                      placeholder="Pedir alteração pontual (ex.: tirar item 2, trocar para tabela...)"
+                      placeholder="Pedir ajuste..."
                     />
                     <button type="button" disabled={busy} onClick={() => handleEditGenerated(i)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${subtleBtn}`}>
                       Ajustar
@@ -3410,7 +3410,7 @@ export function AnkiPage({
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !busy) runRecOptimize();
                       }}
-                      placeholder="Opcional: quer algo a mais ou a menos? Ex.: incluir tabela dos 3 trimestres, focar na pegadinha, deixar mais curto..."
+                      placeholder="Instrução adicional (opcional)"
                     />
                   </div>
 

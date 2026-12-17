@@ -310,7 +310,7 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
       resetSignal,
       storageKey,
       initialMarkdown = "",
-      placeholder = "Escreva sua nota ou digite / para comandos...",
+      placeholder = "Escreva ou digite /",
       onChange,
       onSubmit,
       onPasteImage,
@@ -440,7 +440,7 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
       content: initialHtml,
       editorProps: {
         attributes: {
-          class: "ProseMirror focus:outline-none",
+          class: "ProseMirror flex-1 focus:outline-none",
         },
         handleKeyDown: (_view, event) => {
           if (slashOpenRef.current) {
@@ -589,7 +589,7 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
     return (
       <div
         ref={containerRef}
-        className={`notion-live-editor relative rounded-xl border transition-shadow ${
+        className={`notion-live-editor relative flex-1 flex flex-col rounded-xl border transition-shadow ${
           dark
             ? "dark border-[#334155] bg-[#0F172A] text-[#F1F5F9]"
             : "border-[#CBD5E1] bg-white text-[#0F172A]"
@@ -701,7 +701,7 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
         </div>
 
         {/* Área do editor */}
-        <EditorContent editor={editor} />
+        <EditorContent editor={editor} className="flex-1 flex flex-col" />
 
         {/* Menu / leve em React puro */}
         {slashOpen && editor && (
