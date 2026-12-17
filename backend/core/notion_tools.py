@@ -988,23 +988,122 @@ def summarize_unsupported_blocks(items: list[dict[str, str]]) -> str:
     return ", ".join(f"{t} ({n})" for t, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
+_PDF_SUBSCRIPT_MAP = str.maketrans(
+    {
+        "₀": "0",
+        "₁": "1",
+        "₂": "2",
+        "₃": "3",
+        "₄": "4",
+        "₅": "5",
+        "₆": "6",
+        "₇": "7",
+        "₈": "8",
+        "₉": "9",
+        "⁰": "0",
+        "¹": "1",
+        "²": "2",
+        "³": "3",
+        "⁴": "4",
+        "⁵": "5",
+        "⁶": "6",
+        "⁷": "7",
+        "⁸": "8",
+        "⁹": "9",
+        "⁺": "+",
+        "⁻": "-",
+        "“": '"',
+        "”": '"',
+        "‘": "'",
+        "’": "'",
+        "–": "-",
+        "—": "-",
+        "\u00a0": " ",
+    }
+)
+
+
+def sanitize_pdf_text(text: str, *, allow_unicode: bool = True) -> str:
+    """Sanitiza texto para fpdf2: remove emojis fora do BMP e dingbats, normaliza subscritos e preserva acentos PT-BR."""
+    s = str(text or "").translate(_PDF_SUBSCRIPT_MAP).replace("…", "...")
+    cleaned_chars: list[str] = []
+    for ch in s:
+        cp = ord(ch)
+        # Remove variation selectors, ZWJ/ZWNJ/ZWSP/BOM
+        if (0xFE00 <= cp <= 0xFE0F) or cp in (0x200B, 0x200C, 0x200D, 0xFEFF):
+            continue
+        # Remove emojis/símbolos fora do BMP (🩺, 💊, 🚨, 🧠, 🫀, 📝, 🦋, 🔬, etc.)
+        if cp > 0xFFFF:
+            continue
+        # Remove blocos de símbolos/emojis BMP que DejaVuSans/Helvetica não renderizam (⚠️, ⚡, ✅, ❌, etc.)
+        if (0x2600 <= cp <= 0x27BF) or (0x2B00 <= cp <= 0x2BFF):
+            continue
+        cleaned_chars.append(ch)
+    s = "".join(cleaned_chars)
+
+    if not allow_unicode:
+        for src, dst in (
+            ("→", "->"),
+            ("↓", "v"),
+            ("↑", "^"),
+            ("≥", ">="),
+            ("≤", "<="),
+            ("±", "+/-"),
+            ("β", "beta"),
+            ("α", "alpha"),
+            ("μ", "u"),
+            ("•", "-"),
+        ):
+            s = s.replace(src, dst)
+        s = s.encode("latin-1", "replace").decode("latin-1")
+
+    # Quebra tokens muito longos sem espaço (ex.: URLs) para evitar erro de espaço horizontal
+    def _break_long_token(m: re.Match[str]) -> str:
+        tok = m.group(0)
+        return " ".join(tok[i : i + 48] for i in range(0, len(tok), 48))
+
+    out_lines: list[str] = []
+    for ln in s.splitlines():
+        ln_clean = re.sub(r"[ \t]{2,}", " ", ln).strip()
+        ln_clean = re.sub(r"\S{56,}", _break_long_token, ln_clean)
+        out_lines.append(ln_clean)
+    return "\n".join(out_lines).strip()
+
+
+def compute_pdf_safe_box(
+    epw: float,
+    l_margin: float,
+    indent: float = 0.0,
+    min_w: float = 40.0,
+) -> tuple[float, float]:
+    """Retorna (x, w) seguros para multi_cell, garantindo w >= min_w (ou epw) e x dentro da área útil."""
+    safe_epw = max(40.0, float(epw or 178.0))
+    safe_min = min(float(min_w), safe_epw)
+    max_indent = max(0.0, safe_epw - safe_min)
+    safe_indent = max(0.0, min(float(indent or 0.0), max_indent))
+    x = float(l_margin) + safe_indent
+    w = max(safe_min, safe_epw - safe_indent)
+    return x, w
+
+
 def render_notion_markdown_pdf(title: str, markdown: str) -> bytes:
-    """Renderiza Markdown de estudo em PDF limpo (A4, fundo branco, suporte UTF-8 PT-BR)."""
+    """Renderiza Markdown de estudo em PDF limpo (A4, fundo branco, suporte UTF-8 PT-BR e zero erro de layout)."""
     import os
     from fpdf import FPDF
 
     dejavu_reg = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     dejavu_bold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     has_unicode_font = os.path.exists(dejavu_reg) and os.path.exists(dejavu_bold)
+    font_family = "DejaVu" if has_unicode_font else "Helvetica"
 
     class _StudyPDF(FPDF):
         def footer(self) -> None:
             self.set_y(-12)
+            self.set_x(self.l_margin)
             self.set_font(font_family, "", 8)
             self.set_text_color(120, 125, 135)
-            self.cell(0, 8, f"Página {self.page_no()} / {{nb}}", align="R")
+            self.cell(self.epw, 8, f"Página {self.page_no()} / {{nb}}", align="R")
 
-    font_family = "DejaVu" if has_unicode_font else "Helvetica"
     pdf = _StudyPDF(orientation="P", unit="mm", format="A4")
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=16)
@@ -1015,23 +1114,50 @@ def render_notion_markdown_pdf(title: str, markdown: str) -> bytes:
     pdf.add_page()
 
     def _safe(text: str) -> str:
-        t = str(text or "")
-        if has_unicode_font:
-            return t
-        return t.encode("latin-1", "replace").decode("latin-1")
+        return sanitize_pdf_text(text, allow_unicode=has_unicode_font)
 
     def _strip_inline_md(text: str) -> str:
-        t = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+        t = re.sub(r"<br\s*/?>", "\n", str(text or ""), flags=re.IGNORECASE)
+        t = re.sub(r"\*\*(.+?)\*\*", r"\1", t)
         t = re.sub(r"`([^`]+)`", r"\1", t)
         return t
 
-    clean_title = _safe(str(title or "Resumo Médico").strip() or "Resumo Médico")
-    pdf.set_font(font_family, "B", 16)
-    pdf.set_text_color(15, 23, 42)
-    pdf.multi_cell(0, 8, clean_title)
-    pdf.set_draw_color(203, 213, 225)
-    pdf.line(16, pdf.get_y() + 1, 194, pdf.get_y() + 1)
-    pdf.ln(5)
+    def _safe_multi_cell(
+        h: float,
+        text: str,
+        *,
+        indent: float = 0.0,
+        w_override: float | None = None,
+        fill: bool = False,
+        border: int = 0,
+    ) -> None:
+        clean_txt = _safe(text)
+        if not clean_txt:
+            return
+        x, w = compute_pdf_safe_box(pdf.epw, pdf.l_margin, indent=indent, min_w=40.0)
+        if w_override is not None and w_override > 0:
+            w = max(40.0, min(float(w_override), w))
+        pdf.set_x(x)
+        pdf.multi_cell(w, h, clean_txt, border=border, fill=fill)
+
+    def _safe_fallback_text(text: str) -> None:
+        try:
+            pdf.set_font(font_family, "", 9.5)
+            pdf.set_text_color(30, 41, 59)
+            _safe_multi_cell(5.0, _strip_inline_md(text), indent=0.0)
+        except Exception:
+            pass
+
+    clean_title = str(title or "Resumo Médico").strip() or "Resumo Médico"
+    try:
+        pdf.set_font(font_family, "B", 16)
+        pdf.set_text_color(15, 23, 42)
+        _safe_multi_cell(8.0, clean_title, indent=0.0)
+        pdf.set_draw_color(203, 213, 225)
+        pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.l_margin + pdf.epw, pdf.get_y() + 1)
+        pdf.ln(5)
+    except Exception:
+        _safe_fallback_text(clean_title)
 
     lines = (markdown or "").splitlines()
     i = 0
@@ -1048,55 +1174,67 @@ def render_notion_markdown_pdf(title: str, markdown: str) -> bytes:
         if stripped.startswith("---"):
             y = pdf.get_y() + 2
             pdf.set_draw_color(226, 232, 240)
-            pdf.line(16, y, 194, y)
+            pdf.line(pdf.l_margin, y, pdf.l_margin + pdf.epw, y)
             pdf.ln(4)
             i += 1
             continue
 
         # Headings
         if stripped.startswith("### "):
-            pdf.ln(2)
-            pdf.set_font(font_family, "B", 11.5)
-            pdf.set_text_color(30, 64, 175)
-            pdf.multi_cell(0, 6, _safe(_strip_inline_md(stripped[4:])))
-            pdf.ln(1)
+            try:
+                pdf.ln(2)
+                pdf.set_font(font_family, "B", 11.5)
+                pdf.set_text_color(30, 64, 175)
+                _safe_multi_cell(6.0, _strip_inline_md(stripped[4:]), indent=0.0)
+                pdf.ln(1)
+            except Exception:
+                _safe_fallback_text(stripped[4:])
             i += 1
             continue
         if stripped.startswith("## "):
-            pdf.ln(3)
-            pdf.set_font(font_family, "B", 13)
-            pdf.set_text_color(15, 23, 42)
-            pdf.multi_cell(0, 6.5, _safe(_strip_inline_md(stripped[3:])))
-            pdf.ln(1)
+            try:
+                pdf.ln(3)
+                pdf.set_font(font_family, "B", 13)
+                pdf.set_text_color(15, 23, 42)
+                _safe_multi_cell(6.5, _strip_inline_md(stripped[3:]), indent=0.0)
+                pdf.ln(1)
+            except Exception:
+                _safe_fallback_text(stripped[3:])
             i += 1
             continue
         if stripped.startswith("# "):
-            pdf.ln(3)
-            pdf.set_font(font_family, "B", 14.5)
-            pdf.set_text_color(15, 23, 42)
-            pdf.multi_cell(0, 7, _safe(_strip_inline_md(stripped[2:])))
-            pdf.ln(1.5)
+            try:
+                pdf.ln(3)
+                pdf.set_font(font_family, "B", 14.5)
+                pdf.set_text_color(15, 23, 42)
+                _safe_multi_cell(7.0, _strip_inline_md(stripped[2:]), indent=0.0)
+                pdf.ln(1.5)
+            except Exception:
+                _safe_fallback_text(stripped[2:])
             i += 1
             continue
 
         # Callout / Quote
         if stripped.startswith("> "):
-            quote_lines = []
+            quote_lines: list[str] = []
             while i < len(lines) and lines[i].strip().startswith("> "):
                 quote_lines.append(_strip_inline_md(lines[i].strip()[2:]))
                 i += 1
-            quote_text = _safe("\n".join(quote_lines))
-            pdf.set_fill_color(241, 245, 249)
-            pdf.set_draw_color(59, 130, 246)
-            pdf.set_font(font_family, "", 9.5)
-            pdf.set_text_color(30, 41, 59)
-            x0, y0 = pdf.get_x(), pdf.get_y()
-            pdf.set_x(20)
-            pdf.multi_cell(172, 5.2, quote_text, fill=True)
-            y1 = pdf.get_y()
-            pdf.rect(17, y0, 1.2, max(4, y1 - y0), style="F")
-            pdf.set_x(16)
-            pdf.ln(2)
+            quote_text = "\n".join(quote_lines)
+            try:
+                pdf.set_fill_color(241, 245, 249)
+                pdf.set_draw_color(59, 130, 246)
+                pdf.set_font(font_family, "", 9.5)
+                pdf.set_text_color(30, 41, 59)
+                y0 = pdf.get_y()
+                _safe_multi_cell(5.2, quote_text, indent=4.0, fill=True)
+                y1 = pdf.get_y()
+                if y1 >= y0:
+                    pdf.rect(pdf.l_margin + 1.0, y0, 1.2, max(4.0, y1 - y0), style="F")
+                pdf.set_x(pdf.l_margin)
+                pdf.ln(2)
+            except Exception:
+                _safe_fallback_text(quote_text)
             continue
 
         # Markdown Table
@@ -1109,23 +1247,59 @@ def render_notion_markdown_pdf(title: str, markdown: str) -> bytes:
                     table_rows.append(cells)
                 i += 1
             if table_rows:
-                num_cols = max(len(r) for r in table_rows)
-                col_w = 178.0 / max(1, num_cols)
-                pdf.set_font(font_family, "", 8.5)
-                for r_idx, row in enumerate(table_rows):
-                    if r_idx == 0:
-                        pdf.set_fill_color(226, 232, 240)
-                        pdf.set_font(font_family, "B", 8.5)
-                        pdf.set_text_color(15, 23, 42)
-                    else:
-                        pdf.set_fill_color(248, 250, 252) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+                try:
+                    num_cols = max(1, max(len(r) for r in table_rows))
+                    min_col_w = 22.0
+                    if num_cols * min_col_w > pdf.epw:
+                        # Tabela ultra-larga: renderiza como blocos estruturados legíveis
+                        headers = table_rows[0]
                         pdf.set_font(font_family, "", 8.5)
                         pdf.set_text_color(30, 41, 59)
-                    for c_idx in range(num_cols):
-                        val = _safe(row[c_idx] if c_idx < len(row) else "")
-                        pdf.cell(col_w, 6, val[:60], border=1, fill=True)
-                    pdf.ln()
-                pdf.ln(2)
+                        for r_idx, row in enumerate(table_rows[1:] if len(table_rows) > 1 else table_rows):
+                            parts = []
+                            for c_idx in range(num_cols):
+                                val = _safe(row[c_idx] if c_idx < len(row) else "").replace("\n", " / ")
+                                hdr = _safe(headers[c_idx] if c_idx < len(headers) else f"Col {c_idx + 1}")
+                                if val:
+                                    parts.append(f"{hdr}: {val}" if len(table_rows) > 1 and r_idx >= 0 else val)
+                            if parts:
+                                _safe_multi_cell(4.6, "• " + " | ".join(parts), indent=2.0)
+                        pdf.ln(2)
+                    else:
+                        col_w = max(min_col_w, pdf.epw / num_cols)
+                        tbl_font_size = 8.0 if num_cols >= 5 else 8.5
+                        line_h = 4.4
+                        for r_idx, row in enumerate(table_rows):
+                            is_hdr = r_idx == 0
+                            pdf.set_font(font_family, "B" if is_hdr else "", tbl_font_size)
+                            cell_texts = [_safe(row[c_idx] if c_idx < len(row) else "") for c_idx in range(num_cols)]
+                            max_lines = 1
+                            for ct in cell_texts:
+                                if not ct:
+                                    continue
+                                wrapped = pdf.multi_cell(max(12.0, col_w - 2.0), line_h, ct, dry_run=True, output="LINES")
+                                max_lines = max(max_lines, len(wrapped) or 1)
+                            row_h = max(6.0, max_lines * line_h + 1.6)
+                            if pdf.get_y() + row_h > pdf.h - pdf.b_margin:
+                                pdf.add_page()
+                            y_row = pdf.get_y()
+                            if is_hdr:
+                                pdf.set_fill_color(226, 232, 240)
+                                pdf.set_text_color(15, 23, 42)
+                            else:
+                                pdf.set_fill_color(248, 250, 252) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+                                pdf.set_text_color(30, 41, 59)
+                            pdf.set_draw_color(203, 213, 225)
+                            for c_idx, ct in enumerate(cell_texts):
+                                x_cell = pdf.l_margin + c_idx * col_w
+                                pdf.rect(x_cell, y_row, col_w, row_h, style="FD")
+                                if ct:
+                                    pdf.set_xy(x_cell + 1.0, y_row + 0.8)
+                                    pdf.multi_cell(max(10.0, col_w - 2.0), line_h, ct, border=0, fill=False)
+                            pdf.set_xy(pdf.l_margin, y_row + row_h)
+                        pdf.ln(2)
+                except Exception:
+                    _safe_fallback_text("\n".join(" | ".join(r) for r in table_rows))
             continue
 
         # Bullet / Numbered list
@@ -1134,19 +1308,24 @@ def render_notion_markdown_pdf(title: str, markdown: str) -> bytes:
         if m_bul or m_num:
             indent_spaces = len((m_bul or m_num).group(1))
             prefix = "• " if m_bul else f"{m_num.group(2)} "
-            body_txt = (m_bul.group(2) if m_bul else m_num.group(3))
-            pdf.set_font(font_family, "", 10)
-            pdf.set_text_color(30, 41, 59)
-            x_offset = 18 + min(18, (indent_spaces // 2) * 4)
-            pdf.set_x(x_offset)
-            pdf.multi_cell(194 - x_offset, 5.2, _safe(prefix + _strip_inline_md(body_txt)))
+            body_txt = m_bul.group(2) if m_bul else m_num.group(3)
+            try:
+                pdf.set_font(font_family, "", 10)
+                pdf.set_text_color(30, 41, 59)
+                indent_mm = 2.0 + min(18.0, (indent_spaces // 2) * 4.0)
+                _safe_multi_cell(5.2, prefix + _strip_inline_md(body_txt), indent=indent_mm)
+            except Exception:
+                _safe_fallback_text(prefix + body_txt)
             i += 1
             continue
 
         # Normal paragraph
-        pdf.set_font(font_family, "", 10)
-        pdf.set_text_color(30, 41, 59)
-        pdf.multi_cell(0, 5.3, _safe(_strip_inline_md(stripped)))
+        try:
+            pdf.set_font(font_family, "", 10)
+            pdf.set_text_color(30, 41, 59)
+            _safe_multi_cell(5.3, _strip_inline_md(stripped), indent=0.0)
+        except Exception:
+            _safe_fallback_text(stripped)
         i += 1
 
     out = pdf.output()

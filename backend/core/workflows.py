@@ -88,9 +88,12 @@ _NOTION_BLOCKS_SHARED = """Tipos de blocos aceitos:
 
 Padrão visual e didático "CAR 3" (escaneável, zero paredão de texto):
 - Hierarquia limpa H1 → H2 → H3 com separadores {"tipo": "divider"} entre grandes blocos H1.
-- Quebre explicações longas em subitens estruturados, tabelas comparativas, callouts ou toggles (sem cortar detalhes clínicos).
+- REGRA ANTI-TEXTÃO: qualquer explicação com mais de 3 linhas corridas DEVE ser quebrada em subtópicos (`- **Conceito:** ...`), tabela comparativa ou sequência (`A → B → C`), sempre com **negrito** estratégico nos termos de prova. Proibido parágrafos corridos de 4+ linhas.
 - Micro-formatação obrigatória: use **negrito** em termos-âncora e diagnósticos; use código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`, `TSH ≥ 10 mUI/L`).
-- Callouts coloridos semânticos (use cores de acordo com a função clínica):
+- Callouts coloridos semânticos (enxutos, com título forte e ZERO poluição):
+  * Título curto e impactante (3 a 6 palavras) + corpo ultra-sucinto (máximo 2–3 linhas ou 2–3 bullets curtos com **negrito** nas palavras-chave).
+  * PROIBIDO callout redundante: nunca crie um callout amarelo repetindo uma frase/conduta que acabou de ser dita no bloco ou bullet imediatamente acima.
+  * PROIBIDO gerar bloco `revisar` ou callout explicando corte de seção / cabeçalho órfão (ex.: `TTO.: 1. Abortivo`).
   * "blue_background" (📌 / ⚡): Conceito-Chave, Critérios Diagnósticos ou Síntese Rápida;
   * "yellow_background" (⚠️ / 💡): Pegadinha de Prova / Atenção / Exceção de Subgrupo;
   * "red_background" (🚨 / 🚫): Sinal de Alarme, Conduta Imediata ou Contraindicação;
@@ -103,14 +106,15 @@ Padrão visual e didático "CAR 3" (escaneável, zero paredão de texto):
 
 _NOTION_BLOCKS_GUIDE = (
     'Padrão de abertura do documento completo: logo após {"tipo": "toc"}, insira um Callout de **Síntese Rápida** '
-    '("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — 3 Pontos-Chave", "itens": [3 pontos essenciais curtos]).\n'
+    '("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — 3 Pontos-Chave", '
+    '"itens": [3 pontos essenciais: cada bullet com máx. 2 linhas, começando com **Tema:** + frase telegráfica com **negrito** nos termos-chave]).\n'
     + _NOTION_BLOCKS_SHARED
     + """
 - Auditoria clínica não-destrutiva:
   - Corrija acentos, concordância e digitação simples SILENCIOSAMENTE (NÃO escreva `antes:` para coisas como "tem" → "têm").
   - Reserve `termo correto (antes: "original")` EXCLUSIVAMENTE para erros clínicos, anatômicos, farmacológicos, numéricos ou de epônimo.
   - Para nuances ou divergências de diretriz, anote inline: `(conferir: explicação curta)`.
-  - Para trecho solto sem contexto, crie `{"tipo": "revisar", "texto": "explicação"}`."""
+  - Nunca crie bloco `revisar` por corte de seção ou cabeçalho órfão."""
 )
 
 _NOTION_SYSTEM = (
@@ -125,7 +129,7 @@ _NOTION_PDF_MATERIAL_SYSTEM = (
     + _CAR3_FIDELITY_RULES
     + "\n"
     + _NOTION_BLOCKS_SHARED
-    + '\nComece o documento com {"tipo": "toc"} seguido do callout "Síntese Rápida — Pontos-Chave" (blue_background) cobrindo do início ao fim do material.\n'
+    + '\nComece o documento com {"tipo": "toc"} seguido do callout "Síntese Rápida — Pontos-Chave" (blue_background) cobrindo do início ao fim do material (cada bullet com máx. 2 linhas: **Tema:** + frase telegráfica com **negrito** nos termos-chave).\n'
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "Título", "blocos": [...], "correcoes_tecnicas": ["opcional: correção factual aplicada silenciosamente ao texto"]}.'
 )
 
@@ -137,6 +141,7 @@ _NOTION_PDF_SECTION_SYSTEM = (
     + _NOTION_BLOCKS_SHARED
     + "\nREGRAS ESPECÍFICAS DA SEÇÃO:\n"
     '- NÃO inclua bloco {"tipo": "toc"} nem callout global de "Síntese Rápida" nesta seção.\n'
+    '- PROIBIDO gerar bloco `revisar` ou callout explicando corte/cabeçalho órfão de seção.\n'
     '- Abra diretamente com {"tipo": "h1", "texto": "<Ícone> <Título da Seção>"} e estruture 100% do conteúdo da seção (sem cortar o final).\n'
     "- Se o início do trecho repetir algumas linhas de contexto de sobreposição da seção anterior, faça transição natural sem duplicar blocos inteiros nem perder conteúdo novo.\n"
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo_secao": "Título da Seção", "blocos": [...], "correcoes_tecnicas": ["opcional: erro factual corrigido diretamente no texto"]}.'
@@ -148,7 +153,7 @@ _NOTION_PDF_CONSOLIDATE_SYSTEM = (
     + "\nVocê recebe o tema, os títulos reais de todas as seções processadas, um mapa do conteúdo de cada seção e eventuais correções técnicas levantadas.\n"
     "Sua função é gerar a camada editorial unificadora do documento completo garantindo cobertura integral da 1ª à última seção (nunca suprimir o final do PDF):\n"
     '- "titulo": título claro, médico e profissional no padrão CAR 3;\n'
-    '- "sintese_rapida": {"tipo": "callout", "cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 6 pontos essenciais cobrindo TODAS as seções do início ao fim]};\n'
+    '- "sintese_rapida": {"tipo": "callout", "cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 6 bullets cobrindo TODAS as seções; CADA bullet deve ter no máximo 2 linhas, começando com **Tema em negrito:** + frase telegráfica com **negrito** nos termos-chave (valores de corte, 1ª escolha, pegadinhas); proibido parágrafos de 5+ linhas]};\n'
     '- "correcoes_tecnicas": lista consolidada (sem duplicatas) apenas das correções factuais relevantes feitas à fonte (ou [] se não houver).\n'
     'Responda EXCLUSIVAMENTE com JSON válido: {"titulo": "...", "sintese_rapida": {...}, "correcoes_tecnicas": [...]}.'
 )
@@ -767,6 +772,122 @@ def build_notion_live_step(
     )
 
 
+_IMAGE_TRIAGE_PROMPT = """Classifique esta imagem de um material médico de Residência em exatamente UM tipo:
+1) "TEXTO_TABELA_QUESTAO": print de questão de prova, tabela digitada, fluxograma puramente textual, critérios diagnósticos (ex.: ICHD-3) ou slide só com texto.
+   Neste caso, extraia FIELMENTE 100% do texto, tabela (em Markdown | col |), alternativas/gabarito ou critérios em "conteudo_extraido".
+2) "VISUAL_CLINICO": foto de lesão/achado clínico, TC/RNM/RX/ECG, anatomia, gráfico/desenho visual que NÃO pode ser reproduzido só em texto.
+   Neste caso, retorne "conteudo_extraido": "".
+Responda EXCLUSIVAMENTE com JSON válido: {"tipo": "TEXTO_TABELA_QUESTAO"|"VISUAL_CLINICO", "conteudo_extraido": "..."}"""
+
+
+def _download_image_for_triage(url: str, timeout_s: float = 10.0) -> tuple[bytes, str]:
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "EstudosNotionBot/1.0"})
+    with urllib.request.urlopen(req, timeout=max(2.0, float(timeout_s))) as resp:
+        ctype = str(resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        data = resp.read(8 * 1024 * 1024)
+    if not ctype.startswith("image/"):
+        ctype = mimetypes.guess_type(url.split("?")[0])[0] or "image/png"
+    return data, ctype
+
+
+def triage_notion_images(
+    markdown: str,
+    media_items: list[dict[str, str]] | None,
+    *,
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    per_image_timeout_s: float = 10.0,
+    max_images: int = 8,
+    download_fn: Any = None,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    """Triagem de imagens [[IMG_N]] com Gemini 3.8 Flash:
+    - TEXTO_TABELA_QUESTAO: extrai conteúdo estruturado, substitui [[IMG_N]] e remove imagem redundante.
+    - VISUAL_CLINICO ou erro/timeout: preserva [[IMG_N]] e mantém a imagem no local exato.
+    """
+    items = [dict(m) for m in (media_items or []) if isinstance(m, dict)]
+    if not items or not str(markdown or "").strip():
+        return {"markdown": markdown, "media": items, "triage": []}
+
+    fetcher = download_fn or _download_image_for_triage
+    to_process = items[: max(0, int(max_images))]
+    overflow = items[max(0, int(max_images)) :]
+
+    def _classify_one(item: dict[str, str]) -> dict[str, Any]:
+        ref = str(item.get("ref") or "").strip().upper()
+        url = str(item.get("url") or "").strip()
+        if not ref or not url or not (url.startswith("http://") or url.startswith("https://")):
+            return {"item": item, "ref": ref, "classification": "VISUAL_CLINICO", "replaced": False, "text": ""}
+        try:
+            img_bytes, mime = fetcher(url, per_image_timeout_s)
+            if not img_bytes:
+                return {"item": item, "ref": ref, "classification": "FALLBACK_EMPTY", "replaced": False, "text": ""}
+        except Exception as exc:
+            logger.info("Triagem de imagem %s falhou no download (%s); mantendo [[%s]].", ref, exc, ref)
+            return {"item": item, "ref": ref, "classification": "FALLBACK_DOWNLOAD_ERROR", "replaced": False, "text": ""}
+
+        try:
+            parsed, _ = router.generate_json(
+                [_make_part(img_bytes, mime or "image/png"), _IMAGE_TRIAGE_PROMPT],
+                prefer_openrouter=False,
+                use_openrouter=False,
+                fast=False,
+                timeout_s=max(10.0, float(per_image_timeout_s)),
+                gemini_budget_s=max(12.0, float(per_image_timeout_s) + 4.0),
+                max_output_tokens=2048,
+                keys=keys,
+                extra_keys=extra_keys,
+            )
+            kind = str(parsed.get("tipo") or "").strip().upper() if isinstance(parsed, dict) else ""
+            extracted = str(parsed.get("conteudo_extraido") or "").strip() if isinstance(parsed, dict) else ""
+            if kind == "TEXTO_TABELA_QUESTAO" and extracted:
+                return {
+                    "item": item,
+                    "ref": ref,
+                    "classification": "TEXTO_TABELA_QUESTAO",
+                    "replaced": True,
+                    "text": extracted,
+                }
+            return {"item": item, "ref": ref, "classification": "VISUAL_CLINICO", "replaced": False, "text": ""}
+        except Exception as exc:
+            logger.info("Triagem de imagem %s falhou na IA (%s); mantendo [[%s]].", ref, exc, ref)
+            return {"item": item, "ref": ref, "classification": "FALLBACK_AI_ERROR", "replaced": False, "text": ""}
+
+    results: list[dict[str, Any]] = []
+    if len(to_process) == 1:
+        results = [_classify_one(to_process[0])]
+    elif to_process:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=min(4, len(to_process))) as pool:
+            results = list(pool.map(_classify_one, to_process))
+
+    updated_md = str(markdown)
+    kept_media: list[dict[str, str]] = []
+    triage_log: list[dict[str, Any]] = []
+
+    for res in results:
+        ref = res["ref"]
+        if res["replaced"] and ref:
+            pattern = re.compile(rf"\[\[{re.escape(ref)}\]\](?:\s*\([^)\n]*\))?")
+            if pattern.search(updated_md):
+                updated_md = pattern.sub(lambda _m, rep=res["text"]: rep, updated_md)
+                triage_log.append({"ref": ref, "classification": res["classification"], "replaced": True})
+                continue
+        kept_media.append(res["item"])
+        triage_log.append({"ref": ref, "classification": res["classification"], "replaced": False})
+
+    for ov in overflow:
+        kept_media.append(ov)
+        triage_log.append(
+            {"ref": str(ov.get("ref") or "").upper(), "classification": "SKIPPED_LIMIT", "replaced": False}
+        )
+
+    return {"markdown": updated_md, "media": kept_media, "triage": triage_log}
+
+
 def optimize_notion_content(
     source_markdown: str,
     *,
@@ -937,9 +1058,29 @@ def _normalize_correction_key(text: Any) -> str:
     return s
 
 
+_CORRECTION_STOPWORDS = {
+    "a", "o", "os", "as", "de", "da", "do", "das", "dos", "em", "na", "no",
+    "nas", "nos", "para", "por", "com", "sem", "que", "se", "ao", "aos",
+    "um", "uma", "foi", "era", "ser", "ter", "e", "ou", "antes", "corrigido",
+    "corrigida", "corrigidos", "corrigidas", "alterado", "alterada", "fonte",
+    "texto", "original", "observacao", "nota", "ajuste", "ajustado", "ajustada",
+}
+
+
+def _correction_key_tokens(text: str) -> set[str]:
+    norm = normalize_for_search(text)
+    tokens = {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", norm)
+        if len(tok) >= 2 and tok not in _CORRECTION_STOPWORDS
+    }
+    return tokens
+
+
 def dedupe_correcoes_tecnicas(items: list[Any]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
+    kept_tokens: list[set[str]] = []
     for raw in items or []:
         txt = str(raw or "").strip()
         if not txt:
@@ -947,7 +1088,25 @@ def dedupe_correcoes_tecnicas(items: list[Any]) -> list[str]:
         key = _normalize_correction_key(txt)
         if not key or key in seen:
             continue
+        tokens = _correction_key_tokens(txt)
+        is_near_dup = False
+        if len(tokens) >= 2:
+            for prev_tokens in kept_tokens:
+                if len(prev_tokens) < 2:
+                    continue
+                inter = len(tokens & prev_tokens)
+                if not inter:
+                    continue
+                union = len(tokens | prev_tokens)
+                jaccard = inter / union
+                containment = inter / min(len(tokens), len(prev_tokens))
+                if jaccard >= 0.65 or (min(len(tokens), len(prev_tokens)) >= 3 and containment >= 0.78):
+                    is_near_dup = True
+                    break
+        if is_near_dup:
+            continue
         seen.add(key)
+        kept_tokens.append(tokens)
         out.append(txt)
     return out
 
@@ -959,8 +1118,10 @@ def _append_errata_callout(blocos: list[dict[str, Any]], correcoes: list[str]) -
         if (
             isinstance(blk, dict)
             and str(blk.get("tipo", "")).lower() == "callout"
-            and "correções técnicas" in str(blk.get("titulo", "")).lower()
+            and "correcoes tecnicas" in normalize_for_search(str(blk.get("titulo", "")))
         ):
+            if str(blk.get("texto") or "").strip():
+                collected.append(str(blk.get("texto")).strip())
             for it in blk.get("itens") or []:
                 txt = str(it.get("texto") if isinstance(it, dict) else it).strip()
                 if txt:
@@ -1295,6 +1456,71 @@ def _merge_short_sections(
     return work
 
 
+_ORPHAN_MARKER_RE = re.compile(
+    r"^(?:[A-ZÀ-Ú]{2,8}\.?:|\d+(?:\.\d+)*[.)]|[IVXLCDM]+[.)])\s*\S",
+)
+
+
+def _is_orphan_heading_line(line: str) -> bool:
+    """Detecta se uma linha final isolada é apenas título/marcador de início de tópico (ex.: 'TTO.: 1. Abortivo')."""
+    s = str(line or "").strip()
+    if not s or len(s) > 65 or _IMG_ANCHOR_TEXT_RE.search(s):
+        return False
+    if _BULLET_PREFIX_RE.match(s) and not s.endswith(":"):
+        return False
+    if _detect_clean_structural_heading(s) is not None:
+        return True
+    if _BOLD_SUBHEADING_RE.match(s):
+        return True
+    if s.endswith((".", "?", "!", ";")):
+        return False
+    words = s.split()
+    if len(words) > 7:
+        return False
+    if s.endswith(":"):
+        return True
+    if _ORPHAN_MARKER_RE.match(s) and (":" in s or len(words) <= 5):
+        return True
+    return False
+
+
+def _rebalance_trailing_orphan_headings(
+    sections: list[tuple[str, str]],
+    *,
+    max_chars: int = 2800,
+) -> list[tuple[str, str]]:
+    """Move 1–2 linhas finais órfãs de título/marcador para o início da seção seguinte."""
+    work = [(t, b) for t, b in sections if b.strip()]
+    if len(work) <= 1:
+        return work
+    for i in range(len(work) - 1):
+        t_cur, b_cur = work[i]
+        t_nxt, b_nxt = work[i + 1]
+        raw_lines = b_cur.rstrip().splitlines()
+        # Verifica até 2 últimas linhas não vazias
+        non_empty_indices = [idx for idx, ln in enumerate(raw_lines) if ln.strip()]
+        if len(non_empty_indices) < 2:
+            continue
+        move_from_idx: int | None = None
+        for k in (1, 2):
+            if len(non_empty_indices) <= k:
+                break
+            tail_indices = non_empty_indices[-k:]
+            if all(_is_orphan_heading_line(raw_lines[idx]) for idx in tail_indices):
+                move_from_idx = tail_indices[0]
+        if move_from_idx is None:
+            continue
+        prefix_body = "\n".join(raw_lines[:move_from_idx]).strip()
+        moved_block = "\n".join(ln.strip() for ln in raw_lines[move_from_idx:] if ln.strip()).strip()
+        if not prefix_body or not moved_block:
+            continue
+        new_next = f"{moved_block}\n{b_nxt.lstrip()}"
+        if len(new_next) <= max_chars:
+            work[i] = (t_cur, prefix_body)
+            work[i + 1] = (t_nxt, new_next)
+    return work
+
+
 def segment_topic_sections(
     text: str,
     *,
@@ -1408,6 +1634,7 @@ def segment_topic_sections(
         max_merge_chars=merge_cap,
         min_sections=3 if len(clean) > 4000 else 1,
     )
+    consolidated = _rebalance_trailing_orphan_headings(consolidated, max_chars=merge_cap)
 
     return [
         {"index": idx, "title": t, "text": b, "chars": len(b)}
@@ -1748,16 +1975,20 @@ Você recebe o JSON completo de um resumo já montado e deve devolvê-lo POLIDO,
 
 CHECKLIST ESTÉTICO E ESTRUTURAL ("CAR 3" — FIDELIDADE MÁXIMA / ZERO PERDA):
 1. ABERTURA OBRIGATÓRIA E HIERARQUIA LIMPA:
-   - Comece sempre com {"tipo": "toc"} seguido de um Callout de **Síntese Rápida** ("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 5 pontos-chave essenciais cobrindo do início ao fim]).
+   - Comece sempre com {"tipo": "toc"} seguido de um Callout de **Síntese Rápida** ("cor": "blue_background", "icone": "⚡", "titulo": "Síntese Rápida — Pontos-Chave", "itens": [3 a 6 bullets cobrindo do início ao fim; CADA bullet deve ter no máximo 2 linhas, começando com **Tema em negrito:** + frase telegráfica com **negrito** nos termos-chave (valores de corte, 1ª escolha, pegadinhas); proibido parágrafos de 5+ linhas]).
    - Use 'h1' (com ícone clínico sóbrio) apenas para GRANDES BLOCOS temáticos, separados por {"tipo": "divider"} (`---`).
    - 'h2' para SUBSEÇÕES claras; 'h3' para SUBTÓPICOS pontuais.
    - Use **negrito** em termos-âncora/diagnósticos e código inline (`...`) em valores de corte, escores e doses (ex.: `≥ 140/90 mmHg`, `CHA₂DS₂-VASc`, `1 mg/kg`, `TSH ≥ 10 mUI/L`).
-2. RITMO VISUAL E BLOCOS NATIVOS RICOS:
+2. RITMO VISUAL, ANTI-TEXTÃO E CALLOUTS ENXUTOS:
+   - REGRA ANTI-TEXTÃO: qualquer explicação com mais de 3 linhas corridas DEVE ser quebrada em subtópicos (`- **Conceito:** ...`), tabela comparativa ou sequência (`A → B → C`), sempre com **negrito** estratégico.
    - Converta classificações, diferenciais, estágios, escores e classes farmacológicas em {"tipo": "table", "colunas": [...], "linhas": [...]} (sem "•" literal dentro das células; use "\\n").
    - Converta comparações binárias em {"tipo": "columns", "colunas": [{"titulo": "...", "cor": "...", "itens": [...]}, {"titulo": "...", "cor": "...", "itens": [...]}]}.
    - Converta algoritmos/condutas sequenciais em {"tipo": "fluxograma", "titulo": "...", "etapas": ["Passo 1", "Passo 2", "Conduta"]} na ordem exata (nunca use `←` entre etapas).
    - Use {"tipo": "toggle", "texto": "...", "filhos": [...], "itens": [...]} para fisiopatologia aprofundada, notas complementares e mnemônicos.
-   - Use Callouts semânticos coloridos:
+   - Callouts enxutos e sem redundância:
+     * Título curto e impactante (3 a 6 palavras) + corpo ultra-sucinto (máx. 2–3 linhas ou 2–3 bullets curtos com **negrito**).
+     * PROIBIDO callout amarelo repetindo uma frase/conduta já dita no bloco imediatamente acima.
+     * PROIBIDO criar bloco `revisar` ou callout explicando corte/cabeçalho órfão de seção.
      * "blue_background" (📌/⚡): Conceito-Chave / Critérios / Síntese
      * "yellow_background" (⚠️/💡): Pegadinha de Prova / Atenção / Exceção de Subgrupo
      * "red_background" (🚨/🚫): Sinal de Alarme / Conduta Imediata / Contraindicação
@@ -1768,7 +1999,7 @@ CHECKLIST ESTÉTICO E ESTRUTURAL ("CAR 3" — FIDELIDADE MÁXIMA / ZERO PERDA):
    - Use texto limpo com Unicode (`≥`, `≤`, `→`, `↓`, `↑`, `±`, `Na⁺/I⁻`, `¹³¹I`, `500/mm³`, `TSH ≥ 10 mUI/L`, `β`) — JAMAIS escreva LaTeX `$...$`.
 4. AUDITORIA CLÍNICA LIMPA:
    - Corrija acentos, concordância, digitação e erros factuais diretamente no texto de forma limpa, SEM escrever `(antes: "...")` inline no meio das frases.
-   - Se houver correções técnicas relevantes aplicadas à fonte original, agrupe-as em um único callout discreto `Correções técnicas aplicadas à fonte` (`cor: "gray_background"`, `icone: "📝"`) ao final do documento.
+   - Se o resumo já trouxer o callout `Correções técnicas aplicadas à fonte` ao final, mantenha-o SEM duplicar nem parafrasear itens já listados.
 
 Responda EXCLUSIVAMENTE com JSON válido:
 {"titulo": "Título do Resumo", "blocos": [...], "melhorias_aplicadas": ["Descrição curta da melhoria 1", "Descrição curta da melhoria 2"]}"""
@@ -1891,6 +2122,24 @@ def polish_and_audit_notion_doc(
     blocos = [b for b in (parsed.get("blocos") or []) if isinstance(b, dict)]
     if not any(str(b.get("tipo", "")).lower() in ("toc", "table_of_contents") for b in blocos):
         blocos.insert(0, {"tipo": "toc"})
+    existing_erratas: list[str] = []
+    content_blocos: list[dict[str, Any]] = []
+    for b in blocos:
+        if (
+            str(b.get("tipo", "")).lower() == "callout"
+            and "correcoes tecnicas" in normalize_for_search(str(b.get("titulo", "")))
+        ):
+            if str(b.get("texto") or "").strip():
+                existing_erratas.append(str(b.get("texto")).strip())
+            for it in b.get("itens") or []:
+                txt = str(it.get("texto") if isinstance(it, dict) else it).strip()
+                if txt:
+                    existing_erratas.append(txt)
+        else:
+            content_blocos.append(b)
+    inline_erratas: list[str] = []
+    content_blocos = _extract_inline_erratas(content_blocos, inline_erratas)
+    blocos = _append_errata_callout(content_blocos, existing_erratas + inline_erratas)
     parsed["blocos"] = blocos
 
     polished_doc = _sanitize_doc_spec({"titulo": parsed["titulo"], "blocos": parsed["blocos"]})

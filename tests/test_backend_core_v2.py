@@ -854,10 +854,45 @@ class TestNotionSummaryPriorityCopyAndPdf(unittest.TestCase):
         self.assertEqual(len(patch_calls[0][2]["children"]), 51)
 
     def test_notion_export_pdf_returns_valid_pdf_with_ptbr_accents(self):
-        from backend.core.notion_tools import render_notion_markdown_pdf
+        from backend.core.notion_tools import (
+            compute_pdf_safe_box,
+            render_notion_markdown_pdf,
+            sanitize_pdf_text,
+        )
 
-        md = "# Síndrome Coronariana Aguda\n\n## Fisiopatologia\n- Ação plaquetária e trombose.\n> Atenção: revisão clínica.\n"
-        pdf_bytes = render_notion_markdown_pdf("Resumo: Síndrome Coronariana", md)
+        # Valida sanitização e layout seguro mesmo sem fpdf instalado na VM
+        raw = "🩺 Cefaleia em Salvas: O₂ 100% + β₂-agonista, ≥ 15 min, áéíóúãõç 🚨 ⚠️ 🧠"
+        sanitized = sanitize_pdf_text(raw, allow_unicode=True)
+        self.assertNotIn("🩺", sanitized)
+        self.assertNotIn("🚨", sanitized)
+        self.assertNotIn("⚠️", sanitized)
+        self.assertIn("O2 100%", sanitized)
+        self.assertIn("β2-agonista", sanitized)
+        self.assertIn("≥ 15 min", sanitized)
+        self.assertIn("áéíóúãõç", sanitized)
+
+        x, w = compute_pdf_safe_box(178.0, 16.0, indent=20.0, min_w=40.0)
+        self.assertEqual(x, 36.0)
+        self.assertGreaterEqual(w, 40.0)
+        self.assertEqual(w, 158.0)
+
+        try:
+            import fpdf  # noqa: F401
+        except ImportError:
+            self.skipTest("fpdf2 não instalado neste ambiente")
+
+        md = (
+            "# 🩺 Cefaleias Primárias\n\n"
+            "## 🚨 Sinais de Alarme (Red Flags)\n"
+            "- Início súbito (**thunderclap**) ou ≥ 50 anos.\n"
+            "  - Indicar TC de crânio sem contraste.\n\n"
+            "> ⚠️ Atenção: O₂ a 100% (12–15 L/min) é 1ª linha na crise de salvas; evitar β₂.\n\n"
+            "| Tipo | Duração | Abortivo<br>1ª Escolha |\n"
+            "| --- | --- | --- |\n"
+            "| Enxaqueca | 4–72 h | Sumatriptano<br>ou AINE |\n"
+            "| Salvas | 15–180 min | O₂ 100%<br>Sumatriptano SC |\n"
+        )
+        pdf_bytes = render_notion_markdown_pdf("Resumo: Cefaleias 🧠", md)
         self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
         self.assertGreater(len(pdf_bytes), 1000)
 
@@ -1081,6 +1116,150 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
         self.assertIn("Total: 41,8s", agg["summary"])
         self.assertIn("3x OpenRouter (claude-sonnet-5.5)", agg["summary"])
         self.assertIn("2x Gemini (gemini-3.8-flash)", agg["summary"])
+
+    def test_segmentation_moves_trailing_orphan_heading_to_next_section(self) -> None:
+        from backend.core.workflows import _rebalance_trailing_orphan_headings, segment_topic_sections
+
+        # Caso direto de rebalanceamento
+        sec1 = (
+            "Cefaleia em Salvas",
+            "Cefaleia trigêmino-autonômica com dor periorbitária intensa e lacrimejamento ipsilateral.\nTTO.: 1. Abortivo",
+        )
+        sec2 = (
+            "Conduta na Crise",
+            "- Oxigênio a 100% 12–15 L/min em máscara não reinalante.\n- Sumatriptano 6 mg SC.",
+        )
+        rebalanced = _rebalance_trailing_orphan_headings([sec1, sec2], max_chars=2800)
+        self.assertFalse(rebalanced[0][1].endswith("TTO.: 1. Abortivo"))
+        self.assertTrue(rebalanced[1][1].startswith("TTO.: 1. Abortivo"))
+
+        # Caso ponta-a-ponta com segment_topic_sections > 2800 chars
+        long_intro = "\n\n".join(
+            [f"Critério diagnóstico #{i}: dor unilateral pulsátil com fotofobia e náuseas." for i in range(45)]
+        )
+        full_text = (
+            "Enxaqueca:\n"
+            + long_intro
+            + "\nTTO.: 1. Abortivo\n\n"
+            + "- Sumatriptano 50–100 mg VO ou 6 mg SC na crise.\n"
+            + "- Profilaxia com propranolol, topiramato ou amitriptilina se >= 4 dias/mês.\n"
+        )
+        sections = segment_topic_sections(full_text, max_chars=2800, use_ai=False)
+        self.assertGreaterEqual(len(sections), 2)
+        for sec in sections[:-1]:
+            last_line = sec["text"].strip().splitlines()[-1].strip()
+            self.assertNotEqual(last_line, "TTO.: 1. Abortivo")
+
+    def test_triage_notion_images_extracts_text_table_and_preserves_visual_clinical(self) -> None:
+        from unittest.mock import MagicMock
+        from backend.core.workflows import triage_notion_images
+
+        md = (
+            "# Cefaleias\n\n"
+            "Critérios diagnósticos:\n[[IMG_1]] (Tabela ICHD-3)\n\n"
+            "Achado de RM:\n[[IMG_2]]\n\n"
+            "Imagem com falha de download:\n[[IMG_3]]\n"
+        )
+        media = [
+            {"ref": "IMG_1", "kind": "external", "url": "https://example.com/tabela.png", "caption": "Tabela ICHD-3"},
+            {"ref": "IMG_2", "kind": "external", "url": "https://example.com/rm_cranio.png", "caption": ""},
+            {"ref": "IMG_3", "kind": "external", "url": "https://example.com/timeout.png", "caption": ""},
+        ]
+
+        fake_router = MagicMock()
+
+        # Para determinismo total no mock, cada download retorna bytes identificáveis
+        def ident_download(url: str, timeout_s: float) -> tuple[bytes, str]:
+            if "timeout" in url:
+                raise TimeoutError("timed out")
+            if "tabela" in url:
+                return b"BYTES_TABELA", "image/png"
+            return b"BYTES_VISUAL", "image/png"
+
+        def ident_generate_json(contents, **kwargs):
+            part = contents[0]
+            raw_bytes = getattr(part, "data", None)
+            if raw_bytes is None and isinstance(part, dict):
+                raw_bytes = part.get("data")
+            if raw_bytes is None and hasattr(part, "inline_data"):
+                raw_bytes = getattr(part.inline_data, "data", None)
+            if raw_bytes == b"BYTES_TABELA":
+                return (
+                    {
+                        "tipo": "TEXTO_TABELA_QUESTAO",
+                        "conteudo_extraido": "| Critério | Enxaqueca |\n| --- | --- |\n| Duração | 4–72 h |",
+                    },
+                    MagicMock(),
+                )
+            return {"tipo": "VISUAL_CLINICO", "conteudo_extraido": ""}, MagicMock()
+
+        fake_router.generate_json.side_effect = ident_generate_json
+        res = triage_notion_images(md, media, download_fn=ident_download, router=fake_router)
+
+        self.assertNotIn("[[IMG_1]]", res["markdown"])
+        self.assertIn("| Critério | Enxaqueca |", res["markdown"])
+        self.assertIn("[[IMG_2]]", res["markdown"])
+        self.assertIn("[[IMG_3]]", res["markdown"])
+        kept_refs = [m["ref"] for m in res["media"]]
+        self.assertEqual(kept_refs, ["IMG_2", "IMG_3"])
+
+    def test_correcoes_tecnicas_dedupes_near_duplicate_wordings(self) -> None:
+        from unittest.mock import MagicMock
+        from backend.core.workflows import dedupe_correcoes_tecnicas, polish_and_audit_notion_doc
+
+        near_dups = [
+            "Corrigida dose máxima de sumatriptano para 200 mg/dia (antes: 300 mg/dia).",
+            "Ajustada a dose máxima de sumatriptano para 200 mg/dia (antes: '300 mg/dia').",
+            "Oxigênio 100% na cefaleia em salvas: fluxo correto 12–15 L/min.",
+            "Fluxo correto de oxigênio 100% na cefaleia em salvas: 12–15 L/min.",
+        ]
+        deduped = dedupe_correcoes_tecnicas(near_dups)
+        self.assertEqual(len(deduped), 2)
+
+        # Garante que polish_and_audit_notion_doc também colapsa callouts duplicados
+        doc = {
+            "titulo": "Cefaleias",
+            "blocos": [
+                {"tipo": "toc"},
+                {"tipo": "h1", "texto": "Cefaleia em Salvas"},
+                {"tipo": "paragraph", "texto": "Oxigênio 100% 12–15 L/min."},
+                {
+                    "tipo": "callout",
+                    "titulo": "Correções técnicas aplicadas à fonte",
+                    "cor": "gray_background",
+                    "icone": "📝",
+                    "itens": [near_dups[0]],
+                },
+            ],
+        }
+        fake_router = MagicMock()
+        fake_router.generate_json.return_value = (
+            {
+                "titulo": "Cefaleias",
+                "blocos": [
+                    {"tipo": "toc"},
+                    {"tipo": "h1", "texto": "Cefaleia em Salvas"},
+                    {"tipo": "paragraph", "texto": "Oxigênio 100% 12–15 L/min."},
+                    {
+                        "tipo": "callout",
+                        "titulo": "Correções técnicas aplicadas à fonte",
+                        "cor": "gray_background",
+                        "icone": "📝",
+                        "itens": [near_dups[0], near_dups[1]],
+                    },
+                ],
+                "melhorias_aplicadas": ["Polimento"],
+            },
+            MagicMock(provider="openrouter", model_used="m1", elapsed_s=1.0, fallback_used=False, attempts=[]),
+        )
+        out = polish_and_audit_notion_doc(doc, router=fake_router)
+        errata_callouts = [
+            b
+            for b in out["dados"]["doc"]["blocos"]
+            if b.get("tipo") == "callout" and "correções técnicas" in str(b.get("titulo", "")).lower()
+        ]
+        self.assertEqual(len(errata_callouts), 1)
+        self.assertEqual(len(errata_callouts[0]["itens"]), 1)
 
 
 if __name__ == "__main__":

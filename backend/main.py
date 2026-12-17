@@ -71,6 +71,7 @@ from backend.core.workflows import (
     optimize_v4_card,
     polish_and_audit_notion_doc,
     segment_topic_sections,
+    triage_notion_images,
 )
 from backend.schemas import (
     AnkiAgendaCardSaveIn,
@@ -1675,6 +1676,18 @@ def notion_read_page(
         tok, _ = _resolve_notion_creds(x_notion_token)
         data = NotionClient(token=tok).read_page_audited(page_id, use_cache=not refresh)
         data.pop("raw_blocks", None)
+        if data.get("media"):
+            try:
+                triage_res = triage_notion_images(
+                    str(data.get("markdown") or ""),
+                    data.get("media") or [],
+                    extra_keys=x_gemini_keys,
+                )
+                data["markdown"] = triage_res["markdown"]
+                data["media"] = triage_res["media"]
+                data["image_triage"] = triage_res["triage"]
+            except Exception as exc:
+                logger.info("Triagem de imagens Notion pulada (%s).", exc)
         data["sections"] = segment_topic_sections(
             str(data.get("markdown") or ""),
             max_chars=2800,
