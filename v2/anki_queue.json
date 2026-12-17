@@ -48,6 +48,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é o autoanticorpo de maior especificidade para o Lúpus Eritematoso Sistêmico (LES) e qual é a sua sensibilidade apr"
+    },
+    {
+      "card_id": 1783123376085,
+      "ease": 3,
+      "data": "2026-12-17",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "No paciente cirrótico com sangramento ativo, qual é o principal risco do uso do Fator VII ativado recombinante (rFVIIa) "
     }
   ],
   "edicoes_pendentes": [],
