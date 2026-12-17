@@ -367,6 +367,16 @@ class TestOpenRouterFallback(unittest.TestCase):
         self.assertEqual(resp.provider, "openrouter")
         self.assertLessEqual(len([a for a in resp.attempts if not a.model.startswith("openrouter")]), 2)
 
+    def test_fast_mode_timeouts(self):
+        import inspect
+        from backend.core import workflows as w
+        src = inspect.getsource(w)
+        self.assertEqual(src.count("gemini_phase_s=12.0"), 2)
+        self.assertIn("gemini_phase_s=18.0", src)
+        for fn, t in ((w.generate_v4_cards, 10.0),):
+            self.assertEqual(inspect.signature(fn).parameters["timeout_s"].default, t)
+        self.assertEqual(src.count("timeout_s: float = 7.0"), 2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
