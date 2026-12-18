@@ -414,14 +414,20 @@ def _render_module(mod: dict[str, Any]) -> str:
             ul = _format_topic_lines_html(itens, font_size="13.5px")
         elif len(itens) == 1:
             ul = f'<div style="font-size:13.5px; line-height:1.45; text-align:left;">{bold_leading_key_html(itens[0])}</div>'
+        subtitulo = clean_v4_text(mod.get("subtitulo", ""))
+        sub_html = (
+            f'<div style="font-size:14px; line-height:1.45; opacity:0.92; margin-bottom:{"6px" if ul else "0"}; text-align:left;">{subtitulo}</div>'
+            if subtitulo
+            else ""
+        )
         header_html = (
-            f'<div style="font-size:22px; line-height:1.25; font-weight:800; letter-spacing:-0.01em; color:#1e88e5; margin-bottom:{"8px" if ul else "0"};">{titulo}</div>'
+            f'<div style="font-size:22px; line-height:1.25; font-weight:800; letter-spacing:-0.01em; color:#1e88e5; margin-bottom:{"6px" if (sub_html or ul) else "0"};">{titulo}</div>'
             if titulo
             else ""
         )
         return (
             '<div style="background:rgba(30,136,229,0.14); border-left:4px solid #1e88e5; border-radius:8px; padding:12px 14px; margin-bottom:10px; text-align:left;">'
-            f"{header_html}{ul}</div>"
+            f"{header_html}{sub_html}{ul}</div>"
         )
 
     if kind == "tabela":
@@ -538,6 +544,28 @@ def _render_module(mod: dict[str, Any]) -> str:
             f'<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">{titulo}</div>'
             f'<div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px; line-height:1.55;">{"".join(parts)}</div>'
         )
+
+    if kind == "secoes":
+        grupos = mod.get("grupos") or mod.get("secoes") or []
+        if not isinstance(grupos, list):
+            return ""
+        blocks: list[str] = []
+        for g in grupos:
+            if not isinstance(g, dict):
+                continue
+            gtit = clean_v4_text(g.get("titulo", ""))
+            gitens = expand_compound_criteria_items(_normalize_items(g.get("itens")))
+            if not gtit and not gitens:
+                continue
+            head = f'<div style="font-weight:700; font-size:14px; margin-bottom:3px; text-align:left;">• {gtit}</div>' if gtit else ""
+            body = "".join(
+                f'<div style="margin:2px 0 2px 12px; font-size:13.5px; line-height:1.45; text-align:left;">▸ {bold_leading_key_html(it)}</div>'
+                for it in gitens
+            )
+            blocks.append(f'<div style="margin-bottom:8px;">{head}{body}</div>')
+        if not blocks:
+            return ""
+        return f'<div style="padding:2px 4px; margin-bottom:6px; text-align:left;">{"".join(blocks)}</div>'
 
     return ""
 

@@ -191,20 +191,45 @@ from backend.core.text_tools import chunk_text_by_headings, html_to_text, normal
 
 _NO_INFO_TOKENS = {"nao tenho", "nao sei", "continuar", "pular", "seguir assim", "ignorar"}
 
-_V4_SYSTEM = """Você é um preceptor médico especialista em provas de Residência Médica no Brasil.
-Responda EXCLUSIVAMENTE com JSON válido no contrato solicitado, sem texto fora do JSON.
-Qualidade pedagógica obrigatória: NUNCA gere card raso de apenas 1 caixinha.
+_V4_SYSTEM = """Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil (padrão Flashcard V4).
+Responda EXCLUSIVAMENTE com JSON válido no contrato abaixo, sem texto fora do JSON.
 
-Contrato de cada flashcard:
-- Frente: contextualize brevemente e faça uma pergunta objetiva. "destaque" deve constar literalmente na pergunta.
-- Verso: comece com o módulo "resposta". O título desse módulo é a resposta direta, em negrito e maior que o restante; logo abaixo, use no máximo um subtítulo ou 2–3 bullets telegráficos, cada um com até 10 palavras.
-- Revisão Rápida: limite o verso visível a 90–130 palavras no máximo; seja conciso e não preencha "explicacao_base".
-- Abaixo da resposta, escolha no máximo UMA explicação: OU "logica_mecanismo" com até 2 frases curtas e o mecanismo real, OU uma única tabela diferencial com até 3 linhas de dados e 2–3 colunas curtas, estritamente sobre a pergunta. Não use tabela para resumir o capítulo.
-- "pegadinha" é opcional e só pode trazer uma exceção nova que não apareceu acima, em 1–2 linhas. Elimine qualquer repetição entre resposta, lógica, tabela e pegadinha.
-- "explicacao_base" só é permitida no modo estratégico/Zero Domínio: 2–3 bullets curtos, sempre recolhidos em <details> fechado.
-- Traduza epônimos e jargões em linguagem humana quando forem relevantes. Preserve precisão clínica e valores de corte.
-- Use operadores Unicode ≥ e ≤; sem Markdown, citações, imagens inventadas, ponto e vírgula ou caractere | no texto.
-- Contrato JSON: {"cards": [{"trilha_contexto": "Tema › Subtema", "frente": {...}, "modulos": [{"tipo": "resposta", "titulo": "Resposta direta", "itens": ["Até 3 pontos curtos"]}], "logica_mecanismo": "No máximo 2 frases curtas", "explicacao_base": ["Bullet curto", "Outro bullet"], "rodape": "Subtema", "tags": ["Area::Subtema"]}]}"""
+1. FRENTE (autocontida, limpa e com destaque visual):
+- A pergunta DEVE ser 100% respondível sozinha, sem depender de "trilha_contexto".
+- Preserve TODOS os dados clínicos decisivos (idade, gestante, idade gestacional/semanas, sinais vitais, PA, FC, FR, BE, exames, gravidade leve/moderada/grave, em remissão, estável/instável).
+- Escolha o tipo ideal de "frente":
+  * {"tipo": "badge", "badge": "CONDUTA|DIAGNÓSTICO|ESCORE|PEGADINHA|FISIOPATOLOGIA", "pergunta": "...", "destaque": "trecho literal da pergunta"} -> padrão para perguntas diretas com gatilho-chave (ex.: "35 semanas").
+  * {"tipo": "caso_clinico", "caso": "Vinheta objetiva com os dados essenciais", "pergunta": "Pergunta direta"} -> para casos clínicos com múltiplos sinais/exames.
+  * {"tipo": "comparativa", "item_a": "Entidade A", "item_b": "Entidade B", "pergunta": "Como diferenciar na prova?"} -> para diferenciais X vs Y.
+  * {"tipo": "direta", "pergunta": "..."} -> apenas quando não couber badge.
+
+2. VERSO (escaneável em 3 segundos, zero repetição, máx. 3 módulos):
+- NUNCA repita a resposta do título nos tópicos abaixo nem repita os mesmos dados em dois blocos diferentes.
+- Escolha o layout que melhor ensina o tema (1 a 3 módulos em "modulos"):
+  * Módulo "resposta" (sempre o 1º):
+    {"tipo": "resposta", "titulo": "resposta direta curta", "subtitulo": "Opcional: 1 linha de complemento (sem repetir o título)", "itens": ["Opcional: só use se houver critérios/opções distintas, 1 por item"]}
+    -> Se listar ≥ 2 critérios/achados distintos (ex.: PA, FC, FR, BE), coloque CADA UM em um elemento separado de "itens".
+    -> Se a explicação detalhada vier em "secoes" ou "tabela" abaixo, deixe "resposta" enxuta (título + subtítulo curto, sem encher "itens" com repetição).
+  * Módulo "secoes" (ideal para Por quê? + Conduta atual + critérios agrupados):
+    {"tipo": "secoes", "grupos": [{"titulo": "Por quê no 3º trimestre?", "itens": ["Risco elevado de parto prematuro", "Dificuldade técnica pelo útero volumoso"]}, {"titulo": "Conduta atual:", "itens": ["Tratamento conservador + acompanhamento até o parto"]}]}
+  * Módulo "tabela" (escores, classificações, doses — máx. 3 colunas):
+    {"tipo": "tabela", "colunas": ["..."], "linhas": [["..."]], "destaques": [0]}
+  * Módulo "comparacao" (X vs Y lado a lado):
+    {"tipo": "comparacao", "esquerda": {"titulo": "...", "itens": ["..."], "rodape": "..."}, "direita": {"titulo": "...", "itens": ["..."], "rodape": "..."}}
+  * Módulo "fluxograma" (fisiopatologia A → B → C):
+    {"tipo": "fluxograma", "titulo": "🔬 MECANISMO", "etapas": ["Causa", "Processo", "Clínica"]}
+  * Módulo "conduta" (passos 1, 2, 3):
+    {"tipo": "conduta", "titulo": "✅ CONDUTA", "passos": ["Passo 1", "Passo 2"]}
+  * Módulo "chips" (tríades/tétrades):
+    {"tipo": "chips", "itens": ["Sinal 1", "Sinal 2", "Sinal 3"]}
+  * Módulo "pegadinha" (exceções de prova que derrubam candidato — ex.: 1º/2º tri vs urgência no 3º tri):
+    {"tipo": "pegadinha", "cabecalho": "⚠️ PEGADINHA / EXCEÇÃO", "badge": "⚡ EXCEÇÃO DE PROVA", "resumo": "Opcional", "criterios": ["1º e 2º trimestres: ...", "3º trimestre (urgência): operar apenas se colangite, sepse ou recorrência refratária"]}
+  * Módulo "dica" ou "mnemonico":
+    {"tipo": "dica", "titulo": "💎 DICA DE OURO", "texto": "..."}
+
+- Use "logica_mecanismo" (até 2 frases curtas) SOMENTE quando não usar "secoes", "tabela", "comparacao" ou "fluxograma".
+- Use operadores Unicode ≥ e ≤. NUNCA use Markdown (**, __, #), citações, <img> inventada, ponto e vírgula (;) ou caractere | no texto.
+- Contrato JSON: {"cards": [{"trilha_contexto": "Tema › Subtema", "frente": {...}, "modulos": [...], "logica_mecanismo": "", "explicacao_base": [], "rodape": "Especialidade / Subtema", "tags": ["Area::Subtema"]}]}"""
 
 _CAR3_FIDELITY_RULES = """MODO "FIDELIDADE MÁXIMA PARA RESIDÊNCIA (ZERO PERDA)":
 - PROIBIDO omitir ou resumir conteúdo de prova presente no PDF/material-fonte: preserve 100% dos mecanismos de fisiologia e fisiopatologia (receptores, transportadores, enzimas, cascatas hormonais, mecanismos hemodinâmicos), valores de corte numéricos, faixas laboratoriais, critérios diagnósticos, exceções de subgrupos (idosos, gestantes, cardiopatas, pediátricos, renais), variantes histológicas, exames de localização/seguimento e condutas agudas e crônicas (doses, vias, metas e contraindicações), além de conceitos high-yield explícitos na fonte (como valor preditivo negativo, exceções diagnósticas e regras de exclusão).
@@ -528,26 +553,22 @@ def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) ->
     if mode == "estrategica":
         escada = (
             "- ESCADA ESTRATÉGICA NO LOTE: abra com 1 a 2 cards de visão panorâmica/algoritmo geral do tema "
-            "(badge 'MAPA GERAL' ou 'ALGORITMO') antes de descer para detalhes específicos, doses ou cortes.\n"
+            "(badge 'MAPA GERAL' ou 'ALGORITMO') antes de descer para detalhes específicos ou valores de corte.\n"
             if is_batch
             else ""
         )
         return (
-            "MODO DE ESTUDO: ZERO DOMÍNIO (didática enxuta e estruturada):\n"
+            "MODO DE ESTUDO: ZERO DOMÍNIO (didática clara, estruturada e sem repetição):\n"
             + escada
-            + "- Preencha 'trilha_contexto' (ex.: 'Tema › Subtema › Foco'), mas mantenha TODOS os dados decisivos dentro da própria 'frente'.\n"
-            "- TOPO DO VERSO: 'titulo' curto e direto (máx. 9 palavras). Em 'itens', use 2–6 tópicos curtos no formato 'Chave: síntese' (sem ** Markdown). Se citar ≥ 2 critérios/achados distintos (ex.: PA, FC, FR, BE, perda), coloque CADA UM em um item separado da lista.\n"
-            "- Escolha NO MÁXIMO UM apoio abaixo da resposta: 'logica_mecanismo' (até 2 frases) OU 1 módulo visual ('tabela' ≤ 3 colunas × 3 linhas, 'comparacao', 'fluxograma', 'conduta' ou 'chips').\n"
-            "- Preencha 'explicacao_base' com 2–3 bullets curtos e inéditos (recolhidos em <details>).\n"
-            "- 'pegadinha'/'dica'/'mnemonico' é opcional e só entra se trouxer conteúdo novo."
+            + "- Preencha 'trilha_contexto' (ex.: 'Tema › Subtema'), mantendo TODOS os dados clínicos decisivos na 'frente'.\n"
+            "- Monte o verso com 2 a 3 módulos complementares (ex.: 'resposta' limpa no topo + 'secoes' ou 'tabela'/'fluxograma'/'comparacao' + 'pegadinha' com exceções reais de prova).\n"
+            "- Preencha 'explicacao_base' com 2–3 bullets curtos e inéditos para o bloco recolhido <details>."
         )
     return (
-        "MODO DE ESTUDO: REVISÃO RÁPIDA (card direto para tema já visto):\n"
-        "- Verso visível compacto (meta: 70–130 palavras). Não gere 'explicacao_base'.\n"
-        "- Mantenha TODOS os dados clínicos decisivos dentro da 'frente' (não dependa de 'trilha_contexto').\n"
-        "- TOPO DO VERSO: 'titulo' curto e direto (máx. 9 palavras). Em 'itens', use 2–6 tópicos curtos no formato 'Chave: síntese' (sem ** Markdown). Se citar ≥ 2 critérios/achados distintos (ex.: PA, FC, FR, BE, perda), coloque CADA UM em um item separado da lista.\n"
-        "- Escolha NO MÁXIMO UM apoio abaixo da resposta: 'logica_mecanismo' (até 2 frases) OU 1 módulo visual ('tabela' ≤ 3 colunas × 3 linhas, 'comparacao', 'fluxograma', 'conduta' ou 'chips').\n"
-        "- ZERO repetição entre os blocos; 'pegadinha'/'dica' é opcional e deve ser inédita."
+        "MODO DE ESTUDO: REVISÃO RÁPIDA (enxuto, alto rendimento, sem repetição):\n"
+        "- Não gere 'explicacao_base'. Mantenha todos os dados clínicos decisivos na 'frente' (use tipo 'badge' com destaque ou 'caso_clinico').\n"
+        "- Topo ('resposta'): resposta direta curta + subtítulo ou critérios verticais (1 critério por item). Não repita o título.\n"
+        "- Complemente com no máximo 1–2 módulos úteis ('secoes', 'tabela' ≤ 2–3 linhas, 'fluxograma', 'conduta' ou 'pegadinha' com exceções reais de prova)."
     )
 
 
@@ -700,21 +721,7 @@ def render_v4_card(
     preserved_back_imgs: list[str] | None = None,
     allow_images: bool = False,
 ) -> dict[str, Any]:
-    """Renderiza card V4 preservando todos os módulos válidos (até 3) com hierarquia mobile-safe."""
-    def limit_words(value: Any, limit: int) -> str:
-        words = clean_v4_text(value).split()
-        if len(words) <= limit:
-            return " ".join(words)
-        trimmed = words[:limit]
-        dangling = {
-            "de", "da", "do", "das", "dos", "e", "ou", "com", "sem", "em",
-            "no", "na", "nos", "nas", "para", "por", "após", "até", "ao",
-            "à", "aos", "às", "que", "se",
-        }
-        while len(trimmed) > 3 and trimmed[-1].lower().strip(".,;:") in dangling:
-            trimmed.pop()
-        return " ".join(trimmed).rstrip(",;:")
-
+    """Renderiza card V4 respeitando todos os módulos do modelo base sem picotar frases."""
     norm_mode = _normalize_study_mode(study_mode)
     render_spec = spec
     has_mid_module = False
@@ -722,61 +729,39 @@ def render_v4_card(
         render_spec = dict(spec)
         modules = spec.get("modulos")
         if isinstance(modules, list):
-            def _find_mod(*tipos: str) -> dict[str, Any] | None:
-                wanted = set(tipos)
-                for m in modules:
-                    if isinstance(m, dict) and str(m.get("tipo", "")).strip().lower() in wanted:
-                        return dict(m)
-                return None
-
-            response = _find_mod("resposta")
-            mid_mod = _find_mod("tabela", "comparacao", "fluxograma", "conduta", "chips")
-            tail_mod = _find_mod("pegadinha", "dica", "mnemonico")
-
-            compact_modules: list[dict[str, Any]] = []
-            if response is not None:
-                title = limit_words(response.get("titulo") or "", 12)
-                raw_items = response.get("itens")
-                if isinstance(raw_items, list):
-                    expanded = expand_compound_criteria_items([str(x) for x in raw_items if str(x or "").strip()])
-                    response["itens"] = [limit_words(item, 14) for item in expanded[:6]]
-                    if not title and response["itens"]:
-                        title = response["itens"].pop(0)
-                response["titulo"] = title
-                compact_modules.append(response)
-
-            if mid_mod is not None:
-                m_tipo = str(mid_mod.get("tipo", "")).strip().lower()
-                if m_tipo == "tabela":
-                    cols = mid_mod.get("colunas")
+            cleaned_mods: list[dict[str, Any]] = []
+            for raw_mod in modules:
+                if not isinstance(raw_mod, dict):
+                    continue
+                mod = dict(raw_mod)
+                kind = str(mod.get("tipo", "")).strip().lower()
+                if kind == "resposta":
+                    raw_items = mod.get("itens")
+                    if isinstance(raw_items, list):
+                        expanded = expand_compound_criteria_items([str(x) for x in raw_items if str(x or "").strip()])
+                        mod["itens"] = expanded[:6]
+                elif kind == "tabela":
+                    cols = mod.get("colunas")
                     if isinstance(cols, list):
-                        mid_mod["colunas"] = cols[:3]
-                    rows = mid_mod.get("linhas")
+                        mod["colunas"] = cols[:3]
+                    rows = mod.get("linhas")
                     if isinstance(rows, list):
                         max_rows = 2 if norm_mode == "rapida" else 3
-                        mid_mod["linhas"] = [row[:3] if isinstance(row, list) else row for row in rows[:max_rows]]
-                elif m_tipo == "conduta":
-                    passos = mid_mod.get("passos") or mid_mod.get("itens") or []
-                    if isinstance(passos, list):
-                        mid_mod["passos"] = [limit_words(p, 16) for p in passos[:5]]
-                compact_modules.append(mid_mod)
-                has_mid_module = True
-
-            if tail_mod is not None:
-                t_tipo = str(tail_mod.get("tipo", "")).strip().lower()
-                if t_tipo == "pegadinha":
-                    raw_criteria = tail_mod.get("criterios") or tail_mod.get("itens") or []
+                        mod["linhas"] = [row[:3] if isinstance(row, list) else row for row in rows[:max_rows]]
+                    has_mid_module = True
+                elif kind in ("secoes", "comparacao", "fluxograma", "conduta", "chips"):
+                    has_mid_module = True
+                elif kind == "pegadinha":
+                    raw_criteria = mod.get("criterios") or mod.get("itens")
                     if isinstance(raw_criteria, str):
-                        raw_criteria = [raw_criteria]
-                    if isinstance(raw_criteria, list):
-                        exp_crit = expand_compound_criteria_items([str(x) for x in raw_criteria if str(x or "").strip()])
-                        tail_mod["criterios"] = [limit_words(item, 16) for item in exp_crit[:4]]
-                    tail_mod.pop("esquerda", None)
-                    tail_mod.pop("direita", None)
-                compact_modules.append(tail_mod)
-
-            if compact_modules:
-                render_spec["modulos"] = compact_modules
+                        mod["criterios"] = [raw_criteria]
+                    elif isinstance(raw_criteria, list):
+                        mod["criterios"] = [str(x) for x in raw_criteria if str(x or "").strip()][:5]
+                cleaned_mods.append(mod)
+                if len(cleaned_mods) >= 3:
+                    break
+            if cleaned_mods:
+                render_spec["modulos"] = cleaned_mods
 
         if norm_mode == "rapida":
             render_spec["explicacao_base"] = []

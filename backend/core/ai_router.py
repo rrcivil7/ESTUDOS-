@@ -62,7 +62,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "reasoning_effort": "low",
     },
     "clinical_card": {
-        "temperature": 0.2,
+        "temperature": 0.35,
         "fast": False,
         "thinking_level": "LOW",
         "openrouter_models": ["google/gemini-helium:floor", "deepseek/deepseek-v4-pro"],
