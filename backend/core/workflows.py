@@ -13,7 +13,9 @@ import threading
 import time
 from typing import Any
 
+from backend.core.study_guardrails import protect_clinical_front
 from backend.core.ai_router import (
+    build_usage_breakdown,
     AIRouter,
     AIResponse,
     router as default_router,
@@ -340,7 +342,10 @@ def _ai_meta(resp: AIResponse | None) -> dict[str, Any]:
         "prompt_tokens": int(getattr(resp, "prompt_tokens", 0) or 0),
         "completion_tokens": int(getattr(resp, "completion_tokens", 0) or 0),
         "cached_tokens": int(getattr(resp, "cached_tokens", 0) or 0),
+        "reasoning_tokens": int(getattr(resp, "reasoning_tokens", 0) or 0),
         "cost_usd": float(getattr(resp, "cost_usd", 0.0) or 0.0),
+        "cost_source": str(getattr(resp, "cost_source", "free_tier" if resp.provider == "gemini" else "estimated")),
+        "usage_breakdown": build_usage_breakdown(getattr(resp, "usage_ledger", None)),
     }
 
 
@@ -1213,6 +1218,11 @@ def optimize_v4_card(
         preserved_back_imgs=back_imgs,
         allow_images=has_imgs,
     )
+    if not trecho:
+        safe_front, front_kept = protect_clinical_front(frente_raw, str(compiled.get("frente") or ""), extra)
+        if front_kept:
+            compiled["frente"] = safe_front
+            avisos.append("Trava clínica ativa: Frente original preservada para não truncar dados do caso.")
     if trecho and compiled.get("frente") == frente_raw and compiled.get("verso") == verso_raw:
         raise ValueError("A IA não aplicou nenhuma alteração ao trecho selecionado.")
     return _envelope({"card": compiled}, avisos=avisos + (compiled.get("avisos") or []), resp=resp)

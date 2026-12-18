@@ -48,6 +48,10 @@ def _attach_usage_telemetry(res: Any, action: str) -> Any:
         escalated=escalated,
     )
     classified["model"] = model
+    classified["reasoning_tokens"] = int(tel.get("reasoning_tokens") or 0)
+    classified["cost_source"] = str(tel.get("cost_source") or "")
+    if isinstance(tel.get("usage_breakdown"), dict):
+        classified["usage_breakdown"] = tel["usage_breakdown"]
     res["usage_telemetry"] = classified
     return res
 
