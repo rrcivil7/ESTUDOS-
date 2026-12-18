@@ -19,48 +19,56 @@ TIER_LITE = "lite"
 TIER_FLASH = "flash"
 TIER_PRO = "pro"
 
-DEFAULT_MODEL = "gemini-3.8-flash"
+DEFAULT_MODEL = "gemini-helium"
 MODEL_CASCADE: list[str] = [
-    "gemini-3.8-flash",
+    "gemini-helium",
     "gemini-4-hydrogen",
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
+    "gemini-3.8-flash",
 ]
 FAST_MODEL_CASCADE: list[str] = [
+    "gemini-helium",
     "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
-    "gemini-4-hydrogen",
-    "gemini-3.5-flash",
 ]
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash"
-DEFAULT_OPENROUTER_FALLBACK_MODEL = "google/gemini-4-hydrogen"
+DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash:floor"
+DEFAULT_OPENROUTER_FALLBACK_MODEL = "google/gemini-helium:floor"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
 
-# Perfis segmentados: Gemini gratuito primeiro; fallback OpenRouter escolhido pelo risco clínico/volume.
+# Perfis segmentados (sem modelos caros de $2/$10): Gemini grátis primeiro; OpenRouter econômico em fallback.
 TASK_PROFILES: dict[str, dict[str, Any]] = {
+    "mechanical_fast": {
+        "fast": True,
+        "thinking_level": "MINIMAL",
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "anthropic/claude-haiku-5.5"],
+        "reasoning_effort": "low",
+    },
     "batch_volume": {
         "fast": False,
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash", "qwen/qwen3.8-flash"],
+        "thinking_level": "LOW",
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "qwen/qwen3.8-flash"],
         "reasoning_effort": "low",
     },
     "surgical_edit": {
         "fast": False,
+        "thinking_level": "LOW",
         "openrouter_models": ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4-pro"],
         "reasoning_effort": "low",
     },
     "clinical_card": {
         "fast": False,
-        "openrouter_models": ["google/gemini-4-hydrogen", "deepseek/deepseek-v4-pro"],
+        "thinking_level": "LOW",
+        "openrouter_models": ["google/gemini-helium:floor", "deepseek/deepseek-v4-pro"],
         "reasoning_effort": "low",
     },
-    "deep_reasoning": {
+    "deep_audit": {
         "fast": False,
-        "openrouter_models": ["openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.5"],
-        "reasoning_effort": "medium",
+        "thinking_level": "MEDIUM",
+        "openrouter_models": ["deepseek/deepseek-v4-pro", "google/gemini-helium:floor"],
+        "reasoning_effort": "low",
     },
 }
 
@@ -104,7 +112,10 @@ class AIResponse:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cached_tokens: int = 0
+    reasoning_tokens: int = 0
     cost_usd: float = 0.0
+    cost_source: str = "free_tier"
+    usage_ledger: list[dict[str, Any]] = field(default_factory=list)
     base64_stripped: bool = False
 
 
@@ -121,6 +132,77 @@ class AIRouterError(RuntimeError):
         self.kind = kind
         self.attempts = attempts or []
         self.partial_text = partial_text
+
+
+def build_usage_breakdown(ledger: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """Consolida o extrato transparente por chamada e por modelo."""
+    calls = [dict(c) for c in (ledger or []) if isinstance(c, dict)]
+    by_model_map: dict[tuple[str, str], dict[str, Any]] = {}
+    total_cost = 0.0
+    total_tokens = 0
+    for c in calls:
+        prov = str(c.get("provider") or "")
+        mod = str(c.get("model") or "")
+        p_tok = max(0, int(c.get("prompt_tokens") or 0))
+        cached_tok = max(0, int(c.get("cached_tokens") or 0))
+        c_tok = max(0, int(c.get("completion_tokens") or 0))
+        r_tok = max(0, int(c.get("reasoning_tokens") or 0))
+        cost = float(c.get("cost_usd") or 0.0) if prov != "gemini" else 0.0
+        cost_src = str(c.get("cost_source") or ("free_tier" if prov == "gemini" else "estimated"))
+        total_cost += cost
+        total_tokens += p_tok + c_tok
+        k = (prov, mod)
+        entry = by_model_map.get(k)
+        if entry is None:
+            entry = {
+                "provider": prov,
+                "model": mod,
+                "calls": 0,
+                "prompt_tokens": 0,
+                "cached_tokens": 0,
+                "completion_tokens": 0,
+                "reasoning_tokens": 0,
+                "total_tokens": 0,
+                "cost_usd": 0.0,
+                "cost_source": cost_src,
+            }
+            by_model_map[k] = entry
+        entry["calls"] += 1
+        entry["prompt_tokens"] += p_tok
+        entry["cached_tokens"] += cached_tok
+        entry["completion_tokens"] += c_tok
+        entry["reasoning_tokens"] += r_tok
+        entry["total_tokens"] += p_tok + c_tok
+        entry["cost_usd"] = round(entry["cost_usd"] + cost, 6)
+        if cost_src == "api_exact":
+            entry["cost_source"] = "api_exact"
+    return {
+        "total_cost_usd": round(total_cost, 6),
+        "total_tokens": total_tokens,
+        "models_count": len(by_model_map),
+        "calls": calls,
+        "by_model": list(by_model_map.values()),
+    }
+
+
+def merge_usage_ledgers(*ledgers: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    for lg in ledgers:
+        if lg:
+            merged.extend(dict(item) for item in lg if isinstance(item, dict))
+    return merged
+
+
+def _extract_gemini_usage(resp: Any) -> dict[str, int]:
+    meta = getattr(resp, "usage_metadata", None)
+    if meta is None:
+        return {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0, "reasoning_tokens": 0}
+    return {
+        "prompt_tokens": int(getattr(meta, "prompt_token_count", 0) or 0),
+        "completion_tokens": int(getattr(meta, "candidates_token_count", 0) or 0),
+        "cached_tokens": int(getattr(meta, "cached_content_token_count", 0) or 0),
+        "reasoning_tokens": int(getattr(meta, "thoughts_token_count", 0) or 0),
+    }
 
 
 def key_fingerprint(api_key: str) -> str:
@@ -288,10 +370,17 @@ def classify_error(msg: str) -> ErrorKind:
     return "model_outage"
 
 
-def resolve_thinking_level(model: str) -> str:
-    """Nível de raciocínio fixo por modelo da cascata (sem dependência de seleção manual)."""
+def resolve_thinking_level(model: str, requested: str | None = None) -> str:
+    """Nível de raciocínio seguro por modelo (evita HIGH implícito e MINIMAL onde não é suportado)."""
     low = str(model).lower()
-    if any(tok in low for tok in ("lite", "3.5", "3.6")):
+    supports_minimal = any(tok in low for tok in ("helium", "lite"))
+    if requested:
+        req = str(requested).strip().upper()
+        if req == "MINIMAL" and not supports_minimal:
+            return "LOW"
+        if req in ("MINIMAL", "LOW", "MEDIUM"):
+            return req
+    if "lite" in low:
         return "MINIMAL"
     return "LOW"
 
@@ -575,8 +664,11 @@ def _estimate_openrouter_cost_usd(
     model: str, prompt_tokens: int, cached_tokens: int, completion_tokens: int
 ) -> float:
     m = (model or "").lower()
-    if "sonnet" in m or "gpt-6.2" in m:
+    if "sonnet" in m:
         in_rate, cache_rate, out_rate = 2.00, 0.10, 10.00
+    elif "gemini-helium" in m:
+        # Flex (:floor) ~0.75/3.75; Standard ~1.50/7.50 (API oficial envia usage.cost exato)
+        in_rate, cache_rate, out_rate = (0.75, 0.0375, 3.75) if ":floor" in m else (1.50, 0.075, 7.50)
     elif "gemini-4-hydrogen" in m:
         in_rate, cache_rate, out_rate = 1.50, 0.15, 7.50
     elif "deepseek-v4-pro" in m:
@@ -664,18 +756,23 @@ def _call_openrouter(
     prompt_tokens = int(usage.get("prompt_tokens") or 0)
     completion_tokens = int(usage.get("completion_tokens") or 0)
     details = usage.get("prompt_tokens_details") or {}
+    comp_details = usage.get("completion_tokens_details") or {}
     cached_tokens = int(details.get("cached_tokens") or usage.get("cache_read_input_tokens") or 0)
+    reasoning_tokens = int(comp_details.get("reasoning_tokens") or 0)
     raw_cost = usage.get("cost")
-    cost_usd = (
-        float(raw_cost)
-        if raw_cost is not None
-        else _estimate_openrouter_cost_usd(used_model, prompt_tokens, cached_tokens, completion_tokens)
-    )
+    if raw_cost is not None:
+        cost_usd = float(raw_cost)
+        cost_source = "api_exact"
+    else:
+        cost_usd = _estimate_openrouter_cost_usd(used_model, prompt_tokens, cached_tokens, completion_tokens)
+        cost_source = "estimated"
     usage_meta = {
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "cached_tokens": cached_tokens,
+        "reasoning_tokens": reasoning_tokens,
         "cost_usd": cost_usd,
+        "cost_source": cost_source,
         "finish_reason": finish_reason,
     }
     return str(text), used_model, usage_meta
@@ -992,6 +1089,7 @@ class AIRouter:
         models_override = list(profile["openrouter_models"]) if profile else None
         if profile and reasoning_effort is None:
             reasoning_effort = profile.get("reasoning_effort")
+        profile_thinking = str(profile.get("thinking_level")) if (profile and profile.get("thinking_level")) else None
         if profile and "fast" in profile and not fast:
             fast = bool(profile["fast"])
         if prefer_openrouter and use_openrouter and cfg["api_key"]:
@@ -1051,6 +1149,7 @@ class AIRouter:
                 response_schema=response_schema,
                 fast=fast,
                 gemini_budget_s=gemini_budget_s,
+                thinking_level=profile_thinking,
             )
             resp.wall_s = max(0.0, self._clock() - t_start)
             if _b64_stripped:
@@ -1167,7 +1266,22 @@ class AIRouter:
                 prompt_tokens=int(usage_meta.get("prompt_tokens") or 0),
                 completion_tokens=int(usage_meta.get("completion_tokens") or 0),
                 cached_tokens=int(usage_meta.get("cached_tokens") or 0),
+                reasoning_tokens=int(usage_meta.get("reasoning_tokens") or 0),
                 cost_usd=float(usage_meta.get("cost_usd") or 0.0),
+                cost_source=str(usage_meta.get("cost_source") or "estimated"),
+                usage_ledger=[{
+                    "stage": "fallback" if fallback_used else "primary",
+                    "provider": "openrouter",
+                    "model": used,
+                    "key_index": 0,
+                    "prompt_tokens": int(usage_meta.get("prompt_tokens") or 0),
+                    "cached_tokens": int(usage_meta.get("cached_tokens") or 0),
+                    "completion_tokens": int(usage_meta.get("completion_tokens") or 0),
+                    "reasoning_tokens": int(usage_meta.get("reasoning_tokens") or 0),
+                    "cost_usd": float(usage_meta.get("cost_usd") or 0.0),
+                    "cost_source": str(usage_meta.get("cost_source") or "estimated"),
+                    "elapsed_s": round(elapsed, 2),
+                }],
             )
         err_prefix = f"Gemini falhou ({gemini_error}) e OpenRouter também falhou" if gemini_error is not None else "OpenRouter falhou"
         raise AIRouterError(
@@ -1190,6 +1304,7 @@ class AIRouter:
         response_schema: Any = None,
         fast: bool = False,
         gemini_budget_s: float | None = None,
+        thinking_level: str | None = None,
     ) -> AIResponse:
         pool = self._resolve_keys(keys, extra_keys)
         if not pool:
@@ -1210,7 +1325,7 @@ class AIRouter:
                     attempts=attempts,
                 )
 
-            base_thinking = resolve_thinking_level(model)
+            base_thinking = resolve_thinking_level(model, thinking_level)
             tried_fps: set[str] = set()
 
             for key_idx, raw_key, kfp in candidates:
@@ -1280,6 +1395,7 @@ class AIRouter:
                                 AttemptLog(model=model, key_index=key_idx, status="ok", elapsed_s=elapsed)
                             )
                             self._record_success(model, key_idx, elapsed, elapsed, attempts)
+                            g_usage = _extract_gemini_usage(resp)
                             return AIResponse(
                                 text=text,
                                 model=model,
@@ -1288,6 +1404,25 @@ class AIRouter:
                                 total_s=elapsed,
                                 finish_reason=finish_reason,
                                 attempts=attempts,
+                                prompt_tokens=g_usage["prompt_tokens"],
+                                completion_tokens=g_usage["completion_tokens"],
+                                cached_tokens=g_usage["cached_tokens"],
+                                reasoning_tokens=g_usage["reasoning_tokens"],
+                                cost_usd=0.0,
+                                cost_source="free_tier",
+                                usage_ledger=[{
+                                    "stage": "primary",
+                                    "provider": "gemini",
+                                    "model": model,
+                                    "key_index": key_idx,
+                                    "prompt_tokens": g_usage["prompt_tokens"],
+                                    "cached_tokens": g_usage["cached_tokens"],
+                                    "completion_tokens": g_usage["completion_tokens"],
+                                    "reasoning_tokens": g_usage["reasoning_tokens"],
+                                    "cost_usd": 0.0,
+                                    "cost_source": "free_tier",
+                                    "elapsed_s": round(elapsed, 2),
+                                }],
                             )
                         except Exception as exc:
                             elapsed = max(0.0, self._clock() - t0)
@@ -1467,6 +1602,7 @@ class AIRouter:
                     ok_fb, parsed_fb, err_fb = self._try_parse_and_validate(resp_fb.text, validator)
                     if ok_fb:
                         resp_fb.attempts = attempts + list(resp_fb.attempts)
+                        resp_fb.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp_fb.usage_ledger)
                         return parsed_fb, resp_fb
                     attempts.extend(resp_fb.attempts)
                     err_reason = err_fb
@@ -1492,6 +1628,7 @@ class AIRouter:
                 ok_g, parsed_g, err_g = self._try_parse_and_validate(resp_gem.text, validator)
                 if ok_g:
                     resp_gem.attempts = attempts + list(resp_gem.attempts)
+                    resp_gem.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp_gem.usage_ledger)
                     resp_gem.fallback_used = True
                     resp_gem.wall_s = max(0.0, self._clock() - t_start)
                     return parsed_g, resp_gem
@@ -1515,6 +1652,7 @@ class AIRouter:
                     ok2, parsed2, err2 = self._try_parse_and_validate(resp2.text, validator)
                     if ok2:
                         resp2.attempts = attempts + list(resp2.attempts)
+                        resp2.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp2.usage_ledger)
                         return parsed2, resp2
                     attempts.extend(resp2.attempts)
                     err_reason = err2
@@ -1539,6 +1677,7 @@ class AIRouter:
                     ok_or, parsed_or, err_or = self._try_parse_and_validate(resp_or.text, validator)
                     if ok_or:
                         resp_or.attempts = attempts + list(resp_or.attempts)
+                        resp_or.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp_or.usage_ledger)
                         return parsed_or, resp_or
                     attempts.extend(resp_or.attempts)
                     err_reason = err_or
