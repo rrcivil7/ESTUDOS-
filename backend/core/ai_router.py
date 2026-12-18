@@ -41,30 +41,35 @@ OPENROUTER_TIMEOUT_S = 45.0
 # Perfis segmentados (sem modelos caros de $2/$10): Gemini grátis primeiro; OpenRouter econômico em fallback.
 TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
+        "temperature": 0.0,
         "fast": True,
         "thinking_level": "MINIMAL",
         "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "anthropic/claude-haiku-5.5"],
         "reasoning_effort": "low",
     },
     "batch_volume": {
+        "temperature": 0.25,
         "fast": False,
         "thinking_level": "LOW",
         "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "qwen/qwen3.8-flash"],
         "reasoning_effort": "low",
     },
     "surgical_edit": {
+        "temperature": 0.1,
         "fast": False,
         "thinking_level": "LOW",
         "openrouter_models": ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4-pro"],
         "reasoning_effort": "low",
     },
     "clinical_card": {
+        "temperature": 0.2,
         "fast": False,
         "thinking_level": "LOW",
         "openrouter_models": ["google/gemini-helium:floor", "deepseek/deepseek-v4-pro"],
         "reasoning_effort": "low",
     },
     "deep_audit": {
+        "temperature": 0.1,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": ["deepseek/deepseek-v4-pro", "google/gemini-helium:floor"],
@@ -1092,6 +1097,8 @@ class AIRouter:
         profile_thinking = str(profile.get("thinking_level")) if (profile and profile.get("thinking_level")) else None
         if profile and "fast" in profile and not fast:
             fast = bool(profile["fast"])
+        if profile and "temperature" in profile and temperature is None:
+            temperature = float(profile["temperature"])
         if prefer_openrouter and use_openrouter and cfg["api_key"]:
             or_max_tokens = int(openrouter_max_tokens or 8192)
             or_error: AIRouterError | None = None
