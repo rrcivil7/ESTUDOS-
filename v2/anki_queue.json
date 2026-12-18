@@ -520,6 +520,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Risco Cirúrgico › Avaliação Cardíaca Pré-Operatória Homem, 68 anos, com indicação de ressecção de tumor colorretal. R"
+    },
+    {
+      "card_id": 1779634294481,
+      "ease": 2,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Síndrome Disabsortiva DIAGNÓSTICO Na investigação da síndrome disabsortiva, qual o valor normal d"
     }
   ],
   "edicoes_pendentes": [
