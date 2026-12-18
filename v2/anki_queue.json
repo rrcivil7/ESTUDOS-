@@ -560,6 +560,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual sinal semiológico é caracterizado por dor referida no ombro esquerdo no contexto de um trauma ou abdome agudo?"
+    },
+    {
+      "card_id": 1770759789923,
+      "ease": 2,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são os dois critérios clássicos de volume drenado (imediato e contínuo) que caracterizam um Hemotórax Maciço e ind"
     }
   ],
   "edicoes_pendentes": [
