@@ -1174,7 +1174,11 @@ export function AnkiPage({
           instruction: instr || "Aprimorar cirurgicamente este trecho",
           study_mode: studyMode,
         }, aiOpts());
-        setRevOptDraft(env.dados.card);
+        const updatedCard = env.dados.card;
+        if (!updatedCard) {
+          throw new Error("O servidor não retornou o card atualizado.");
+        }
+        setRevOptDraft(updatedCard);
         setRevDraftRefineInstr("");
         setRevDraftSnippet("");
         setRevDraftSnippetMode(false);
