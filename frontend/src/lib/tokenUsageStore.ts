@@ -1,5 +1,25 @@
 export type TokenAlertLevel = "normal" | "atencao" | "alto";
 
+export interface ModelUsageRow {
+  provider: string;
+  model: string;
+  calls: number;
+  prompt_tokens: number;
+  cached_tokens: number;
+  completion_tokens: number;
+  reasoning_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  cost_source: string;
+}
+
+export interface UsageBreakdown {
+  total_cost_usd: number;
+  total_tokens: number;
+  models_count: number;
+  by_model: ModelUsageRow[];
+}
+
 export interface TokenUsageEvent {
   id: string;
   timestamp: number;
@@ -8,8 +28,11 @@ export interface TokenUsageEvent {
   model: string;
   prompt_tokens: number;
   completion_tokens: number;
+  reasoning_tokens?: number;
   total_tokens: number;
   cost_usd: number;
+  cost_source?: string;
+  usage_breakdown?: UsageBreakdown;
   cache_hit: boolean;
   base64_stripped: boolean;
   escalated: boolean;
@@ -83,8 +106,14 @@ export function recordTokenUsage(raw: Partial<TokenUsageEvent> | null | undefine
     model,
     prompt_tokens,
     completion_tokens,
+    reasoning_tokens: Math.max(0, Number(raw.reasoning_tokens || 0)),
     total_tokens,
     cost_usd,
+    cost_source: String(raw.cost_source || ""),
+    usage_breakdown:
+      raw.usage_breakdown && Array.isArray(raw.usage_breakdown.by_model)
+        ? raw.usage_breakdown
+        : undefined,
     cache_hit,
     base64_stripped,
     escalated,
