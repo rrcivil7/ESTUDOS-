@@ -1,5 +1,5 @@
 import { type MouseEvent, type PointerEvent, useEffect, useRef, useState } from "react";
-import { AlertCircle, Eye } from "lucide-react";
+import { AlertCircle, Eye, X } from "lucide-react";
 import { formatAnkiHistoryBadge, stripCardHtml } from "../lib/ankiReview";
 import { normalizeCardHtmlForTheme, normalizeInlineColorsForDarkMode } from "../lib/cardTheme";
 import type { AgendaCard, V4Card } from "../lib/types";
@@ -76,11 +76,13 @@ function IsolatedCardHtml({
   dark,
   reviewMode = false,
   onTextSelect,
+  onImageClick,
 }: {
   html: string;
   dark: boolean;
   reviewMode?: boolean;
   onTextSelect?: (text: string) => void;
+  onImageClick?: (src: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const shadowRef = useRef<ShadowRoot | null>(null);
@@ -134,10 +136,12 @@ function IsolatedCardHtml({
             padding: 0.05em 0.25em;
           }
           img { max-width: 100%; height: auto; border-radius: 0.75rem; display: inline-block; margin: 4px auto; }
+          .card-media { width: 100%; text-align: center; }
+          .card-media img { max-width: 100%; max-height: 280px; object-fit: contain; border: 1px solid ${borderColor}; cursor: zoom-in; }
           a { color: ${linkColor}; text-decoration: underline; }
           b, strong { font-weight: 700; }
           table { width: 100%; max-width: 100%; border-collapse: collapse; border-color: ${borderColor}; }
-          th, td { border-color: ${borderColor}; }
+          th, td { border-color: ${borderColor}; overflow-wrap: anywhere; word-break: break-word; font-size: 12px; padding: 4px 5px; }
           .v4-table-wrap,
           div[style*="overflow-x:auto" i],
           div[style*="overflow-x: auto" i] {
@@ -148,14 +152,29 @@ function IsolatedCardHtml({
           .v4-table-wrap { margin-bottom: 10px; }
           div[style*="border-left:4px solid #1e88e5" i] > div:first-child,
           div[style*="border-left: 4px solid #1e88e5" i] > div:first-child {
-            font-size: 16px !important;
-            line-height: 1.35 !important;
+            font-size: 20px !important;
+            font-weight: 700 !important;
+            line-height: 1.3 !important;
           }
           hr { border-color: ${borderColor}; }
           .muted { color: ${mutedColor}; }
+          @media (max-width: 480px) {
+            table { table-layout: fixed; }
+            th, td { font-size: 11px; padding: 3px 4px; }
+          }
         </style>
         <div>${themedHtml}</div>
       `;
+      const imageHandlers: Array<{ image: HTMLImageElement; handler: (event: Event) => void }> = [];
+      for (const image of Array.from(shadowRef.current.querySelectorAll("img"))) {
+        const handler = (event: Event) => {
+          event.stopPropagation();
+          if (!image.src) return;
+          onImageClick?.(image.src);
+        };
+        image.addEventListener("click", handler);
+        imageHandlers.push({ image, handler });
+      }
       const tables = Array.from(shadowRef.current.querySelectorAll("table"));
       for (const tbl of tables) {
         const parent = tbl.parentElement;
@@ -166,10 +185,13 @@ function IsolatedCardHtml({
         parent.insertBefore(wrap, tbl);
         wrap.appendChild(tbl);
       }
+      return () => {
+        imageHandlers.forEach(({ image, handler }) => image.removeEventListener("click", handler));
+      };
     } catch {
       // Fallback caso Shadow DOM falhe em HTML muito atípico
     }
-  }, [themedHtml, dark, reviewMode]);
+  }, [themedHtml, dark, reviewMode, onImageClick]);
 
   const emitSelection = (delayMs = 0) => {
     if (!onTextSelect) return;
@@ -193,6 +215,11 @@ function IsolatedCardHtml({
         onMouseUp={() => emitSelection(0)}
         onTouchEnd={() => emitSelection(40)}
         onKeyUp={() => emitSelection(0)}
+        onClick={(event) => {
+          event.stopPropagation();
+          const image = (event.target as HTMLElement | null)?.closest("img");
+          if (image instanceof HTMLImageElement) onImageClick?.(image.currentSrc || image.src);
+        }}
         className="anki-html-render select-text"
         dangerouslySetInnerHTML={{ __html: themedHtml.replace(/<style[\s\S]*?<\/style>/gi, "") }}
       />
@@ -247,9 +274,11 @@ export function FlashcardV4Preview({
   const historyBadge = formatAnkiHistoryBadge(card);
   const isReview = variant === "review";
   const canTapToFlip = isReview && !showBack && typeof onFlipRequest === "function";
+  const [zoomedImage, setZoomedImage] = useState("");
 
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const cardHostRef = useRef<HTMLDivElement | null>(null);
+  const handleImageClick = (src: string) => setZoomedImage(src);
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (!canTapToFlip) return;
@@ -309,7 +338,13 @@ export function FlashcardV4Preview({
 
         <div className={isReview ? "flex flex-1 flex-col justify-center" : ""}>
           <div className={isReview && !showBack ? "my-auto py-3" : ""}>
-            <IsolatedCardHtml html={card?.frente || ""} dark={dark} reviewMode={isReview} onTextSelect={onTextSelect} />
+            <IsolatedCardHtml
+              html={card?.frente || ""}
+              dark={dark}
+              reviewMode={isReview}
+              onTextSelect={onTextSelect}
+              onImageClick={handleImageClick}
+            />
           </div>
 
           {showBack && (
@@ -323,7 +358,13 @@ export function FlashcardV4Preview({
                   }`}
                 />
               )}
-              <IsolatedCardHtml html={card?.verso || ""} dark={dark} reviewMode={isReview} onTextSelect={onTextSelect} />
+              <IsolatedCardHtml
+                html={card?.verso || ""}
+                dark={dark}
+                reviewMode={isReview}
+                onTextSelect={onTextSelect}
+                onImageClick={handleImageClick}
+              />
             </div>
           )}
         </div>
@@ -383,6 +424,30 @@ export function FlashcardV4Preview({
             </div>
           )}
         </div>
+        {zoomedImage && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Imagem ampliada"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-3"
+            onClick={() => setZoomedImage("")}
+          >
+            <button
+              type="button"
+              aria-label="Fechar imagem ampliada"
+              className="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white"
+              onClick={() => setZoomedImage("")}
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={zoomedImage}
+              alt="Imagem ampliada do flashcard"
+              className="max-h-[92dvh] max-w-[96vw] rounded-lg object-contain"
+              onClick={(event) => event.stopPropagation()}
+            />
+          </div>
+        )}
       </div>
     </ErrorBoundary>
   );

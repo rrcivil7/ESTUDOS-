@@ -470,9 +470,9 @@ export const api = {
     },
     opts?: { signal?: AbortSignal }
   ) =>
-    req<AiEnvelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 60_000),
+    req<AiEnvelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 180_000),
   generateQuestion: (fd: FormData) =>
-    req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 60_000),
+    req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 180_000),
   optimizeCard: (body: {
     card: V4Card;
     frente?: string;
@@ -558,7 +558,7 @@ export const api = {
       60000
     ),
   notionLiveStep: (body: { current_doc: NotionDoc | null; tema_aula: string; novo_topico: string; instrucao_extra: string }) =>
-    req<AiEnvelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
+    req<AiEnvelope<{ doc: NotionDoc; touched_indices: number[]; acao_aplicada: string }>>("/api/notion/live-step", { method: "POST", body: JSON.stringify(body) }, true, 180_000),
   uploadLiveDraftImage: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -581,7 +581,7 @@ export const api = {
         unsupported_blocks: Array<{ id: string; type: string }>;
         can_replace_original: boolean;
       }>
-    >("/api/notion/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 120_000),
+    >("/api/notion/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 180_000),
   notionFromMaterial: (
     body: { tema: string; material_trecho: string; instrucao_usuario: string },
     opts?: { signal?: AbortSignal }
@@ -590,7 +590,7 @@ export const api = {
       "/api/notion/generate-material",
       { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
       true,
-      120_000
+      180_000
     ),
   notionGenerateSection: (
     body: {
@@ -607,7 +607,7 @@ export const api = {
       "/api/notion/generate-section",
       { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
       true,
-      120_000
+      180_000
     ),
   notionConsolidate: (
     body: {
@@ -621,7 +621,7 @@ export const api = {
       "/api/notion/consolidate",
       { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
       true,
-      120_000
+      180_000
     ),
   notionPolish: (body: {
     doc: NotionDoc;
@@ -635,19 +635,24 @@ export const api = {
         melhorias_aplicadas: string[];
         stats: { blocos_antes: number; blocos_depois: number; chars_antes: number; chars_depois: number };
       }>
-    >("/api/notion/polish", { method: "POST", body: JSON.stringify(body) }, true, 120_000),
+    >("/api/notion/polish", { method: "POST", body: JSON.stringify(body) }, true, 180_000),
   notionPublishNew: (parent_page_id: string, doc: NotionDoc, extra_images: Record<string, ExtraImageUpload>) =>
-    req<{ id: string; url: string; title: string; blocks_written?: number }>("/api/notion/publish-new", { method: "POST", body: JSON.stringify({ parent_page_id, doc, extra_images: stripPreviewUrls(extra_images) }) }),
+    req<{ id: string; url: string; title: string; blocks_written?: number }>("/api/notion/publish-new", { method: "POST", body: JSON.stringify({ parent_page_id, doc, extra_images: stripPreviewUrls(extra_images) }) }, true, 180_000),
   notionReplace: (body: {
     page_id: string;
     doc: NotionDoc;
     media_items: NotionMediaItem[];
     unsupported_blocks: Array<{ id: string; type: string }>;
     extra_images: Record<string, ExtraImageUpload>;
-  }) => req<{ deleted: number; appended: number; preserved_images: number; snapshot: string }>("/api/notion/replace", {
-    method: "POST",
-    body: JSON.stringify({ ...body, extra_images: stripPreviewUrls(body.extra_images) }),
-  }),
+  }) => req<{ deleted: number; appended: number; preserved_images: number; snapshot: string }>(
+    "/api/notion/replace",
+    {
+      method: "POST",
+      body: JSON.stringify({ ...body, extra_images: stripPreviewUrls(body.extra_images) }),
+    },
+    true,
+    180_000
+  ),
   notionDrafts: () =>
     req<{
       drafts: Array<{

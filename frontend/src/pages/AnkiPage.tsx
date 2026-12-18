@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
+import { CardMediaField } from "../components/CardMediaField";
 import { FlashcardV4Compare, FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
 import { PerguntasCard } from "../components/PerguntasCard";
 import {
@@ -106,10 +107,9 @@ type ReviewView = "decks" | "session";
 const STUDY_MODE_KEY = "estudos_v2_anki_study_mode";
 
 const CONTEXTUALIZAR_INSTRUCTION =
-  "Contextualizar este card no modo Zero Domínio: eliminar qualquer redundância entre blocos, " +
-  "adicionar trilha_contexto, traduzir epônimos e jargões em linguagem humana em logica_mecanismo, " +
-  "completar o mapa de decisão em tópicos limpos quando houver múltiplas opções e preencher " +
-  "explicacao_base (gaveta Entender do zero) com o algoritmo geral, mini-aula residente-para-residente e macete curto.";
+  "Contextualize este card para Zero Domínio sem redundância e mantendo o verso visível em até 130 palavras. " +
+  "Destaque a resposta direta no topo e escolha apenas uma explicação: lógica real em até 2 frases OU tabela diferencial de até 3 linhas. " +
+  "Preencha explicacao_base com 2–3 bullets curtos dentro de detalhes recolhidos; não repita a resposta ou a explicação.";
 
 interface Props {
   dark: boolean;
@@ -2321,24 +2321,20 @@ export function AnkiPage({
                             className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
                           />
                         </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold">Frente</label>
-                          <textarea
-                            rows={3}
-                            value={revEditFront}
-                            onChange={(e) => setRevEditFront(e.target.value)}
-                            className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold">Verso</label>
-                          <textarea
-                            rows={4}
-                            value={revEditBack}
-                            onChange={(e) => setRevEditBack(e.target.value)}
-                            className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
-                          />
-                        </div>
+                        <CardMediaField
+                          label="Frente"
+                          rows={3}
+                          value={revEditFront}
+                          onChange={setRevEditFront}
+                          className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+                        />
+                        <CardMediaField
+                          label="Verso"
+                          rows={4}
+                          value={revEditBack}
+                          onChange={setRevEditBack}
+                          className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+                        />
                       </div>
                       <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
                         <button
@@ -3149,6 +3145,25 @@ export function AnkiPage({
                     </button>
                   </div>
                   <FlashcardV4Preview card={c} dark={cardDark} showBack />
+                  <details className="mt-3 rounded-xl border p-3">
+                    <summary className="cursor-pointer text-xs font-semibold">Editar conteúdo e imagens</summary>
+                    <div className="mt-3 space-y-3">
+                      <CardMediaField
+                        label="Frente"
+                        rows={3}
+                        value={c.frente}
+                        onChange={(frente) => setGenCards((prev) => prev.map((card, idx) => idx === i ? { ...card, frente, export_line: `${frente} | ${card.verso}` } : card))}
+                        className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+                      />
+                      <CardMediaField
+                        label="Verso"
+                        rows={4}
+                        value={c.verso}
+                        onChange={(verso) => setGenCards((prev) => prev.map((card, idx) => idx === i ? { ...card, verso, export_line: `${card.frente} | ${verso}` } : card))}
+                        className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+                      />
+                    </div>
+                  </details>
                   <div className="mt-3 flex gap-2">
                     <input
                       className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}

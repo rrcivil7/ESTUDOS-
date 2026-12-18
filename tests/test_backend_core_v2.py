@@ -138,7 +138,7 @@ class TestFailClosedAnkiV4(unittest.TestCase):
         )
         self.assertEqual(card["violations"], [])
         self.assertIn("DIAGNÓSTICO", card["frente"])
-        self.assertIn("font-size:16px; line-height:1.35;", card["verso"])
+        self.assertIn("font-size:20px; line-height:1.3; font-weight:700;", card["verso"])
         self.assertIn("rgba(30,136,229,0.13)", card["verso"])
         self.assertIn("overflow-x:auto;", card["verso"])
         self.assertIn("💎 DICA DE OURO", card["verso"])
@@ -1701,6 +1701,33 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
 
 
 class TestV4PedagogyAndStudyModes(unittest.TestCase):
+    def test_rapid_card_limits_explanations_and_differential_table(self) -> None:
+        from backend.core.workflows import render_v4_card
+
+        spec = {
+            "frente": {"tipo": "badge", "badge": "CONDUTA", "pergunta": "Qual conduta?", "destaque": "conduta"},
+            "modulos": [
+                {"tipo": "resposta", "titulo": "Resposta direta", "itens": ["Opção A com detalhe", "Opção B com detalhe", "Opção C com detalhe", "Excesso"]},
+                {
+                    "tipo": "tabela",
+                    "colunas": ["Achado", "Opção", "Indicação", "Excesso"],
+                    "linhas": [["A", "A1", "A2", "A3"], ["B", "B1", "B2", "B3"], ["C", "C1", "C2", "C3"]],
+                },
+                {"tipo": "comparacao", "esquerda": {"titulo": "X"}, "direita": {"titulo": "Y"}},
+            ],
+            "logica_mecanismo": "Explicação concorrente que deve ser omitida.",
+            "explicacao_base": ["Não deve ser visível."],
+        }
+
+        card = render_v4_card(spec, study_mode="rapida")
+        self.assertIn("Resposta direta", card["verso"])
+        self.assertNotIn("A3", card["verso"])
+        self.assertNotIn("B3", card["verso"])
+        self.assertNotIn("C1", card["verso"])
+        self.assertNotIn("Explicação concorrente", card["verso"])
+        self.assertNotIn("Não deve ser visível", card["verso"])
+        self.assertNotIn("CONDUTA", card["verso"])
+
     def test_render_v4_card_pedagogy_blocks_and_legacy_compat(self) -> None:
         from backend.core.workflows import render_v4_card
 
@@ -1742,14 +1769,12 @@ class TestV4PedagogyAndStudyModes(unittest.TestCase):
         self.assertIn("💡 A LÓGICA", rapida_card["verso"])
         self.assertLess(rapida_card["verso"].index("Puestow"), rapida_card["verso"].index("💡 A LÓGICA"))
         self.assertLess(rapida_card["verso"].index("💡 A LÓGICA"), rapida_card["verso"].index("PEGADINHA DE PROVA"))
-        self.assertIn("<details ", rapida_card["verso"])
-        self.assertNotIn("<details open", rapida_card["verso"])
-        self.assertIn("<summary style=", rapida_card["verso"])
-        self.assertIn("🧭 Entender do zero (mapa & macete)</summary>", rapida_card["verso"])
+        self.assertNotIn("<details", rapida_card["verso"])
 
         estrategica_card = render_v4_card(enriched_spec, study_mode="estrategica")
         self.assertEqual(estrategica_card["violations"], [])
-        self.assertIn("<details open ", estrategica_card["verso"])
+        self.assertIn("<details ", estrategica_card["verso"])
+        self.assertNotIn("<details open", estrategica_card["verso"])
         self.assertIn("Macete: Puestow", estrategica_card["verso"])
 
         exp = export_v4_plaintext_strict([legacy_rendered, rapida_card, estrategica_card])
@@ -1827,18 +1852,21 @@ class TestV4PedagogyAndStudyModes(unittest.TestCase):
 
         self.assertEqual(len(seen_gemini_models), 3)
         self.assertEqual(seen_gemini_models[0], ar.MODEL_CASCADE[0])
-        self.assertIn("ZERO REDUNDÂNCIA", seen_sys[0])
-        self.assertIn("TRADUÇÃO DE EPÔNIMOS E JARGÕES", seen_sys[0])
+        self.assertIn("resposta direta", seen_sys[0])
+        self.assertIn("sem texto fora do JSON", seen_sys[0])
         self.assertIn("REVISÃO RÁPIDA", seen_prompts[0])
-        self.assertNotIn("<details open", gen_rapida["dados"]["cards"][0]["verso"])
-        self.assertIn("<details ", gen_rapida["dados"]["cards"][0]["verso"])
+        self.assertNotIn("<details", gen_rapida["dados"]["cards"][0]["verso"])
+        self.assertNotIn("A LÓGICA", gen_rapida["dados"]["cards"][0]["verso"])
 
         self.assertIn("ESCADA ESTRATÉGICA", seen_prompts[1])
         self.assertIn("ZERO DOMÍNIO", seen_prompts[1])
-        self.assertIn("<details open", gen_est["dados"]["cards"][0]["verso"])
+        self.assertIn("<details ", gen_est["dados"]["cards"][0]["verso"])
+        self.assertNotIn("<details open", gen_est["dados"]["cards"][0]["verso"])
+        self.assertNotIn("A LÓGICA", gen_est["dados"]["cards"][0]["verso"])
 
         self.assertIn("ZERO DOMÍNIO", seen_prompts[2])
-        self.assertIn("<details open", opt_est["dados"]["card"]["verso"])
+        self.assertIn("<details ", opt_est["dados"]["card"]["verso"])
+        self.assertNotIn("<details open", opt_est["dados"]["card"]["verso"])
 
     def test_anki_routes_accept_optional_study_mode_and_legacy_payloads(self) -> None:
         import asyncio
@@ -2246,6 +2274,17 @@ class TestLiveDraftsSSEHub(unittest.TestCase):
 
 
 class TestCostShieldAndTelemetry(unittest.TestCase):
+    def test_card_media_wrappers_are_preserved_for_ai_edits(self) -> None:
+        from backend.core.workflows import _extract_preserved_card_images
+
+        first = '<div class="card-media"><img src="https://cdn.example/a.png" alt="RX" loading="lazy" /></div>'
+        second = '<div class="card-media"><img src="https://cdn.example/b.png" alt="ECG" loading="lazy" /></div>'
+        standalone = '<img src="https://cdn.example/c.png" alt="TC" loading="lazy" />'
+        preserved = _extract_preserved_card_images(f"{first}{second}{standalone}")
+
+        self.assertEqual(preserved[:2], [first, second])
+        self.assertEqual(preserved[2], standalone)
+
     def test_strip_and_restore_heavy_media_for_ai(self) -> None:
         from backend.core.workflows import restore_heavy_media, strip_heavy_media_for_ai
 
