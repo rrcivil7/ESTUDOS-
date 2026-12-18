@@ -112,6 +112,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Pancreatite Aguda › Necrose infectada › Conduta cirúrgica CONDUTA Qual o timing e a via do tratamento da necrose panc"
+    },
+    {
+      "card_id": 1778168918897,
+      "ease": 4,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
     }
   ],
   "edicoes_pendentes": [
