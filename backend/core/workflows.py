@@ -1167,6 +1167,12 @@ def optimize_v4_card(
                 f"\nPRIORIDADE MÁXIMA — Solicitação explícita do aluno (o que incluir, remover ou ajustar):\n{extra}\n"
                 "Cumpra exatamente o pedido do aluno sem quebrar a estrutura visual em blocos V4."
             )
+    diretriz += (
+        "\nPRESERVAÇÃO OBRIGATÓRIA DA VINHETA CLÍNICA NA FRENTE:\n"
+        "- É PROIBIDO apagar dados clínicos da vinheta, incluindo idade, sinais vitais, PA, FC, FR, exames laboratoriais, achados de imagem e qualquer contexto necessário para responder à pergunta.\n"
+        "- Se o card original for um caso clínico, mantenha na Frente todos os dados clínicos essenciais para que a pergunta continue respondível por si só.\n"
+        "- É PROIBIDO escrever instruções ou meta-texto literal no card, como (destaque) ou [destaque]."
+    )
 
     max_tok = 2400
     prompt = (
@@ -1200,6 +1206,8 @@ def optimize_v4_card(
         preserved_back_imgs=back_imgs,
         allow_images=has_imgs,
     )
+    if trecho and compiled.get("frente") == frente_raw and compiled.get("verso") == verso_raw:
+        raise ValueError("A IA não aplicou nenhuma alteração ao trecho selecionado.")
     return _envelope({"card": compiled}, avisos=avisos + (compiled.get("avisos") or []), resp=resp)
 
 
@@ -1266,6 +1274,8 @@ def edit_v4_card_spec(
         retry_max_tokens=4096,
     )
     new_spec = (parsed.get("cards") or [spec_atual])[0]
+    if trecho and new_spec == spec_atual:
+        raise ValueError("A IA não aplicou nenhuma alteração ao trecho selecionado.")
     if card.get("note_id"):
         new_spec["note_id"] = card["note_id"]
     if not new_spec.get("tags") and card.get("tags"):
@@ -1279,6 +1289,8 @@ def edit_v4_card_spec(
         preserved_back_imgs=back_imgs,
         allow_images=has_imgs,
     )
+    if trecho and updated.get("frente") == card.get("frente") and updated.get("verso") == card.get("verso"):
+        raise ValueError("A IA não aplicou nenhuma alteração ao trecho selecionado.")
     return _envelope({"card": updated}, avisos=updated.get("avisos") or [], resp=resp)
 
 
