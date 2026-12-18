@@ -264,6 +264,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é a localização anatômica mais frequente das úlceras gastroduodenais que cursam com sangramento (hemorragia) e qual"
+    },
+    {
+      "card_id": 1780835037013,
+      "ease": 4,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual sinal semiológico é caracterizado por dor referida no ombro esquerdo no contexto de um trauma ou abdome agudo?"
     }
   ],
   "edicoes_pendentes": [
