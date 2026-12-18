@@ -120,6 +120,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
+    },
+    {
+      "card_id": 1775126733727,
+      "ease": 4,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA Na fase de maturação ou remodelação de uma ferida, qual é a principal célula atuante e qual mudança ocorr"
     }
   ],
   "edicoes_pendentes": [
