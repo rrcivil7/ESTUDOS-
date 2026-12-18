@@ -320,6 +320,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente sofre trauma esternal direto grave. Evolui com arritmia ventricular , hipotensão refratária a volume e alteraçã"
+    },
+    {
+      "card_id": 1773873221738,
+      "ease": 1,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais os limites de PSA, Gleason e Estadiamento para o Câncer de Próstata de RISCO INTERMEDIÁRIO (D'Amico)?"
     }
   ],
   "edicoes_pendentes": [
