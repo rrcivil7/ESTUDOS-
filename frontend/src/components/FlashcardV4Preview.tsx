@@ -319,7 +319,7 @@ export function FlashcardV4Preview({
         onClick={handleCardClick}
         className={`relative transition-all duration-200 ${
           isReview
-            ? `mx-auto flex min-h-[58dvh] w-full max-w-md flex-col justify-between rounded-3xl border p-4 sm:p-6 ${
+            ? `mx-auto flex w-full max-w-md flex-col justify-start rounded-3xl border px-[14px] py-[12px] sm:p-6 ${
                 showBack ? "animate-card-glow border-indigo-400/40 dark:border-indigo-400/30" : ""
               } ${canTapToFlip ? "cursor-pointer active:scale-[0.99]" : ""}`
             : "rounded-2xl border p-3.5 sm:p-5"
@@ -336,8 +336,8 @@ export function FlashcardV4Preview({
           </div>
         )}
 
-        <div className={isReview ? "flex flex-1 flex-col justify-center" : ""}>
-          <div className={isReview && !showBack ? "my-auto py-3" : ""}>
+        <div className={isReview ? "flex flex-1 flex-col justify-start" : ""}>
+          <div className={isReview && !showBack ? "py-1" : ""}>
             <IsolatedCardHtml
               html={card?.frente || ""}
               dark={dark}
@@ -369,61 +369,52 @@ export function FlashcardV4Preview({
           )}
         </div>
 
-        <div className="mt-5 space-y-2.5">
-          {!showBack && (
-            <div
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium ${
-                dark ? "bg-white/[0.04] text-[#9BA3B0]" : "[background:#F8FAFC] text-slate-600"
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5 text-sky-500" />
-              <span>Toque no card ou em "Mostrar resposta"</span>
-            </div>
-          )}
-
-          {historyBadge && (
-            <div className="flex justify-center" data-no-flip>
-              <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium tabular-nums ${
-                  dark
-                    ? "border-[rgba(240,246,252,0.1)] bg-white/[0.04] text-[#9BA3B0]"
-                    : "border-slate-200/80 bg-slate-50 text-slate-500"
-                }`}
-                title="Histórico e calendário SM-2 preservados do AnkiDroid"
-              >
-                {historyBadge}
-              </span>
-            </div>
-          )}
-
-          {tags.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-1.5" data-no-flip>
-              {tags.slice(0, 8).map((t) => (
+        {showBack && (historyBadge || tags.length > 0 || violations.length > 0) && (
+          <div className="mt-5 space-y-2.5">
+            {historyBadge && (
+              <div className="flex justify-center" data-no-flip>
                 <span
-                  key={String(t)}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                    dark ? "bg-white/[0.07] text-[#D1D9E0]" : "bg-slate-100 text-slate-600"
+                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium tabular-nums ${
+                    dark
+                      ? "border-[rgba(240,246,252,0.1)] bg-white/[0.04] text-[#9BA3B0]"
+                      : "border-slate-200/80 bg-slate-50 text-slate-500"
                   }`}
+                  title="Histórico e calendário SM-2 preservados do AnkiDroid"
                 >
-                  {String(t)}
+                  {historyBadge}
                 </span>
-              ))}
-            </div>
-          )}
+              </div>
+            )}
 
-          {violations.length > 0 && (
-            <div
-              className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
-                dark
-                  ? "border-red-500/35 bg-red-950/50 text-red-200"
-                  : "border-red-200 bg-red-50 text-red-700"
-              }`}
-            >
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              <span>Bloqueio V4: {violations.join(", ")}</span>
-            </div>
-          )}
-        </div>
+            {tags.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-1.5" data-no-flip>
+                {tags.slice(0, 8).map((t) => (
+                  <span
+                    key={String(t)}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      dark ? "bg-white/[0.07] text-[#D1D9E0]" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {String(t)}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {violations.length > 0 && (
+              <div
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
+                  dark
+                    ? "border-red-500/35 bg-red-950/50 text-red-200"
+                    : "border-red-200 bg-red-50 text-red-700"
+                }`}
+              >
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>Bloqueio V4: {violations.join(", ")}</span>
+              </div>
+            )}
+          </div>
+        )}
         {zoomedImage && (
           <div
             role="dialog"

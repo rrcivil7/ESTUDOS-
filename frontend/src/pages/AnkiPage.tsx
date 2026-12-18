@@ -2143,7 +2143,7 @@ export function AnkiPage({
                   aria-label="Alternar cor do card"
                   title={cardDark ? "Card claro" : "Card escuro"}
                   onClick={() => setCardDark((v) => !v)}
-                  className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-[0.95] ${subtleBtn}`}
+                  className={`hidden h-7 w-7 items-center justify-center rounded-lg border transition active:scale-[0.95] sm:inline-flex ${subtleBtn}`}
                 >
                   {cardDark ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5" />}
                 </button>
@@ -2244,8 +2244,8 @@ export function AnkiPage({
                   onTextSelect={(txt) => setRevSnippet(txt)}
                 />
 
-                <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
-                  {revealed && (
+                {revealed && (
+                  <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
                     <button
                       type="button"
                       disabled={busy || contextualizing}
@@ -2260,26 +2260,26 @@ export function AnkiPage({
                       )}
                       <span>{contextualizing ? "Contextualizando..." : "Contextualizar"}</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={openRevCardEditor}
-                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
-                  >
-                    <Edit3 className="h-3 w-3 text-sky-500" />
-                    <span>Editar / Baralho / Tags</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={suspendCurrentReviewCard}
-                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
-                  >
-                    <PauseCircle className="h-3 w-3 text-amber-500" />
-                    <span>Suspender</span>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={openRevCardEditor}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
+                    >
+                      <Edit3 className="h-3 w-3 text-sky-500" />
+                      <span>Editar / Baralho / Tags</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={suspendCurrentReviewCard}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
+                    >
+                      <PauseCircle className="h-3 w-3 text-amber-500" />
+                      <span>Suspender</span>
+                    </button>
+                  </div>
+                )}
 
                 {revEditOpen && (
                   <div
@@ -2539,14 +2539,14 @@ export function AnkiPage({
               </div>
 
               {/* Barra fixa inferior ao alcance do polegar */}
-              <div className="sticky bottom-0 z-20 -mx-3 mt-auto border-t border-slate-200/90 bg-[#F3F5F9]/95 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:mx-0 sm:rounded-2xl sm:border sm:px-3 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]/92">
+              <div className="sticky bottom-0 z-20 -mx-3 mt-auto border-t border-slate-200/90 bg-[#F3F5F9]/95 px-[10px] py-[8px] pb-[max(8px,env(safe-area-inset-bottom))] backdrop-blur-md sm:mx-0 sm:rounded-2xl sm:border sm:px-3 sm:py-2.5 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]/92">
                 {!revealed ? (
                   <div className="grid grid-cols-4 gap-2">
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => setRevealed(true)}
-                      className="col-span-3 min-h-[52px] rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/20 transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
+                      className="col-span-3 min-h-[40px] rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 px-[10px] py-[8px] text-[13px] font-bold text-white shadow-md shadow-indigo-500/20 transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50 sm:min-h-[52px] sm:py-3 sm:text-sm"
                     >
                       Mostrar resposta
                     </button>
@@ -2554,7 +2554,7 @@ export function AnkiPage({
                       type="button"
                       disabled={busy}
                       onClick={skipCurrentCard}
-                      className={`min-h-[52px] rounded-2xl border py-3 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
+                      className={`min-h-[40px] rounded-2xl border px-[10px] py-[8px] text-[13px] font-semibold transition active:scale-[0.98] sm:min-h-[52px] sm:py-3 sm:text-xs ${subtleBtn}`}
                     >
                       Pular
                     </button>
@@ -2578,12 +2578,12 @@ export function AnkiPage({
                           type="button"
                           disabled={busy}
                           onClick={() => answerCurrent(item.ease)}
-                          className={`flex min-h-[54px] flex-col items-center justify-center rounded-2xl border px-1.5 py-2 transition active:scale-[0.97] disabled:opacity-50 ${btnTone}`}
+                          className={`flex min-h-[40px] flex-col items-center justify-center rounded-2xl border px-[10px] py-[8px] text-[13px] transition active:scale-[0.97] disabled:opacity-50 sm:min-h-[54px] sm:px-1.5 sm:py-2 ${btnTone}`}
                         >
                           <span className="text-[11px] font-bold leading-tight tabular-nums opacity-90">
                             {intervalLabel}
                           </span>
-                          <span className="mt-0.5 text-xs font-bold leading-tight">{item.label}</span>
+                          <span className="mt-0.5 text-[13px] font-bold leading-tight sm:text-xs">{item.label}</span>
                         </button>
                       );
                     })}
