@@ -13,7 +13,13 @@ import threading
 import time
 from typing import Any
 
-from backend.core.study_guardrails import protect_clinical_front
+from backend.core.study_guardrails import (
+    audit_v4_card_quality,
+    expand_compound_criteria_items,
+    guard_clinical_front,
+    strip_trilha_pill_html,
+    sync_compiled_card_front,
+)
 from backend.core.ai_router import (
     build_usage_breakdown,
     AIRouter,
@@ -521,27 +527,27 @@ def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) ->
     mode = _normalize_study_mode(study_mode)
     if mode == "estrategica":
         escada = (
-            "- ESCADA ESTRATÉGICA OBRIGATÓRIA NO LOTE: abra SEMPRE o lote com os 1 a 2 primeiros cards "
-            "dedicados ao MAPA MENTAL / ALGORITMO GERAL DO TEMA (os grandes pilares, visão panorâmica e ordem de decisão clínica, "
-            "usando badge 'MAPA GERAL' ou 'ALGORITMO') ANTES de descer para cards de detalhes específicos, doses, valores de corte ou epônimos.\n"
+            "- ESCADA ESTRATÉGICA NO LOTE: abra com 1 a 2 cards de visão panorâmica/algoritmo geral do tema "
+            "(badge 'MAPA GERAL' ou 'ALGORITMO') antes de descer para detalhes específicos, doses ou cortes.\n"
             if is_batch
             else ""
         )
         return (
-            "MODO DE ESTUDO: ZERO DOMÍNIO (didática concisa):\n"
+            "MODO DE ESTUDO: ZERO DOMÍNIO (didática enxuta e estruturada):\n"
             + escada
-            + "- Preencha OBRIGATORIAMENTE 'trilha_contexto' situando o card na árvore do tema (ex.: 'Tema › Subtema › Foco').\n"
-            "- TOPO DO VERSO (ESTRATÉGICO): coloque a resposta central curta e direta no título do 1º módulo (máx. 8–9 palavras, destaque máximo). Logo abaixo, use 2–3 tópicos estratégicos no formato '**Chave:** síntese seca' (até 12 palavras, ZERO repetição do título).\n"
-            "- Escolha lógica (até 2 frases) OU uma tabela diferencial (até 3 linhas e 3 colunas), nunca ambas.\n"
-            "- Preencha 'explicacao_base' com 2–3 bullets curtos e inéditos, recolhidos por padrão.\n"
-            "- 'pegadinha' só entra se trouxer uma exceção nova; não repita dados dos outros blocos."
+            + "- Preencha 'trilha_contexto' (ex.: 'Tema › Subtema › Foco'), mas mantenha TODOS os dados decisivos dentro da própria 'frente'.\n"
+            "- TOPO DO VERSO: 'titulo' curto e direto (máx. 9 palavras). Em 'itens', use 2–6 tópicos curtos no formato 'Chave: síntese' (sem ** Markdown). Se citar ≥ 2 critérios/achados distintos (ex.: PA, FC, FR, BE, perda), coloque CADA UM em um item separado da lista.\n"
+            "- Escolha NO MÁXIMO UM apoio abaixo da resposta: 'logica_mecanismo' (até 2 frases) OU 1 módulo visual ('tabela' ≤ 3 colunas × 3 linhas, 'comparacao', 'fluxograma', 'conduta' ou 'chips').\n"
+            "- Preencha 'explicacao_base' com 2–3 bullets curtos e inéditos (recolhidos em <details>).\n"
+            "- 'pegadinha'/'dica'/'mnemonico' é opcional e só entra se trouxer conteúdo novo."
         )
     return (
-        "MODO DE ESTUDO: REVISÃO RÁPIDA (card enxuto para tema já conhecido):\n"
-        "- Limite o verso visível a 90–130 palavras no máximo; não gere 'explicacao_base'.\n"
-        "- TOPO DO VERSO (ESTRATÉGICO): coloque a resposta central curta e direta no título do 1º módulo (máx. 8–9 palavras, destaque máximo). Logo abaixo, use 2–3 tópicos estratégicos no formato '**Chave:** síntese seca' (até 12 palavras, ZERO repetição do título).\n"
-        "- Abaixo da resposta, escolha lógica sucinta (até 2 frases) OU tabela diferencial (até 3 linhas e 3 colunas), nunca ambas.\n"
-        "- Mantenha ZERO REDUNDÂNCIA; 'pegadinha' é opcional e só traz uma exceção inédita em até 2 linhas."
+        "MODO DE ESTUDO: REVISÃO RÁPIDA (card direto para tema já visto):\n"
+        "- Verso visível compacto (meta: 70–130 palavras). Não gere 'explicacao_base'.\n"
+        "- Mantenha TODOS os dados clínicos decisivos dentro da 'frente' (não dependa de 'trilha_contexto').\n"
+        "- TOPO DO VERSO: 'titulo' curto e direto (máx. 9 palavras). Em 'itens', use 2–6 tópicos curtos no formato 'Chave: síntese' (sem ** Markdown). Se citar ≥ 2 critérios/achados distintos (ex.: PA, FC, FR, BE, perda), coloque CADA UM em um item separado da lista.\n"
+        "- Escolha NO MÁXIMO UM apoio abaixo da resposta: 'logica_mecanismo' (até 2 frases) OU 1 módulo visual ('tabela' ≤ 3 colunas × 3 linhas, 'comparacao', 'fluxograma', 'conduta' ou 'chips').\n"
+        "- ZERO repetição entre os blocos; 'pegadinha'/'dica' é opcional e deve ser inédita."
     )
 
 
@@ -694,75 +700,84 @@ def render_v4_card(
     preserved_back_imgs: list[str] | None = None,
     allow_images: bool = False,
 ) -> dict[str, Any]:
-    """Renderiza card V4 mantendo 100% de compatibilidade legada e adicionando blocos opcionais."""
+    """Renderiza card V4 preservando todos os módulos válidos (até 3) com hierarquia mobile-safe."""
     def limit_words(value: Any, limit: int) -> str:
         words = clean_v4_text(value).split()
         if len(words) <= limit:
             return " ".join(words)
         trimmed = words[:limit]
-        dangling = {"de", "da", "do", "das", "dos", "e", "ou", "com", "sem", "em", "no", "na", "nos", "nas", "para", "por", "após", "até", "ao", "à", "aos", "às", "que", "se"}
+        dangling = {
+            "de", "da", "do", "das", "dos", "e", "ou", "com", "sem", "em",
+            "no", "na", "nos", "nas", "para", "por", "após", "até", "ao",
+            "à", "aos", "às", "que", "se",
+        }
         while len(trimmed) > 3 and trimmed[-1].lower().strip(".,;:") in dangling:
             trimmed.pop()
         return " ".join(trimmed).rstrip(",;:")
 
     norm_mode = _normalize_study_mode(study_mode)
     render_spec = spec
-    has_differential_table = False
+    has_mid_module = False
     if isinstance(spec, dict):
         render_spec = dict(spec)
         modules = spec.get("modulos")
         if isinstance(modules, list):
-            response = next(
-                (
-                    dict(module)
-                    for module in modules
-                    if isinstance(module, dict) and str(module.get("tipo", "")).strip().lower() == "resposta"
-                ),
-                None,
-            )
-            table = next(
-                (
-                    dict(module)
-                    for module in modules
-                    if isinstance(module, dict) and str(module.get("tipo", "")).strip().lower() == "tabela"
-                ),
-                None,
-            )
-            trap = next(
-                (
-                    dict(module)
-                    for module in modules
-                    if isinstance(module, dict) and str(module.get("tipo", "")).strip().lower() == "pegadinha"
-                ),
-                None,
-            )
+            def _find_mod(*tipos: str) -> dict[str, Any] | None:
+                wanted = set(tipos)
+                for m in modules:
+                    if isinstance(m, dict) and str(m.get("tipo", "")).strip().lower() in wanted:
+                        return dict(m)
+                return None
+
+            response = _find_mod("resposta")
+            mid_mod = _find_mod("tabela", "comparacao", "fluxograma", "conduta", "chips")
+            tail_mod = _find_mod("pegadinha", "dica", "mnemonico")
+
+            compact_modules: list[dict[str, Any]] = []
             if response is not None:
                 title = limit_words(response.get("titulo") or "", 12)
-                items = response.get("itens")
-                if isinstance(items, list):
-                    response["itens"] = [limit_words(item, 14) for item in items[:3]]
+                raw_items = response.get("itens")
+                if isinstance(raw_items, list):
+                    expanded = expand_compound_criteria_items([str(x) for x in raw_items if str(x or "").strip()])
+                    response["itens"] = [limit_words(item, 14) for item in expanded[:6]]
                     if not title and response["itens"]:
                         title = response["itens"].pop(0)
                 response["titulo"] = title
-                compact_modules = [response]
-                if table is not None:
-                    columns = table.get("colunas")
-                    if isinstance(columns, list):
-                        table["colunas"] = columns[:3]
-                    rows = table.get("linhas")
+                compact_modules.append(response)
+
+            if mid_mod is not None:
+                m_tipo = str(mid_mod.get("tipo", "")).strip().lower()
+                if m_tipo == "tabela":
+                    cols = mid_mod.get("colunas")
+                    if isinstance(cols, list):
+                        mid_mod["colunas"] = cols[:3]
+                    rows = mid_mod.get("linhas")
                     if isinstance(rows, list):
-                        table["linhas"] = [row[:3] if isinstance(row, list) else row for row in rows[:2]]
-                    compact_modules.append(table)
-                    has_differential_table = True
-                if trap is not None:
-                    raw_criteria = trap.get("criterios") or trap.get("itens") or []
+                        max_rows = 2 if norm_mode == "rapida" else 3
+                        mid_mod["linhas"] = [row[:3] if isinstance(row, list) else row for row in rows[:max_rows]]
+                elif m_tipo == "conduta":
+                    passos = mid_mod.get("passos") or mid_mod.get("itens") or []
+                    if isinstance(passos, list):
+                        mid_mod["passos"] = [limit_words(p, 16) for p in passos[:5]]
+                compact_modules.append(mid_mod)
+                has_mid_module = True
+
+            if tail_mod is not None:
+                t_tipo = str(tail_mod.get("tipo", "")).strip().lower()
+                if t_tipo == "pegadinha":
+                    raw_criteria = tail_mod.get("criterios") or tail_mod.get("itens") or []
                     if isinstance(raw_criteria, str):
                         raw_criteria = [raw_criteria]
-                    trap["criterios"] = [limit_words(item, 14) for item in raw_criteria[:2]] if isinstance(raw_criteria, list) else []
-                    trap.pop("esquerda", None)
-                    trap.pop("direita", None)
-                    compact_modules.append(trap)
+                    if isinstance(raw_criteria, list):
+                        exp_crit = expand_compound_criteria_items([str(x) for x in raw_criteria if str(x or "").strip()])
+                        tail_mod["criterios"] = [limit_words(item, 16) for item in exp_crit[:4]]
+                    tail_mod.pop("esquerda", None)
+                    tail_mod.pop("direita", None)
+                compact_modules.append(tail_mod)
+
+            if compact_modules:
                 render_spec["modulos"] = compact_modules
+
         if norm_mode == "rapida":
             render_spec["explicacao_base"] = []
 
@@ -785,7 +800,7 @@ def render_v4_card(
     if raw_trilha:
         raw_trilha = re.sub(r"\s*(?:->|→)\s*", " › ", raw_trilha)
     trilha_txt = clean_v4_text(raw_trilha, allow_arrow=True) if raw_trilha else ""
-    logica_txt = "" if has_differential_table else clean_v4_text(spec.get("logica_mecanismo") or "", allow_arrow=True)
+    logica_txt = "" if has_mid_module else clean_v4_text(spec.get("logica_mecanismo") or "", allow_arrow=True)
     if logica_txt:
         logica_txt = " ".join(re.split(r"(?<=[.!?])\s+", logica_txt)[:2])
     exp_items = [] if norm_mode == "rapida" else _normalize_v4_explicacao_items(spec.get("explicacao_base"))
@@ -1104,9 +1119,10 @@ def optimize_v4_card(
     norm_mode = _normalize_study_mode(study_mode)
     frente_raw = str(card.get("frente", ""))
     verso_raw = str(card.get("verso", ""))
+    clean_front_raw, _ = strip_trilha_pill_html(frente_raw)
     front_imgs = _extract_preserved_card_images(frente_raw)
     back_imgs = _extract_preserved_card_images(verso_raw)
-    front_txt = html_to_text(frente_raw)
+    front_txt = html_to_text(clean_front_raw).strip()
     has_imgs = bool(front_imgs or back_imgs)
     foco_img = str((respostas_usuario or {}).get("foco_imagem", "")).strip()
     extra_parts = [p.strip() for p in (instrucao_extra, instrucao_pontual) if p and p.strip()]
@@ -1122,7 +1138,6 @@ def optimize_v4_card(
             instruction=extra,
             trecho_selecionado=trecho,
             study_mode=norm_mode,
-            task_profile="clinical_card",
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=timeout_s,
@@ -1150,66 +1165,56 @@ def optimize_v4_card(
 
     objetivos_map = {
         "compactar": (
-            "Card longo/verboso: enxugue em tópicos verticais curtos (máx. 2 linhas por item), "
-            "mantendo pontos de corte, condutas e estrutura completa em 2 a 3 blocos modulares."
+            "Enxugue o card em tópicos verticais curtos e estratégicos, preservando integralmente "
+            "valores de corte, qualificadores decisivos e condutas."
         ),
         "detalhar": (
-            "Card curto/raso: expanda para ensino completo V4 com frente contextualizada (badge + destaque), "
-            "Bloco 1 (resposta central), Bloco 2 (tabela/comparação/fluxograma/conduta) e Bloco 3 (pegadinha ou dica de ouro)."
+            "Aprofunde o card mantendo a frente clara e autocontida, com resposta direta no topo "
+            "e 1 apoio didático objetivo (lógica ou módulo visual) mais pegadinha opcional inédita."
         ),
         "equilibrar": (
-            "Transforme o card inteiro para o padrão Flashcard V4 completo de ensino: "
-            "frente limpa com badge e destaque + verso modular obrigatório com 2 a 3 blocos complementares "
-            "(Bloco 1 resposta central curta azul + Bloco 2 contextualização didática em tabela/comparação/fluxograma/conduta + Bloco 3 pegadinha de prova ou dica de ouro + rodapé)."
+            "Reestruture o card no padrão Flashcard V4: frente estratégica 100% autocontida, "
+            "topo do verso com resposta-âncora curta e critérios/achados em tópicos verticais, "
+            "e no máximo 1 apoio didático (lógica ou módulo visual) mais pegadinha opcional inédita."
         ),
     }
     diretriz = objetivos_map.get(objetivo, objetivos_map["equilibrar"])
     if trecho:
         diretriz += (
-            "\nMODIFICAÇÃO CIRÚRGICA POR TRECHO SELECIONADO (PRESERVAR O RESTANTE INTACTO):\n"
-            f'Trecho alvo selecionado pelo aluno: "{trecho}"\n'
+            "\nMODIFICAÇÃO CIRÚRGICA POR TRECHO SELECIONADO:\n"
+            f'Trecho alvo: "{trecho}"\n'
             + (
-                f'Alteração solicitada pelo aluno para esse trecho: "{extra}"\n'
+                f'Alteração solicitada: "{extra}"\n'
                 if extra
-                else "Aprimore, corrija ou aprofunde exclusivamente esse trecho.\n"
+                else "Aprimore ou corrija exclusivamente esse trecho.\n"
             )
-            + "REGRAS CIRÚRGICAS OBRIGATÓRIAS:\n"
-            "1. Altere EXCLUSIVAMENTE o conteúdo correspondente ao trecho alvo indicado acima "
-            "(seja para aprofundar, simplificar, corrigir valor de corte ou trocar exemplo).\n"
-            "2. PRESERVE INTACTO todo o restante do card (demais pontos da Frente e do Verso, valores, condutas e estrutura V4)."
+            + "PRESERVE INTACTO todo o restante da Frente e do Verso."
         )
     else:
         diretriz += f"\n{_study_mode_guidelines(norm_mode, is_batch=False)}"
         if extra:
             diretriz += (
-                f"\nPRIORIDADE MÁXIMA — Solicitação explícita do aluno (o que incluir, remover ou ajustar):\n{extra}\n"
-                "Cumpra exatamente o pedido do aluno sem quebrar a estrutura visual em blocos V4."
+                f"\nPRIORIDADE MÁXIMA — Solicitação explícita do aluno:\n{extra}\n"
+                "Cumpra exatamente o pedido sem quebrar a estrutura V4."
             )
-    diretriz += (
-        "\nPRESERVAÇÃO OBRIGATÓRIA DA VINHETA CLÍNICA NA FRENTE:\n"
-        "- É PROIBIDO apagar dados clínicos da vinheta, incluindo idade, sinais vitais, PA, FC, FR, exames laboratoriais, achados de imagem e qualquer contexto necessário para responder à pergunta.\n"
-        "- Se o card original for um caso clínico, mantenha na Frente todos os dados clínicos essenciais para que a pergunta continue respondível por si só.\n"
-        "- É PROIBIDO escrever instruções ou meta-texto literal no card, como (destaque) ou [destaque]."
-    )
 
-    max_tok = 2400
     prompt = (
-        f"Melhore e reestruture o flashcard abaixo no padrão Flashcard V4 completo.\nDiretriz: {diretriz}\n"
-        + ("Observação: imagens originais serão preservadas pelo sistema; não invente tags <img>.\n" if has_imgs else "")
-        + f"\nFrente atual:\n{front_txt or '(apenas imagem)'}\n"
+        f"Melhore e reestruture o flashcard abaixo no padrão Flashcard V4.\nDiretriz: {diretriz}\n"
+        + ("Observação: imagens originais serão preservadas automaticamente; não invente tags <img>.\n" if has_imgs else "")
+        + f"\nFrente atual (sem breadcrumb):\n{front_txt or '(apenas imagem)'}\n"
         + f"\nVerso atual:\n{html_to_text(verso_raw)}\n"
         + f"\nTags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
     )
     parsed, resp = _call_v4_json_with_retry(
         router,
         prompt,
-        task_profile="clinical_card",
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
         gemini_budget_s=9.0,
-        max_tokens=max_tok,
+        max_tokens=2400,
         retry_max_tokens=4096,
+        task_profile="clinical_card",
     )
     first_spec = (parsed.get("cards") or [{}])[0]
     if card.get("note_id"):
@@ -1226,13 +1231,30 @@ def optimize_v4_card(
         allow_images=has_imgs,
     )
     if not trecho:
-        safe_front, front_kept = protect_clinical_front(frente_raw, str(compiled.get("frente") or ""), extra)
+        safe_front, front_kept, missing_anchors = guard_clinical_front(
+            frente_raw,
+            str(compiled.get("frente") or ""),
+            extra,
+        )
         if front_kept:
-            compiled["frente"] = safe_front
-            avisos.append("Trava clínica ativa: Frente original preservada para não truncar dados do caso.")
+            if front_imgs and "<img" not in safe_front.lower():
+                imgs_html = "".join(t.replace("|", "") for t in front_imgs)
+                safe_front += f'<div style="margin-top:8px; text-align:center;">{imgs_html}</div>'
+            sync_compiled_card_front(
+                compiled,
+                safe_front,
+                preserved_front_plain=front_txt,
+                allow_images=has_imgs,
+            )
+            det = ", ".join(missing_anchors[:6])
+            avisos.append(
+                f"Trava clínica ativa: frente original preservada (a IA omitiu: {det})."
+            )
     if trecho and compiled.get("frente") == frente_raw and compiled.get("verso") == verso_raw:
         raise ValueError("A IA não aplicou nenhuma alteração ao trecho selecionado.")
-    return _envelope({"card": compiled}, avisos=avisos + (compiled.get("avisos") or []), resp=resp)
+
+    all_avisos = avisos + (compiled.get("avisos") or []) + audit_v4_card_quality(compiled)
+    return _envelope({"card": compiled}, avisos=all_avisos, resp=resp)
 
 
 def edit_v4_card_spec(
@@ -1259,7 +1281,6 @@ def edit_v4_card_spec(
             instrucao_extra=effective_instr,
             trecho_selecionado=trecho,
             study_mode=norm_mode,
-            task_profile="surgical_edit",
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=timeout_s,
@@ -1300,8 +1321,6 @@ def edit_v4_card_spec(
         retry_max_tokens=4096,
     )
     new_spec = (parsed.get("cards") or [spec_atual])[0]
-    if trecho and new_spec == spec_atual:
-        raise ValueError("A IA não aplicou nenhuma alteração ao trecho selecionado.")
     if card.get("note_id"):
         new_spec["note_id"] = card["note_id"]
     if not new_spec.get("tags") and card.get("tags"):
@@ -1315,9 +1334,10 @@ def edit_v4_card_spec(
         preserved_back_imgs=back_imgs,
         allow_images=has_imgs,
     )
+    avisos = list(updated.get("avisos") or [])
     if trecho and updated.get("frente") == card.get("frente") and updated.get("verso") == card.get("verso"):
-        raise ValueError("A IA não aplicou nenhuma alteração ao trecho selecionado.")
-    return _envelope({"card": updated}, avisos=updated.get("avisos") or [], resp=resp)
+        avisos.append("A IA manteve o card igual ao original; especifique o ajuste desejado se precisar alterar esse trecho.")
+    return _envelope({"card": updated}, avisos=avisos, resp=resp)
 
 
 def _validate_notion_preserving_anchors(required_refs: list[str]):

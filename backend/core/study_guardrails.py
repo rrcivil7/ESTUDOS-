@@ -1,25 +1,182 @@
-"""Guardrails determinísticos: preserva dados clínicos essenciais sem impedir reformulação estratégica."""
+"""Guardrails determinísticos do Flashcard V4: integridade clínica, critérios verticais e densidade."""
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from backend.core.text_tools import html_to_text
 
-_NUMBER_RE = re.compile(r"(?<![A-Za-zÀ-ÿ])\d+(?:[.,]\d+)?(?![A-Za-zÀ-ÿ])")
-_LIST_MARKER_RE = re.compile(r"(<li\b|^\s*[•\-*]\s+)", re.IGNORECASE | re.MULTILINE)
+_DIV_TOKEN_RE = re.compile(r"<div\b[^>]*>|</div>", re.IGNORECASE)
+_ANY_TAG_RE = re.compile(r"<[^>]+>")
+_LEADING_LIST_INDEX_RE = re.compile(r"(?m)^\s*\d+[.)]\s+")
+_BP_PAIR_RE = re.compile(r"(?<![\d.,])(\d{2,3})\s*[x×/]\s*(\d{2,3})(?![\d.,])")
+_NUMBER_TOKEN_RE = re.compile(r"(?<![A-Za-zÀ-ÿ\d.,\-−–])([+\-−–]?\d+(?:[.,]\d+)?)(?![.,\d])")
+
 _USER_FRONT_EDIT_RE = re.compile(
-    r"\b(encurt\w*|resum\w*|alter\w*|mud\w*|reescrev\w*|reformul\w*|troc\w*)\s+(?:a\s+)?(?:frente|pergunta)\b",
+    r"\b(encurt\w*|resum\w*|remov\w*|tir\w*|apag\w*|alter\w*|mud\w*|reescrev\w*|reformul\w*|troc\w*)"
+    r"\s+(?:a\s+|o\s+|os\s+|as\s+)?(?:frente|pergunta|vinheta|caso|dados)\b",
     re.IGNORECASE,
 )
 
+# Qualificadores que mudam conduta clínica e não costumam sumir dentro de siglas padrão.
+# Lookbehinds mantidos com largura fixa para compatibilidade com stdlib re.
+_CLINICAL_QUALIFIERS: list[tuple[str, str]] = [
+    ("não gestante", r"\bn[aã]o\s+gestant\w*\b"),
+    ("gestante", r"(?<!n[aã]o\s)\b(?:gestant\w*|gesta[cç][aã]o|gr[aá]vid\w*)\b"),
+    ("puerpério/puérpera", r"\bpu[eé]rp\w*\b"),
+    ("recém-nascido/RN", r"\b(?:rn|rec[eé]m[- ]nascid\w*|neonat\w*)\b"),
+    ("lactente", r"\blactent\w*\b"),
+    ("criança/pediátrico", r"\b(?:crian[cç]a|pedi[aá]tric\w*|pr[eé][- ]escolar|escolar)\b"),
+    ("idoso", r"\bidos[oa]s?\b"),
+    ("leve", r"\bleves?\b"),
+    ("moderado/a", r"\bmoderad[oa]s?\b"),
+    ("grave", r"\bgraves?\b"),
+    ("em remissão", r"\bremiss[aã]o\b"),
+    ("refratário/a", r"\brefrat[aá]ri[oa]s?\b"),
+    ("recorrente", r"\brecorrent\w*\b"),
+    ("instável", r"\binst[aá]ve(?:l|is)\b"),
+    ("estável", r"(?<!in)\best[aá]ve(?:l|is)\b"),
+    ("alteração do sensório", r"\b(?:let[aá]rgic[oa]s?|sonolent[oa]s?|confus[oa]s?|rebaixamento|torpor\w*|comatos[oa]s?)\b"),
+    ("assintomático/a", r"\bassintom[aá]tic[oa]s?\b"),
+    ("sintomático/a", r"(?<!as)\bsintom[aá]tic[oa]s?\b"),
+    ("não complicada", r"\b(?:n[aã]o\s+complicad[ao]s?|descomplicad[ao]s?)\b"),
+    ("complicada", r"(?<!n[aã]o\s)(?<!des)\bcomplicad[ao]s?\b"),
+    ("imunossuprimido/a", r"\b(?:imunossuprimid\w*|imunodeprimid\w*)\b"),
+    ("alérgico/a", r"\bal[eé]rgic\w*\b"),
+    ("unilateral", r"\bunilateral\b"),
+    ("bilateral", r"\bbilateral\b"),
+]
 
-def is_clinical_vignette_front(front_html: str) -> bool:
-    plain = html_to_text(front_html or "").strip()
-    if not plain:
-        return False
-    has_list = bool(_LIST_MARKER_RE.search(front_html or ""))
-    num_count = len(_NUMBER_RE.findall(plain))
-    return len(plain) > 120 or has_list or num_count >= 2
+_GENERIC_CRITERIA_LABEL_RE = re.compile(
+    r"^(?:crit[eé]rios|achados|par[aâ]metros|sinais|altera[cç][oõ]es|manifesta[cç][oõ]es|"
+    r"sintomas|dados|fatores|indicadores|caracter[ií]sticas)(?:\s+[\wÀ-ÿ]+){0,3}$",
+    re.IGNORECASE,
+)
+_CLINICAL_METRIC_RE = re.compile(
+    r"(?:[<>≥≤]|\d+(?:[.,]\d+)?\s*(?:mmHg|bpm|irpm|mEq|mg|mcg|g|kg|mL|L|cm|mm|%|h|horas?|dias?|min|sem(?:anas?)?)|"
+    r"\b(?:PA|PAS|PAD|PAM|FC|FR|BE|SpO2|SatO2|GCS|Glasgow|TFG|K\+?|Na\+?|pH|lactato)\b)",
+    re.IGNORECASE,
+)
+_SPLIT_CLAUSE_RE = re.compile(r",\s+(?![^(]*\))|\s+e\s+(?![^(]*\))")
+_MD_BOLD_RE = re.compile(r"\*\*([^*\n]+)\*\*")
+_LEADING_KEY_RE = re.compile(
+    r"^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 /+°ºª%≥≤<>–()-]{1,36}):\s+(.+)$"
+)
+_DETAILS_RE = re.compile(r"<details\b.*?</details>", re.IGNORECASE | re.DOTALL)
+
+
+def _normalize_compare_text(text: str) -> str:
+    s = str(text or "").replace("\xa0", " ").replace("−", "-").replace("–", "-")
+    return re.sub(r"\s+", " ", s.strip().lower())
+
+
+def strip_trilha_pill_html(front_html: str) -> tuple[str, str]:
+    """Separa o pill inicial 📍 (trilha_contexto) do corpo real da Frente."""
+    raw = str(front_html or "").strip()
+    m_open = re.match(r"^\s*(<div\b[^>]*>)", raw, flags=re.IGNORECASE)
+    if not m_open:
+        return raw, ""
+    depth = 1
+    end_idx = -1
+    for tok in _DIV_TOKEN_RE.finditer(raw, m_open.end()):
+        if tok.group(0).lower().startswith("</"):
+            depth -= 1
+            if depth == 0:
+                end_idx = tok.end()
+                break
+        else:
+            depth += 1
+    if end_idx == -1:
+        return raw, ""
+    first_div = raw[:end_idx]
+    lower_div = first_div.lower()
+    plain_div = _ANY_TAG_RE.sub("", first_div).strip()
+    if "📍" in first_div and "<img" not in lower_div and "<ul" not in lower_div and len(plain_div) <= 220:
+        return raw[end_idx:].strip(), first_div.strip()
+    return raw, ""
+
+
+def extract_clinical_anchors(plain_text: str) -> dict[str, list[tuple[str, str]]]:
+    """Extrai números clínicos (mesmo 1 único) e qualificadores que mudam a conduta."""
+    cleaned = _LEADING_LIST_INDEX_RE.sub("", str(plain_text or ""))
+    norm = _normalize_compare_text(cleaned)
+
+    numbers: list[tuple[str, str]] = []
+    seen_labels: set[str] = set()
+
+    # 1) Pares pressóricos/razões (ex.: 70 x 40 <-> 70/40)
+    def _mask_bp(match: re.Match[str]) -> str:
+        a, b = match.group(1), match.group(2)
+        label = f"{a}/{b}"
+        if label not in seen_labels:
+            seen_labels.add(label)
+            numbers.append((label, rf"(?<!\d){a}\s*[x×/]\s*{b}(?!\d)"))
+        return " " * len(match.group(0))
+
+    norm_no_bp = _BP_PAIR_RE.sub(_mask_bp, norm)
+
+    # 2) Números individuais (preservando sinal negativo em casos como BE -12)
+    for m in _NUMBER_TOKEN_RE.finditer(norm_no_bp):
+        tok = m.group(1).lstrip("+").replace(",", ".")
+        if tok in seen_labels:
+            continue
+        seen_labels.add(tok)
+        if tok.startswith("-"):
+            digits = re.escape(tok[1:]).replace(r"\.", r"[.,]")
+            numbers.append((tok, rf"(?<![\d.,])-\s*{digits}(?![.,\d])"))
+        else:
+            esc = re.escape(tok).replace(r"\.", r"[.,]")
+            numbers.append((tok, rf"(?<![\-\d.,]){esc}(?:[a-zÀ-ÿ]{{0,4}})?(?![.,]\d)(?!\d)"))
+
+    # 3) Qualificadores clínicos decisivos
+    qualifiers: list[tuple[str, str]] = []
+    for label, pattern in _CLINICAL_QUALIFIERS:
+        if re.search(pattern, norm, flags=re.IGNORECASE):
+            qualifiers.append((label, pattern))
+
+    return {"numbers": numbers, "qualifiers": qualifiers}
+
+
+def guard_clinical_front(
+    original_front_html: str,
+    generated_front_html: str,
+    user_instruction: str = "",
+) -> tuple[str, bool, list[str]]:
+    """
+    Permite reformular a Frente para ficar mais clara/estratégica, mas restaura o
+    corpo original se a IA amputar dados numéricos ou qualificadores decisivos.
+    A checagem ignora o pill 📍 para impedir que a IA esconda dados no breadcrumb.
+    """
+    orig_body, orig_pill = strip_trilha_pill_html(original_front_html)
+    gen_body, gen_pill = strip_trilha_pill_html(generated_front_html)
+    active_pill = gen_pill or orig_pill
+
+    if not orig_body.strip():
+        return generated_front_html, False, []
+    if _USER_FRONT_EDIT_RE.search(user_instruction or ""):
+        return generated_front_html, False, []
+
+    orig_plain = html_to_text(orig_body).strip()
+    gen_plain = html_to_text(gen_body).strip()
+    if not gen_plain:
+        restored = f"{active_pill}{orig_body}" if active_pill else orig_body
+        return re.sub(r"[\r\n]+", " ", restored).strip(), True, ["pergunta vazia"]
+
+    anchors = extract_clinical_anchors(orig_plain)
+    gen_norm = _normalize_compare_text(gen_plain)
+    missing: list[str] = []
+    for label, pat in anchors["numbers"]:
+        if not re.search(pat, gen_norm, flags=re.IGNORECASE):
+            missing.append(label)
+    for label, pat in anchors["qualifiers"]:
+        if not re.search(pat, gen_norm, flags=re.IGNORECASE):
+            missing.append(label)
+
+    if missing:
+        restored = f"{active_pill}{orig_body}" if active_pill else orig_body
+        return re.sub(r"[\r\n]+", " ", restored).strip(), True, missing
+
+    return generated_front_html, False, []
 
 
 def protect_clinical_front(
@@ -27,28 +184,111 @@ def protect_clinical_front(
     generated_front: str,
     user_instruction: str = "",
 ) -> tuple[str, bool]:
+    """Compatibilidade com assinatura anterior."""
+    safe_front, kept, _ = guard_clinical_front(original_front, generated_front, user_instruction)
+    return safe_front, kept
+
+
+def _capitalize_clause(text: str) -> str:
+    s = text.strip().rstrip(".,;")
+    if not s:
+        return ""
+    if s[0].islower():
+        return s[0].upper() + s[1:]
+    return s
+
+
+def expand_compound_criteria_items(items: list[str]) -> list[str]:
     """
-    Só restaura a frente original se for uma vinheta clínica e a IA tiver
-    apagado os números/dados essenciais (PA, FC, FR, BE, idade, doses).
-    Se a IA reformular a pergunta mantendo os dados, a nova frente é aceita.
+    Divide itens compostos de critérios/achados distintos (ex.: 'Critérios presentes:
+    hipotensão grave, FC > 120 e déficit de base ≤ -10') em tópicos verticais separados,
+    sem quebrar frases coesas de conduta clínica.
     """
-    if not original_front or not original_front.strip():
-        return generated_front, False
-    if _USER_FRONT_EDIT_RE.search(user_instruction or ""):
-        return generated_front, False
-    if not is_clinical_vignette_front(original_front):
-        return generated_front, False
+    out: list[str] = []
+    for raw in items or []:
+        s = _MD_BOLD_RE.sub(r"\1", str(raw or "")).strip()
+        if not s:
+            continue
+        m_kv = _LEADING_KEY_RE.match(s)
+        if m_kv:
+            key, body = m_kv.group(1).strip(), m_kv.group(2).strip()
+            if _GENERIC_CRITERIA_LABEL_RE.match(key):
+                parts = [p.strip() for p in _SPLIT_CLAUSE_RE.split(body) if p and p.strip()]
+                if len(parts) >= 2:
+                    out.extend(_capitalize_clause(p) for p in parts if _capitalize_clause(p))
+                    continue
+            out.append(s)
+            continue
 
-    orig_plain = html_to_text(original_front).strip()
-    gen_plain = html_to_text(generated_front or "").strip()
-    if not gen_plain:
-        return original_front, True
+        # Sem rótulo: divide apenas se ≥ 2 cláusulas contiverem métricas/operadores clínicos
+        parts = [p.strip() for p in _SPLIT_CLAUSE_RE.split(s) if p and p.strip()]
+        metric_hits = sum(1 for p in parts if _CLINICAL_METRIC_RE.search(p))
+        if len(parts) >= 2 and metric_hits >= 2:
+            out.extend(_capitalize_clause(p) for p in parts if _capitalize_clause(p))
+        else:
+            out.append(s)
+    return out
 
-    orig_nums = {n.replace(",", ".") for n in _NUMBER_RE.findall(orig_plain)}
-    gen_nums = {n.replace(",", ".") for n in _NUMBER_RE.findall(gen_plain)}
 
-    # Se havia >= 2 números na vinheta e a IA perdeu mais da metade, restaura a original
-    if len(orig_nums) >= 2 and len(orig_nums & gen_nums) < (len(orig_nums) * 0.5):
-        return original_front, True
+def bold_leading_key_html(item_html: str) -> str:
+    """Converte **negrito** residual em <b> e destaca deterministicamente 'Chave: valor'."""
+    s = _MD_BOLD_RE.sub(r"<b>\1</b>", str(item_html or "")).strip()
+    if not s:
+        return ""
+    low = s.lower()
+    if low.startswith("<b") or low.startswith("<strong") or low.startswith("<span"):
+        return s
+    m = _LEADING_KEY_RE.match(s)
+    if not m:
+        return s
+    key, rest = m.group(1).strip(), m.group(2).strip()
+    if key.lower() in ("http", "https", "ftp") or key.endswith(".") or len(key.split()) > 5:
+        return s
+    return f"<b>{key}:</b> {rest}"
 
-    return generated_front, False
+
+def sync_compiled_card_front(
+    card: dict[str, Any],
+    new_front_html: str,
+    *,
+    preserved_front_plain: str = "",
+    allow_images: bool = False,
+) -> dict[str, Any]:
+    """Atualiza frente, export_line, violations e spec.frente de forma atômica."""
+    from backend.core.anki_v4_compiler import verify_v4_export_line
+
+    clean_front = re.sub(r"[\r\n]+", " ", str(new_front_html or "")).strip()
+    verso_html = str(card.get("verso") or "").strip()
+    card["frente"] = clean_front
+    card["export_line"] = f"{clean_front} | {verso_html}"
+    prev_struct = [v for v in (card.get("violations") or []) if v in ("EMPTY_FRONT", "EMPTY_BACK")]
+    card["violations"] = list(
+        dict.fromkeys(prev_struct + verify_v4_export_line(card["export_line"], allow_images=allow_images))
+    )
+    if preserved_front_plain and isinstance(card.get("spec"), dict):
+        spec_copy = dict(card["spec"])
+        spec_copy["frente"] = {"tipo": "direta", "pergunta": preserved_front_plain}
+        card["spec"] = spec_copy
+    return card
+
+
+def audit_v4_card_quality(card: dict[str, Any]) -> list[str]:
+    """Avisos não bloqueantes de densidade e legibilidade mobile."""
+    avisos: list[str] = []
+    verso = str(card.get("verso") or "")
+    visible_plain = html_to_text(_DETAILS_RE.sub("", verso)).strip()
+    if len(visible_plain) < 25:
+        avisos.append("Verso muito curto (< 25 caracteres visíveis).")
+    elif len(visible_plain) > 680:
+        avisos.append(
+            f"Verso longo ({len(visible_plain)} chars visíveis); considere recolher detalhes em <details>."
+        )
+    rows = re.findall(r"<tr\b.*?</tr>", verso, flags=re.IGNORECASE | re.DOTALL)
+    if len(rows) > 4:  # 1 cabeçalho + até 3 linhas de dados
+        avisos.append(f"Tabela com {len(rows) - 1} linhas de dados (ideal ≤ 3 no celular).")
+    for r in rows[:2]:
+        cols = len(re.findall(r"<t[hd]\b", r, flags=re.IGNORECASE))
+        if cols > 3:
+            avisos.append(f"Tabela com {cols} colunas (ideal ≤ 3 no celular).")
+            break
+    return avisos

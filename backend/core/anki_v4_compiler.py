@@ -331,9 +331,12 @@ def _split_multi_answer_title(raw_title: Any) -> tuple[str, list[str]]:
     return clean_v4_text(raw), []
 
 
+from backend.core.study_guardrails import bold_leading_key_html, expand_compound_criteria_items
+
+
 def _format_topic_lines_html(items: list[str], *, font_size: str = "14px") -> str:
     rows = "".join(
-        f'<div style="margin:3px 0; text-align:left;">▸ {it}</div>'
+        f'<div style="margin:3px 0; text-align:left;">▸ {bold_leading_key_html(it)}</div>'
         for it in items
     )
     return f'<div style="text-align:left; font-size:{font_size}; line-height:1.45; margin-top:2px;">{rows}</div>'
@@ -402,13 +405,15 @@ def _render_module(mod: dict[str, Any]) -> str:
         else:
             titulo = clean_v4_text(raw_titulo)
 
+        if itens:
+            itens = expand_compound_criteria_items(itens)
         if not titulo and not itens:
             return ""
         ul = ""
         if len(itens) >= 2:
             ul = _format_topic_lines_html(itens, font_size="13.5px")
         elif len(itens) == 1:
-            ul = f'<div style="font-size:13.5px; line-height:1.45; text-align:left;">{itens[0]}</div>'
+            ul = f'<div style="font-size:13.5px; line-height:1.45; text-align:left;">{bold_leading_key_html(itens[0])}</div>'
         header_html = (
             f'<div style="font-size:22px; line-height:1.25; font-weight:800; letter-spacing:-0.01em; color:#1e88e5; margin-bottom:{"8px" if ul else "0"};">{titulo}</div>'
             if titulo
