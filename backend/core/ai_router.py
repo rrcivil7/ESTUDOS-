@@ -35,10 +35,34 @@ FAST_MODEL_CASCADE: list[str] = [
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5.5"
-DEFAULT_OPENROUTER_FALLBACK_MODEL = "openai/gpt-6-luna"
+DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash"
+DEFAULT_OPENROUTER_FALLBACK_MODEL = "google/gemini-4-hydrogen"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
+
+# Perfis segmentados: Gemini gratuito primeiro; fallback OpenRouter escolhido pelo risco clínico/volume.
+TASK_PROFILES: dict[str, dict[str, Any]] = {
+    "batch_volume": {
+        "fast": False,
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash", "qwen/qwen3.8-flash"],
+        "reasoning_effort": "low",
+    },
+    "surgical_edit": {
+        "fast": False,
+        "openrouter_models": ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4-pro"],
+        "reasoning_effort": "low",
+    },
+    "clinical_card": {
+        "fast": False,
+        "openrouter_models": ["google/gemini-4-hydrogen", "deepseek/deepseek-v4-pro"],
+        "reasoning_effort": "low",
+    },
+    "deep_reasoning": {
+        "fast": False,
+        "openrouter_models": ["openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.5"],
+        "reasoning_effort": "medium",
+    },
+}
 
 ErrorKind = Literal[
     "thinking_400",
@@ -551,10 +575,17 @@ def _estimate_openrouter_cost_usd(
     model: str, prompt_tokens: int, cached_tokens: int, completion_tokens: int
 ) -> float:
     m = (model or "").lower()
-    if "sonnet" in m:
+    if "sonnet" in m or "gpt-6.2" in m:
         in_rate, cache_rate, out_rate = 2.00, 0.10, 10.00
+    elif "gemini-4-hydrogen" in m:
+        in_rate, cache_rate, out_rate = 1.50, 0.15, 7.50
+    elif "deepseek-v4-pro" in m:
+        in_rate, cache_rate, out_rate = 0.75, 0.10, 1.56
+    elif "deepseek-v4.1-flash" in m:
+        in_rate, cache_rate, out_rate = 0.05, 0.01, 0.48
+    elif "qwen3.8-flash" in m:
+        in_rate, cache_rate, out_rate = 0.15, 0.02, 0.47
     else:
-        # claude-haiku-5.5, gpt-6-luna e demais modelos econômicos
         in_rate, cache_rate, out_rate = 0.10, 0.01, 0.50
     non_cached_in = max(0, int(prompt_tokens) - int(cached_tokens))
     return (
@@ -915,8 +946,12 @@ class AIRouter:
         if not cfg.get("api_key"):
             return False
         now = self._clock()
+        batch_primary = TASK_PROFILES["batch_volume"]["openrouter_models"][0]
         with self._lock:
-            return self._openrouter_open_until.get(cfg["model"], 0.0) <= now
+            return (
+                self._openrouter_open_until.get(cfg["model"], 0.0) <= now
+                and self._openrouter_open_until.get(batch_primary, 0.0) <= now
+            )
 
     def generate(
         self,
@@ -936,6 +971,7 @@ class AIRouter:
         use_openrouter: bool = True,
         prefer_openrouter: bool = False,
         reasoning_effort: str | None = None,
+        task_profile: str | None = None,
         **_ignored: Any,
     ) -> AIResponse:
         """Gemini (cascata) e, se falhar por indisponibilidade/quota/auth, fallback único no OpenRouter.
@@ -952,6 +988,12 @@ class AIRouter:
         if _b64_stripped:
             logger.warning("Trava central AIRouter: base64 residual removido antes do envio à IA.")
         cfg = get_openrouter_config()
+        profile = TASK_PROFILES.get(str(task_profile or "").strip())
+        models_override = list(profile["openrouter_models"]) if profile else None
+        if profile and reasoning_effort is None:
+            reasoning_effort = profile.get("reasoning_effort")
+        if profile and "fast" in profile and not fast:
+            fast = bool(profile["fast"])
         if prefer_openrouter and use_openrouter and cfg["api_key"]:
             or_max_tokens = int(openrouter_max_tokens or 8192)
             or_error: AIRouterError | None = None
@@ -966,6 +1008,7 @@ class AIRouter:
                     temperature=temperature,
                     json_mode=response_mime_type == "application/json",
                     fallback_used=False,
+                    models_override=models_override,
                     reasoning_effort=reasoning_effort,
                 )
                 if _b64_stripped:
@@ -1026,6 +1069,7 @@ class AIRouter:
                 temperature=temperature,
                 json_mode=response_mime_type == "application/json",
                 fallback_used=True,
+                models_override=models_override,
                 reasoning_effort=reasoning_effort,
             )
             if _b64_stripped:
@@ -1394,9 +1438,17 @@ class AIRouter:
         cfg = get_openrouter_config()
         use_openrouter = bool(kwargs.get("use_openrouter", True))
 
+        _gj_profile = TASK_PROFILES.get(str(kwargs.get("task_profile") or "").strip())
+        _gj_models_override = list(_gj_profile["openrouter_models"]) if _gj_profile else None
+        _gj_effort = kwargs.get("reasoning_effort") or (_gj_profile.get("reasoning_effort") if _gj_profile else None)
+
         if resp.provider == "openrouter":
-            # 1) Se falhou no modelo primário do OpenRouter, tenta o modelo fallback do OpenRouter
-            fb_model = cfg.get("fallback_model", "")
+            # 1) Se falhou no modelo primário do OpenRouter, tenta o próximo modelo do perfil/fallback
+            fb_model = (
+                next((m for m in _gj_models_override if m != resp.model), "")
+                if _gj_models_override
+                else cfg.get("fallback_model", "")
+            )
             if fb_model and resp.model != fb_model and cfg.get("api_key"):
                 try:
                     resp_fb = self._generate_openrouter(
@@ -1481,7 +1533,8 @@ class AIRouter:
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
-                        reasoning_effort=kwargs.get("reasoning_effort"),
+                        models_override=_gj_models_override,
+                        reasoning_effort=_gj_effort,
                     )
                     ok_or, parsed_or, err_or = self._try_parse_and_validate(resp_or.text, validator)
                     if ok_or:

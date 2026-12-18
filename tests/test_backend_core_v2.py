@@ -988,7 +988,7 @@ class TestSurgicalNotionAndRoutingFixes(unittest.TestCase):
 
         def fake_or(api_key, model, prompt, **kwargs):
             or_calls.append(model)
-            if model == "anthropic/claude-sonnet-5.5":
+            if model in ("anthropic/claude-sonnet-5.5", "deepseek/deepseek-v4.1-flash"):
                 raise RuntimeError("OpenRouter HTTP 503: overloaded")
             return json.dumps({"titulo_secao": "Sec", "blocos": [{"tipo": "paragraph", "texto": "Via OR Fallback"}]}), model
 
