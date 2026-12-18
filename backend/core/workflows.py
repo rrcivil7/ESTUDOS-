@@ -105,6 +105,20 @@ _HEAVY_MEDIA_RE = re.compile(
     r"|data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+"
     r"|https?://[^\s)\"'>]{301,}"
 )
+_CARD_MEDIA_BLOCK_RE = re.compile(
+    r'<div\b[^>]*\bclass=["\'][^"\']*\bcard-media\b[^"\']*["\'][^>]*>[\s\S]*?<img\b[^>]*>[\s\S]*?</div>',
+    re.IGNORECASE,
+)
+
+
+def _extract_preserved_card_images(html: str) -> list[str]:
+    media_blocks = _CARD_MEDIA_BLOCK_RE.findall(str(html or ""))
+    covered_tags = extract_img_tags("\n".join(media_blocks))
+    loose_tags = extract_img_tags(str(html or ""))
+    for tag in covered_tags:
+        if tag in loose_tags:
+            loose_tags.remove(tag)
+    return media_blocks + loose_tags
 
 
 def strip_heavy_media_for_ai(text: str) -> tuple[str, dict[str, str]]:
@@ -171,40 +185,18 @@ _NO_INFO_TOKENS = {"nao tenho", "nao sei", "continuar", "pular", "seguir assim",
 
 _V4_SYSTEM = """Você é um preceptor médico especialista em provas de Residência Médica no Brasil.
 Responda EXCLUSIVAMENTE com JSON válido no contrato solicitado, sem texto fora do JSON.
+Qualidade pedagógica obrigatória: NUNCA gere card raso de apenas 1 caixinha.
 
-Qualidade pedagógica obrigatória (NUNCA gere card raso de apenas 1 caixinha):
-0) CONTRATO PEDAGÓGICO "ZERO REDUNDÂNCIA" (REGRAS DURAS OBRIGATÓRIAS):
-   - ZERO REDUNDÂNCIA ENTRE BLOCOS: cada bloco tem um papel cognitivo exclusivo. É EXPRESSAMENTE PROIBIDO repetir a mesma regra/resposta em 2 ou 3 blocos diferentes (ex.: proibido repetir "ducto > 7 mm → Puestow" na resposta, no comparativo e na pegadinha; proibido colocar "Erro comum: confundir A com B" na Pegadinha repetindo o comparativo logo acima).
-   - PEGADINHA = FATO NOVO: o bloco "pegadinha" SÓ pode conter uma informação nova de alta cobrança (critério de 1ª linha, exceção real, contraindicação, valor de corte ou armadilha clássica de banca). Se NÃO houver fato novo real, OMITA o bloco "pegadinha" em vez de encher linguiça.
-   - TRADUÇÃO DE EPÔNIMOS E JARGÕES: toda técnica cirúrgica, sinal, síndrome ou fármaco pouco intuitivo (ex.: Puestow, Frey, Beger, Whipple, Murphy, Ranson) DEVE ter tradução prática de 1 linha (o que faz / como age na prática) em "logica_mecanismo" ou no item correspondente.
-   - MAPA DE DECISÃO COMPLETO: quando o card envolver escolha terapêutica ou diagnóstica com múltiplas opções (ex.: cirurgias na pancreatite crônica: Puestow vs Beger vs Frey vs Whipple), o módulo comparativo ("tabela", "comparacao" ou "conduta") deve mostrar o mapa de decisão útil em tópicos verticais limpos, sem transformar tudo em binário incompleto que repete a pergunta.
-
-1) Frente limpa e contextualizada:
-   - Campo opcional "trilha_contexto": string curta situando o tema antes da pergunta (ex.: "Pancreatite Crônica › Dor refratária › Cirurgia").
-   - Prefira {"tipo": "badge", "badge": "CONDUTA|DIAGNÓSTICO|ESCORE|PEGADINHA|FISIOPATOLOGIA|MAPA GERAL", "pergunta": "Pergunta objetiva com termo/valor-chave?", "destaque": "termo ou valor-chave"} (o valor de 'destaque' deve constar literalmente em 'pergunta').
-   - Use "vinheta" para caso clínico curto com gatilhos ou "comparativa" para X vs Y direto.
-2) Verso modular completo (OBRIGATÓRIO: 2 a 3 blocos complementares em 'modulos', nunca apenas 1 bloco):
-   - Bloco 1 — Resposta Central Curta (sempre primeiro): {"tipo": "resposta", "titulo": "Título objetivo curto (máx. 1-2 linhas, ≤ 55 chars)", "itens": ["Critério/conduta 1", "Critério/conduta 2"]}.
-     * REGRA OBRIGATÓRIA DE TÓPICOS (≥ 2 respostas): sempre que o módulo 'resposta' ou qualquer lista interna tiver 2 ou mais respostas/itens, coloque 'titulo' curto e liste OBRIGATORIAMENTE cada resposta separada em 'itens': ["Item 1", "Item 2", ...]. Nunca concatene 2 ou mais respostas numa linha solta.
-   - Campo opcional "logica_mecanismo" (logo abaixo da resposta principal — "Por quê?"): 1–2 frases curtas traduzindo epônimos/jargões técnicos para linguagem humana e explicando o mecanismo fisiopatológico/anatômico (ex.: "Ducto > 7 mm = dor por hipertensão ductal, abre-se o ducto ao comprido e costura-se o jejuno para descomprimir sem ressecar o pâncreas.").
-   - Bloco 2 — Contextualização / Mapa de Decisão / Ensino Completo (escolha o módulo mais didático sem repetir o Bloco 1):
-     * {"tipo": "tabela", "colunas": ["Faixa/Fase", "Parâmetro", "Critério"], "linhas": [["1º tri", "CCN", "> 5-7 d"]], "destaques": [0]} (ideal para trimestres, faixas, escores, doses, classificações, múltiplas opções terapêuticas)
-     * {"tipo": "comparacao", "esquerda": {"titulo": "CONDIÇÃO A", "itens": ["Ponto 1", "Ponto 2"], "rodape": "🎯 Chave A"}, "direita": {"titulo": "CONDIÇÃO B", "itens": ["Ponto 1", "Ponto 2"], "rodape": "🎯 Chave B"}} (ideal para diagnóstico diferencial X vs Y)
-     * {"tipo": "fluxograma", "titulo": "🔬 MECANISMO", "etapas": ["Causa", "Processo", "Clínica"]} (ideal para fisiopatologia)
-     * {"tipo": "conduta", "titulo": "✅ CONDUTA EM PASSOS", "passos": ["Passo imediato", "Passo seguinte"]} (ideal para emergências e algoritmos)
-     * {"tipo": "chips", "itens": ["Achado 1", "Achado 2", "Achado 3"]} (ideal para tríades/achados)
-   - Bloco 3 — Pegadinha de Prova (SÓ se houver FATO NOVO real de alta cobrança) ou Dica de Ouro:
-     * {"tipo": "pegadinha", "cabecalho": "🚨 PEGADINHA DE PROVA", "badge": "⚡ EXCEÇÃO CLÁSSICA", "resumo": "Fato novo de prova, contraindicação ou exceção (nunca repetir o Bloco 1/2)", "criterios": ["Detalhe inédito 1", "Detalhe inédito 2"]} (opcionalmente inclua "esquerda" e "direita" se comparar ENTRA vs FORA)
-     * ou {"tipo": "mnemonico", "titulo": "💎 DICA DE OURO", "texto": "Regra prática curta ou mnemônico inédito", "itens": ["Aplicação opcional"]}
-   - Campo opcional "explicacao_base" (gaveta "Entender do zero"): string curta ou lista de 3–4 bullets curtos trazendo: (1) onde este card entra no algoritmo geral da doença, (2) mini-explicação de residente para residente e (3) 1 macete/mnemônico curto quando útil.
-   - Rodapé discreto: "rodape": "Especialidade / Subtema"
-   - Tags: "tags": ["Especialidade::Subtema"]
-
-Regras rígidas de tipografia e HTML:
-- Use operadores matemáticos Unicode ≥ e ≤ (JAMAIS >= ou <=). Para < e > estritos, deixe espaço (ex.: > 5-7 d, < 2500 g).
-- Zero -> em listas; use → apenas dentro de 'etapas' do fluxograma causal ou em 'logica_mecanismo'/'explicacao_base'.
-- Zero parágrafos longos (máx. 2 linhas por item), zero Markdown (não use **, *, # ou __), zero <img>, zero citações [1], zero ';' ou '|' no texto.
-- Contrato JSON: {"cards": [{"trilha_contexto": "Tema › Subtema › Foco", "frente": {...}, "modulos": [...], "logica_mecanismo": "Por quê + tradução prática do jargão/epônimo.", "explicacao_base": ["Onde entra no algoritmo", "Mini-aula intuitiva", "Macete curto"], "rodape": "Especialidade / Subtema", "tags": ["Area::Subtema"]}]}"""
+Contrato de cada flashcard:
+- Frente: contextualize brevemente e faça uma pergunta objetiva. "destaque" deve constar literalmente na pergunta.
+- Verso: comece com o módulo "resposta". O título desse módulo é a resposta direta, em negrito e maior que o restante; logo abaixo, use no máximo um subtítulo ou 2–3 bullets telegráficos, cada um com até 10 palavras.
+- Revisão Rápida: limite o verso visível a 90–130 palavras no máximo; seja conciso e não preencha "explicacao_base".
+- Abaixo da resposta, escolha no máximo UMA explicação: OU "logica_mecanismo" com até 2 frases curtas e o mecanismo real, OU uma única tabela diferencial com até 3 linhas de dados e 2–3 colunas curtas, estritamente sobre a pergunta. Não use tabela para resumir o capítulo.
+- "pegadinha" é opcional e só pode trazer uma exceção nova que não apareceu acima, em 1–2 linhas. Elimine qualquer repetição entre resposta, lógica, tabela e pegadinha.
+- "explicacao_base" só é permitida no modo estratégico/Zero Domínio: 2–3 bullets curtos, sempre recolhidos em <details> fechado.
+- Traduza epônimos e jargões em linguagem humana quando forem relevantes. Preserve precisão clínica e valores de corte.
+- Use operadores Unicode ≥ e ≤; sem Markdown, citações, imagens inventadas, ponto e vírgula ou caractere | no texto.
+- Contrato JSON: {"cards": [{"trilha_contexto": "Tema › Subtema", "frente": {...}, "modulos": [{"tipo": "resposta", "titulo": "Resposta direta", "itens": ["Até 3 pontos curtos"]}], "logica_mecanismo": "No máximo 2 frases curtas", "explicacao_base": ["Bullet curto", "Outro bullet"], "rodape": "Subtema", "tags": ["Area::Subtema"]}]}"""
 
 _CAR3_FIDELITY_RULES = """MODO "FIDELIDADE MÁXIMA PARA RESIDÊNCIA (ZERO PERDA)":
 - PROIBIDO omitir ou resumir conteúdo de prova presente no PDF/material-fonte: preserve 100% dos mecanismos de fisiologia e fisiopatologia (receptores, transportadores, enzimas, cascatas hormonais, mecanismos hemodinâmicos), valores de corte numéricos, faixas laboratoriais, critérios diagnósticos, exceções de subgrupos (idosos, gestantes, cardiopatas, pediátricos, renais), variantes histológicas, exames de localização/seguimento e condutas agudas e crônicas (doses, vias, metas e contraindicações), além de conceitos high-yield explícitos na fonte (como valor preditivo negativo, exceções diagnósticas e regras de exclusão).
@@ -531,19 +523,20 @@ def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) ->
             else ""
         )
         return (
-            "MODO DE ESTUDO: REVISÃO ESTRATÉGICA / ZERO DOMÍNIO (didática completa):\n"
+            "MODO DE ESTUDO: ZERO DOMÍNIO (didática concisa):\n"
             + escada
             + "- Preencha OBRIGATORIAMENTE 'trilha_contexto' situando o card na árvore do tema (ex.: 'Tema › Subtema › Foco').\n"
-            "- Preencha OBRIGATORIAMENTE 'logica_mecanismo' (1–2 frases claras explicando o PORQUÊ fisiopatológico/anatômico e traduzindo TODO epônimo, técnica ou jargão para linguagem humana).\n"
-            "- Quando houver múltiplas opções terapêuticas ou diagnósticas, construa o Bloco 2 ('tabela', 'conduta' ou 'comparacao') como MAPA DE DECISÃO COMPLETO em tópicos verticais limpos (sem binário raso).\n"
-            "- Preencha OBRIGATORIAMENTE 'explicacao_base' com 3 a 4 bullets curtos ('Entender do zero'): (1) onde este card entra no algoritmo geral da doença, (2) mini-explicação intuitiva de residente para residente e (3) 1 macete/mnemônico curto memorável.\n"
-            "- ZERO REDUNDÂNCIA: cada bloco traz informação inédita; 'pegadinha' só entra se trouxer fato novo de prova."
+            "- Resposta direta no título do primeiro módulo; use no máximo 2–3 bullets, cada um com até 10 palavras.\n"
+            "- Escolha lógica (até 2 frases) OU uma tabela diferencial (até 3 linhas e 3 colunas), nunca ambas.\n"
+            "- Preencha 'explicacao_base' com 2–3 bullets curtos e inéditos, recolhidos por padrão.\n"
+            "- 'pegadinha' só entra se trouxer uma exceção nova; não repita dados dos outros blocos."
         )
     return (
         "MODO DE ESTUDO: REVISÃO RÁPIDA (card enxuto para tema já conhecido):\n"
-        "- Mantenha ZERO REDUNDÂNCIA entre blocos (nunca repita a resposta em 2 ou 3 blocos) e omita 'pegadinha' se não houver fato novo de alta cobrança.\n"
-        "- Preencha 'trilha_contexto' curta (ex.: 'Tema › Subtema › Foco') e 'logica_mecanismo' concisa (1 frase curta explicando o porquê e traduzindo eventual epônimo/jargão).\n"
-        "- Inclua 'explicacao_base' (2–3 bullets curtos) apenas quando houver algoritmo geral ou macete realmente útil, sem verbosidade."
+        "- Limite o verso visível a 90–130 palavras no máximo; não gere 'explicacao_base'.\n"
+        "- Coloque a resposta direta no título do primeiro módulo, maior e em negrito; logo abaixo, no máximo 1 subtítulo ou 2–3 bullets de até 10 palavras.\n"
+        "- Abaixo da resposta, escolha lógica sucinta (até 2 frases) OU tabela diferencial (até 3 linhas e 3 colunas), nunca ambas.\n"
+        "- Mantenha ZERO REDUNDÂNCIA; 'pegadinha' é opcional e só traz uma exceção inédita em até 2 linhas."
     )
 
 
@@ -561,7 +554,9 @@ def _normalize_v4_explicacao_items(raw_exp: Any) -> list[str]:
             stripped = lead_re.sub("", piece).strip()
             cleaned = clean_v4_text(stripped, allow_arrow=True)
             if cleaned:
-                out.append(cleaned)
+                out.append(" ".join(cleaned.split()[:10]))
+                if len(out) >= 3:
+                    return out
     return out
 
 
@@ -695,8 +690,72 @@ def render_v4_card(
     allow_images: bool = False,
 ) -> dict[str, Any]:
     """Renderiza card V4 mantendo 100% de compatibilidade legada e adicionando blocos opcionais."""
+    def limit_words(value: Any, limit: int) -> str:
+        return " ".join(clean_v4_text(value).split()[:limit])
+
+    norm_mode = _normalize_study_mode(study_mode)
+    render_spec = spec
+    has_differential_table = False
+    if isinstance(spec, dict):
+        render_spec = dict(spec)
+        modules = spec.get("modulos")
+        if isinstance(modules, list):
+            response = next(
+                (
+                    dict(module)
+                    for module in modules
+                    if isinstance(module, dict) and str(module.get("tipo", "")).strip().lower() == "resposta"
+                ),
+                None,
+            )
+            table = next(
+                (
+                    dict(module)
+                    for module in modules
+                    if isinstance(module, dict) and str(module.get("tipo", "")).strip().lower() == "tabela"
+                ),
+                None,
+            )
+            trap = next(
+                (
+                    dict(module)
+                    for module in modules
+                    if isinstance(module, dict) and str(module.get("tipo", "")).strip().lower() == "pegadinha"
+                ),
+                None,
+            )
+            if response is not None:
+                title = limit_words(response.get("titulo") or "", 9)
+                items = response.get("itens")
+                if isinstance(items, list):
+                    response["itens"] = [limit_words(item, 10) for item in items[:3]]
+                    if not title and response["itens"]:
+                        title = response["itens"].pop(0)
+                response["titulo"] = title
+                compact_modules = [response]
+                if table is not None:
+                    columns = table.get("colunas")
+                    if isinstance(columns, list):
+                        table["colunas"] = columns[:3]
+                    rows = table.get("linhas")
+                    if isinstance(rows, list):
+                        table["linhas"] = [row[:3] if isinstance(row, list) else row for row in rows[:2]]
+                    compact_modules.append(table)
+                    has_differential_table = True
+                if trap is not None:
+                    raw_criteria = trap.get("criterios") or trap.get("itens") or []
+                    if isinstance(raw_criteria, str):
+                        raw_criteria = [raw_criteria]
+                    trap["criterios"] = [limit_words(item, 10) for item in raw_criteria[:2]] if isinstance(raw_criteria, list) else []
+                    trap.pop("esquerda", None)
+                    trap.pop("direita", None)
+                    compact_modules.append(trap)
+                render_spec["modulos"] = compact_modules
+        if norm_mode == "rapida":
+            render_spec["explicacao_base"] = []
+
     card = compile_v4_card(
-        spec,
+        render_spec,
         default_tag=default_tag,
         origem=origem,
         preserved_front_imgs=preserved_front_imgs,
@@ -710,13 +769,14 @@ def render_v4_card(
     if "EMPTY_FRONT" in base_violations or "EMPTY_BACK" in base_violations:
         return card
 
-    norm_mode = _normalize_study_mode(study_mode)
     raw_trilha = str(spec.get("trilha_contexto") or "").strip()
     if raw_trilha:
         raw_trilha = re.sub(r"\s*(?:->|→)\s*", " › ", raw_trilha)
     trilha_txt = clean_v4_text(raw_trilha, allow_arrow=True) if raw_trilha else ""
-    logica_txt = clean_v4_text(spec.get("logica_mecanismo") or "", allow_arrow=True)
-    exp_items = _normalize_v4_explicacao_items(spec.get("explicacao_base"))
+    logica_txt = "" if has_differential_table else clean_v4_text(spec.get("logica_mecanismo") or "", allow_arrow=True)
+    if logica_txt:
+        logica_txt = " ".join(re.split(r"(?<=[.!?])\s+", logica_txt)[:2])
+    exp_items = [] if norm_mode == "rapida" else _normalize_v4_explicacao_items(spec.get("explicacao_base"))
 
     frente_html = str(card.get("frente") or "")
     verso_html = str(card.get("verso") or "")
@@ -752,9 +812,8 @@ def render_v4_card(
             exp_body = "".join(f'<div style="margin:2px 0; text-align:left;">▸ {it}</div>' for it in exp_items)
         else:
             exp_body = f'<div style="text-align:left;">{exp_items[0]}</div>'
-        open_attr = " open" if norm_mode == "estrategica" else ""
         exp_html = (
-            f'<details{open_attr} style="background:rgba(128,128,128,0.09); border:1px solid rgba(128,128,128,0.28); border-radius:8px; padding:8px 10px; margin-top:4px; margin-bottom:8px; text-align:left; font-size:13px; line-height:1.5;">'
+            '<details style="background:rgba(128,128,128,0.09); border:1px solid rgba(128,128,128,0.28); border-radius:8px; padding:8px 10px; margin-top:4px; margin-bottom:8px; text-align:left; font-size:13px; line-height:1.5;">'
             '<summary style="cursor:pointer; font-weight:bold; font-size:12.5px; color:#1e88e5;">🧭 Entender do zero (mapa & macete)</summary>'
             f'<div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(128,128,128,0.22);">{exp_body}</div>'
             "</details>"
@@ -1028,8 +1087,8 @@ def optimize_v4_card(
     norm_mode = _normalize_study_mode(study_mode)
     frente_raw = str(card.get("frente", ""))
     verso_raw = str(card.get("verso", ""))
-    front_imgs = extract_img_tags(frente_raw)
-    back_imgs = extract_img_tags(verso_raw)
+    front_imgs = _extract_preserved_card_images(frente_raw)
+    back_imgs = _extract_preserved_card_images(verso_raw)
     front_txt = html_to_text(frente_raw)
     has_imgs = bool(front_imgs or back_imgs)
     foco_img = str((respostas_usuario or {}).get("foco_imagem", "")).strip()
@@ -1174,8 +1233,8 @@ def edit_v4_card_spec(
             router=router,
         )
 
-    front_imgs = extract_img_tags(str(card.get("frente", "")))
-    back_imgs = extract_img_tags(str(card.get("verso", "")))
+    front_imgs = _extract_preserved_card_images(str(card.get("frente", "")))
+    back_imgs = _extract_preserved_card_images(str(card.get("verso", "")))
     has_imgs = bool(front_imgs or back_imgs)
     if trecho:
         prompt = (

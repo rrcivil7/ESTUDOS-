@@ -78,6 +78,19 @@
   border-radius: 0.625rem;
 }
 
+.anki-html-render .card-media {
+  width: 100%;
+  text-align: center;
+}
+
+.anki-html-render .card-media img {
+  max-width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  border: 1px solid var(--border-subtle);
+  cursor: zoom-in;
+}
+
 @keyframes cardRevealIn {
   from {
     opacity: 0;

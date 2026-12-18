@@ -410,7 +410,7 @@ def _render_module(mod: dict[str, Any]) -> str:
         elif len(itens) == 1:
             ul = f'<div style="font-size:14px; line-height:1.5; text-align:left;">{itens[0]}</div>'
         header_html = (
-            f'<div style="font-size:16px; line-height:1.35; font-weight:bold; color:#1e88e5; margin-bottom:{"5px" if ul else "0"};">{titulo}</div>'
+            f'<div style="font-size:20px; line-height:1.3; font-weight:700; color:#1e88e5; margin-bottom:{"5px" if ul else "0"};">{titulo}</div>'
             if titulo
             else ""
         )

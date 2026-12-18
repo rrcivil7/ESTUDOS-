@@ -82,7 +82,11 @@ export function sanitizeCardHtml(raw: unknown): string {
     .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, "")
     .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, "")
     .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, "")
-    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
+    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"')
+    .replace(/<details\b([^>]*)>/gi, (_match, attrs: string) => {
+      const closedAttrs = attrs.replace(/\sopen(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, "");
+      return `<details${closedAttrs}>`;
+    });
 }
 
 export function formatNextReviewLabel(raw?: string): string {
