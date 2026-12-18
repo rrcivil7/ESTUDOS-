@@ -3,7 +3,7 @@
   "resumos_notion": [
     {
       "titulo": "Ortopedia",
-      "atualizado_em": "2026-12-18 01:47",
+      "atualizado_em": "2026-12-18 02:17",
       "doc": {
         "titulo": "Ortopedia",
         "blocos": [
@@ -231,7 +231,7 @@
       },
       "id": "ffc6054b-1167-40f2-830a-510ccd22ddb3",
       "area": "Cirurgia",
-      "editor_markdown": "",
+      "editor_markdown": "# Introdução às fraturas\n\nLocalização -> Diáfise / Metáfise / Epífise / Fise (Em crianças - Placa de crescimento!)\n\nPartes moles -> FECHADA x ABERTA (Exposta)\n\nEspeciais:\n\n- Galho verde => Uma cortical do osso fratura, mas a outra NÃO (Fratura incompleta)!\n  - Típica em ossos INFANTIS!\n  - \"Osso apenas amassou\"\n- Tórus/Em fivela => Osso fica AMASSADO\n- Estresse -> Trauma crônico repetitivo!!!\n  - Atletas, trabalhadores manuais!\n- Fratura patológica -> Que acontece em osso que já tinha alguma patologia!\n\nTratamento:\n\n- 1. Conceito:\n  - Redução + Estabilização (Avaliação neurovascular ANTES E DEPOIS DESTES!)\n    - Avaliar o pulso distal (Comprometimento vascular)\n    - Avaliar sensibilidade nervosa (Comprometimento nervoso)\n- 2. Formas (Conservadora x Cirúrgica):\n  - Cirúrgica\n    - 💡 Bizu: CIRÚRGICA \"SEMPRE\"\n      - EXPOSTA\n      - INTRA-ARTICULAR\n      - LESÃO VASCULAR\n      - GRANDE DESVIO OU INSTABILIDADE\n    - Tipos de correção cirúrgica:\n      - Placa e parafuso\n      - Haste intramedular\n      - Fixador externo",
       "structured_doc": {
         "titulo": "Ortopedia",
         "blocos": [
@@ -457,7 +457,7 @@
           }
         ]
       },
-      "updated_at": "2026-12-18T01:47:26.044Z"
+      "updated_at": "2026-12-18T02:17:06.054Z"
     },
     {
       "titulo": "Ortopedia",
