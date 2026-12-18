@@ -60,7 +60,7 @@ _CLINICAL_METRIC_RE = re.compile(
 _SPLIT_CLAUSE_RE = re.compile(r",\s+(?![^(]*\))|\s+e\s+(?![^(]*\))")
 _MD_BOLD_RE = re.compile(r"\*\*([^*\n]+)\*\*")
 _LEADING_KEY_RE = re.compile(
-    r"^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 /+°ºª%≥≤<>–()-]{1,36}):\s+(.+)$"
+    r"^([0-9A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 /+°ºª%≥≤<>–()-]{1,40}):\s+(.+)$"
 )
 _DETAILS_RE = re.compile(r"<details\b.*?</details>", re.IGNORECASE | re.DOTALL)
 
@@ -242,7 +242,7 @@ def bold_leading_key_html(item_html: str) -> str:
     if not m:
         return s
     key, rest = m.group(1).strip(), m.group(2).strip()
-    if key.lower() in ("http", "https", "ftp") or key.endswith(".") or len(key.split()) > 5:
+    if re.match(r"^\d{1,2}:\d{2}\b", s) or key.lower() in ("http", "https", "ftp") or key.endswith(".") or len(key.split()) > 6:
         return s
     return f"<b>{key}:</b> {rest}"
 
