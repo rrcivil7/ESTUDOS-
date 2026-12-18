@@ -48,8 +48,10 @@ _CLINICAL_QUALIFIERS: list[tuple[str, str]] = [
 ]
 
 _GENERIC_CRITERIA_LABEL_RE = re.compile(
-    r"^(?:crit[eé]rios|achados|par[aâ]metros|sinais|altera[cç][oõ]es|manifesta[cç][oõ]es|"
-    r"sintomas|dados|fatores|indicadores|caracter[ií]sticas)(?:\s+[\wÀ-ÿ]+){0,3}$",
+    r"(?:^|\b)(?:crit[eé]rios?|achados?|par[aâ]metros?|sinais?|altera[cç][oõ]es?|manifesta[cç][oõ]es?|"
+    r"sintomas?|dados|fatores|indicadores|caracter[ií]sticas|"
+    r"complica[cç][aã]o|complica[cç][oõ]es|exce[cç][aã]o|exce[cç][oõ]es|"
+    r"indica[cç][oõ]es?|contraindica[cç][oõ]es?|urg[eê]ncias?)\b",
     re.IGNORECASE,
 )
 _CLINICAL_METRIC_RE = re.compile(
@@ -57,7 +59,7 @@ _CLINICAL_METRIC_RE = re.compile(
     r"\b(?:PA|PAS|PAD|PAM|FC|FR|BE|SpO2|SatO2|GCS|Glasgow|TFG|K\+?|Na\+?|pH|lactato)\b)",
     re.IGNORECASE,
 )
-_SPLIT_CLAUSE_RE = re.compile(r",\s+(?![^(]*\))|\s+e\s+(?![^(]*\))")
+_SPLIT_CLAUSE_RE = re.compile(r",\s+(?![^(]*\))|\s+(?:e|ou)\s+(?![^(]*\))")
 _MD_BOLD_RE = re.compile(r"\*\*([^*\n]+)\*\*")
 _LEADING_KEY_RE = re.compile(
     r"^([0-9A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 /+°ºª%≥≤<>–()-]{1,40}):\s+(.+)$"
@@ -212,7 +214,7 @@ def expand_compound_criteria_items(items: list[str]) -> list[str]:
         m_kv = _LEADING_KEY_RE.match(s)
         if m_kv:
             key, body = m_kv.group(1).strip(), m_kv.group(2).strip()
-            if _GENERIC_CRITERIA_LABEL_RE.match(key):
+            if _GENERIC_CRITERIA_LABEL_RE.search(key):
                 parts = [p.strip() for p in _SPLIT_CLAUSE_RE.split(body) if p and p.strip()]
                 if len(parts) >= 2:
                     out.extend(_capitalize_clause(p) for p in parts if _capitalize_clause(p))

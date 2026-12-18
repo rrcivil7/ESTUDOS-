@@ -214,5 +214,46 @@ class TestV4CoreRefactor(unittest.TestCase):
         self.assertEqual(body, "<div>Pergunta real</div>")
 
 
+    def test_pegadinha_atomiza_complicacoes_e_front_sem_espaco_virgula(self):
+        spec = {
+            "frente": {
+                "tipo": "badge",
+                "badge": "CONDUTA",
+                "pergunta": "Gestante com 35 semanas, pancreatite biliar leve em remissão: qual a conduta?",
+                "destaque": "35 semanas",
+            },
+            "modulos": [
+                {
+                    "tipo": "resposta",
+                    "titulo": "Adiar cirurgia para o puerpério",
+                    "subtitulo": "Colecistectomia eletiva após o parto",
+                },
+                {
+                    "tipo": "pegadinha",
+                    "cabecalho": "⚠️ PEGADINHA / EXCEÇÃO",
+                    "badge": "⚡ EXCEÇÃO DE PROVA",
+                    "criterios": [
+                        "Apenas em caso de complicação: colangite, sepse, colecistite aguda refratária ou recorrência grave"
+                    ],
+                },
+            ],
+        }
+        card = render_v4_card(spec, study_mode="rapida")
+        self.assertIn("35 semanas</span>,", card["frente"])
+        self.assertNotIn("35 semanas</span> ,", card["frente"])
+        self.assertIn("▸ Colangite", card["verso"])
+        self.assertIn("▸ Sepse", card["verso"])
+        self.assertIn("▸ Colecistite aguda refratária", card["verso"])
+        self.assertIn("▸ Recorrência grave", card["verso"])
+        self.assertEqual(card["violations"], [])
+
+    def test_frente_sem_spoiler_colecistectomia_eh_aceita_pela_trava(self):
+        orig = "<div>Gestante com 35 semanas, pancreatite biliar leve em remissão: qual a conduta sobre a colecistectomia?</div>"
+        sem_spoiler = "<div>Gestante com 35 semanas, pancreatite biliar leve em remissão: qual a conduta?</div>"
+        safe, kept, missing = guard_clinical_front(orig, sem_spoiler)
+        self.assertFalse(kept)
+        self.assertEqual(missing, [])
+        self.assertEqual(safe, sem_spoiler)
+
 if __name__ == "__main__":
     unittest.main()
