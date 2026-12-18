@@ -72,14 +72,15 @@ export function TokenUsageBadge() {
       ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
       : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
 
-  const pillLabel =
+  const pillIcon = highestAlert === "alto" ? "🚨" : highestAlert === "atencao" ? "⚠" : "⚡";
+  const pillStatus =
     highestAlert === "alto"
-      ? `🚨 ${formatTokens(totalTokens)} · Alto`
+      ? "Alto"
       : highestAlert === "atencao"
-      ? `⚠ ${formatTokens(totalTokens)} · Atenção`
+      ? "Atenção"
       : totalCost > 0
-      ? `⚡ ${formatTokens(totalTokens)} · $${totalCost.toFixed(3)}`
-      : `⚡ ${formatTokens(totalTokens)} · Grátis`;
+      ? `$${totalCost.toFixed(3)}`
+      : "Grátis";
 
   const recentEvents = events.slice(-8).reverse();
 
@@ -89,9 +90,10 @@ export function TokenUsageBadge() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         title="Monitor de consumo de tokens da sessão"
-        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:opacity-90 ${pillClasses}`}
+        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:opacity-90 ${pillClasses}`}
       >
-        <span>{pillLabel}</span>
+        <span>{pillIcon} {formatTokens(totalTokens)}</span>
+        <span className="hidden sm:inline">· {pillStatus}</span>
       </button>
 
       {open && (
