@@ -469,6 +469,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
   // Live
   const [liveView, setLiveView] = useState<"editor" | "history">("editor");
   const [liveCatalog, setLiveCatalog] = useState<LiveDraftRecord[]>(() => loadLiveCatalog());
+  const liveCatalogRef = useRef(liveCatalog);
+  liveCatalogRef.current = liveCatalog;
   const [activeDraftId, setActiveDraftId] = useState<string>(() => {
     try {
       const savedId = localStorage.getItem(LIVE_ACTIVE_ID_KEY);
@@ -521,6 +523,8 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     }
   }
   const isApplyingRemoteUpdateRef = useRef(false);
+  const isSyncingRef = useRef(false);
+  const lastAutoSyncAtRef = useRef(0);
   const lastLocalEditAtRef = useRef<number>(0);
   const pendingRemoteTimerRef = useRef<number | null>(null);
   const latestDraftStateRef = useRef({
@@ -677,12 +681,15 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       const remoteId = remote.id || "";
       if (!remoteId || remoteId !== latestDraftStateRef.current.activeDraftId) return;
       const remoteUpdatedAt = remote.updated_at || "";
-      const localRecord = liveCatalog.find((d) => d.id === remoteId);
+      const localRecord = liveCatalogRef.current.find((d) => d.id === remoteId);
       const localUpdatedAt = localRecord?.updatedAt || "";
       if (remoteUpdatedAt && localUpdatedAt && remoteUpdatedAt <= localUpdatedAt) return;
 
       const applyNow = () => {
         isApplyingRemoteUpdateRef.current = true;
+        window.setTimeout(() => {
+          isApplyingRemoteUpdateRef.current = false;
+        }, 200);
         const nextTitle = remote.titulo || remote.doc?.titulo || "";
         if (nextTitle) setTemaAula(nextTitle);
         if (remote.area !== undefined) setLiveArea(remote.area as GrandeArea);
@@ -703,13 +710,20 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         applyNow();
       }
     },
-    [liveCatalog],
+    [],
   );
 
-  const syncLiveDraftsFromCloud = useCallback(() => {
-    api
-      .notionDrafts()
-      .then((res) => {
+  const syncLiveDraftsFromCloud = useCallback(
+    async (automatic = false) => {
+      if (isSyncingRef.current) return;
+      if (automatic) {
+        const now = Date.now();
+        if (now - lastAutoSyncAtRef.current < 10000) return;
+        lastAutoSyncAtRef.current = now;
+      }
+      isSyncingRef.current = true;
+      try {
+        const res = await api.notionDrafts();
         const cloudDrafts = res.drafts || [];
         setLiveCatalog((prev) => {
           const merged = mergeDraftCatalogs(prev, cloudDrafts);
@@ -720,18 +734,21 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         if (activeRemote) {
           applyRemoteDraftIfNewer(activeRemote);
         }
-      })
-      .catch(() => {
+      } catch {
         // Offline or auth not ready: keep local catalog intact
-      });
-  }, [applyRemoteDraftIfNewer]);
+      } finally {
+        isSyncingRef.current = false;
+      }
+    },
+    [applyRemoteDraftIfNewer],
+  );
 
   useEffect(() => {
     syncLiveDraftsFromCloud();
-    const onFocus = () => syncLiveDraftsFromCloud();
+    const onFocus = () => syncLiveDraftsFromCloud(true);
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        syncLiveDraftsFromCloud();
+        syncLiveDraftsFromCloud(true);
       }
     };
     window.addEventListener("focus", onFocus);
@@ -763,7 +780,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
             doc: NotionDoc;
           };
         };
-        if (payload.device_id && payload.device_id === deviceIdRef.current) return;
+        if (payload.device_id === deviceIdRef.current) return;
         if (payload.type === "draft_updated" && payload.draft) {
           const remoteDraft = payload.draft;
           setLiveCatalog((prev) => {
@@ -800,7 +817,6 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     };
 
     if (isApplyingRemoteUpdateRef.current) {
-      isApplyingRemoteUpdateRef.current = false;
       return;
     }
 

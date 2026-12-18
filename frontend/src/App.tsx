@@ -178,15 +178,15 @@ export function App() {
   return (
     <div className="flex min-h-[100dvh] flex-col bg-[#F3F5F9] text-[#0F172A] dark:bg-[#0D1117] dark:text-[#F0F6FC]">
       <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur-md dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]/92">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-3 py-2 sm:px-6">
-          <div className="flex items-center gap-2">
+        <div className="mx-auto flex min-w-0 max-w-[1600px] items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6">
+          <div className="flex shrink-0 items-center gap-2">
             <img src="/logo.png" alt="ESTUDOS" className="h-8 w-8 rounded-lg object-cover" />
             <span className="hidden text-xs font-bold tracking-tight text-slate-900 sm:inline dark:text-[#F0F6FC]">
               ESTUDOS
             </span>
           </div>
 
-          <nav className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
+          <nav className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
             <button
               type="button"
               onClick={() => setTab("notion")}
@@ -213,25 +213,25 @@ export function App() {
             </button>
           </nav>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               aria-label={dark ? "Ativar modo claro" : "Ativar modo escuro"}
               title={dark ? "Modo claro" : "Modo escuro"}
               onClick={toggleTheme}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
             >
               {dark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </button>
 
             <TokenUsageBadge />
 
-            <div className="relative" ref={gearRef}>
+            <div className="relative shrink-0" ref={gearRef}>
               <button
                 type="button"
                 aria-label="Menu do sistema"
                 onClick={() => setGearOpen((v) => !v)}
-                className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
+                className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
               >
                 <Settings className="h-4 w-4" />
                 <span

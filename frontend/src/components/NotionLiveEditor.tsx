@@ -30,6 +30,7 @@ import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table
 import {
   AlertTriangle,
   Bold,
+  Camera,
   GitBranch,
   Heading1,
   Heading2,
@@ -408,6 +409,7 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
     onSubmitRef.current = onSubmit;
     onPasteImageRef.current = onPasteImage;
     const imageInputRef = useRef<HTMLInputElement | null>(null);
+    const cameraInputRef = useRef<HTMLInputElement | null>(null);
     const [uploadNotice, setUploadNotice] = useState<string | null>(null);
     const insertImageFileRef = useRef<(file: File) => void>(() => {});
 
@@ -865,6 +867,29 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void insertImageFile(f);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            title="Câmera"
+            onClick={() => cameraInputRef.current?.click()}
+            className={btnClass(false)}
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span>Câmera</span>
+          </button>
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              Array.from(e.target.files || []).forEach((file) => {
+                void insertImageFile(file);
+              });
               e.target.value = "";
             }}
           />
