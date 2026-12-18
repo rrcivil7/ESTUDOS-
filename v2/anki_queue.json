@@ -168,6 +168,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Esôfago › Carcinoma epidermoide ou adenocarcinoma › Sinal de alarme e estadiamento DIAGNÓSTICO Paciente com carcinoma"
+    },
+    {
+      "card_id": 1770759789942,
+      "ease": 1,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são os critérios de positividade do Lavado Peritoneal Diagnóstico (LPD) na aspiração inicial e na análise do líqui"
     }
   ],
   "edicoes_pendentes": [
