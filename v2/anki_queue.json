@@ -288,6 +288,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual a conduta frente a um Hematoma Retroperitoneal em Zona 2 (Renal) no trauma fechado?"
+    },
+    {
+      "card_id": 1773322199692,
+      "ease": 2,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Durante a condução do Tratamento Não Operatório (TNO), qual deve ser a conduta frente ao achado de \"blush\" arterial (ext"
     }
   ],
   "edicoes_pendentes": [
