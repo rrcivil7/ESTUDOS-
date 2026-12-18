@@ -457,12 +457,12 @@ def _render_module(mod: dict[str, Any]) -> str:
         cab = clean_v4_text(mod.get("cabecalho", "🚨 PEGADINHA DE PROVA"))
         badge = clean_v4_text(mod.get("badge", "⚡ REGRA-CHAVE"))
         resumo = clean_v4_text(mod.get("resumo", mod.get("texto", "")))
-        criterios = _normalize_items(mod.get("criterios") or mod.get("itens"))
+        criterios = expand_compound_criteria_items(_normalize_items(mod.get("criterios") or mod.get("itens")))
         crit_html = ""
         if len(criterios) >= 2:
             crit_html = _format_topic_lines_html(criterios, font_size="12.5px")
         elif len(criterios) == 1:
-            crit_html = f'<div style="font-size:12.5px; line-height:1.5;">{criterios[0]}</div>'
+            crit_html = f'<div style="font-size:12.5px; line-height:1.5; text-align:left;">▸ {bold_leading_key_html(criterios[0])}</div>'
         esq = mod.get("esquerda")
         dir_ = mod.get("direita")
         has_pair = isinstance(esq, dict) and isinstance(dir_, dict)
@@ -685,6 +685,7 @@ def compile_v4_card(
     rodape = clean_v4_text(spec.get("rodape") or default_tag.replace("::", " / ") or "Residência Médica")
     rendered_mods.append(f'<div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">{rodape}</div>')
 
+    frente_html = re.sub(r"</span>\s+([,.;:?!])", r"</span>\1", frente_html)
     frente_html = re.sub(r"[\r\n]+", " ", frente_html).strip()
     verso_html = enforce_v4_topics_html(re.sub(r"[\r\n]+", " ", "".join(rendered_mods)).strip())
     tags = sanitize_tags(spec.get("tags"), default_tag=default_tag)
