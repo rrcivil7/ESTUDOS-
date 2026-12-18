@@ -160,6 +160,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Cirurgia › Avaliação pré-operatória › Ecocardiograma CONDUTA Quando o ecocardiograma de repouso está indicado no pré-"
+    },
+    {
+      "card_id": 1779460248638,
+      "ease": 2,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Esôfago › Carcinoma epidermoide ou adenocarcinoma › Sinal de alarme e estadiamento DIAGNÓSTICO Paciente com carcinoma"
     }
   ],
   "edicoes_pendentes": [
