@@ -256,6 +256,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é o manejo pré-operatório recomendado para pacientes em uso de Secretagogos (Sulfonilureias e Glinidas) ?"
+    },
+    {
+      "card_id": 1779838312452,
+      "ease": 2,
+      "data": "2026-12-18",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é a localização anatômica mais frequente das úlceras gastroduodenais que cursam com sangramento (hemorragia) e qual"
     }
   ],
   "edicoes_pendentes": [
