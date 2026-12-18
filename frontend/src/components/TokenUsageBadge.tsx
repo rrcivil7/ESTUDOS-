@@ -161,13 +161,41 @@ export function TokenUsageBadge() {
                 return (
                   <li
                     key={ev.id}
-                    className="flex items-center justify-between rounded px-1.5 py-1 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                    className="rounded px-1.5 py-1 hover:bg-slate-50 dark:hover:bg-slate-800/50"
                   >
-                    <span className="truncate pr-2 text-slate-700 dark:text-slate-300">{ev.action}</span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">{formatTokens(ev.total_tokens)}</span>
-                      <span className={`font-medium ${srcColor}`}>{src}</span>
-                    </span>
+                    <div className="flex items-center justify-between">
+                      <span className="truncate pr-2 text-slate-700 dark:text-slate-300">{ev.action}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">{formatTokens(ev.total_tokens)}</span>
+                        <span className={`font-medium ${srcColor}`}>
+                          {ev.cost_usd > 0 ? `$${ev.cost_usd.toFixed(4)}` : src}
+                        </span>
+                      </span>
+                    </div>
+                    {ev.usage_breakdown && ev.usage_breakdown.by_model.length > 0 && (
+                      <div className="mt-0.5 space-y-0.5 pl-2 text-[10px] text-slate-500 dark:text-slate-400">
+                        {ev.usage_breakdown.by_model.map((m, idx) => {
+                          const shortMod = m.model.split("/").pop() || m.model;
+                          const tag =
+                            m.cost_source === "free_tier"
+                              ? "grátis"
+                              : m.cost_source === "api_exact"
+                              ? "exato"
+                              : "estim.";
+                          const thinkPart = m.reasoning_tokens > 0 ? `/${m.reasoning_tokens}th` : "";
+                          return (
+                            <div key={`${ev.id}_${idx}`} className="flex items-center justify-between gap-2">
+                              <span className="truncate">
+                                • {shortMod} ({m.prompt_tokens}in/{m.completion_tokens}out{thinkPart})
+                              </span>
+                              <span className="shrink-0">
+                                {m.cost_usd > 0 ? `$${m.cost_usd.toFixed(4)}` : "$0"} · {tag}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </li>
                 );
               })}

@@ -531,7 +531,7 @@ def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) ->
             "MODO DE ESTUDO: ZERO DOMÍNIO (didática concisa):\n"
             + escada
             + "- Preencha OBRIGATORIAMENTE 'trilha_contexto' situando o card na árvore do tema (ex.: 'Tema › Subtema › Foco').\n"
-            "- Resposta direta no título do primeiro módulo; use no máximo 2–3 bullets, cada um com até 10 palavras.\n"
+            "- TOPO DO VERSO (ESTRATÉGICO): coloque a resposta central curta e direta no título do 1º módulo (máx. 8–9 palavras, destaque máximo). Logo abaixo, use 2–3 tópicos estratégicos no formato '**Chave:** síntese seca' (até 12 palavras, ZERO repetição do título).\n"
             "- Escolha lógica (até 2 frases) OU uma tabela diferencial (até 3 linhas e 3 colunas), nunca ambas.\n"
             "- Preencha 'explicacao_base' com 2–3 bullets curtos e inéditos, recolhidos por padrão.\n"
             "- 'pegadinha' só entra se trouxer uma exceção nova; não repita dados dos outros blocos."
@@ -539,7 +539,7 @@ def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) ->
     return (
         "MODO DE ESTUDO: REVISÃO RÁPIDA (card enxuto para tema já conhecido):\n"
         "- Limite o verso visível a 90–130 palavras no máximo; não gere 'explicacao_base'.\n"
-        "- Coloque a resposta direta no título do primeiro módulo, maior e em negrito; logo abaixo, no máximo 1 subtítulo ou 2–3 bullets de até 10 palavras.\n"
+        "- TOPO DO VERSO (ESTRATÉGICO): coloque a resposta central curta e direta no título do 1º módulo (máx. 8–9 palavras, destaque máximo). Logo abaixo, use 2–3 tópicos estratégicos no formato '**Chave:** síntese seca' (até 12 palavras, ZERO repetição do título).\n"
         "- Abaixo da resposta, escolha lógica sucinta (até 2 frases) OU tabela diferencial (até 3 linhas e 3 colunas), nunca ambas.\n"
         "- Mantenha ZERO REDUNDÂNCIA; 'pegadinha' é opcional e só traz uma exceção inédita em até 2 linhas."
     )
@@ -696,7 +696,14 @@ def render_v4_card(
 ) -> dict[str, Any]:
     """Renderiza card V4 mantendo 100% de compatibilidade legada e adicionando blocos opcionais."""
     def limit_words(value: Any, limit: int) -> str:
-        return " ".join(clean_v4_text(value).split()[:limit])
+        words = clean_v4_text(value).split()
+        if len(words) <= limit:
+            return " ".join(words)
+        trimmed = words[:limit]
+        dangling = {"de", "da", "do", "das", "dos", "e", "ou", "com", "sem", "em", "no", "na", "nos", "nas", "para", "por", "após", "até", "ao", "à", "aos", "às", "que", "se"}
+        while len(trimmed) > 3 and trimmed[-1].lower().strip(".,;:") in dangling:
+            trimmed.pop()
+        return " ".join(trimmed).rstrip(",;:")
 
     norm_mode = _normalize_study_mode(study_mode)
     render_spec = spec
@@ -730,10 +737,10 @@ def render_v4_card(
                 None,
             )
             if response is not None:
-                title = limit_words(response.get("titulo") or "", 9)
+                title = limit_words(response.get("titulo") or "", 12)
                 items = response.get("itens")
                 if isinstance(items, list):
-                    response["itens"] = [limit_words(item, 10) for item in items[:3]]
+                    response["itens"] = [limit_words(item, 14) for item in items[:3]]
                     if not title and response["itens"]:
                         title = response["itens"].pop(0)
                 response["titulo"] = title
@@ -751,7 +758,7 @@ def render_v4_card(
                     raw_criteria = trap.get("criterios") or trap.get("itens") or []
                     if isinstance(raw_criteria, str):
                         raw_criteria = [raw_criteria]
-                    trap["criterios"] = [limit_words(item, 10) for item in raw_criteria[:2]] if isinstance(raw_criteria, list) else []
+                    trap["criterios"] = [limit_words(item, 14) for item in raw_criteria[:2]] if isinstance(raw_criteria, list) else []
                     trap.pop("esquerda", None)
                     trap.pop("direita", None)
                     compact_modules.append(trap)

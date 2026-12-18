@@ -333,10 +333,10 @@ def _split_multi_answer_title(raw_title: Any) -> tuple[str, list[str]]:
 
 def _format_topic_lines_html(items: list[str], *, font_size: str = "14px") -> str:
     rows = "".join(
-        f'<div style="margin:2px 0; text-align:left;">▸ {it}</div>'
+        f'<div style="margin:3px 0; text-align:left;">▸ {it}</div>'
         for it in items
     )
-    return f'<div style="text-align:left; font-size:{font_size}; line-height:1.55; margin-top:4px;">{rows}</div>'
+    return f'<div style="text-align:left; font-size:{font_size}; line-height:1.45; margin-top:2px;">{rows}</div>'
 
 
 def enforce_v4_topics_html(verso_html: str) -> str:
@@ -406,16 +406,16 @@ def _render_module(mod: dict[str, Any]) -> str:
             return ""
         ul = ""
         if len(itens) >= 2:
-            ul = _format_topic_lines_html(itens, font_size="14px")
+            ul = _format_topic_lines_html(itens, font_size="13.5px")
         elif len(itens) == 1:
-            ul = f'<div style="font-size:14px; line-height:1.5; text-align:left;">{itens[0]}</div>'
+            ul = f'<div style="font-size:13.5px; line-height:1.45; text-align:left;">{itens[0]}</div>'
         header_html = (
-            f'<div style="font-size:20px; line-height:1.3; font-weight:700; color:#1e88e5; margin-bottom:{"5px" if ul else "0"};">{titulo}</div>'
+            f'<div style="font-size:22px; line-height:1.25; font-weight:800; letter-spacing:-0.01em; color:#1e88e5; margin-bottom:{"8px" if ul else "0"};">{titulo}</div>'
             if titulo
             else ""
         )
         return (
-            '<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:10px 12px; margin-bottom:10px; text-align:left;">'
+            '<div style="background:rgba(30,136,229,0.14); border-left:4px solid #1e88e5; border-radius:8px; padding:12px 14px; margin-bottom:10px; text-align:left;">'
             f"{header_html}{ul}</div>"
         )
 
