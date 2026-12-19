@@ -656,6 +656,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Caso: Lactente de 11 meses com Hb 8,5 , VCM 62 e Ferritina 8 . Qual a conduta medicamentosa (dose e duração)?"
+    },
+    {
+      "card_id": 1777814583697,
+      "ease": 1,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO Qual é o 2º subtipo mais comum dos Linfomas Não-Hodgkin (LNH) e qual sua principal marca epidemiológica e "
     }
   ],
   "edicoes_pendentes": [
@@ -1760,7 +1768,18 @@
       "type": 2,
       "due_date": "2026-12-30",
       "last_date": "2026-12-19",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1777814583697": {
+      "ivl": 2,
+      "factor": 1300,
+      "reps": 23,
+      "lapses": 3,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-19",
+      "last_ease": 1,
       "prev": null
     }
   }
