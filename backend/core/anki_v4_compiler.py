@@ -484,8 +484,39 @@ def _render_module(mod: dict[str, Any]) -> str:
                 continue
             padded = list(row) + [""] * max(0, len(cols) - len(row))
             bg = ' style="background:rgba(255,193,7,0.15);"' if r_idx in destaques else ""
+            def _fmt_table_cell(raw_cell: Any) -> str:
+                if isinstance(raw_cell, (list, tuple)):
+                    parts = [clean_v4_text(x, allow_arrow=True) for x in raw_cell if clean_v4_text(x, allow_arrow=True)]
+                else:
+                    raw_s = str(raw_cell or "").strip()
+                    if not raw_s:
+                        return ""
+                    if re.search(r"<br\s*/?>|\r?\n", raw_s, flags=re.IGNORECASE):
+                        parts = [
+                            clean_v4_text(_LEADING_BULLET_RE.sub("", seg).strip(), allow_arrow=True)
+                            for seg in re.split(r"<br\s*/?>|\r?\n+", raw_s, flags=re.IGNORECASE)
+                            if clean_v4_text(_LEADING_BULLET_RE.sub("", seg).strip(), allow_arrow=True)
+                        ]
+                    elif "•" in raw_s and len(raw_s) >= 45:
+                        parts = [
+                            clean_v4_text(_LEADING_BULLET_RE.sub("", seg).strip(), allow_arrow=True)
+                            for seg in raw_s.split("•")
+                            if clean_v4_text(_LEADING_BULLET_RE.sub("", seg).strip(), allow_arrow=True)
+                        ]
+                    else:
+                        return clean_v4_text(raw_s, allow_arrow=True)
+                if len(parts) >= 2:
+                    linhas = [
+                        (f"▸ {pt}" if not pt.startswith(("▸", "•", "-")) else pt)
+                        for pt in parts
+                    ]
+                    return f'<div style="text-align:left; line-height:1.45;">{"<br>".join(linhas)}</div>'
+                if len(parts) == 1:
+                    return parts[0]
+                return ""
+
             tds = "".join(
-                f'<td style="padding:6px 8px; border:1px solid rgba(128,128,128,0.3);">{clean_v4_text(cell)}</td>'
+                f'<td style="padding:6px 8px; border:1px solid rgba(128,128,128,0.3);">{_fmt_table_cell(cell)}</td>'
                 for cell in padded[: len(cols)]
             )
             trs.append(f"<tr{bg}>{tds}</tr>")
