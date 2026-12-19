@@ -608,6 +608,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Pancreatite Aguda › Necrose infectada › Conduta cirúrgica CONDUTA Qual o timing e a via do tratamento da necrose panc"
+    },
+    {
+      "card_id": 1778168918897,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
     }
   ],
   "edicoes_pendentes": [
@@ -1034,29 +1042,29 @@
       "type": 2,
       "due_date": "2026-12-21",
       "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1778168918897": {
+      "ivl": 2,
+      "factor": 1300,
+      "reps": 26,
+      "lapses": 4,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": {
         "ivl": 1,
-        "factor": 2500,
-        "reps": 3,
-        "lapses": 0,
+        "factor": 1300,
+        "reps": 25,
+        "lapses": 4,
         "queue": 2,
         "type": 2,
         "due_date": "2026-12-19",
         "last_date": "2026-12-18",
         "last_ease": 3
       }
-    },
-    "1778168918897": {
-      "ivl": 1,
-      "factor": 1300,
-      "reps": 25,
-      "lapses": 4,
-      "queue": 2,
-      "type": 2,
-      "due_date": "2026-12-19",
-      "last_date": "2026-12-18",
-      "last_ease": 3
     },
     "1775126733727": {
       "ivl": 4,
