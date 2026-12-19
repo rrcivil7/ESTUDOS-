@@ -64,7 +64,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
     "deep_card": {
         "temperature": 0.45,
         "fast": False,
-        "thinking_level": "HIGH",
+        "thinking_level": "MEDIUM",
         "openrouter_models": ["deepseek/deepseek-v4-pro", "anthropic/claude-haiku-5.5"],
         "reasoning_effort": "medium",
     },

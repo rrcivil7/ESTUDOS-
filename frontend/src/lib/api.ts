@@ -485,7 +485,7 @@ export const api = {
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
   }, opts?: { signal?: AbortSignal }) =>
-    req<AiEnvelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 60_000),
+    req<AiEnvelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 90_000),
   editCardSpec: (body: {
     card: V4Card;
     frente?: string;
