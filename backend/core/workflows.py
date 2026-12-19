@@ -1135,6 +1135,65 @@ def optimize_v4_card(
             router=router,
         )
 
+    if (norm_mode == "estrategica" or extra) and (front_txt or extra):
+        is_deep = norm_mode == "estrategica"
+        prof = "deep_card" if is_deep else "surgical_edit"
+        mode_guidance = (
+            "MODO ZERO DOMÍNIO (o aluno NÃO domina este tema): construa um card realmente didático, "
+            "pensado para residência médica. Se ajudar, enriqueça a frente com um mini-cenário clínico "
+            "sem dar spoiler; no verso, explique o raciocínio fisiopatológico/clínico de forma limpa, "
+            "use tabela comparativa ou tópicos verticais (▸ + <br>) quando houver diferenciais/graus/condutas "
+            "e feche com a pegadinha clássica de prova. Sem texto genérico ou industrializado."
+            if is_deep
+            else "Aplique fielmente a instrução do aluno mantendo o card enxuto, didático e de alto rendimento."
+        )
+        free_prompt = (
+            f"{mode_guidance}\n"
+            f"Objetivo: {objetivo}\n"
+            + (f"Instrução do aluno: {extra}\n" if extra else "")
+            + f"\nFrente atual:\n{clean_front_raw}\n\n"
+            + f"Verso atual:\n{verso_raw}\n\n"
+            + f"Tags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
+        )
+        eff_timeout = max(float(timeout_s or 7.0), 22.0 if is_deep else 12.0)
+        eff_budget = 18.0 if is_deep else 10.0
+        max_tok = 2800 if is_deep else 2200
+        raw_resp = router.generate(
+            free_prompt,
+            system_instruction=FREE_HTML_SYSTEM,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=eff_timeout,
+            gemini_budget_s=eff_budget,
+            openrouter_max_tokens=max_tok,
+            max_output_tokens=max_tok,
+            task_profile=prof,
+        )
+        try:
+            free_payload = parse_free_html_json(raw_resp.text)
+        except Exception:
+            raw_resp = router.generate(
+                free_prompt,
+                system_instruction=FREE_HTML_SYSTEM,
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=eff_timeout,
+                gemini_budget_s=eff_budget,
+                openrouter_max_tokens=3400,
+                max_output_tokens=3400,
+                task_profile=prof,
+            )
+            free_payload = parse_free_html_json(raw_resp.text)
+        updated = build_free_html_card(
+            free_payload,
+            origem=f"{'Zero Domínio' if is_deep else 'HTML Livre'} ({raw_resp.model})",
+            note_id=card.get("note_id"),
+            fallback_tags=sanitize_tags(card.get("tags")),
+            preserved_front_imgs=front_imgs,
+            preserved_back_imgs=back_imgs,
+        )
+        return _envelope({"card": updated}, avisos=[], resp=raw_resp)
+
     avisos: list[str] = []
     if not front_txt and front_imgs and not extra and not trecho:
         if not foco_img and not forcar_continuar:
