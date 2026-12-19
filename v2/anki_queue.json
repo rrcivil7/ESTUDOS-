@@ -528,6 +528,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Na cirurgia plástica, ao utilizarmos um Enxerto de Espessura Total , qual camada da pele é transferida e o que deve ser "
+    },
+    {
+      "card_id": 1778166868529,
+      "ease": 1,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Como se classifica o risco de uma Revascularização de Membro Inferior (como um Bypass fêmoro-poplíteo)?"
     }
   ],
   "edicoes_pendentes": [
@@ -1420,7 +1428,18 @@
       "type": 2,
       "due_date": "2027-06-09",
       "last_date": "2026-12-19",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1778166868529": {
+      "ivl": 23,
+      "factor": 2750,
+      "reps": 5,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-19",
+      "last_ease": 1,
       "prev": null
     }
   }
