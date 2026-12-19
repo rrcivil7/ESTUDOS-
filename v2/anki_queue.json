@@ -496,6 +496,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Homem, 58 anos, febre de 39,2°C, calafrios, hipotensão (PA 84x52 mmHg) e dor lombar esquerda intensa. TC de abdome mostr"
+    },
+    {
+      "card_id": 1773873200985,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Criança pequena com dor em flanco e suspeita de litíase renal. Qual o exame de imagem inicial recomendado pelo protocolo"
     }
   ],
   "edicoes_pendentes": [
@@ -1343,6 +1351,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-07-17",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1773873200985": {
+      "ivl": 218,
+      "factor": 2950,
+      "reps": 7,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-07-25",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
