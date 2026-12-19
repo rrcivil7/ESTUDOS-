@@ -328,6 +328,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Pancreatite Aguda › Complicações Locais DIAGNÓSTICO Na pancreatite aguda, qual característica mor"
+    },
+    {
+      "card_id": 1781443846343,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda edematosa, qual a complicação local precoce ( "
     }
   ],
   "edicoes_pendentes": [
@@ -896,6 +904,17 @@
       "last_ease": 2
     },
     "1781443846342": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1781443846343": {
       "ivl": 1,
       "factor": 2500,
       "reps": 1,
