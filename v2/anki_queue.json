@@ -2,30 +2,6 @@
   "schema_version": 2,
   "respostas_pendentes": [
     {
-      "card_id": 1781443846336,
-      "ease": 3,
-      "data": "2026-12-17",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Gestante no final do terceiro trimestre (35 semanas) desenvolve Pancreatite Aguda leve de origem biliar. Após suporte cl"
-    },
-    {
-      "card_id": 1781443846337,
-      "ease": 3,
-      "data": "2026-12-17",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "CONDUTA Homem com pancreatite aguda clássica evolui no dia seguinte com FC 110 bpm e FR 22 irpm (SIRS precoce). Há indic"
-    },
-    {
-      "card_id": 1781443846338,
-      "ease": 3,
-      "data": "2026-12-17",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "CONDUTA Paciente com Pancreatite Aguda leve sem dor, com fome e ruídos presentes, mas com Lipase ainda elevada . A lipas"
-    },
-    {
       "card_id": 1771340402672,
       "ease": 3,
       "data": "2026-12-17",
@@ -58,260 +34,12 @@
       "frente": "CONDUTA Paciente com Pancreatite Aguda leve sem dor, com fome e ruídos presentes, mas com Lipase ainda elevada . A lipas"
     },
     {
-      "card_id": 1781443846336,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Pancreatite Aguda › Pancreatite biliar na gestação › Conduta da colecistectomia CONDUTA Gestante com 35 semanas , pan"
-    },
-    {
-      "card_id": 1781443846337,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Gastroenterologia › Pancreatite Aguda › Antibioticoterapia CONDUTA Pancreatite aguda com SIRS precoce (FC 110 e FR 22"
-    },
-    {
-      "card_id": 1781443846338,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "CONDUTA Paciente com Pancreatite Aguda leve sem dor, com fome e ruídos presentes, mas com Lipase ainda elevada . Qual cr"
-    },
-    {
-      "card_id": 1781443846339,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Pancreatite Crônica › Dor Intratável › Conduta Cirúrgica CONDUTA Na pancreatite crônica com dor refratária e ducto de"
-    },
-    {
-      "card_id": 1781443846340,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Pancreatite Aguda › Complicações › Pseudocisto pancreático CONDUTA Pseudocisto pancreático volumoso e sintomático, > "
-    },
-    {
-      "card_id": 1781443846333,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Pancreatite Aguda › Necrose pancreática › Conduta no 7º dia CONDUTA Qual a conduta no 7º dia para coleção necrótica a"
-    },
-    {
-      "card_id": 1781443846334,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Pancreatite Aguda › Necrose infectada › Conduta cirúrgica CONDUTA Qual o timing e a via do tratamento da necrose panc"
-    },
-    {
-      "card_id": 1778168918897,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
-    },
-    {
-      "card_id": 1775126733727,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "FISIOPATOLOGIA Na fase de maturação ou remodelação de uma ferida, qual é a principal célula atuante e qual mudança ocorr"
-    },
-    {
-      "card_id": 1779838312443,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "O que é produzido pelas células epiteliais da superfície do fundo e do corpo gástrico ?"
-    },
-    {
-      "card_id": 1772312934997,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Paciente de 55 anos, sofreu queda de 6 metros de altura e dá entrada no pronto-socorro muito letárgico. Apresenta os seg"
-    },
-    {
-      "card_id": 1775126733748,
-      "ease": 3,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "CIRURGIA GERAL Qual é o principal marcador proteico sérico de desnutrição em feridas e o valor crítico que piora a cicat"
-    },
-    {
-      "card_id": 1778170152615,
-      "ease": 1,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Cirurgia › Avaliação pré-operatória › Ecocardiograma CONDUTA Quando o ecocardiograma de repouso está indicado no pré-"
-    },
-    {
-      "card_id": 1779460248638,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Esôfago › Carcinoma epidermoide ou adenocarcinoma › Sinal de alarme e estadiamento DIAGNÓSTICO Paciente com carcinoma"
-    },
-    {
-      "card_id": 1770759789942,
-      "ease": 1,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Quais são os critérios de positividade do Lavado Peritoneal Diagnóstico (LPD) na aspiração inicial e na análise do líqui"
-    },
-    {
       "card_id": 1773873221674,
       "ease": 1,
       "data": "2026-12-18",
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual a idade recomendada pela Sociedade Brasileira de Urologia para o início do rastreamento do Câncer de Próstata na po"
-    },
-    {
-      "card_id": 1773873221732,
-      "ease": 1,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Além da falha sintomática crônica, quais são as 5 indicações clínicas ABSOLUTAS de abordagem cirúrgica imediata para a H"
-    },
-    {
-      "card_id": 1779627958137,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Na abordagem cirúrgica de uma úlcera gástrica , qual é a conduta obrigatória em relação à lesão e qual o seu principal m"
-    },
-    {
-      "card_id": 1779634313582,
-      "ease": 3,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Na fisiopatologia da Síndrome Disabsortiva , como diferenciamos as causas quanto ao mecanismo básico do problema?"
-    },
-    {
-      "card_id": 1780835036998,
-      "ease": 3,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "O que indica o achado clínico conhecido como Sinal de Cullen ?"
-    },
-    {
-      "card_id": 1770759789939,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "O que define um Tórax Instável, qual o sinal clínico e como conduzir?"
-    },
-    {
-      "card_id": 1778178678316,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Homem, 68 anos, com indicação de ressecção de tumor colorretal. Relata episódio recente de síncope ao tentar correr. Ao "
-    },
-    {
-      "card_id": 1779634294481,
-      "ease": 3,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Na investigação topográfica da síndrome disabsortiva, qual o valor que define um teste da D-Xilose urinária normal e o q"
-    },
-    {
-      "card_id": 1774051327472,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "A Ruptura Diafragmática e a Ruptura Esofágica contusa são descobertas comuns no trauma toracoabdominal. A qual grupo ela"
-    },
-    {
-      "card_id": 1778171659423,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Qual é o manejo pré-operatório recomendado para pacientes em uso de Secretagogos (Sulfonilureias e Glinidas) ?"
-    },
-    {
-      "card_id": 1779838312452,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Qual é a localização anatômica mais frequente das úlceras gastroduodenais que cursam com sangramento (hemorragia) e qual"
-    },
-    {
-      "card_id": 1780835037013,
-      "ease": 4,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Qual sinal semiológico é caracterizado por dor referida no ombro esquerdo no contexto de um trauma ou abdome agudo?"
-    },
-    {
-      "card_id": 1770759789923,
-      "ease": 3,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Quais são os dois critérios clássicos de volume drenado (imediato e contínuo) que caracterizam um Hemotórax Maciço e ind"
-    },
-    {
-      "card_id": 1770759789945,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Qual a conduta frente a um Hematoma Retroperitoneal em Zona 2 (Renal) no trauma fechado?"
-    },
-    {
-      "card_id": 1773322199692,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Durante a condução do Tratamento Não Operatório (TNO), qual deve ser a conduta frente ao achado de \"blush\" arterial (ext"
-    },
-    {
-      "card_id": 1773873201022,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Quais os limites de tamanho e densidade ideais do cálculo para o sucesso da LECO?"
-    },
-    {
-      "card_id": 1779838312456,
-      "ease": 2,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Quais são os componentes e a duração da clássica terapia quádrupla com bismuto recomendada para a erradicação do H. pylo"
     },
     {
       "card_id": 1772752656349,
@@ -328,14 +56,6 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Quais os limites de PSA, Gleason e Estadiamento para o Câncer de Próstata de RISCO INTERMEDIÁRIO (D'Amico)?"
-    },
-    {
-      "card_id": 1781443846336,
-      "ease": 3,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Pancreatite Aguda › Pancreatite biliar na gestação › Conduta da colecistectomia CONDUTA Gestante com 35 semanas , pan"
     },
     {
       "card_id": 1781443846337,
@@ -432,14 +152,6 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CIRURGIA GERAL Qual é o principal marcador proteico sérico de desnutrição em feridas e o valor crítico que piora a cicat"
-    },
-    {
-      "card_id": 1778170152615,
-      "ease": 1,
-      "data": "2026-12-18",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Cirurgia › Avaliação Pré-operatória CONDUTA Quais são as 3 indicações clássicas de ecocardiograma de repouso no pré-o"
     },
     {
       "card_id": 1778170152615,
@@ -600,6 +312,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Erradicação de H. pylori CONDUTA Na terapia quádrupla com bismuto para erradicação de H. pylori, "
+    },
+    {
+      "card_id": 1781443846341,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Colangite Aguda Caso: Paciente internado por pancreatite aguda biliar apresenta piora súbita no 2"
     }
   ],
   "edicoes_pendentes": [
@@ -753,5 +473,404 @@
       "updated_at": 1797702454
     }
   ],
-  "novos_pendentes": []
+  "novos_pendentes": [],
+  "srs_state": {
+    "1771340402672": {
+      "ivl": 1,
+      "factor": 1950,
+      "reps": 19,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-18",
+      "last_date": "2026-12-17",
+      "last_ease": 3
+    },
+    "1781443846336": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1781443846337": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1781443846338": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1773873221674": {
+      "ivl": 1,
+      "factor": 2100,
+      "reps": 11,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1772752656349": {
+      "ivl": 228,
+      "factor": 2800,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-08-03",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1773873221738": {
+      "ivl": 15,
+      "factor": 2400,
+      "reps": 12,
+      "lapses": 2,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-18",
+      "last_date": "2026-12-18",
+      "last_ease": 1
+    },
+    "1781443846339": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1781443846340": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1781443846333": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 2,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1781443846334": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 3,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1778168918897": {
+      "ivl": 1,
+      "factor": 1300,
+      "reps": 25,
+      "lapses": 4,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1775126733727": {
+      "ivl": 4,
+      "factor": 2200,
+      "reps": 20,
+      "lapses": 3,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-22",
+      "last_date": "2026-12-18",
+      "last_ease": 4
+    },
+    "1779838312443": {
+      "ivl": 146,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-13",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1772312934997": {
+      "ivl": 136,
+      "factor": 2500,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-03",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1775126733748": {
+      "ivl": 207,
+      "factor": 2350,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-07-13",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1778170152615": {
+      "ivl": 28,
+      "factor": 2750,
+      "reps": 8,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-18",
+      "last_date": "2026-12-18",
+      "last_ease": 1
+    },
+    "1779460248638": {
+      "ivl": 70,
+      "factor": 2600,
+      "reps": 12,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-02-26",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1770759789942": {
+      "ivl": 20,
+      "factor": 1800,
+      "reps": 22,
+      "lapses": 5,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-18",
+      "last_date": "2026-12-18",
+      "last_ease": 1
+    },
+    "1773873221732": {
+      "ivl": 30,
+      "factor": 2450,
+      "reps": 6,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-18",
+      "last_date": "2026-12-18",
+      "last_ease": 1
+    },
+    "1779627958137": {
+      "ivl": 347,
+      "factor": 2800,
+      "reps": 7,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-11-30",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1779634313582": {
+      "ivl": 98,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-03-26",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1780835036998": {
+      "ivl": 177,
+      "factor": 2900,
+      "reps": 8,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-06-13",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1770759789939": {
+      "ivl": 242,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-08-17",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1778178678316": {
+      "ivl": 158,
+      "factor": 2800,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-25",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1779634294481": {
+      "ivl": 139,
+      "factor": 2500,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-06",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1774051327472": {
+      "ivl": 204,
+      "factor": 2800,
+      "reps": 7,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-07-10",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1778171659423": {
+      "ivl": 70,
+      "factor": 1450,
+      "reps": 25,
+      "lapses": 3,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-02-26",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1779838312452": {
+      "ivl": 94,
+      "factor": 2650,
+      "reps": 7,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-03-22",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1780835037013": {
+      "ivl": 218,
+      "factor": 2800,
+      "reps": 4,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-07-24",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1770759789923": {
+      "ivl": 142,
+      "factor": 2300,
+      "reps": 14,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-09",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1770759789945": {
+      "ivl": 227,
+      "factor": 2500,
+      "reps": 10,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-08-02",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1773322199692": {
+      "ivl": 217,
+      "factor": 2800,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-07-23",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1773873201022": {
+      "ivl": 164,
+      "factor": 2350,
+      "reps": 7,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-31",
+      "last_date": "2026-12-18",
+      "last_ease": 3
+    },
+    "1779838312456": {
+      "ivl": 83,
+      "factor": 2500,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-03-11",
+      "last_date": "2026-12-18",
+      "last_ease": 2
+    },
+    "1781443846341": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": null
+    }
+  }
 }
