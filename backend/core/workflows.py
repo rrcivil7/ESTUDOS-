@@ -1139,13 +1139,22 @@ def optimize_v4_card(
         is_deep = norm_mode == "estrategica"
         prof = "deep_card" if (is_deep or bool(extra)) else "surgical_edit"
         mode_guidance = (
-            "MODO ZERO DOMÍNIO (o aluno NÃO domina este tema): construa um card realmente didático, "
-            "pensado para residência médica. Se ajudar, enriqueça a frente com um mini-cenário clínico "
-            "sem dar spoiler; no verso, explique o raciocínio fisiopatológico/clínico de forma limpa, "
-            "use tabela comparativa ou tópicos verticais (▸ + <br>) quando houver diferenciais/graus/condutas "
-            "e feche com a pegadinha clássica de prova. Sem texto genérico ou industrializado."
+            "MODO ZERO DOMÍNIO — SIGA FIELMENTE O PADRÃO FLASHCARD V4 (escaneabilidade em 3s, rigor clínico e fluxo lógico estruturado):\n"
+            "1) FRENTE: preserve o formato da frente original. Se for pergunta direta, mantenha como Frente Direta ou Frente com Badge de Categoria "
+            "(NÃO transforme pergunta direta em vinheta clínica longa, a menos que o aluno peça explicitamente).\n"
+            "2) VERSO EM 1 A 3 MÓDULOS VISUAIS ESTRUTURADOS (+ rodapé discreto), com fluxo claro de raciocínio:\n"
+            "   - Módulo 1: Resposta Principal (caixa azul) com resposta direta no topo + tópicos verticais curtos (<ul><li> ou ▸).\n"
+            "   - Módulos 2 e 3 (conforme o tema, sem repetir o que já está acima): Fluxograma Causal (laranja, A → B → C), Tabela Comparativa limpa "
+            "(completa, sem omitir faixas), Cards Lado a Lado (2 colunas), Conduta em Passos (verde), Grade de Chips ou Quadro de Pegadinha estruturado (vermelho).\n"
+            "3) ANTI-TEXTÃO E TIPOGRAFIA V4:\n"
+            "   - PROIBIDO parágrafo corrido com mais de 2 linhas e PROIBIDO texto/lista soltos fora de módulo visual.\n"
+            "   - Corte gordura verbal; vá direto ao conceito, fármaco, conduta e valor de corte com <b>negrito</b>.\n"
+            "   - Use sempre ≥ e ≤ (nunca >= ou <=); use tópicos verticais (<ul><li> ou ▸) para 2+ opções; reserve → apenas para fluxograma causal (nunca -> em listas)."
             if is_deep
-            else "Aplique fielmente a instrução do aluno mantendo o card enxuto, didático e de alto rendimento."
+            else (
+                "Aplique fielmente a instrução do aluno seguindo o padrão Flashcard V4: até 3 módulos visuais estruturados, "
+                "zero parágrafos > 2 linhas, sem texto solto fora de módulo, preservando a frente direta se ela já for direta."
+            )
         )
         free_prompt = (
             f"{mode_guidance}\n"
