@@ -408,6 +408,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Cirurgia › Trauma Abdominal DIAGNÓSTICO No Lavado Peritoneal Diagnóstico (LPD), quais são os critérios de positividad"
+    },
+    {
+      "card_id": 1781447314594,
+      "ease": 3,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Em qual região anatômica do pâncreas o adenocarcinoma se localiza mais frequentemente (cerca de 70 por cento dos casos)?"
     }
   ],
   "edicoes_pendentes": [
@@ -834,18 +842,7 @@
       "type": 2,
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 20,
-        "factor": 1800,
-        "reps": 22,
-        "lapses": 5,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-18",
-        "last_date": "2026-12-18",
-        "last_ease": 1
-      }
+      "last_ease": 2
     },
     "1773873221732": {
       "ivl": 30,
@@ -1132,6 +1129,18 @@
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
       "last_ease": 2
+    },
+    "1781447314594": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-19",
+      "last_ease": 3,
+      "prev": null
     }
   }
 }
