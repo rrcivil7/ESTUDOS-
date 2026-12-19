@@ -368,6 +368,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda com coleção ou necrose, qual achado na tomogra"
+    },
+    {
+      "card_id": 1781447314591,
+      "ease": 1,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Câncer de Pâncreas DIAGNÓSTICO Qual é o fator de risco ambiental modificável mais importante para"
     }
   ],
   "edicoes_pendentes": [
@@ -1039,7 +1047,18 @@
       "type": 2,
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1781447314591": {
+      "ivl": 0,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 1,
+      "type": 1,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-19",
+      "last_ease": 1,
       "prev": null
     }
   }
