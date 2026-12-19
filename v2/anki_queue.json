@@ -472,6 +472,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Cirurgia da Úlcera Péptica PEGADINHA Na vagotomia superseletiva (gástrica proximal), qual é a pri"
+    },
+    {
+      "card_id": 1779886691712,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é o tempo recomendado de suspensão da Heparina Não Fracionada (HNF) no pré-operatório para uso intravenoso (terapêu"
     }
   ],
   "edicoes_pendentes": [
@@ -1270,6 +1278,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-05-22",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1779886691712": {
+      "ivl": 68,
+      "factor": 1850,
+      "reps": 15,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-02-25",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
