@@ -616,6 +616,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
+    },
+    {
+      "card_id": 1783123376074,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Paciente com ascite apresenta GASA de 0,8 e Proteína Total (PT) de 1,9 . Quais as principais possibilidades diagnósticas"
     }
   ],
   "edicoes_pendentes": [
@@ -1053,18 +1061,7 @@
       "type": 2,
       "due_date": "2026-12-21",
       "last_date": "2026-12-19",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 1,
-        "factor": 1300,
-        "reps": 25,
-        "lapses": 4,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-19",
-        "last_date": "2026-12-18",
-        "last_ease": 3
-      }
+      "last_ease": 2
     },
     "1775126733727": {
       "ivl": 4,
@@ -1637,6 +1634,18 @@
       "due_date": "2027-05-07",
       "last_date": "2026-12-19",
       "last_ease": 2
+    },
+    "1783123376074": {
+      "ivl": 7,
+      "factor": 2050,
+      "reps": 4,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-26",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
