@@ -400,6 +400,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Cirurgia › Avaliação Pré-operatória CONDUTA Quais são as 3 indicações clássicas de ecocardiograma de repouso no pré-o"
+    },
+    {
+      "card_id": 1770759789942,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Cirurgia › Trauma Abdominal DIAGNÓSTICO No Lavado Peritoneal Diagnóstico (LPD), quais são os critérios de positividad"
     }
   ],
   "edicoes_pendentes": [
@@ -804,18 +812,7 @@
       "type": 2,
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 28,
-        "factor": 2750,
-        "reps": 8,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-18",
-        "last_date": "2026-12-18",
-        "last_ease": 1
-      }
+      "last_ease": 2
     },
     "1779460248638": {
       "ivl": 70,
@@ -829,15 +826,26 @@
       "last_ease": 2
     },
     "1770759789942": {
-      "ivl": 20,
-      "factor": 1800,
-      "reps": 22,
+      "ivl": 1,
+      "factor": 1650,
+      "reps": 23,
       "lapses": 5,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-18",
-      "last_date": "2026-12-18",
-      "last_ease": 1
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": {
+        "ivl": 20,
+        "factor": 1800,
+        "reps": 22,
+        "lapses": 5,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-18",
+        "last_date": "2026-12-18",
+        "last_ease": 1
+      }
     },
     "1773873221732": {
       "ivl": 30,
