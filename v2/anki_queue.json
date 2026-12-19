@@ -504,6 +504,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Criança pequena com dor em flanco e suspeita de litíase renal. Qual o exame de imagem inicial recomendado pelo protocolo"
+    },
+    {
+      "card_id": 1773873221710,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual classe farmacológica age bloqueando a conversão de testosterona em DHT, qual o seu tempo de ação e a partir de qual"
     }
   ],
   "edicoes_pendentes": [
@@ -1362,6 +1370,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-07-25",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1773873221710": {
+      "ivl": 109,
+      "factor": 2000,
+      "reps": 15,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-04-07",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
