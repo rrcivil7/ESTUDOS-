@@ -520,6 +520,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Pancreatite aguda idiopática (USG normal e sem etilismo): qual a principal etiologia e o melhor exame ?"
+    },
+    {
+      "card_id": 1775126733737,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Na cirurgia plástica, ao utilizarmos um Enxerto de Espessura Total , qual camada da pele é transferida e o que deve ser "
     }
   ],
   "edicoes_pendentes": [
@@ -1401,7 +1409,18 @@
       "type": 2,
       "due_date": "2027-06-10",
       "last_date": "2026-12-19",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1775126733737": {
+      "ivl": 172,
+      "factor": 2650,
+      "reps": 6,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-06-09",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
       "prev": null
     }
   }
