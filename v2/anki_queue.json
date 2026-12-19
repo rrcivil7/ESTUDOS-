@@ -512,6 +512,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual classe farmacológica age bloqueando a conversão de testosterona em DHT, qual o seu tempo de ação e a partir de qual"
+    },
+    {
+      "card_id": 1781443846294,
+      "ease": 3,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Pancreatite aguda idiopática (USG normal e sem etilismo): qual a principal etiologia e o melhor exame ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1382,7 +1390,18 @@
       "type": 2,
       "due_date": "2027-04-07",
       "last_date": "2026-12-19",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1781443846294": {
+      "ivl": 173,
+      "factor": 2750,
+      "reps": 9,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-06-10",
+      "last_date": "2026-12-19",
+      "last_ease": 3,
       "prev": null
     }
   }
