@@ -435,3 +435,40 @@
     clear: left;
   }
 }
+
+/* V4 TABLE READABILITY FIX */
+.v4-preview,
+.v4-card-body,
+.anki-card-content,
+.flashcard-preview {
+  overflow-x: auto;
+}
+
+.v4-preview table,
+.v4-card-body table,
+.anki-card-content table,
+.flashcard-preview table,
+table[style*="border-collapse"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.v4-preview table th,
+.v4-preview table td,
+.v4-card-body table th,
+.v4-card-body table td,
+.anki-card-content table th,
+.anki-card-content table td,
+.flashcard-preview table th,
+.flashcard-preview table td,
+table[style*="border-collapse"] th,
+table[style*="border-collapse"] td {
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  hyphens: none !important;
+  white-space: normal;
+  min-width: 78px;
+}

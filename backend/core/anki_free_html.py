@@ -254,3 +254,55 @@ Todo CSS usa rgba translucido para funcionar no Modo Claro e no Modo Escuro do A
 - 8. Mnemonico / Dica de Ouro (Roxo): <div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">💡 MNEMONICO</div><div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><b>SIGLA:</b> Destaque curto.</div>
 - 9. Rodape Discreto (Obrigatorio): <div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">Especialidade / Subtema</div>
 """
+
+
+def parse_free_html_batch_json(raw_text: str) -> dict[str, Any]:
+    text = str(raw_text or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text).strip()
+    start_obj = text.find("{")
+    start_arr = text.find("[")
+    if start_arr != -1 and (start_obj == -1 or start_arr < start_obj):
+        end_arr = text.rfind("]")
+        data = json.loads(text[start_arr : end_arr + 1])
+    elif start_obj != -1:
+        end_obj = text.rfind("}")
+        data = json.loads(text[start_obj : end_obj + 1])
+    else:
+        data = json.loads(text)
+
+    if isinstance(data, list):
+        return {"cards": [x for x in data if isinstance(x, dict)]}
+    if isinstance(data, dict):
+        if isinstance(data.get("cards"), list):
+            return data
+        if "frente" in data and "verso" in data:
+            return {"cards": [data]}
+    raise ValueError("JSON de lote V4 inválido: esperado objeto com chave 'cards'.")
+
+
+def build_free_html_batch(
+    parsed: dict[str, Any],
+    *,
+    default_tag: str = "",
+    origem: str = "Flashcard V4",
+) -> list[dict[str, Any]]:
+    raw_cards = parsed.get("cards") if isinstance(parsed, dict) else None
+    if not isinstance(raw_cards, list):
+        return []
+    fallback = [default_tag.strip()] if str(default_tag or "").strip() else []
+    out: list[dict[str, Any]] = []
+    for item in raw_cards:
+        if not isinstance(item, dict):
+            continue
+        if not str(item.get("frente", "")).strip() or not str(item.get("verso", "")).strip():
+            continue
+        out.append(
+            build_free_html_card(
+                item,
+                origem=origem,
+                fallback_tags=fallback,
+            )
+        )
+    return out

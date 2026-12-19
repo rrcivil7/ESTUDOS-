@@ -1,6 +1,12 @@
 """Orquestradores fail-closed (Python puro): envelope único {dados, avisos, perguntas_pendentes}."""
 from __future__ import annotations
-from backend.core.anki_free_html import V4_DIRECT_HTML_SYSTEM, build_free_html_card, parse_free_html_json
+from backend.core.anki_free_html import (
+    V4_DIRECT_HTML_SYSTEM,
+    build_free_html_batch,
+    build_free_html_card,
+    parse_free_html_batch_json,
+    parse_free_html_json,
+)
 
 from collections import OrderedDict
 import copy
@@ -950,30 +956,45 @@ def generate_v4_cards(
     if not str(source_text or "").strip():
         return _envelope({"cards": []}, avisos=["Envie um tema ou texto antes de gerar flashcards."])
     cleaned_source, media_map = strip_heavy_media_for_ai(source_text)
-    norm_mode = _normalize_study_mode(study_mode)
-    mode_guide = _study_mode_guidelines(norm_mode, is_batch=True)
-    max_tok = 6000
-    prompt = (
-        f"Crie aproximadamente {max(1, min(int(qtd), 20))} flashcards V4 de alto rendimento "
-        "sobre o conteúdo abaixo.\n"
-        + f"{mode_guide}\n"
+    target_qtd = max(1, min(int(qtd), 20))
+    user_prompt = (
+        f"Crie aproximadamente {target_qtd} flashcards no padrão Flashcard V4 (HTML inline) sobre o conteúdo abaixo.\n"
+        'Responda EXCLUSIVAMENTE com JSON válido no formato: '
+        '{"cards": [{"frente": "<html inline V4>", "verso": "<html inline V4 com rodape discreto>", "tags": ["Especialidade::Subtema"]}]}\n'
         + (f"Foco/orientação específica do aluno: {foco_usuario.strip()}\n" if foco_usuario.strip() else "")
         + (f"Tag padrão sugerida: {default_tag.strip()}\n" if default_tag.strip() else "")
         + f"\nConteúdo-base:\n{cleaned_source.strip()[:24000]}"
     )
-    parsed, resp = _call_v4_json_with_retry(
-        router,
-        prompt,
+    eff_timeout = max(float(timeout_s or 0.0), 30.0)
+    raw_resp = router.generate(
+        user_prompt,
+        system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=timeout_s,
-        gemini_budget_s=16.0,
-        max_tokens=max_tok,
-        retry_max_tokens=8192,
+        timeout_s=eff_timeout,
+        gemini_budget_s=32.0,
+        openrouter_max_tokens=6000,
+        max_output_tokens=6000,
+        task_profile="deep_card",
     )
+    try:
+        parsed = parse_free_html_batch_json(raw_resp.text)
+    except Exception:
+        raw_resp = router.generate(
+            user_prompt,
+            system_instruction=V4_DIRECT_HTML_SYSTEM,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=eff_timeout,
+            gemini_budget_s=32.0,
+            openrouter_max_tokens=7200,
+            max_output_tokens=7200,
+            task_profile="deep_card",
+        )
+        parsed = parse_free_html_batch_json(raw_resp.text)
     parsed = _restore_media_in_obj(parsed, media_map)
-    cards = render_v4_batch(parsed, study_mode=norm_mode, default_tag=default_tag, origem=f"Flashcard V4 ({resp.model})")
-    return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=resp)
+    cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Flashcard V4 ({raw_resp.model})")
+    return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=raw_resp)
 
 
 def generate_v4_from_question_image(
@@ -1022,7 +1043,7 @@ def generate_v4_from_question_image(
         + f"Gere de 1 a {max(1, min(int(qtd), 8))} flashcards V4.\n"
         'JSON: {"ilegivel": false, "motivo_ilegivel": "", "divergencia_gabarito": false, '
         '"gabarito_sugerido_ia": "", "motivo_divergencia": "", "gabarito_identificado": "Letra/resposta", '
-        '"raciocinio_curto": "Até 3 linhas", "cards": [...]}'
+        '"raciocinio_curto": "Até 3 linhas", "cards": [{"frente": "<html inline V4>", "verso": "<html inline V4 com rodape discreto>", "tags": ["Especialidade::Subtema"]}]}'
     )
 
     def _validator(obj: Any) -> tuple[bool, str]:
@@ -1030,19 +1051,24 @@ def generate_v4_from_question_image(
             return False, "Esperado objeto JSON raiz."
         if bool(obj.get("ilegivel")):
             return True, ""
-        return validate_v4_payload(obj)
+        raw_cards = obj.get("cards")
+        if not isinstance(raw_cards, list) or not raw_cards:
+            return False, "Esperada lista nao vazia em cards."
+        if not any(isinstance(c, dict) and str(c.get("frente", "")).strip() and str(c.get("verso", "")).strip() for c in raw_cards):
+            return False, "Cada card deve conter frente e verso em HTML V4."
+        return True, ""
 
     parsed, resp = router.generate_json(
         [_make_part(image_bytes, mime), prompt],
         validator=_validator,
-        task_profile="clinical_card",
+        task_profile="deep_card",
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
         max_output_tokens=6144 if norm_mode == "estrategica" else 4096,
-        system_instruction=_V4_SYSTEM,
+        system_instruction=V4_DIRECT_HTML_SYSTEM,
     )
-    cards = render_v4_batch(parsed, study_mode=norm_mode, default_tag=default_tag, origem=f"Questão V4 ({resp.model})")
+    cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Questão V4 ({resp.model})")
     avisos = _collect_card_avisos(cards)
     dados = {
         "gabarito_identificado": str(parsed.get("gabarito_identificado", gab)).strip(),
