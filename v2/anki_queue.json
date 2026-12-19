@@ -336,6 +336,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda edematosa, qual a complicação local precoce ( "
+    },
+    {
+      "card_id": 1781443846344,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Coleção da pancreatite aguda edematosa que ultrapassa 4 semanas e f"
     }
   ],
   "edicoes_pendentes": [
@@ -923,6 +931,17 @@
       "last_ease": 2
     },
     "1781443846343": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1781443846344": {
       "ivl": 1,
       "factor": 2500,
       "reps": 1,
