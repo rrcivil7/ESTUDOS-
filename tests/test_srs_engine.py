@@ -118,5 +118,20 @@ class TestSrsEngine(unittest.TestCase):
         self.assertEqual(out["cards"][0]["ivl"], 90)
 
 
+    def test_today_done_by_deck_conta_novos_respondidos(self) -> None:
+        from backend.core.srs_engine import apply_sm2_answer, build_effective_agenda
+        day = "2026-12-19"
+        card = {"card_id": 999001, "deck": "Cirurgia (MEDCURSO)", "type": 0, "queue": 0, "ivl": 0, "reps": 0}
+        st = apply_sm2_answer(card, None, ease=3, review_day=day)
+        agenda = {"agenda_data": day, "agenda_idx": 0, "cards": [card]}
+        queue = {
+            "srs_state": {"999001": st},
+            "respostas_pendentes": [{"card_id": 999001, "ease": 3, "data": day}],
+        }
+        res = build_effective_agenda(agenda, queue, study_day=day)
+        self.assertEqual(res["today_done_by_deck"]["Cirurgia (MEDCURSO)"]["new"], 1)
+        self.assertEqual(res["today_done_by_deck"]["Cirurgia (MEDCURSO)"]["total"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

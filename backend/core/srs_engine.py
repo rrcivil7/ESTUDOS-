@@ -359,30 +359,34 @@ def build_effective_agenda(
                 continue
         out_cards.append(c)
 
+    answered_today_ids: set[int] = set()
+    for r in (queue.get("respostas_pendentes") or []):
+        if not isinstance(r, dict):
+            continue
+        if str(r.get("data") or "").strip() == day:
+            rcid = _to_int(r.get("card_id"), 0)
+            if rcid > 0:
+                answered_today_ids.add(rcid)
+
     today_done_by_deck: dict[str, dict[str, int]] = {}
     for cid, st in effective_srs.items():
         if not isinstance(st, dict):
             continue
-        if str(st.get("last_review") or "").strip() != day:
-            continue
         cid_int = _to_int(cid, 0)
+        reviewed_day = str(
+            st.get("last_review") or st.get("last_review_date") or st.get("review_day") or ""
+        ).strip()
+        if reviewed_day != day and cid_int not in answered_today_ids:
+            continue
+
         base_card = all_cards_by_id.get(cid_int) or {}
         deck_name = str(base_card.get("deck") or "").strip() or "Sem baralho"
-        prev = st.get("prev") if isinstance(st.get("prev"), dict) else None
-        if prev is not None:
-            p_type = _to_int(prev.get("type"), -1)
-            p_queue = _to_int(prev.get("queue"), -1)
-            p_reps = _to_int(prev.get("reps"), 0)
-            p_ivl = _to_int(prev.get("interval"), 0)
-            was_new = p_type == 0 or p_queue == 0 or (p_reps == 0 and p_ivl == 0)
-            was_learning = (not was_new) and (p_type in (1, 3) or p_queue in (1, 3))
-        else:
-            b_type = _to_int(base_card.get("type"), -1)
-            b_queue = _to_int(base_card.get("queue"), -1)
-            was_new = b_type == 0 or b_queue == 0
-            was_learning = (not was_new) and (b_type in (1, 3) or b_queue in (1, 3))
+        b_type = _to_int(base_card.get("type"), -1)
+        b_queue = _to_int(base_card.get("queue"), -1)
+        was_new = b_type == 0 or b_queue == 0
+        was_learning = (not was_new) and (b_type in (1, 3) or b_queue in (1, 3))
 
-        nxt = str(st.get("next_review") or "").strip()
+        nxt = str(st.get("due_date") or st.get("next_review") or "").strip()
         finished_today = bool(nxt and nxt > day)
         if not finished_today and not was_new:
             continue
