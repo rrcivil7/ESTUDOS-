@@ -632,6 +632,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "PEGADINHA Derrame pleural unilateral à esquerda pode ser justificado isoladamente pela ICC ?"
+    },
+    {
+      "card_id": 1777149451990,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Quais as 3 principais causas de refratariedade ao ferro oral na anemia ferropriva?"
     }
   ],
   "edicoes_pendentes": [
@@ -1678,6 +1686,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2026-12-24",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1777149451990": {
+      "ivl": 8,
+      "factor": 2450,
+      "reps": 9,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-27",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
