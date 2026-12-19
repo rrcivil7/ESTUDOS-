@@ -648,6 +648,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "Caso: Esclerodermia difusa recente, PA 220x120 mmHg , cefaleia, Cr 3,5 mg/dL e esquizócitos no sangue periférico. Qual é"
+    },
+    {
+      "card_id": 1777149451984,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Caso: Lactente de 11 meses com Hb 8,5 , VCM 62 e Ferritina 8 . Qual a conduta medicamentosa (dose e duração)?"
     }
   ],
   "edicoes_pendentes": [
@@ -1733,7 +1741,18 @@
       "type": 2,
       "due_date": "2027-10-01",
       "last_date": "2026-12-19",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1777149451984": {
+      "ivl": 11,
+      "factor": 1400,
+      "reps": 15,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-30",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
       "prev": null
     }
   }
