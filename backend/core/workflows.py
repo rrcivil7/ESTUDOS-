@@ -1,5 +1,6 @@
 """Orquestradores fail-closed (Python puro): envelope único {dados, avisos, perguntas_pendentes}."""
 from __future__ import annotations
+from backend.core.anki_free_html import V4_DIRECT_HTML_SYSTEM, build_free_html_card, parse_free_html_json
 
 from collections import OrderedDict
 import copy
@@ -1106,7 +1107,6 @@ def optimize_v4_card(
     timeout_s: float = 7.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
-    norm_mode = _normalize_study_mode(study_mode)
     frente_raw = str(card.get("frente", ""))
     verso_raw = str(card.get("verso", ""))
     clean_front_raw, _ = strip_trilha_pill_html(frente_raw)
@@ -1121,19 +1121,6 @@ def optimize_v4_card(
 
     if not front_txt and not front_imgs:
         return _envelope({"card": None}, avisos=["Card original possui frente totalmente vazia (sem texto e sem imagem)."])
-
-    if trecho and isinstance(card.get("spec"), dict):
-        return edit_v4_card_spec(
-            card,
-            instruction=extra,
-            trecho_selecionado=trecho,
-            study_mode=norm_mode,
-            keys=keys,
-            extra_keys=extra_keys,
-            timeout_s=timeout_s,
-            router=router,
-        )
-
 
     avisos: list[str] = []
     if not front_txt and front_imgs and not extra and not trecho:
@@ -1154,108 +1141,62 @@ def optimize_v4_card(
         if forcar_continuar or _is_no_info(foco_img):
             avisos.append("Card reestruturado apenas com base no verso (frente visual sem descrição fornecida).")
 
-    objetivos_map = {
-        "compactar": (
-            "Enxugue o card em tópicos verticais curtos e estratégicos, preservando integralmente "
-            "valores de corte, qualificadores decisivos e condutas."
-        ),
-        "detalhar": (
-            "Aprofunde o card mantendo a frente clara e autocontida, com resposta direta no topo "
-            "e 1 apoio didático objetivo (lógica ou módulo visual) mais pegadinha opcional inédita."
-        ),
-        "equilibrar": (
-            "RECONSTRUA o card do zero no padrão Flashcard V4 (NÃO parafraseie a estrutura repetitiva do verso antigo): "
-            "1) Frente estratégica 100% autocontida e SEM SPOILER (remova da pergunta pistas que entregam a conduta/intervenção, mantendo todos os dados clínicos essenciais); "
-            "2) Verso com tópicos curtos e atomizados (≤ 10 palavras, formato 'Chave: síntese', 1 critério/complicação por linha, zero repetição entre módulos) usando o melhor recurso visual (secoes, tabela limpa, comparacao, fluxograma, conduta ou pegadinha estruturada)."
-        ),
-    }
-    diretriz = objetivos_map.get(objetivo, objetivos_map["equilibrar"])
+    pedido_parts: list[str] = []
     if trecho:
-        diretriz += (
-            "\nMODIFICAÇÃO CIRÚRGICA POR TRECHO SELECIONADO:\n"
-            f'Trecho alvo: "{trecho}"\n'
-            + (
-                f'Alteração solicitada: "{extra}"\n'
-                if extra
-                else "Aprimore ou corrija exclusivamente esse trecho.\n"
-            )
-            + "PRESERVE INTACTO todo o restante da Frente e do Verso."
-        )
-    else:
-        diretriz += f"\n{_study_mode_guidelines(norm_mode, is_batch=False)}"
+        pedido_parts.append(f'Trecho selecionado pelo aluno: "{trecho}"')
         if extra:
-            diretriz += (
-                f"\nPRIORIDADE MÁXIMA — Solicitação explícita do aluno:\n{extra}\n"
-                "Cumpra exatamente o pedido sem quebrar a estrutura V4."
-            )
+            pedido_parts.append(f"Pedido do aluno:\n{extra}")
+        else:
+            pedido_parts.append("Pedido do aluno: melhore este trecho preservando o restante do card no padrão Flashcard V4.")
+    elif extra:
+        pedido_parts.append(f"Pedido do aluno:\n{extra}")
+    else:
+        pedido_parts.append("Melhore este flashcard seguindo o padrão Flashcard V4.")
 
-    prompt = (
-        f"Melhore e reestruture o flashcard abaixo no padrão Flashcard V4.\nDiretriz: {diretriz}\n"
-        + ("Observação: imagens originais serão preservadas automaticamente; não invente tags <img>.\n" if has_imgs else "")
-        + f"\nFrente atual (sem breadcrumb):\n{front_txt or '(apenas imagem)'}\n"
-        + f"\nVerso atual:\n{html_to_text(verso_raw)}\n"
-        + f"\nTags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
+    user_prompt = (
+        "\n\n".join(pedido_parts)
+        + f"\n\nFrente atual:\n{clean_front_raw or '(apenas imagem)'}"
+        + f"\n\nVerso atual:\n{verso_raw}"
+        + f"\n\nTags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
     )
-    parsed, resp = _call_v4_json_with_retry(
-        router,
-        prompt,
+
+    eff_timeout = max(float(timeout_s or 0.0), 24.0)
+    raw_resp = router.generate(
+        user_prompt,
+        system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=max(float(timeout_s or 0.0), 24.0),
+        timeout_s=eff_timeout,
         gemini_budget_s=26.0,
-        max_tokens=3200,
-        retry_max_tokens=4096,
-        task_profile="deep_card" if (norm_mode == "estrategica" or bool(extra)) else "clinical_card",
+        openrouter_max_tokens=3200,
+        max_output_tokens=3200,
+        task_profile="deep_card",
     )
-    first_spec = (parsed.get("cards") or [{}])[0]
-    if card.get("note_id"):
-        first_spec["note_id"] = card["note_id"]
-    if not first_spec.get("tags") and card.get("tags"):
-        first_spec["tags"] = card["tags"]
+    try:
+        payload = parse_free_html_json(raw_resp.text)
+    except Exception:
+        raw_resp = router.generate(
+            user_prompt,
+            system_instruction=V4_DIRECT_HTML_SYSTEM,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=eff_timeout,
+            gemini_budget_s=26.0,
+            openrouter_max_tokens=3400,
+            max_output_tokens=3400,
+            task_profile="deep_card",
+        )
+        payload = parse_free_html_json(raw_resp.text)
 
-    compiled = render_v4_card(
-        first_spec,
-        study_mode=norm_mode,
-        origem=f"Reciclado V4 ({resp.model})",
+    updated = build_free_html_card(
+        payload,
+        origem=f"Flashcard V4 ({raw_resp.model})",
+        note_id=card.get("note_id"),
+        fallback_tags=sanitize_tags(card.get("tags")),
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,
-        allow_images=has_imgs,
-        max_table_rows_override=6 if extra else None,
     )
-    if not trecho:
-        safe_front, front_kept, missing_anchors = guard_clinical_front(
-            frente_raw,
-            str(compiled.get("frente") or ""),
-            extra,
-        )
-        if not front_kept:
-            orig_plain_len = len(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", clean_front_raw)).strip())
-            comp_no_trilha, _ = strip_trilha_pill_html(str(compiled.get("frente") or ""))
-            comp_plain_len = len(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", comp_no_trilha)).strip())
-            wants_short = bool(re.search(r"\b(encurt|resum|simplifi|reduz|mais curt)", str(extra or ""), re.IGNORECASE))
-            if not wants_short and orig_plain_len >= 140 and comp_plain_len < max(90, int(orig_plain_len * 0.42)):
-                safe_front = frente_raw
-                front_kept = True
-                missing_anchors = [f"amputação da frente ({orig_plain_len} → {comp_plain_len} chars)"]
-        if front_kept:
-            if front_imgs and "<img" not in safe_front.lower():
-                imgs_html = "".join(t.replace("|", "") for t in front_imgs)
-                safe_front += f'<div style="margin-top:8px; text-align:center;">{imgs_html}</div>'
-            sync_compiled_card_front(
-                compiled,
-                safe_front,
-                preserved_front_plain=front_txt,
-                allow_images=has_imgs,
-            )
-            det = ", ".join(missing_anchors[:6])
-            avisos.append(
-                f"Trava clínica ativa: frente original preservada (a IA omitiu: {det})."
-            )
-    if trecho and compiled.get("frente") == frente_raw and compiled.get("verso") == verso_raw:
-        raise ValueError("A IA não aplicou nenhuma alteração ao trecho selecionado.")
-
-    all_avisos = avisos + (compiled.get("avisos") or []) + audit_v4_card_quality(compiled)
-    return _envelope({"card": compiled}, avisos=all_avisos, resp=resp)
+    return _envelope({"card": updated}, avisos=avisos, resp=raw_resp)
 
 
 def edit_v4_card_spec(
@@ -1270,78 +1211,17 @@ def edit_v4_card_spec(
     timeout_s: float = 7.0,
     router: AIRouter = default_router,
 ) -> dict[str, Any]:
-    norm_mode = _normalize_study_mode(study_mode)
-    effective_instr = "\n".join(p.strip() for p in (instruction, instrucao_extra) if p and p.strip())
-    trecho = str(trecho_selecionado or "").strip()
-    if not effective_instr and not trecho:
-        return _envelope({"card": card}, avisos=["Descreva o ajuste desejado antes de editar o card."])
-    spec_atual = card.get("spec")
-    if not isinstance(spec_atual, dict):
-        return optimize_v4_card(
-            card,
-            instrucao_extra=effective_instr,
-            trecho_selecionado=trecho,
-            study_mode=norm_mode,
-            keys=keys,
-            extra_keys=extra_keys,
-            timeout_s=timeout_s,
-            router=router,
-        )
-
-    front_imgs = _extract_preserved_card_images(str(card.get("frente", "")))
-    back_imgs = _extract_preserved_card_images(str(card.get("verso", "")))
-    has_imgs = bool(front_imgs or back_imgs)
-
-    if trecho:
-        prompt = (
-            "MODIFICAÇÃO CIRÚRGICA NO JSON ESTRUTURADO DESTE FLASHCARD V4.\n"
-            f'Trecho alvo selecionado pelo aluno: "{trecho}"\n'
-            f'Alteração solicitada para esse trecho: "{effective_instr or "Aprimore ou corrija apenas este trecho mantendo o padrão V4."}"\n\n'
-            "REGRAS ABSOLUTAS:\n"
-            "1. Modifique CIRURGICAMENTE apenas a parte do JSON correspondente ao trecho alvo acima "
-            "(aprofundando, simplificando, corrigindo valor de corte ou trocando exemplo).\n"
-            "2. PRESERVE 100% INTACTOS todos os demais módulos, títulos, itens, tabelas, pegadinhas, rodapé, tags e a estrutura V4 do JSON atual.\n\n"
-            f"JSON atual:\n{json.dumps({'cards': [spec_atual]}, ensure_ascii=False)}"
-        )
-    else:
-        prompt = (
-            "Aplique EXPLICITAMENTE a alteração solicitada pelo aluno no JSON estruturado deste flashcard V4, "
-            "preservando o restante do card e respeitando a estrutura V4 (incluindo adicionar itens/linhas quando pedido).\n"
-            f"{_study_mode_guidelines(norm_mode, is_batch=False)}\n"
-            f"Pedido do aluno: {effective_instr}\n\n"
-            f"JSON atual:\n{json.dumps({'cards': [spec_atual]}, ensure_ascii=False)}"
-        )
-    max_tok = 2400
-    parsed, resp = _call_v4_json_with_retry(
-        router,
-        prompt,
-        task_profile="deep_card",
+    merged_extra = "\n".join(p.strip() for p in (instruction, instrucao_extra) if p and p.strip())
+    return optimize_v4_card(
+        card,
+        instrucao_extra=merged_extra,
+        trecho_selecionado=trecho_selecionado,
+        study_mode=study_mode,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=max(float(timeout_s or 0.0), 24.0),
-        gemini_budget_s=26.0,
-        max_tokens=max_tok,
-        retry_max_tokens=4096,
+        timeout_s=timeout_s,
+        router=router,
     )
-    new_spec = (parsed.get("cards") or [spec_atual])[0]
-    if card.get("note_id"):
-        new_spec["note_id"] = card["note_id"]
-    if not new_spec.get("tags") and card.get("tags"):
-        new_spec["tags"] = card["tags"]
-
-    updated = render_v4_card(
-        new_spec,
-        study_mode=norm_mode,
-        origem=card.get("origem", f"Editado V4 ({resp.model})"),
-        preserved_front_imgs=front_imgs,
-        preserved_back_imgs=back_imgs,
-        allow_images=has_imgs,
-        max_table_rows_override=6 if effective_instr else None,
-    )
-    avisos = list(updated.get("avisos") or [])
-    if trecho and updated.get("frente") == card.get("frente") and updated.get("verso") == card.get("verso"):
-        avisos.append("A IA manteve o card igual ao original; especifique o ajuste desejado se precisar alterar esse trecho.")
-    return _envelope({"card": updated}, avisos=avisos, resp=resp)
 
 
 def _validate_notion_preserving_anchors(required_refs: list[str]):
