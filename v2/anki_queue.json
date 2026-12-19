@@ -576,6 +576,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Divertículo de Zenker CONDUTA Divertículo de Zenker: qual a base do tratamento e como ele varia c"
+    },
+    {
+      "card_id": 1770759789941,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Trauma › Trauma Abdominal Fechado CONDUTA Trauma abdominal fechado com instabilidade hemodinâmica e FAST positivo : q"
     }
   ],
   "edicoes_pendentes": [
@@ -1554,6 +1562,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-03-07",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1770759789941": {
+      "ivl": 238,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-08-14",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
