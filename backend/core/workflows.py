@@ -573,7 +573,7 @@ def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) ->
         "MODO DE ESTUDO: REVISÃO RÁPIDA (enxuto, alto rendimento, sem repetição):\n"
         "- Não gere 'explicacao_base'. Mantenha todos os dados clínicos decisivos na 'frente' (use tipo 'badge' com destaque ou 'caso_clinico').\n"
         "- Topo ('resposta'): resposta direta curta + subtítulo ou critérios verticais (1 critério por item). Não repita o título.\n"
-        "- Complemente com no máximo 1–2 módulos úteis ('secoes', 'tabela' ≤ 2–3 linhas, 'fluxograma', 'conduta' ou 'pegadinha' com exceções reais de prova)."
+        "- Complemente com no máximo 1–2 módulos úteis ('secoes', 'tabela' completa (sem omitir faixas/graus de conduta), 'fluxograma', 'conduta' ou 'pegadinha' com exceções reais de prova)."
     )
 
 
@@ -752,8 +752,8 @@ def render_v4_card(
                         mod["colunas"] = cols[:3]
                     rows = mod.get("linhas")
                     if isinstance(rows, list):
-                        max_rows = max_table_rows_override if max_table_rows_override else (2 if norm_mode == "rapida" else 3)
-                        mod["linhas"] = [row[:3] if isinstance(row, list) else row for row in rows[:max_rows]]
+                        max_rows = max_table_rows_override if max_table_rows_override else 8
+                        mod["linhas"] = [row[:4] if isinstance(row, list) else row for row in rows[:max_rows]]
                     has_mid_module = True
                 elif kind in ("secoes", "comparacao", "fluxograma", "conduta", "chips"):
                     has_mid_module = True
