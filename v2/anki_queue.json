@@ -360,6 +360,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Pancreatite aguda necrosante após 4 semanas com necrose envolvida p"
+    },
+    {
+      "card_id": 1781443846347,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda com coleção ou necrose, qual achado na tomogra"
     }
   ],
   "edicoes_pendentes": [
@@ -1004,6 +1012,17 @@
       "last_ease": 2
     },
     "1781443846346": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1781443846347": {
       "ivl": 1,
       "factor": 2500,
       "reps": 1,
