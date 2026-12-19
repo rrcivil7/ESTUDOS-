@@ -384,6 +384,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Câncer de Pâncreas › Fatores de Risco DIAGNÓSTICO Além do tabagismo, quais são os dois fatores co"
+    },
+    {
+      "card_id": 1781447314593,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é o tipo histológico que representa a esmagadora maioria (80 a 90 por cento) das neoplasias malignas do pâncreas?"
     }
   ],
   "edicoes_pendentes": [
@@ -1077,6 +1085,17 @@
       "last_ease": 1
     },
     "1781447314592": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1781447314593": {
       "ivl": 1,
       "factor": 2500,
       "reps": 1,
