@@ -448,6 +448,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Cirurgia › Fases da Cicatrização FISIOPATOLOGIA Quais os 3 principais tipos celulares da fase proliferativa prejudica"
+    },
+    {
+      "card_id": 1779274574138,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Trauma › Trauma Vascular DIAGNÓSTICO Qual o sinal clínico mais precoce de isquemia distal aguda no trauma vascular (6"
     }
   ],
   "edicoes_pendentes": [
@@ -1197,6 +1205,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-01-18",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1779274574138": {
+      "ivl": 25,
+      "factor": 2150,
+      "reps": 13,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-13",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
