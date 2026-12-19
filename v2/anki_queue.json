@@ -592,6 +592,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Pancreatite Aguda CONDUTA Pancreatite aguda necrosante no 7º dia com coleção necrótica estéril: q"
+    },
+    {
+      "card_id": 1772247935152,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Trauma › Coluna Cervical CONDUTA Paciente de 72 anos, vítima de queda de 2 metros, Glasgow 15, sem dor cervical e com"
     }
   ],
   "edicoes_pendentes": [
@@ -1591,6 +1599,18 @@
       "due_date": "2027-08-14",
       "last_date": "2026-12-19",
       "last_ease": 2
+    },
+    "1772247935152": {
+      "ivl": 139,
+      "factor": 2500,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-07",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
