@@ -252,23 +252,40 @@ def _render_front(front: Any) -> str:
             f"{caso_block}{perg_block}"
             "</div>"
         )
+    raw_dados = front.get("dados") or front.get("exames") or front.get("sinais")
+    dados_items = _normalize_items(raw_dados) if raw_dados else []
     if kind in ("vinheta", "caso_clinico", "caso clínico", "caso-clinico", "caso", "vinheta_clinica") or (
-        kind != "comparativa" and caso_ctx
+        kind != "comparativa" and (caso_ctx or dados_items)
     ):
         perg = clean_v4_text(front.get("pergunta", front.get("texto", "")))
-        if not caso_ctx and not perg:
+        if not caso_ctx and not dados_items and not perg:
             return ""
-        if not caso_ctx:
+        if not caso_ctx and not dados_items:
             return f'<div style="text-align:center; font-size:17px;">{_apply_destaque(perg)}</div>'
-        if not perg:
-            return (
-                f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; '
-                f'border-radius:6px; padding:8px 10px; font-size:15px;"><b>Caso:</b> {_apply_destaque(caso_ctx)}</div>'
-            )
-        return (
-            f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> {_apply_destaque(caso_ctx)}</div>'
-            f'<div style="text-align:center; font-size:16px;"><b>{_apply_destaque(perg)}</b></div>'
+
+        def _fmt_dado(item: str) -> str:
+            txt = _apply_destaque(item)
+            if ":" in txt and "<b>" not in txt.lower():
+                k, v = txt.split(":", 1)
+                if k.strip():
+                    return f"▸ <b>{k.strip()}:</b> {v.strip()}"
+            return f"▸ {txt}"
+
+        dados_html = ""
+        if dados_items:
+            mt = "margin-top:6px; " if caso_ctx else ""
+            linhas = "<br>".join(_fmt_dado(it) for it in dados_items)
+            dados_html = f'<div style="{mt}line-height:1.45; font-size:14.5px;">{linhas}</div>'
+
+        caso_line = f"<b>Caso:</b> {_apply_destaque(caso_ctx)}" if caso_ctx else ""
+        mb = "margin-bottom:8px; " if perg else ""
+        box_html = (
+            f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; '
+            f'border-radius:6px; padding:8px 10px; {mb}font-size:15px;">{caso_line}{dados_html}</div>'
         )
+        if not perg:
+            return box_html
+        return f'{box_html}<div style="text-align:center; font-size:16px;"><b>{_apply_destaque(perg)}</b></div>'
     if kind == "comparativa":
         a = clean_v4_text(front.get("item_a", ""))
         b = clean_v4_text(front.get("item_b", ""))

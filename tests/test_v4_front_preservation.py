@@ -58,6 +58,28 @@ class TestV4FrontPreservation(unittest.TestCase):
         self.assertIn("síncope ao esforço", card["frente"])
         self.assertIn("Qual a conduta pré-operatória?", card["frente"])
 
+    def test_caso_clinico_com_dados_empilhados_renderiza_topicos(self) -> None:
+        spec = {
+            "frente": {
+                "tipo": "caso_clinico",
+                "caso": "Paciente no 2º dia de pancreatite biliar evolui com piora súbita.",
+                "dados": [
+                    "Tax: 39,1 °C com calafrios",
+                    "PA: 85x50 mmHg",
+                    "Bilirrubina direta: 6,4 mg/dL",
+                ],
+                "pergunta": "Qual o diagnóstico, o grau (Tokyo) e a conduta?",
+            },
+            "modulos": [{"tipo": "resposta", "titulo": "Colangite aguda Grau III — CPRE urgente"}],
+            "rodape": "Gastroenterologia",
+            "tags": ["Gastro::Colangite"],
+        }
+        card = compile_v4_card(spec)
+        self.assertIn("<b>Tax:</b> 39,1 °C com calafrios", card["frente"])
+        self.assertIn("<b>PA:</b> 85x50 mmHg", card["frente"])
+        self.assertIn("<br>", card["frente"])
+        self.assertIn("grau (Tokyo)", card["frente"])
+
 
 if __name__ == "__main__":
     unittest.main()

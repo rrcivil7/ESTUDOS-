@@ -200,7 +200,8 @@ Responda EXCLUSIVAMENTE com JSON válido no contrato abaixo, sem texto fora do J
 - Preserve TODOS os dados clínicos decisivos (idade, gestante, idade gestacional/semanas, sinais vitais, PA, FC, FR, BE, exames, gravidade leve/moderada/grave, em remissão, estável/instável).
 - Escolha o tipo ideal de "frente":
   * {"tipo": "badge", "badge": "CONDUTA|DIAGNÓSTICO|ESCORE|PEGADINHA|FISIOPATOLOGIA", "pergunta": "...", "destaque": "trecho literal da pergunta"} -> padrão para perguntas diretas com gatilho-chave (ex.: "35 semanas").
-  * {"tipo": "caso_clinico", "caso": "Vinheta objetiva com os dados essenciais", "pergunta": "Pergunta direta sem spoiler"} -> para casos clínicos com múltiplos sinais/exames.
+  * {"tipo": "caso_clinico", "caso": "Vinheta objetiva", "dados": ["Opcional: valores objetivos em tópicos verticais (ex.: 'PA: 85x50 mmHg', 'BD: 6,2 mg/dL')"], "pergunta": "Pergunta direta sem spoiler"} -> para casos clínicos com múltiplos sinais/exames.
+  * Discernimento de prova (opcional — NUNCA force em cards diretos): quando o tema for classicamente cobrado por estratificação de gravidade/grau que altera a conduta (ex.: colangite/Tokyo, pancreatite/Atlanta, choque/ATLS), apresente valores objetivos em "dados" na frente para cobrar diagnóstico + grau + conduta, e diferencie no verso como a conduta muda por grau (em "tabela" ou "secoes").
   * {"tipo": "comparativa", "item_a": "Entidade A", "item_b": "Entidade B", "pergunta": "Como diferenciar na prova?"} -> para diferenciais X vs Y.
   * {"tipo": "direta", "pergunta": "..."} -> apenas quando não couber badge.
 
