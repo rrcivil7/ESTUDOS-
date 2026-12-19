@@ -718,6 +718,11 @@ export function computeAreaSummaries(
   const futureScheduled = options?.futureScheduled;
   const studyDayKey = options?.studyDayKey || getAnkiStudyDayKey();
 
+  const doneSetsByDeck = new Map<string, Set<string>>();
+  for (const [d, keys] of Object.entries(doneKeysByDeck || {})) {
+    doneSetsByDeck.set(d, new Set(keys || []));
+  }
+
   const grouped = new Map<
     string,
     { cards: Array<{ card: AgendaCard; origIdx: number; key: string }>; newCount: number; reviewCount: number; learningCount: number }
@@ -726,9 +731,9 @@ export function computeAreaSummaries(
   cards.forEach((card, origIdx) => {
     if (!card || typeof card !== "object" || isCardSuspended(card)) return;
     const key = getCardReviewKey(card, origIdx);
-    if (futureScheduled && isCardDeferredForStudyDay(key, studyDayKey, futureScheduled)) return;
-
     const deck = normalizeDeckName(card.deck);
+    const isDoneTodayLocally = doneSetsByDeck.get(deck)?.has(key) ?? false;
+    if (futureScheduled && isCardDeferredForStudyDay(key, studyDayKey, futureScheduled) && !isDoneTodayLocally) return;
     let bucket = grouped.get(deck);
     if (!bucket) {
       bucket = { cards: [], newCount: 0, reviewCount: 0, learningCount: 0 };
