@@ -456,6 +456,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Na Classificação de Johnson , qual é o tipo de úlcera gástrica caracterizado pela presença simultânea de lesão no corpo "
+    },
+    {
+      "card_id": 1775126733733,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Cirurgia › Fases da Cicatrização FISIOPATOLOGIA Quais os 3 principais tipos celulares da fase proliferativa prejudica"
     }
   ],
   "edicoes_pendentes": [
@@ -1206,15 +1214,26 @@
       "last_ease": 3
     },
     "1775126733733": {
-      "ivl": 30,
-      "factor": 2150,
-      "reps": 14,
+      "ivl": 36,
+      "factor": 2000,
+      "reps": 15,
       "lapses": 1,
       "queue": 2,
       "type": 2,
-      "due_date": "2027-01-18",
+      "due_date": "2027-01-24",
       "last_date": "2026-12-19",
-      "last_ease": 2
+      "last_ease": 2,
+      "prev": {
+        "ivl": 30,
+        "factor": 2150,
+        "reps": 14,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "due_date": "2027-01-18",
+        "last_date": "2026-12-19",
+        "last_ease": 2
+      }
     },
     "1779274574138": {
       "ivl": 25,
