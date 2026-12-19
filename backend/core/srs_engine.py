@@ -369,7 +369,7 @@ def build_effective_agenda(
         if not nxt or nxt <= day:
             continue
         base_card = all_cards_by_id.get(cid) or {}
-        deck_name = str(base_card.get("deck") or "").strip() or "Geral"
+        deck_name = str(base_card.get("deck") or "").strip() or "Sem baralho"
         bucket = today_done_by_deck.setdefault(
             deck_name, {"new": 0, "review": 0, "learning": 0, "total": 0}
         )

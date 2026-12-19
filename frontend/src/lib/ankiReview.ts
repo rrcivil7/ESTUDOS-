@@ -767,9 +767,13 @@ export function computeAreaSummaries(
 
     const srvDone = options?.serverDoneByDeck?.[deck];
     if (srvDone) {
-      doneNewToday = Math.max(doneNewToday, Math.max(0, Number(srvDone.new || 0)));
-      doneLearningToday = Math.max(doneLearningToday, Math.max(0, Number(srvDone.learning || 0)));
-      doneReviewToday = Math.max(doneReviewToday, Math.max(0, Number(srvDone.review || 0)));
+      const srvNew = Math.max(0, Number(srvDone.new || 0));
+      const srvLearn = Math.max(0, Number(srvDone.learning || 0));
+      const srvRev = Math.max(0, Number(srvDone.review || 0));
+      doneNewToday = Math.max(doneNewToday, srvNew);
+      doneLearningToday = Math.max(doneLearningToday, srvLearn);
+      // Evita que cards novos já removidos da agenda entrem como "doneExtraCount" em Revisão
+      doneReviewToday = Math.max(doneReviewInAgenda, srvRev);
     }
 
     let pendingLearningTotal = 0;
