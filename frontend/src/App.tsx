@@ -7,9 +7,10 @@ import { applyThemeToDocument, resolveInitialTheme, toggleThemeMode, type ThemeM
 import { TokenUsageBadge } from "./components/TokenUsageBadge";
 import type { AppConfig } from "./lib/types";
 import { AnkiPage } from "./pages/AnkiPage";
+import { HomePage } from "./pages/HomePage";
 import { NotionPage } from "./pages/NotionPage";
 
-type Tab = "notion" | "anki";
+type Tab = "home" | "notion" | "anki";
 
 const DEFAULT_CFG: AppConfig = {
   tema: "light",
@@ -22,7 +23,7 @@ export function App() {
   const [authRequired, setAuthRequired] = useState(false);
   const [pwd, setPwd] = useState("");
   const [pwdErr, setPwdErr] = useState("");
-  const [tab, setTab] = useState<Tab>("notion");
+  const [tab, setTab] = useState<Tab>("home");
   const [notionSub, setNotionSub] = useState<"live" | "optimize" | "material">("live");
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [gearOpen, setGearOpen] = useState(false);
@@ -189,6 +190,17 @@ export function App() {
           <nav className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
             <button
               type="button"
+              onClick={() => setTab("home")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                tab === "home"
+                  ? "bg-white text-slate-900 shadow-2xs dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:shadow-xs"
+                  : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+              }`}
+            >
+              Início
+            </button>
+            <button
+              type="button"
               onClick={() => setTab("notion")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                 tab === "notion"
@@ -296,7 +308,12 @@ export function App() {
       </header>
 
       <main className={`mx-auto w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 ${isFullWidth ? "max-w-[1600px]" : "max-w-5xl"}`}>
-        {tab === "notion" ? (
+        {tab === "home" ? (
+          <HomePage
+            onOpenAnki={() => setTab("anki")}
+            onOpenNotion={() => setTab("notion")}
+          />
+        ) : tab === "notion" ? (
           <NotionPage
             dark={dark}
             defaultParent={creds.notionParent}
