@@ -464,6 +464,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Cirurgia › Fases da Cicatrização FISIOPATOLOGIA Quais os 3 principais tipos celulares da fase proliferativa prejudica"
+    },
+    {
+      "card_id": 1779627958138,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Cirurgia da Úlcera Péptica PEGADINHA Na vagotomia superseletiva (gástrica proximal), qual é a pri"
     }
   ],
   "edicoes_pendentes": [
@@ -1230,18 +1238,7 @@
       "type": 2,
       "due_date": "2027-01-24",
       "last_date": "2026-12-19",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 30,
-        "factor": 2150,
-        "reps": 14,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2027-01-18",
-        "last_date": "2026-12-19",
-        "last_ease": 2
-      }
+      "last_ease": 2
     },
     "1779274574138": {
       "ivl": 25,
@@ -1264,6 +1261,18 @@
       "due_date": "2027-04-17",
       "last_date": "2026-12-19",
       "last_ease": 2
+    },
+    "1779627958138": {
+      "ivl": 154,
+      "factor": 2650,
+      "reps": 6,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-22",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
