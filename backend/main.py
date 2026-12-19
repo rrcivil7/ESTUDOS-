@@ -710,7 +710,7 @@ def get_anki_agenda(refresh: bool = False) -> dict[str, Any]:
 def save_anki_agenda(body: AnkiAgendaIn) -> dict[str, Any]:
     payload = body.model_dump()
     if not payload["agenda_data"]:
-        payload["agenda_data"] = date.today().isoformat()
+        payload["agenda_data"] = current_study_day()
     clean_cards: list[dict[str, Any]] = []
     for c in payload.get("cards") or []:
         if not isinstance(c, dict):

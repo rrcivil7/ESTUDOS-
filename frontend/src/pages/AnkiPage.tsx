@@ -249,6 +249,7 @@ export function AnkiPage({
   const [agendaOffline, setAgendaOffline] = useState(false);
   const [agendaData, setAgendaData] = useState("");
   const [agendaCards, setAgendaCards] = useState<AgendaCard[]>([]);
+  const [serverDoneByDeck, setServerDoneByDeck] = useState<Record<string, { new?: number; review?: number; learning?: number; total?: number }>>({});
 
   const [reviewView, setReviewView] = useState<ReviewView>("decks");
   const [selectedArea, setSelectedArea] = useState<string>("ALL");
@@ -498,6 +499,8 @@ export function AnkiPage({
         });
       }
       const nextDate = res.agenda_data || "";
+      const srvDone = (res as { today_done_by_deck?: Record<string, { new?: number; review?: number; learning?: number; total?: number }> }).today_done_by_deck;
+      if (srvDone && typeof srvDone === "object") setServerDoneByDeck(srvDone);
       setAgendaData(nextDate);
       setAgendaCards(nextCards);
       setAgendaOffline(false);
@@ -596,6 +599,7 @@ export function AnkiPage({
         learningDoneKeys: todayProgress.learningDoneKeys,
         futureScheduled,
         studyDayKey,
+        serverDoneByDeck,
       }),
     [
       agendaCards,
@@ -605,6 +609,7 @@ export function AnkiPage({
       extraAllowance,
       lapsedState.carryoverKeys,
       futureScheduled,
+      serverDoneByDeck,
       studyDayKey,
     ]
   );
@@ -630,9 +635,11 @@ export function AnkiPage({
       learningDoneKeys: todayProgress.learningDoneKeys,
       futureScheduled,
       studyDayKey,
+      serverDoneByDeck,
     });
   }, [
     agendaCards,
+    serverDoneByDeck,
     routineConfig,
     todayProgress.doneKeysByDeck,
     todayProgress.learningDoneKeys,

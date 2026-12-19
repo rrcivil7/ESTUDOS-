@@ -548,6 +548,7 @@ export interface ReviewFilterOptions {
   learningDoneKeys?: ReadonlySet<string> | string[];
   futureScheduled?: Record<string, FutureScheduledEntry>;
   studyDayKey?: string;
+  serverDoneByDeck?: Record<string, { new?: number; review?: number; learning?: number; total?: number }>;
 }
 
 export interface AreaSummary {
@@ -746,7 +747,8 @@ export function computeAreaSummaries(
     const doneSet = new Set(doneKeysByDeck[deck] || []);
     const doneInAgendaItems = bucket.cards.filter((item) => doneSet.has(item.key));
     const doneInAgenda = doneInAgendaItems.length;
-    const doneToday = Math.max(doneSet.size, doneInAgenda);
+    const srvDoneTotal = Math.max(0, Number(options?.serverDoneByDeck?.[deck]?.total || 0));
+    const doneToday = Math.max(doneSet.size, doneInAgenda, srvDoneTotal);
 
     let doneLearningToday = 0;
     let doneNewToday = 0;
@@ -761,7 +763,14 @@ export function computeAreaSummaries(
       }
     }
     const doneExtraCount = Math.max(0, doneSet.size - doneInAgenda);
-    const doneReviewToday = doneReviewInAgenda + doneExtraCount;
+    let doneReviewToday = doneReviewInAgenda + doneExtraCount;
+
+    const srvDone = options?.serverDoneByDeck?.[deck];
+    if (srvDone) {
+      doneNewToday = Math.max(doneNewToday, Math.max(0, Number(srvDone.new || 0)));
+      doneLearningToday = Math.max(doneLearningToday, Math.max(0, Number(srvDone.learning || 0)));
+      doneReviewToday = Math.max(doneReviewToday, Math.max(0, Number(srvDone.review || 0)));
+    }
 
     let pendingLearningTotal = 0;
     let pendingNewTotal = 0;

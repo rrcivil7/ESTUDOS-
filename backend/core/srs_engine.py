@@ -359,6 +359,42 @@ def build_effective_agenda(
                 continue
         out_cards.append(c)
 
+    today_done_by_deck: dict[str, dict[str, int]] = {}
+    for cid, st in effective_srs.items():
+        if not isinstance(st, dict):
+            continue
+        if str(st.get("last_review") or "").strip() != day:
+            continue
+        nxt = str(st.get("next_review") or "").strip()
+        if not nxt or nxt <= day:
+            continue
+        base_card = all_cards_by_id.get(cid) or {}
+        deck_name = str(base_card.get("deck") or "").strip() or "Geral"
+        bucket = today_done_by_deck.setdefault(
+            deck_name, {"new": 0, "review": 0, "learning": 0, "total": 0}
+        )
+        prev = st.get("prev") if isinstance(st.get("prev"), dict) else None
+        if prev is not None:
+            p_type = _to_int(prev.get("type"), -1)
+            p_queue = _to_int(prev.get("queue"), -1)
+            p_reps = _to_int(prev.get("reps"), 0)
+            p_ivl = _to_int(prev.get("interval"), 0)
+            was_new = p_type == 0 or p_queue == 0 or (p_reps == 0 and p_ivl == 0)
+            was_learning = (not was_new) and (p_type in (1, 3) or p_queue in (1, 3))
+        else:
+            b_type = _to_int(base_card.get("type"), -1)
+            b_queue = _to_int(base_card.get("queue"), -1)
+            was_new = b_type == 0 or b_queue == 0
+            was_learning = (not was_new) and (b_type in (1, 3) or b_queue in (1, 3))
+
+        if was_new:
+            bucket["new"] += 1
+        elif was_learning:
+            bucket["learning"] += 1
+        else:
+            bucket["review"] += 1
+        bucket["total"] += 1
+
     return {
         "agenda_data": base_agenda_data or day,
         "agenda_idx": _to_int(agenda.get("agenda_idx"), 0),
@@ -366,4 +402,5 @@ def build_effective_agenda(
         "effective_date": day,
         "srs_deferred_count": deferred_count,
         "srs_added_count": added_count,
+        "today_done_by_deck": today_done_by_deck,
     }
