@@ -424,6 +424,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual a idade recomendada pela Sociedade Brasileira de Urologia para o início do rastreamento do Câncer de Próstata na po"
+    },
+    {
+      "card_id": 1773873221732,
+      "ease": 3,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Urologia › HPB Além da falha sintomática crônica, quais são as 5 indicações clínicas ABSOLUTAS de abordagem cirúrgica"
     }
   ],
   "edicoes_pendentes": [
@@ -696,18 +704,7 @@
       "type": 2,
       "due_date": "2026-12-22",
       "last_date": "2026-12-19",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 1,
-        "factor": 2100,
-        "reps": 11,
-        "lapses": 2,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-19",
-        "last_date": "2026-12-18",
-        "last_ease": 2
-      }
+      "last_ease": 3
     },
     "1772752656349": {
       "ivl": 228,
@@ -866,13 +863,24 @@
     "1773873221732": {
       "ivl": 30,
       "factor": 2450,
-      "reps": 6,
+      "reps": 7,
       "lapses": 1,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-18",
-      "last_date": "2026-12-18",
-      "last_ease": 1
+      "due_date": "2027-01-18",
+      "last_date": "2026-12-19",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 30,
+        "factor": 2450,
+        "reps": 6,
+        "lapses": 1,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-18",
+        "last_date": "2026-12-18",
+        "last_ease": 1
+      }
     },
     "1779627958137": {
       "ivl": 347,
