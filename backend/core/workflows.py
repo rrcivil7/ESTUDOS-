@@ -200,8 +200,8 @@ Responda EXCLUSIVAMENTE com JSON válido no contrato abaixo, sem texto fora do J
 - Preserve TODOS os dados clínicos decisivos (idade, gestante, idade gestacional/semanas, sinais vitais, PA, FC, FR, BE, exames, gravidade leve/moderada/grave, em remissão, estável/instável).
 - Escolha o tipo ideal de "frente":
   * {"tipo": "badge", "badge": "CONDUTA|DIAGNÓSTICO|ESCORE|PEGADINHA|FISIOPATOLOGIA", "pergunta": "...", "destaque": "trecho literal da pergunta"} -> padrão para perguntas diretas com gatilho-chave (ex.: "35 semanas").
-  * {"tipo": "caso_clinico", "caso": "Vinheta objetiva", "dados": ["Opcional: valores objetivos em tópicos verticais (ex.: 'PA: 85x50 mmHg', 'BD: 6,2 mg/dL')"], "pergunta": "Pergunta direta sem spoiler"} -> para casos clínicos com múltiplos sinais/exames.
-  * Discernimento de prova (opcional — NUNCA force em cards diretos): quando o tema for classicamente cobrado por estratificação de gravidade/grau que altera a conduta (ex.: colangite/Tokyo, pancreatite/Atlanta, choque/ATLS), apresente valores objetivos em "dados" na frente para cobrar diagnóstico + grau + conduta, e diferencie no verso como a conduta muda por grau (em "tabela" ou "secoes").
+  - {"tipo": "caso_clinico", "caso": "Vinheta objetiva", "dados": ["Opcional: valores objetivos em tópicos verticais (ex.: 'PA: 85x50 mmHg', 'BD: 6,2 mg/dL')"], "pergunta": "Pergunta direta sem spoiler"} -> use APENAS quando o material/card original já for um caso clínico com vinheta OU quando o aluno pedir explicitamente um caso clínico.
+  - REGRA DE FRENTE CLARA E PRESERVADA: se o card original for pergunta direta ("badge" ou "direta"), MANTENHA como "badge" ou "direta" — NUNCA transforme pergunta direta em "caso_clinico" ("Caso: Paciente..."). Deixe explícito na pergunta qual é a doença/situação clínica para que seja imediatamente compreensível.
   * {"tipo": "comparativa", "item_a": "Entidade A", "item_b": "Entidade B", "pergunta": "Como diferenciar na prova?"} -> para diferenciais X vs Y.
   * {"tipo": "direta", "pergunta": "..."} -> apenas quando não couber badge.
 
@@ -231,7 +231,7 @@ Responda EXCLUSIVAMENTE com JSON válido no contrato abaixo, sem texto fora do J
   * Módulo "dica" ou "mnemonico":
     {"tipo": "dica", "titulo": "💎 DICA DE OURO", "texto": "..."}
 
-- Use "logica_mecanismo" (até 2 frases curtas) SOMENTE quando não usar "secoes", "tabela", "comparacao" ou "fluxograma".
+- RACIOCÍNIO CLÍNICO (POR QUÊ): sempre deixe claro o raciocínio/mecanismo da situação (via "fluxograma", grupo explicativo em "secoes" ou "logica_mecanismo" em até 2 frases diretas — "logica_mecanismo" PODE complementar "tabela", "conduta" ou "pegadinha"). Nunca entregue lista seca sem explicar o porquê.
 - Use operadores Unicode ≥ e ≤. NUNCA use Markdown (**, __, #), citações, <img> inventada, ponto e vírgula (;) ou caractere | no texto.
 - Contrato JSON: {"cards": [{"trilha_contexto": "Tema › Subtema", "frente": {...}, "modulos": [...], "logica_mecanismo": "", "explicacao_base": [], "rodape": "Especialidade / Subtema", "tags": ["Area::Subtema"]}]}"""
 
@@ -564,13 +564,13 @@ def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) ->
         return (
             "MODO DE ESTUDO: ZERO DOMÍNIO (didática clara, estruturada e sem repetição):\n"
             + escada
-            + "- Preencha 'trilha_contexto' (ex.: 'Tema › Subtema'), mantendo TODOS os dados clínicos decisivos na 'frente'.\n"
-            "- Monte o verso com 2 a 3 módulos complementares (ex.: 'resposta' limpa no topo + 'secoes' ou 'tabela'/'fluxograma'/'comparacao' + 'pegadinha' com exceções reais de prova).\n"
+            + "- Preencha 'trilha_contexto' (ex.: 'Tema › Subtema'). Na 'frente', deixe 100% claro de qual doença/situação se trata sem inventar 'caso_clinico' se o card original for pergunta direta.\n"
+ "- Monte o verso com 2 a 3 módulos bem encadeados e fluxo lógico de raciocínio: 'resposta' direta no topo + explicação clara do raciocínio/mecanismo ('fluxograma', 'secoes' ou 'logica_mecanismo') + 'tabela'/'conduta'/'pegadinha' quando agregar.\n"
             "- Preencha 'explicacao_base' com 2–3 bullets curtos e inéditos para o bloco recolhido <details>."
         )
     return (
         "MODO DE ESTUDO: REVISÃO RÁPIDA (enxuto, alto rendimento, sem repetição):\n"
-        "- Não gere 'explicacao_base'. Mantenha todos os dados clínicos decisivos na 'frente' (use tipo 'badge' com destaque ou 'caso_clinico').\n"
+        "- Não gere 'explicacao_base'. Mantenha a 'frente' direta e clara (use tipo 'badge' com destaque; só use 'caso_clinico' se o original já for caso clínico).\n"
         "- Topo ('resposta'): resposta direta curta + subtítulo ou critérios verticais (1 critério por item). Não repita o título.\n"
         "- Complemente com no máximo 1–2 módulos úteis ('secoes', 'tabela' completa (sem omitir faixas/graus de conduta), 'fluxograma', 'conduta' ou 'pegadinha' com exceções reais de prova)."
     )
