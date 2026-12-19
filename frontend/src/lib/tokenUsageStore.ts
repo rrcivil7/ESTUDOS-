@@ -41,7 +41,15 @@ export interface TokenUsageEvent {
 }
 
 const STORAGE_KEY = "estudos_token_usage_v1";
+const TOTALS_KEY = "estudos_token_usage_totals_v1";
 const MAX_EVENTS = 30;
+
+export interface TokenUsageTotals {
+  total_tokens: number;
+  cost_usd: number;
+  total_calls: number;
+  free_or_cache_calls: number;
+}
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -57,7 +65,43 @@ function loadEvents(): TokenUsageEvent[] {
   }
 }
 
+function loadTotals(fallbackEvents: TokenUsageEvent[]): TokenUsageTotals {
+  try {
+    const raw = localStorage.getItem(TOTALS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        total_tokens: Math.max(0, Number(p.total_tokens || 0)),
+        cost_usd: Math.max(0, Number(p.cost_usd || 0)),
+        total_calls: Math.max(0, Number(p.total_calls || 0)),
+        free_or_cache_calls: Math.max(0, Number(p.free_or_cache_calls || 0)),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return fallbackEvents.reduce<TokenUsageTotals>(
+    (acc, e) => ({
+      total_tokens: acc.total_tokens + e.total_tokens,
+      cost_usd: acc.cost_usd + e.cost_usd,
+      total_calls: acc.total_calls + 1,
+      free_or_cache_calls: acc.free_or_cache_calls + (e.cache_hit || (e.cost_usd <= 0 && e.provider !== "openrouter") ? 1 : 0),
+    }),
+    { total_tokens: 0, cost_usd: 0, total_calls: 0, free_or_cache_calls: 0 }
+  );
+}
+
 let eventsCache: TokenUsageEvent[] = loadEvents();
+let totalsCache: TokenUsageTotals = loadTotals(eventsCache);
+
+function saveTotals(next: TokenUsageTotals) {
+  totalsCache = next;
+  try {
+    localStorage.setItem(TOTALS_KEY, JSON.stringify(totalsCache));
+  } catch {
+    // ignore
+  }
+}
 
 function saveEvents(next: TokenUsageEvent[]) {
   eventsCache = next.slice(-MAX_EVENTS);
@@ -121,6 +165,13 @@ export function recordTokenUsage(raw: Partial<TokenUsageEvent> | null | undefine
     alert_reason: String(raw.alert_reason || ""),
   };
 
+  const isFreeOrCache = event.cache_hit || (event.cost_usd <= 0 && event.provider !== "openrouter");
+  saveTotals({
+    total_tokens: totalsCache.total_tokens + event.total_tokens,
+    cost_usd: totalsCache.cost_usd + event.cost_usd,
+    total_calls: totalsCache.total_calls + 1,
+    free_or_cache_calls: totalsCache.free_or_cache_calls + (isFreeOrCache ? 1 : 0),
+  });
   saveEvents([...eventsCache, event]);
 }
 
@@ -128,7 +179,12 @@ export function getTokenUsageEvents(): TokenUsageEvent[] {
   return eventsCache;
 }
 
+export function getTokenUsageTotals(): TokenUsageTotals {
+  return totalsCache;
+}
+
 export function clearTokenUsageEvents() {
+  saveTotals({ total_tokens: 0, cost_usd: 0, total_calls: 0, free_or_cache_calls: 0 });
   saveEvents([]);
 }
 

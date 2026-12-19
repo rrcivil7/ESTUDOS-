@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   clearTokenUsageEvents,
   getTokenUsageEvents,
+  getTokenUsageTotals,
   subscribeTokenUsage,
   type TokenAlertLevel,
   type TokenUsageEvent,
@@ -22,12 +23,14 @@ function getSourceLabel(ev: TokenUsageEvent): "Cache" | "Grátis" | "Pago" {
 
 export function TokenUsageBadge() {
   const [events, setEvents] = useState<TokenUsageEvent[]>(() => getTokenUsageEvents());
+  const [totals, setTotals] = useState(() => getTokenUsageTotals());
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     return subscribeTokenUsage(() => {
       setEvents([...getTokenUsageEvents()]);
+      setTotals({ ...getTokenUsageTotals() });
     });
   }, []);
 
@@ -42,10 +45,9 @@ export function TokenUsageBadge() {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [open]);
 
-  const totalTokens = events.reduce((acc, e) => acc + e.total_tokens, 0);
-  const totalCost = events.reduce((acc, e) => acc + e.cost_usd, 0);
-  const freeOrCacheCount = events.filter((e) => getSourceLabel(e) !== "Pago").length;
-  const freePct = events.length > 0 ? Math.round((freeOrCacheCount / events.length) * 100) : 100;
+  const totalTokens = totals.total_tokens;
+  const totalCost = totals.cost_usd;
+  const freePct = totals.total_calls > 0 ? Math.round((totals.free_or_cache_calls / totals.total_calls) * 100) : 100;
 
   let highestAlert: TokenAlertLevel = "normal";
   for (const ev of events) {
