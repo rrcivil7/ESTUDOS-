@@ -416,14 +416,6 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Em qual região anatômica do pâncreas o adenocarcinoma se localiza mais frequentemente (cerca de 70 por cento dos casos)?"
-    },
-    {
-      "card_id": 1781447314595,
-      "ease": 3,
-      "data": "2026-12-19",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Qual é o oncogene (mutação genética) mais frequentemente ativado logo nas fases precoces da formação do Câncer de Pâncre"
     }
   ],
   "edicoes_pendentes": [
@@ -1148,18 +1140,6 @@
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
       "last_ease": 3
-    },
-    "1781447314595": {
-      "ivl": 1,
-      "factor": 2500,
-      "reps": 1,
-      "lapses": 0,
-      "queue": 2,
-      "type": 2,
-      "due_date": "2026-12-20",
-      "last_date": "2026-12-19",
-      "last_ease": 3,
-      "prev": null
     }
   }
 }
