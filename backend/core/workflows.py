@@ -1,5 +1,6 @@
 """Orquestradores fail-closed (Python puro): envelope único {dados, avisos, perguntas_pendentes}."""
 from __future__ import annotations
+from backend.core.anki_free_html import FREE_HTML_SYSTEM, build_free_html_card, parse_free_html_json
 
 from collections import OrderedDict
 import copy
@@ -1290,6 +1291,50 @@ def edit_v4_card_spec(
     front_imgs = _extract_preserved_card_images(str(card.get("frente", "")))
     back_imgs = _extract_preserved_card_images(str(card.get("verso", "")))
     has_imgs = bool(front_imgs or back_imgs)
+    if effective_instr and not trecho:
+        free_prompt = (
+            f"Aplique EXPLICITAMENTE o pedido do aluno neste flashcard.\n"
+            f"Pedido do aluno: {effective_instr}\n\n"
+            f"Frente atual (HTML):\n{str(card.get('frente', ''))}\n\n"
+            f"Verso atual (HTML):\n{str(card.get('verso', ''))}\n\n"
+            f"Tags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
+        )
+        raw_resp = router.generate(
+            free_prompt,
+            system_instruction=FREE_HTML_SYSTEM,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=timeout_s,
+            gemini_budget_s=9.0,
+            openrouter_max_tokens=2200,
+            max_output_tokens=2200,
+            task_profile="surgical_edit",
+        )
+        try:
+            free_payload = parse_free_html_json(raw_resp.text)
+        except Exception:
+            raw_resp = router.generate(
+                free_prompt,
+                system_instruction=FREE_HTML_SYSTEM,
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=timeout_s,
+                gemini_budget_s=9.0,
+                openrouter_max_tokens=3072,
+                max_output_tokens=3072,
+                task_profile="surgical_edit",
+            )
+            free_payload = parse_free_html_json(raw_resp.text)
+        updated = build_free_html_card(
+            free_payload,
+            origem=f"HTML Livre ({raw_resp.model})",
+            note_id=card.get("note_id"),
+            fallback_tags=sanitize_tags(card.get("tags")),
+            preserved_front_imgs=front_imgs,
+            preserved_back_imgs=back_imgs,
+        )
+        return _envelope({"card": updated}, avisos=[], resp=raw_resp)
+
     if trecho:
         prompt = (
             "MODIFICAÇÃO CIRÚRGICA NO JSON ESTRUTURADO DESTE FLASHCARD V4.\n"
