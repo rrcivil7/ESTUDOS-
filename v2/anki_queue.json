@@ -440,6 +440,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Quais os limites de PSA, Gleason e Estadiamento para o Câncer de Próstata de RISCO INTERMEDIÁRIO (D'Amico)?"
+    },
+    {
+      "card_id": 1775126733733,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Cirurgia › Fases da Cicatrização FISIOPATOLOGIA Quais os 3 principais tipos celulares da fase proliferativa prejudica"
     }
   ],
   "edicoes_pendentes": [
@@ -742,18 +750,7 @@
       "type": 2,
       "due_date": "2027-01-03",
       "last_date": "2026-12-19",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 15,
-        "factor": 2400,
-        "reps": 12,
-        "lapses": 2,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-18",
-        "last_date": "2026-12-18",
-        "last_ease": 1
-      }
+      "last_ease": 3
     },
     "1781443846339": {
       "ivl": 1,
@@ -1183,6 +1180,18 @@
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
       "last_ease": 3
+    },
+    "1775126733733": {
+      "ivl": 30,
+      "factor": 2150,
+      "reps": 14,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-18",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
