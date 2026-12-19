@@ -888,7 +888,7 @@ def _call_v4_json_with_retry(
     retry_max_tokens: int,
     task_profile: str = "batch_volume",
 ) -> tuple[dict[str, Any], AIResponse]:
-    eff_effort = "low"
+    eff_effort = "medium"
     parsed, resp = router.generate_json(
         prompt,
         fast=False,
@@ -1156,9 +1156,9 @@ def optimize_v4_card(
             + f"Tags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
         )
         use_deep = is_deep or bool(extra)
-        eff_timeout = max(float(timeout_s or 7.0), 22.0 if use_deep else 12.0)
-        eff_budget = 18.0 if use_deep else 10.0
-        max_tok = 2800 if use_deep else 2200
+        eff_timeout = max(float(timeout_s or 7.0), 24.0 if (is_deep or bool(extra)) else 20.0)
+        eff_budget = 20.0 if (is_deep or bool(extra)) else 16.0
+        max_tok = 3200 if (is_deep or bool(extra)) else 2800
         raw_resp = router.generate(
             free_prompt,
             system_instruction=FREE_HTML_SYSTEM,
@@ -1262,7 +1262,7 @@ def optimize_v4_card(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        gemini_budget_s=9.0,
+        gemini_budget_s=18.0,
         max_tokens=2400,
         retry_max_tokens=4096,
         task_profile="clinical_card",

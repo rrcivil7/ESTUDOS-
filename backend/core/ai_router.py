@@ -43,23 +43,23 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
         "temperature": 0.0,
         "fast": True,
-        "thinking_level": "MINIMAL",
+        "thinking_level": "MEDIUM",
         "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "anthropic/claude-haiku-5.5"],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "batch_volume": {
         "temperature": 0.25,
         "fast": False,
-        "thinking_level": "LOW",
+        "thinking_level": "MEDIUM",
         "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "qwen/qwen3.8-flash"],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "surgical_edit": {
         "temperature": 0.1,
         "fast": False,
-        "thinking_level": "LOW",
+        "thinking_level": "MEDIUM",
         "openrouter_models": ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4-pro"],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "deep_card": {
         "temperature": 0.45,
@@ -71,16 +71,16 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
     "clinical_card": {
         "temperature": 0.35,
         "fast": False,
-        "thinking_level": "LOW",
+        "thinking_level": "MEDIUM",
         "openrouter_models": ["google/gemini-helium:floor", "deepseek/deepseek-v4-pro"],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "deep_audit": {
         "temperature": 0.1,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": ["deepseek/deepseek-v4-pro", "google/gemini-helium:floor"],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
 }
 
@@ -383,18 +383,12 @@ def classify_error(msg: str) -> ErrorKind:
 
 
 def resolve_thinking_level(model: str, requested: str | None = None) -> str:
-    """Nível de raciocínio seguro por modelo (evita HIGH implícito e MINIMAL onde não é suportado)."""
-    low = str(model).lower()
-    supports_minimal = any(tok in low for tok in ("helium", "lite"))
+    """Nível de raciocínio seguro: piso MEDIUM em todos os fluxos e HIGH quando solicitado."""
     if requested:
         req = str(requested).strip().upper()
-        if req == "MINIMAL" and not supports_minimal:
-            return "LOW"
-        if req in ("MINIMAL", "LOW", "MEDIUM", "HIGH"):
-            return req
-    if "lite" in low:
-        return "MINIMAL"
-    return "LOW"
+        if req == "HIGH":
+            return "HIGH"
+    return "MEDIUM"
 
 
 def clean_code_fences(raw: str) -> str:
