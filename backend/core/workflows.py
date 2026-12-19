@@ -1,6 +1,5 @@
 """Orquestradores fail-closed (Python puro): envelope único {dados, avisos, perguntas_pendentes}."""
 from __future__ import annotations
-from backend.core.anki_free_html import FREE_HTML_SYSTEM, build_free_html_card, parse_free_html_json
 
 from collections import OrderedDict
 import copy
@@ -1135,74 +1134,6 @@ def optimize_v4_card(
             router=router,
         )
 
-    if (norm_mode == "estrategica" or extra) and (front_txt or extra):
-        is_deep = norm_mode == "estrategica"
-        prof = "deep_card" if (is_deep or bool(extra)) else "surgical_edit"
-        mode_guidance = (
-            "MODO ZERO DOMÍNIO — SIGA FIELMENTE O PADRÃO FLASHCARD V4 (escaneabilidade em 3s, rigor clínico e fluxo lógico estruturado):\n"
-            "1) FRENTE: preserve o formato da frente original. Se for pergunta direta, mantenha como Frente Direta ou Frente com Badge de Categoria "
-            "(NÃO transforme pergunta direta em vinheta clínica longa, a menos que o aluno peça explicitamente).\n"
-            "2) VERSO EM 1 A 3 MÓDULOS VISUAIS ESTRUTURADOS (+ rodapé discreto), com fluxo claro de raciocínio:\n"
-            "   - Módulo 1: Resposta Principal (caixa azul) com resposta direta no topo + tópicos verticais curtos (<ul><li> ou ▸).\n"
-            "   - Módulos 2 e 3 (conforme o tema, sem repetir o que já está acima): Fluxograma Causal (laranja, A → B → C), Tabela Comparativa limpa "
-            "(completa, sem omitir faixas), Cards Lado a Lado (2 colunas), Conduta em Passos (verde), Grade de Chips ou Quadro de Pegadinha estruturado (vermelho).\n"
-            "3) ANTI-TEXTÃO E TIPOGRAFIA V4:\n"
-            "   - PROIBIDO parágrafo corrido com mais de 2 linhas e PROIBIDO texto/lista soltos fora de módulo visual.\n"
-            "   - Corte gordura verbal; vá direto ao conceito, fármaco, conduta e valor de corte com <b>negrito</b>.\n"
-            "   - Use sempre ≥ e ≤ (nunca >= ou <=); use tópicos verticais (<ul><li> ou ▸) para 2+ opções; reserve → apenas para fluxograma causal (nunca -> em listas)."
-            if is_deep
-            else (
-                "Aplique fielmente a instrução do aluno seguindo o padrão Flashcard V4: até 3 módulos visuais estruturados, "
-                "zero parágrafos > 2 linhas, sem texto solto fora de módulo, preservando a frente direta se ela já for direta."
-            )
-        )
-        free_prompt = (
-            f"{mode_guidance}\n"
-            f"Objetivo: {objetivo}\n"
-            + (f"Instrução do aluno: {extra}\n" if extra else "")
-            + f"\nFrente atual:\n{clean_front_raw}\n\n"
-            + f"Verso atual:\n{verso_raw}\n\n"
-            + f"Tags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
-        )
-        use_deep = is_deep or bool(extra)
-        eff_timeout = max(float(timeout_s or 7.0), 24.0 if (is_deep or bool(extra)) else 20.0)
-        eff_budget = 20.0 if (is_deep or bool(extra)) else 16.0
-        max_tok = 3200 if (is_deep or bool(extra)) else 2800
-        raw_resp = router.generate(
-            free_prompt,
-            system_instruction=FREE_HTML_SYSTEM,
-            keys=keys,
-            extra_keys=extra_keys,
-            timeout_s=eff_timeout,
-            gemini_budget_s=eff_budget,
-            openrouter_max_tokens=max_tok,
-            max_output_tokens=max_tok,
-            task_profile=prof,
-        )
-        try:
-            free_payload = parse_free_html_json(raw_resp.text)
-        except Exception:
-            raw_resp = router.generate(
-                free_prompt,
-                system_instruction=FREE_HTML_SYSTEM,
-                keys=keys,
-                extra_keys=extra_keys,
-                timeout_s=eff_timeout,
-                gemini_budget_s=eff_budget,
-                openrouter_max_tokens=3400,
-                max_output_tokens=3400,
-                task_profile=prof,
-            )
-            free_payload = parse_free_html_json(raw_resp.text)
-        updated = build_free_html_card(
-            free_payload,
-            origem=f"{'Zero Domínio' if is_deep else 'HTML Livre'} ({raw_resp.model})",
-            note_id=card.get("note_id"),
-            fallback_tags=sanitize_tags(card.get("tags")),
-            preserved_front_imgs=front_imgs,
-            preserved_back_imgs=back_imgs,
-        )
-        return _envelope({"card": updated}, avisos=[], resp=raw_resp)
 
     avisos: list[str] = []
     if not front_txt and front_imgs and not extra and not trecho:
@@ -1272,9 +1203,9 @@ def optimize_v4_card(
         extra_keys=extra_keys,
         timeout_s=timeout_s,
         gemini_budget_s=18.0,
-        max_tokens=2400,
+        max_tokens=3200,
         retry_max_tokens=4096,
-        task_profile="clinical_card",
+        task_profile="deep_card" if (norm_mode == "estrategica" or bool(extra)) else "clinical_card",
     )
     first_spec = (parsed.get("cards") or [{}])[0]
     if card.get("note_id"):
@@ -1360,49 +1291,6 @@ def edit_v4_card_spec(
     front_imgs = _extract_preserved_card_images(str(card.get("frente", "")))
     back_imgs = _extract_preserved_card_images(str(card.get("verso", "")))
     has_imgs = bool(front_imgs or back_imgs)
-    if effective_instr and not trecho:
-        free_prompt = (
-            f"Aplique EXPLICITAMENTE o pedido do aluno neste flashcard.\n"
-            f"Pedido do aluno: {effective_instr}\n\n"
-            f"Frente atual (HTML):\n{str(card.get('frente', ''))}\n\n"
-            f"Verso atual (HTML):\n{str(card.get('verso', ''))}\n\n"
-            f"Tags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
-        )
-        raw_resp = router.generate(
-            free_prompt,
-            system_instruction=FREE_HTML_SYSTEM,
-            keys=keys,
-            extra_keys=extra_keys,
-            timeout_s=timeout_s,
-            gemini_budget_s=18.0,
-            openrouter_max_tokens=2800,
-            max_output_tokens=2800,
-            task_profile="deep_card",
-        )
-        try:
-            free_payload = parse_free_html_json(raw_resp.text)
-        except Exception:
-            raw_resp = router.generate(
-                free_prompt,
-                system_instruction=FREE_HTML_SYSTEM,
-                keys=keys,
-                extra_keys=extra_keys,
-                timeout_s=timeout_s,
-                gemini_budget_s=18.0,
-                openrouter_max_tokens=3400,
-                max_output_tokens=3400,
-                task_profile="deep_card",
-            )
-            free_payload = parse_free_html_json(raw_resp.text)
-        updated = build_free_html_card(
-            free_payload,
-            origem=f"HTML Livre ({raw_resp.model})",
-            note_id=card.get("note_id"),
-            fallback_tags=sanitize_tags(card.get("tags")),
-            preserved_front_imgs=front_imgs,
-            preserved_back_imgs=back_imgs,
-        )
-        return _envelope({"card": updated}, avisos=[], resp=raw_resp)
 
     if trecho:
         prompt = (
