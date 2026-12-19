@@ -536,6 +536,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Como se classifica o risco de uma Revascularização de Membro Inferior (como um Bypass fêmoro-poplíteo)?"
+    },
+    {
+      "card_id": 1779627346178,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Na Classificação de Johnson para úlceras gástricas, qual a localização anatômica e o padrão de acidez característicos do"
     }
   ],
   "edicoes_pendentes": [
@@ -1439,7 +1447,18 @@
       "type": 2,
       "due_date": "2026-12-19",
       "last_date": "2026-12-19",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1779627346178": {
+      "ivl": 148,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-05-16",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
       "prev": null
     }
   }
