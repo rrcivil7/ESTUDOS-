@@ -1137,7 +1137,7 @@ def optimize_v4_card(
 
     if (norm_mode == "estrategica" or extra) and (front_txt or extra):
         is_deep = norm_mode == "estrategica"
-        prof = "deep_card" if is_deep else "surgical_edit"
+        prof = "deep_card" if (is_deep or bool(extra)) else "surgical_edit"
         mode_guidance = (
             "MODO ZERO DOMÍNIO (o aluno NÃO domina este tema): construa um card realmente didático, "
             "pensado para residência médica. Se ajudar, enriqueça a frente com um mini-cenário clínico "
@@ -1155,9 +1155,10 @@ def optimize_v4_card(
             + f"Verso atual:\n{verso_raw}\n\n"
             + f"Tags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
         )
-        eff_timeout = max(float(timeout_s or 7.0), 22.0 if is_deep else 12.0)
-        eff_budget = 18.0 if is_deep else 10.0
-        max_tok = 2800 if is_deep else 2200
+        use_deep = is_deep or bool(extra)
+        eff_timeout = max(float(timeout_s or 7.0), 22.0 if use_deep else 12.0)
+        eff_budget = 18.0 if use_deep else 10.0
+        max_tok = 2800 if use_deep else 2200
         raw_resp = router.generate(
             free_prompt,
             system_instruction=FREE_HTML_SYSTEM,
@@ -1364,10 +1365,10 @@ def edit_v4_card_spec(
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=timeout_s,
-            gemini_budget_s=9.0,
-            openrouter_max_tokens=2200,
-            max_output_tokens=2200,
-            task_profile="surgical_edit",
+            gemini_budget_s=18.0,
+            openrouter_max_tokens=2800,
+            max_output_tokens=2800,
+            task_profile="deep_card",
         )
         try:
             free_payload = parse_free_html_json(raw_resp.text)
@@ -1378,10 +1379,10 @@ def edit_v4_card_spec(
                 keys=keys,
                 extra_keys=extra_keys,
                 timeout_s=timeout_s,
-                gemini_budget_s=9.0,
-                openrouter_max_tokens=3072,
-                max_output_tokens=3072,
-                task_profile="surgical_edit",
+                gemini_budget_s=18.0,
+                openrouter_max_tokens=3400,
+                max_output_tokens=3400,
+                task_profile="deep_card",
             )
             free_payload = parse_free_html_json(raw_resp.text)
         updated = build_free_html_card(
@@ -1417,11 +1418,11 @@ def edit_v4_card_spec(
     parsed, resp = _call_v4_json_with_retry(
         router,
         prompt,
-        task_profile="surgical_edit",
+        task_profile="deep_card",
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        gemini_budget_s=9.0,
+        gemini_budget_s=18.0,
         max_tokens=max_tok,
         retry_max_tokens=4096,
     )

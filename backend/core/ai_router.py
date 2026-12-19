@@ -390,7 +390,7 @@ def resolve_thinking_level(model: str, requested: str | None = None) -> str:
         req = str(requested).strip().upper()
         if req == "MINIMAL" and not supports_minimal:
             return "LOW"
-        if req in ("MINIMAL", "LOW", "MEDIUM"):
+        if req in ("MINIMAL", "LOW", "MEDIUM", "HIGH"):
             return req
     if "lite" in low:
         return "MINIMAL"
