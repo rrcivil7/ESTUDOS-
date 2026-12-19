@@ -330,6 +330,7 @@ def default_anki_queue() -> dict[str, Any]:
         "respostas_pendentes": [],
         "edicoes_pendentes": [],
         "novos_pendentes": [],
+        "srs_state": {},
     }
 
 
@@ -625,6 +626,8 @@ class StudyRepository:
             for k in base:
                 if k in raw:
                     base[k] = raw[k]
+        if not isinstance(base.get("srs_state"), dict):
+            base["srs_state"] = {}
         return base
 
     def save_anki_queue(self, queue: dict[str, Any], *, raise_on_conflict: bool = False) -> bool:
@@ -635,6 +638,9 @@ class StudyRepository:
             "edicoes_pendentes": list(queue.get("edicoes_pendentes", [])),
             "novos_pendentes": list(queue.get("novos_pendentes", [])),
         }
+        srs_raw = queue.get("srs_state")
+        if isinstance(srs_raw, dict) and srs_raw:
+            clean["srs_state"] = copy.deepcopy(srs_raw)
         with self._write_lock:
             if isinstance(self.backend, GitHubBranchStore) or hasattr(self.backend, "write_json"):
                 try:

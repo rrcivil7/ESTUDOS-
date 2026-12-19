@@ -500,19 +500,91 @@ def get_anki_queue(refresh: bool = False) -> dict[str, Any]:
     return q
 
 
+from backend.core.srs_engine import (
+    apply_sm2_answer,
+    build_effective_agenda,
+    current_study_day,
+    dedup_pending_answers,
+    seed_unmigrated_srs,
+)
+
+
+def _load_cards_map_cached(repo: Any, *, include_acervo: bool = False) -> dict[int, dict[str, Any]]:
+    by_id: dict[int, dict[str, Any]] = {}
+    if include_acervo:
+        try:
+            for c in repo.load_acervo(force_refresh=False) or []:
+                if isinstance(c, dict) and c.get("card_id"):
+                    try:
+                        cid = int(c["card_id"])
+                        if cid > 0:
+                            by_id[cid] = c
+                    except (TypeError, ValueError):
+                        pass
+        except Exception:
+            pass
+    try:
+        for c in (repo.load_agenda(force_refresh=False) or {}).get("cards") or []:
+            if isinstance(c, dict) and c.get("card_id"):
+                try:
+                    cid = int(c["card_id"])
+                    if cid > 0:
+                        by_id[cid] = c
+                except (TypeError, ValueError):
+                    pass
+    except Exception:
+        pass
+    return by_id
+
+
 @app.post("/api/anki/queue/answer", dependencies=[Depends(require_auth)])
 def enqueue_anki_answer(body: AnkiAnswerIn) -> dict[str, Any]:
     repo = get_repo()
     entry = body.model_dump()
-    if not entry["data"]:
-        entry["data"] = date.today().isoformat()
+    review_day = str(entry.get("data") or "").strip() or current_study_day()
+    entry["data"] = review_day
+
+    q_preview = repo.load_anki_queue(force_refresh=False)
+    srs_preview = q_preview.get("srs_state") if isinstance(q_preview.get("srs_state"), dict) else {}
+    has_unmigrated = any(
+        isinstance(r, dict) and r.get("card_id") and str(r.get("card_id")) not in srs_preview
+        for r in (q_preview.get("respostas_pendentes") or [])
+    )
+    cards_map = _load_cards_map_cached(repo, include_acervo=has_unmigrated)
+    if body.card_id not in cards_map:
+        cards_map = _load_cards_map_cached(repo, include_acervo=True)
+    card_meta = cards_map.get(body.card_id)
 
     def _mutate(q: dict[str, Any]) -> bool:
-        q.setdefault("respostas_pendentes", []).append(entry)
+        srs_state = dict(q.get("srs_state") or {})
+        for k_old, v_old in list(srs_state.items()):
+            if isinstance(v_old, dict) and "prev" in v_old:
+                srs_state[k_old] = {kk: vv for kk, vv in v_old.items() if kk != "prev"}
+        existing_respostas = list(q.get("respostas_pendentes") or [])
+        if existing_respostas:
+            srs_state = seed_unmigrated_srs(srs_state, existing_respostas, cards_map, fallback_day=review_day)
+
+        cid_key = str(body.card_id)
+        prev_st = srs_state.get(cid_key)
+        srs_state[cid_key] = apply_sm2_answer(
+            card_meta,
+            prev_st,
+            ease=body.ease,
+            review_day=review_day,
+            keep_prev=True,
+        )
+        q["srs_state"] = srs_state
+        existing_respostas.append(entry)
+        q["respostas_pendentes"] = dedup_pending_answers(existing_respostas)
         return True
 
     q = repo.mutate_anki_queue(_mutate)
-    return {"ok": True, "total_respostas": len(q["respostas_pendentes"])}
+    st_saved = (q.get("srs_state") or {}).get(str(body.card_id))
+    return {
+        "ok": True,
+        "total_respostas": len(q["respostas_pendentes"]),
+        "srs": {k: v for k, v in st_saved.items() if k != "prev"} if isinstance(st_saved, dict) else None,
+    }
 
 
 @app.post("/api/anki/undo", dependencies=[Depends(require_auth)])
@@ -534,6 +606,16 @@ def undo_anki_answer(body: AnkiAnswerUndoIn) -> dict[str, Any]:
                 continue
             respostas.pop(idx)
             q["respostas_pendentes"] = respostas
+            srs_state = dict(q.get("srs_state") or {})
+            cid_key = str(body.card_id)
+            cur_st = srs_state.get(cid_key)
+            if isinstance(cur_st, dict) and "prev" in cur_st:
+                prev_st = cur_st.get("prev")
+                if prev_st is None:
+                    srs_state.pop(cid_key, None)
+                elif isinstance(prev_st, dict):
+                    srs_state[cid_key] = prev_st
+                q["srs_state"] = srs_state
             removed_holder["removed"] = True
             return True
         return False
@@ -600,7 +682,28 @@ def ack_anki_queue_route(body: AnkiQueueAckIn) -> dict[str, Any]:
 
 @app.get("/api/anki/agenda", dependencies=[Depends(require_auth)])
 def get_anki_agenda(refresh: bool = False) -> dict[str, Any]:
-    return get_repo().load_agenda(force_refresh=refresh)
+    repo = get_repo()
+    agenda = repo.load_agenda(force_refresh=refresh)
+    queue = repo.load_anki_queue(force_refresh=refresh)
+    day = current_study_day()
+    base_date = str(agenda.get("agenda_data") or "").strip()
+    srs_map = queue.get("srs_state") if isinstance(queue.get("srs_state"), dict) else {}
+    has_unmigrated = any(
+        isinstance(r, dict) and r.get("card_id") and str(r.get("card_id")) not in srs_map
+        for r in (queue.get("respostas_pendentes") or [])
+    )
+    need_acervo = bool(
+        (base_date and base_date < day)
+        or has_unmigrated
+        or any(isinstance(st, dict) and str(st.get("due_date") or "") <= day for st in srs_map.values())
+    )
+    acervo: list[dict[str, Any]] | None = None
+    if need_acervo:
+        try:
+            acervo = repo.load_acervo(force_refresh=False)
+        except Exception:
+            acervo = None
+    return build_effective_agenda(agenda, queue, acervo, study_day=day)
 
 
 @app.post("/api/anki/agenda", dependencies=[Depends(require_auth)])
