@@ -1303,7 +1303,8 @@ def edit_v4_card_spec(
         )
     else:
         prompt = (
-            "Altere APENAS o que o aluno pediu no JSON estruturado deste flashcard V4, mantendo o restante intacto.\n"
+            "Aplique EXPLICITAMENTE a alteração solicitada pelo aluno no JSON estruturado deste flashcard V4, "
+            "preservando o restante do card e respeitando a estrutura V4 (incluindo adicionar itens/linhas quando pedido).\n"
             f"{_study_mode_guidelines(norm_mode, is_batch=False)}\n"
             f"Pedido do aluno: {effective_instr}\n\n"
             f"JSON atual:\n{json.dumps({'cards': [spec_atual]}, ensure_ascii=False)}"
@@ -1333,6 +1334,7 @@ def edit_v4_card_spec(
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,
         allow_images=has_imgs,
+        max_table_rows_override=6 if effective_instr else None,
     )
     avisos = list(updated.get("avisos") or [])
     if trecho and updated.get("frente") == card.get("frente") and updated.get("verso") == card.get("verso"):
