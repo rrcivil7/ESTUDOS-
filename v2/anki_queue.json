@@ -640,6 +640,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Quais as 3 principais causas de refratariedade ao ferro oral na anemia ferropriva?"
+    },
+    {
+      "card_id": 1775748955244,
+      "ease": 3,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Esclerodermia difusa recente, PA 220x120 mmHg , cefaleia, Cr 3,5 mg/dL e esquizócitos no sangue periférico. Qual é"
     }
   ],
   "edicoes_pendentes": [
@@ -1706,7 +1714,18 @@
       "type": 2,
       "due_date": "2026-12-27",
       "last_date": "2026-12-19",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1775748955244": {
+      "ivl": 286,
+      "factor": 2800,
+      "reps": 4,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-10-01",
+      "last_date": "2026-12-19",
+      "last_ease": 3,
       "prev": null
     }
   }
