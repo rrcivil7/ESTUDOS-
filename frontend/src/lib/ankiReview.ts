@@ -748,7 +748,7 @@ export function computeAreaSummaries(
     const doneInAgendaItems = bucket.cards.filter((item) => doneSet.has(item.key));
     const doneInAgenda = doneInAgendaItems.length;
     const srvDoneTotal = Math.max(0, Number(options?.serverDoneByDeck?.[deck]?.total || 0));
-    const doneToday = Math.max(doneSet.size, doneInAgenda, srvDoneTotal);
+    const doneToday = Math.max(doneSet.size, doneInAgenda + srvDoneTotal);
 
     let doneLearningToday = 0;
     let doneNewToday = 0;
@@ -770,10 +770,9 @@ export function computeAreaSummaries(
       const srvNew = Math.max(0, Number(srvDone.new || 0));
       const srvLearn = Math.max(0, Number(srvDone.learning || 0));
       const srvRev = Math.max(0, Number(srvDone.review || 0));
-      doneNewToday = Math.max(doneNewToday, srvNew);
-      doneLearningToday = Math.max(doneLearningToday, srvLearn);
-      // Evita que cards novos já removidos da agenda entrem como "doneExtraCount" em Revisão
-      doneReviewToday = Math.max(doneReviewInAgenda, srvRev);
+      doneNewToday += srvNew;
+      doneLearningToday += srvLearn;
+      doneReviewToday = doneReviewInAgenda + srvRev;
     }
 
     let pendingLearningTotal = 0;
