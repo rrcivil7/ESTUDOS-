@@ -452,8 +452,8 @@ def _render_module(mod: dict[str, Any]) -> str:
         )
 
     if kind == "tabela":
-        cols = [clean_v4_text(c) for c in (mod.get("colunas") or [])]
-        rows = mod.get("linhas") or []
+        cols = [clean_v4_text(c) for c in (mod.get("colunas") or mod.get("headers") or [])]
+        rows = mod.get("linhas") or mod.get("rows") or []
         destaques = set(int(i) for i in (mod.get("destaques") or []) if str(i).isdigit())
         if not cols and rows and isinstance(rows[0], list):
             cols = [clean_v4_text(c) for c in rows[0]]
@@ -511,7 +511,8 @@ def _render_module(mod: dict[str, Any]) -> str:
 
     if kind == "fluxograma":
         titulo = clean_v4_text(mod.get("titulo", "🔬 MECANISMO"))
-        etapas = [clean_v4_text(e, allow_arrow=True) for e in (mod.get("etapas") or []) if str(e).strip()]
+        raw_etapas = mod.get("etapas") or mod.get("passos") or mod.get("itens") or []
+        etapas = [clean_v4_text(e, allow_arrow=True) for e in raw_etapas if str(e).strip()]
         if not etapas:
             return ""
         chain = " <b>→</b> ".join(
