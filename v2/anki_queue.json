@@ -432,6 +432,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Urologia › HPB Além da falha sintomática crônica, quais são as 5 indicações clínicas ABSOLUTAS de abordagem cirúrgica"
+    },
+    {
+      "card_id": 1773873221738,
+      "ease": 3,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais os limites de PSA, Gleason e Estadiamento para o Câncer de Próstata de RISCO INTERMEDIÁRIO (D'Amico)?"
     }
   ],
   "edicoes_pendentes": [
@@ -720,13 +728,24 @@
     "1773873221738": {
       "ivl": 15,
       "factor": 2400,
-      "reps": 12,
+      "reps": 13,
       "lapses": 2,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-18",
-      "last_date": "2026-12-18",
-      "last_ease": 1
+      "due_date": "2027-01-03",
+      "last_date": "2026-12-19",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 15,
+        "factor": 2400,
+        "reps": 12,
+        "lapses": 2,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-18",
+        "last_date": "2026-12-18",
+        "last_ease": 1
+      }
     },
     "1781443846339": {
       "ivl": 1,
@@ -869,18 +888,7 @@
       "type": 2,
       "due_date": "2027-01-18",
       "last_date": "2026-12-19",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 30,
-        "factor": 2450,
-        "reps": 6,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-18",
-        "last_date": "2026-12-18",
-        "last_ease": 1
-      }
+      "last_ease": 3
     },
     "1779627958137": {
       "ivl": 347,
