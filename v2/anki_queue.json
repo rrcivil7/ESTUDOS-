@@ -600,6 +600,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Trauma › Coluna Cervical CONDUTA Paciente de 72 anos, vítima de queda de 2 metros, Glasgow 15, sem dor cervical e com"
+    },
+    {
+      "card_id": 1781443846334,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Pancreatite Aguda › Necrose infectada › Conduta cirúrgica CONDUTA Qual o timing e a via do tratamento da necrose panc"
     }
   ],
   "edicoes_pendentes": [
@@ -1018,15 +1026,26 @@
       "last_ease": 2
     },
     "1781443846334": {
-      "ivl": 1,
-      "factor": 2500,
-      "reps": 3,
+      "ivl": 2,
+      "factor": 2350,
+      "reps": 4,
       "lapses": 0,
       "queue": 2,
       "type": 2,
-      "due_date": "2026-12-19",
-      "last_date": "2026-12-18",
-      "last_ease": 3
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": {
+        "ivl": 1,
+        "factor": 2500,
+        "reps": 3,
+        "lapses": 0,
+        "queue": 2,
+        "type": 2,
+        "due_date": "2026-12-19",
+        "last_date": "2026-12-18",
+        "last_ease": 3
+      }
     },
     "1778168918897": {
       "ivl": 1,
@@ -1609,8 +1628,7 @@
       "type": 2,
       "due_date": "2027-05-07",
       "last_date": "2026-12-19",
-      "last_ease": 2,
-      "prev": null
+      "last_ease": 2
     }
   }
 }
