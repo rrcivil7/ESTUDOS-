@@ -392,6 +392,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é o tipo histológico que representa a esmagadora maioria (80 a 90 por cento) das neoplasias malignas do pâncreas?"
+    },
+    {
+      "card_id": 1778170152615,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Cirurgia › Avaliação Pré-operatória CONDUTA Quais são as 3 indicações clássicas de ecocardiograma de repouso no pré-o"
     }
   ],
   "edicoes_pendentes": [
@@ -788,15 +796,26 @@
       "last_ease": 3
     },
     "1778170152615": {
-      "ivl": 28,
-      "factor": 2750,
-      "reps": 8,
+      "ivl": 1,
+      "factor": 2600,
+      "reps": 9,
       "lapses": 1,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-18",
-      "last_date": "2026-12-18",
-      "last_ease": 1
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": {
+        "ivl": 28,
+        "factor": 2750,
+        "reps": 8,
+        "lapses": 1,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-18",
+        "last_date": "2026-12-18",
+        "last_ease": 1
+      }
     },
     "1779460248638": {
       "ivl": 70,
@@ -1104,8 +1123,7 @@
       "type": 2,
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
-      "last_ease": 2,
-      "prev": null
+      "last_ease": 2
     }
   }
 }
