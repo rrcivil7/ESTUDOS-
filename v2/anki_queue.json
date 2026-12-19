@@ -568,6 +568,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Como se classifica o risco de uma Revascularização de Membro Inferior (como um Bypass fêmoro-poplíteo)?"
+    },
+    {
+      "card_id": 1779457064104,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Divertículo de Zenker CONDUTA Divertículo de Zenker: qual a base do tratamento e como ele varia c"
     }
   ],
   "edicoes_pendentes": [
@@ -1495,18 +1503,7 @@
       "type": 2,
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 23,
-        "factor": 2750,
-        "reps": 5,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-19",
-        "last_date": "2026-12-19",
-        "last_ease": 1
-      }
+      "last_ease": 2
     },
     "1779627346178": {
       "ivl": 148,
@@ -1540,6 +1537,18 @@
       "due_date": "2027-01-23",
       "last_date": "2026-12-19",
       "last_ease": 2
+    },
+    "1779457064104": {
+      "ivl": 78,
+      "factor": 2600,
+      "reps": 13,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-03-07",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
