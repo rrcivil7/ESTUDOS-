@@ -480,6 +480,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é o tempo recomendado de suspensão da Heparina Não Fracionada (HNF) no pré-operatório para uso intravenoso (terapêu"
+    },
+    {
+      "card_id": 1781443846314,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Paciente com pancreatite aguda não biliar (já com 1 ponto na admissão por leucocitose) evolui às 48 horas com: ▸ Queda d"
     }
   ],
   "edicoes_pendentes": [
@@ -1297,6 +1305,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-02-25",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1781443846314": {
+      "ivl": 26,
+      "factor": 2200,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-14",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
