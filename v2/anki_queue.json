@@ -552,6 +552,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente com diarreia crônica e perda ponderal está em investigação para Doença Celíaca . O médico solicitou um painel s"
+    },
+    {
+      "card_id": 1775126733752,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Cirurgia › Cicatrização CONDUTA Cicatriz hipertrófica com sinais de regressão : qual a conduta inicial?"
     }
   ],
   "edicoes_pendentes": [
@@ -1492,6 +1500,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-05-08",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1775126733752": {
+      "ivl": 35,
+      "factor": 2550,
+      "reps": 17,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-23",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
