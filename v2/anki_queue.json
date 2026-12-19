@@ -488,6 +488,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente com pancreatite aguda não biliar (já com 1 ponto na admissão por leucocitose) evolui às 48 horas com: ▸ Queda d"
+    },
+    {
+      "card_id": 1773873200995,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é a indicação de realizar a quebra do cálculo (litotripsia) no mesmo tempo cirúrgico da desobstrução em pacientes c"
     }
   ],
   "edicoes_pendentes": [
@@ -1316,6 +1324,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-01-14",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1773873200995": {
+      "ivl": 210,
+      "factor": 2800,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-07-17",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
