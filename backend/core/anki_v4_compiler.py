@@ -223,30 +223,51 @@ def _render_front(front: Any) -> str:
         return ""
 
     kind = str(front.get("tipo", "direta")).strip().lower()
+    caso_ctx = clean_v4_text(front.get("caso", front.get("contexto", front.get("vinheta", ""))))
+    destaque = clean_v4_text(front.get("destaque", ""))
+
+    def _apply_destaque(txt: str) -> str:
+        if destaque and destaque in txt:
+            hl = f'<span style="background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;">{destaque}</span>'
+            return txt.replace(destaque, hl, 1)
+        return txt
+
     if kind == "badge":
         perg = clean_v4_text(front.get("pergunta", front.get("texto", "")))
-        if not perg:
+        if not perg and not caso_ctx:
             return ""
         badge = clean_v4_text(front.get("badge", "CONCEITO")).upper() or "CONCEITO"
         fg, bg = _BADGE_COLORS.get(badge, ("#1e88e5", "rgba(30,136,229,0.15)"))
-        destaque = clean_v4_text(front.get("destaque", ""))
-        if destaque and destaque in perg:
-            hl = f'<span style="background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;">{destaque}</span>'
-            perg = perg.replace(destaque, hl, 1)
+        perg_hl = _apply_destaque(perg) if perg else ""
+        caso_block = ""
+        if caso_ctx and caso_ctx not in perg:
+            caso_block = (
+                f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid {fg}; '
+                f'border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;">{_apply_destaque(caso_ctx)}</div>'
+            )
+        perg_block = f'<div style="font-size:17px;">{perg_hl}</div>' if perg_hl else ""
         return (
             '<div style="text-align:center;">'
             f'<span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:{fg}; background:{bg}; padding:2px 9px; border-radius:12px; margin-bottom:8px;">{badge}</span>'
-            f'<div style="font-size:17px;">{perg}</div>'
+            f"{caso_block}{perg_block}"
             "</div>"
         )
-    if kind == "vinheta":
-        caso = clean_v4_text(front.get("caso", ""))
-        perg = clean_v4_text(front.get("pergunta", ""))
-        if not caso or not perg:
+    if kind in ("vinheta", "caso_clinico", "caso clínico", "caso-clinico", "caso", "vinheta_clinica") or (
+        kind != "comparativa" and caso_ctx
+    ):
+        perg = clean_v4_text(front.get("pergunta", front.get("texto", "")))
+        if not caso_ctx and not perg:
             return ""
+        if not caso_ctx:
+            return f'<div style="text-align:center; font-size:17px;">{_apply_destaque(perg)}</div>'
+        if not perg:
+            return (
+                f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; '
+                f'border-radius:6px; padding:8px 10px; font-size:15px;"><b>Caso:</b> {_apply_destaque(caso_ctx)}</div>'
+            )
         return (
-            f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> {caso}</div>'
-            f'<div style="text-align:center; font-size:16px;"><b>{perg}</b></div>'
+            f'<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> {_apply_destaque(caso_ctx)}</div>'
+            f'<div style="text-align:center; font-size:16px;"><b>{_apply_destaque(perg)}</b></div>'
         )
     if kind == "comparativa":
         a = clean_v4_text(front.get("item_a", ""))
@@ -263,7 +284,7 @@ def _render_front(front: Any) -> str:
             "</div>"
         )
     texto = clean_v4_text(front.get("pergunta", front.get("texto", "")))
-    return f'<div style="text-align:center; font-size:17px;">{texto}</div>' if texto else ""
+    return f'<div style="text-align:center; font-size:17px;">{_apply_destaque(texto)}</div>' if texto else ""
 
 
 def _render_subcard(sub: dict[str, Any], fg: str, bg: str, pill_bg: str, default_title: str) -> str:

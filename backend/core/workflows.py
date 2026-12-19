@@ -1224,6 +1224,15 @@ def optimize_v4_card(
             str(compiled.get("frente") or ""),
             extra,
         )
+        if not front_kept:
+            orig_plain_len = len(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", clean_front_raw)).strip())
+            comp_no_trilha, _ = strip_trilha_pill_html(str(compiled.get("frente") or ""))
+            comp_plain_len = len(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", comp_no_trilha)).strip())
+            wants_short = bool(re.search(r"\b(encurt|resum|simplifi|reduz|mais curt)", str(extra or ""), re.IGNORECASE))
+            if not wants_short and orig_plain_len >= 140 and comp_plain_len < max(90, int(orig_plain_len * 0.42)):
+                safe_front = frente_raw
+                front_kept = True
+                missing_anchors = [f"amputação da frente ({orig_plain_len} → {comp_plain_len} chars)"]
         if front_kept:
             if front_imgs and "<img" not in safe_front.lower():
                 imgs_html = "".join(t.replace("|", "") for t in front_imgs)
