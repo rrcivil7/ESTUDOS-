@@ -624,6 +624,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "Paciente com ascite apresenta GASA de 0,8 e Proteína Total (PT) de 1,9 . Quais as principais possibilidades diagnósticas"
+    },
+    {
+      "card_id": 1784648016944,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "PEGADINHA Derrame pleural unilateral à esquerda pode ser justificado isoladamente pela ICC ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1651,6 +1659,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2026-12-26",
+      "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1784648016944": {
+      "ivl": 5,
+      "factor": 2200,
+      "reps": 3,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-24",
       "last_date": "2026-12-19",
       "last_ease": 2,
       "prev": null
