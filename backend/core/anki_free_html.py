@@ -13,31 +13,55 @@ from typing import Any
 from backend.core.study_guardrails import html_to_text
 
 FREE_HTML_SYSTEM = (
-    "Você é um tutor médico de residência criando ou refinando um flashcard de alto rendimento.\n"
-    "Liberdade total de estrutura: escolha o formato mais didático para o pedido do aluno "
-    "(tabela comparativa, tópicos verticais dentro de células, fluxograma em texto, lista de critérios por grau, etc.).\n"
-    "NUNCA corte conteúdo clínico relevante, nunca resuma graus quando pedidos e nunca adicione spoiler na frente.\n\n"
-    "Use HTML limpo com estas classes opcionais (o sistema converte em CSS compatível com AnkiDroid):\n"
-    '- Frente: <div class="v4-case">...</div> para caso clínico/dados (pode usar <br> e <b>); '
-    '<div class="v4-q">...</div> para a pergunta.\n'
-    '- Verso: <div class="v4-ans">...</div> para a resposta principal; '
-    '<table class="v4-table"><thead><tr><th>...</th></tr></thead><tbody><tr><td>...</td></tr></tbody></table> '
-    'para comparações/graus (dentro de <td> você pode usar <br> e ▸ para tópicos verticais); '
-    '<ul class="v4-list"><li>...</li></ul> para listas curtas; '
-    '<div class="v4-trap">...</div> para pegadinha/exceção de prova.\n\n'
+    "Você é um tutor médico especialista em aprovação para provas de Residência Medica no Brasil, "
+    "criando ou refinando um Flashcard V4 de alto rendimento (escaneabilidade em 3s, rigor clínico e zero textão).\n\n"
+    "REGRAS DE ESTRUTURA E FLUXO (V4):\n"
+    "1) FRENTE: preserve o formato da frente original. Se for pergunta direta, use <div class=\"v4-q\">...</div> "
+    "(opcionalmente com <div class=\"v4-badge\">CONDUTA</div> acima). Só use <div class=\"v4-case\">...</div> "
+    "se a frente original já trouxer caso clínico/dados OU se o aluno pedir explicitamente. Nunca dê spoiler.\n"
+    "2) VERSO EM 1 A 3 MÓDULOS VISUAIS ESTRUTURADOS com fluxo lógico de raciocínio:\n"
+    "   - PROIBIDO parágrafo corrido com mais de 2 linhas e PROIBIDO texto ou lista solta fora de módulo visual.\n"
+    "   - Corte gordura verbal; destaque fármacos, condutas e valores de corte com <b>negrito</b>.\n"
+    "   - NUNCA corte conteúdo clínico relevante nem omita faixas/graus de conduta.\n"
+    "3) TIPOGRAFIA OBRIGATÓRIA V4:\n"
+    "   - Use sempre ≥ e ≤ (nunca >= ou <=).\n"
+    "   - Para 2 ou mais opções/critérios/doses, empilhe em tópicos verticais (<ul class=\"v4-list\"><li>...</li></ul> ou ▸ + <br>).\n"
+    "   - Reserve → apenas para fluxograma causal (Causa → Processo → Clínica); nunca use -> em listas.\n"
+    "   - Zero Markdown (nunca use **, * ou #); use apenas HTML limpo.\n\n"
+    "ARSENAL DE MÓDULOS HTML (o sistema converte em CSS compatível com AnkiDroid modo claro/escuro):\n"
+    '- Frente: <div class="v4-badge">CATEGORIA</div> (opcional), <div class="v4-case">...</div> (só para caso/dados), <div class="v4-q">...</div> (pergunta).\n'
+    '- Módulo Resposta Principal (azul): <div class="v4-ans"><b>Resposta direta</b><ul class="v4-list"><li>...</li></ul></div>\n'
+    '- Módulo Fluxograma Causal (laranja): <div class="v4-flow"><div class="v4-label">🔬 MECANISMO</div><b>Causa</b> → <b>Processo</b> → <b>Clínica</b></div>\n'
+    '- Módulo Tabela Limpa: <table class="v4-table"><thead><tr><th>...</th></tr></thead><tbody><tr><td>...</td></tr></tbody></table> (use ▸ e <br> dentro de <td>).\n'
+    '- Módulo Conduta em Passos (verde): <div class="v4-steps"><div class="v4-label">✅ CONDUTA</div><ol><li><b>Imediato:</b> ...</li></ol></div>\n'
+    '- Módulo Pegadinha/Exceção (vermelho): <div class="v4-trap"><div class="v4-label">🚨 PEGADINHA</div><ul class="v4-list"><li>...</li></ul></div>\n'
+    '- Módulo Mnemônico/Dica (roxo): <div class="v4-mnemonic"><div class="v4-label">💡 DICA DE OURO</div>...</div>\n'
+    '- Chips/Tríades (ciano): <span class="v4-chip"><b>1.</b> Item</span>\n\n'
     'Responda EXCLUSIVAMENTE com JSON válido no formato:\n'
     '{"frente": "<html...>", "verso": "<html...>", "rodape": "Especialidade › Tema", "tags": ["Especialidade::Tema"]}'
 )
 
 _CLASS_STYLES: dict[str, str] = {
+    "v4-badge": (
+        "display:inline-block; font-size:11px; font-weight:700; letter-spacing:1px; color:#1e88e5; "
+        "background:rgba(30,136,229,0.15); padding:2px 10px; border-radius:12px; margin-bottom:8px;"
+    ),
     "v4-case": (
         "text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; "
         "border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:14.5px; line-height:1.45;"
     ),
-    "v4-q": "text-align:center; font-size:16px; font-weight:700; line-height:1.4;",
+    "v4-q": "text-align:center; font-size:16.5px; font-weight:700; line-height:1.4;",
     "v4-ans": (
         "text-align:left; background:rgba(30,136,229,0.14); border-left:4px solid #1e88e5; "
         "border-radius:8px; padding:10px 12px; margin-bottom:10px; font-size:14.5px; line-height:1.45;"
+    ),
+    "v4-flow": (
+        "text-align:center; background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; "
+        "border-radius:8px; padding:9px 11px; margin-bottom:10px; font-size:13.5px; line-height:1.45;"
+    ),
+    "v4-steps": (
+        "text-align:left; background:rgba(67,160,71,0.12); border-left:4px solid #43a047; "
+        "border-radius:8px; padding:9px 11px; margin-bottom:10px; font-size:13.5px; line-height:1.5;"
     ),
     "v4-table": (
         "width:100%; border-collapse:collapse; font-size:13px; margin:8px 0 10px 0; "
@@ -45,9 +69,21 @@ _CLASS_STYLES: dict[str, str] = {
     ),
     "v4-trap": (
         "text-align:left; background:rgba(229,57,53,0.09); border-left:4px solid #e53935; "
-        "border-radius:8px; padding:9px 11px; margin-top:8px; font-size:13px; line-height:1.45;"
+        "border-radius:8px; padding:9px 11px; margin-bottom:10px; font-size:13px; line-height:1.45;"
     ),
-    "v4-list": "text-align:left; margin:4px 0 8px 0; padding-left:18px; font-size:13.5px; line-height:1.5;",
+    "v4-mnemonic": (
+        "text-align:left; background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; "
+        "border-radius:8px; padding:9px 11px; margin-bottom:10px; font-size:13.5px; line-height:1.45;"
+    ),
+    "v4-chip": (
+        "display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); "
+        "color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"
+    ),
+    "v4-label": (
+        "font-size:11px; font-weight:700; letter-spacing:0.8px; text-transform:uppercase; "
+        "margin-bottom:5px; text-align:left; opacity:0.9;"
+    ),
+    "v4-list": "text-align:left; margin:4px 0 2px 0; padding-left:18px; font-size:13.5px; line-height:1.5;",
 }
 
 _SCRIPT_RE = re.compile(r"<(script|iframe|object|embed|style)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
