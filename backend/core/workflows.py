@@ -724,6 +724,7 @@ def render_v4_card(
     preserved_front_imgs: list[str] | None = None,
     preserved_back_imgs: list[str] | None = None,
     allow_images: bool = False,
+    max_table_rows_override: int | None = None,
 ) -> dict[str, Any]:
     """Renderiza card V4 respeitando todos os módulos do modelo base sem picotar frases."""
     norm_mode = _normalize_study_mode(study_mode)
@@ -750,7 +751,7 @@ def render_v4_card(
                         mod["colunas"] = cols[:3]
                     rows = mod.get("linhas")
                     if isinstance(rows, list):
-                        max_rows = 2 if norm_mode == "rapida" else 3
+                        max_rows = max_table_rows_override if max_table_rows_override else (2 if norm_mode == "rapida" else 3)
                         mod["linhas"] = [row[:3] if isinstance(row, list) else row for row in rows[:max_rows]]
                     has_mid_module = True
                 elif kind in ("secoes", "comparacao", "fluxograma", "conduta", "chips"):
@@ -1218,6 +1219,7 @@ def optimize_v4_card(
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,
         allow_images=has_imgs,
+        max_table_rows_override=6 if extra else None,
     )
     if not trecho:
         safe_front, front_kept, missing_anchors = guard_clinical_front(

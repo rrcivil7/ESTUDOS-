@@ -13,8 +13,9 @@ _BP_PAIR_RE = re.compile(r"(?<![\d.,])(\d{2,3})\s*[x×/]\s*(\d{2,3})(?![\d.,])")
 _NUMBER_TOKEN_RE = re.compile(r"(?<![A-Za-zÀ-ÿ\d.,\-−–])([+\-−–]?\d+(?:[.,]\d+)?)(?![.,\d])")
 
 _USER_FRONT_EDIT_RE = re.compile(
-    r"\b(encurt\w*|resum\w*|remov\w*|tir\w*|apag\w*|alter\w*|mud\w*|reescrev\w*|reformul\w*|troc\w*)"
-    r"\s+(?:a\s+|o\s+|os\s+|as\s+)?(?:frente|pergunta|vinheta|caso|dados)\b",
+    r"\b(encurt\w*|resum\w*|remov\w*|tir\w*|apag\w*|alter\w*|mud\w*|reescrev\w*|reformul\w*|troc\w*"
+    r"|adicion\w*|inclu\w*|acrescent\w*|coloq\w*|coloc\w*|insir\w*|inser\w*|bot\w*|p[oõ]e)\b"
+    r".{0,45}\b(frente|pergunta|vinheta|caso|dados|valores|exames|sinais|grau|tokyo|atlanta)\b",
     re.IGNORECASE,
 )
 
