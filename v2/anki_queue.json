@@ -776,6 +776,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Qual é o anticorpo mais específico da Hepatite Autoimune (HAI) Tipo 1 e qual outro costuma vir associado?"
+    },
+    {
+      "card_id": 1778510347296,
+      "ease": 3,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA Qual a exata função do fibrinogênio na hemostasia primária?"
     }
   ],
   "edicoes_pendentes": [
@@ -2027,7 +2035,18 @@
       "type": 2,
       "due_date": "2027-01-02",
       "last_date": "2026-12-20",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1778510347296": {
+      "ivl": 34,
+      "factor": 2650,
+      "reps": 17,
+      "lapses": 3,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-23",
+      "last_date": "2026-12-20",
+      "last_ease": 3,
       "prev": null
     }
   }
