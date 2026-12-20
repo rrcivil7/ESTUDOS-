@@ -108,7 +108,7 @@ const STUDY_MODE_KEY = "estudos_v2_anki_study_mode";
 
 const CONTEXTUALIZAR_INSTRUCTION =
   "Contextualize este card no padrão Flashcard V4 para quem está revisando o tema do zero: " +
-  "mantenha a resposta direta clara no topo e acrescente a lógica clínica ou mecanismo de forma visual e escaneável (sem textão e sem redundância)."; não repita a resposta ou a explicação.";
+  "mantenha a resposta direta clara no topo e acrescente a lógica clínica ou mecanismo de forma visual e escaneável (sem textão e sem redundância).";
 
 interface Props {
   dark: boolean;

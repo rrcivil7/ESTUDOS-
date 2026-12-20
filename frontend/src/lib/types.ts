@@ -265,3 +265,34 @@ export interface SystemStatus {
   anki_default_url: string;
   queue_counts: { respostas: number; edicoes: number; novos: number };
 }
+
+export interface UserVaultKeyItem {
+  id: string;
+  masked: string;
+}
+
+export interface UserVault {
+  user_id: string;
+  email: string;
+  is_legacy_admin: boolean;
+  plan: "free" | "pro" | "admin" | string;
+  plan_active: boolean;
+  plan_expires_at: string | null;
+  can_use_server_keys: boolean;
+  gemini_keys_count: number;
+  gemini_keys: UserVaultKeyItem[];
+  has_openrouter_key: boolean;
+  openrouter_key_masked: string;
+  has_notion_token: boolean;
+  notion_token_masked: string;
+  notion_db_id: string;
+}
+
+export interface UserVaultUpdate {
+  gemini_keys_replace?: string[];
+  gemini_keys_add?: string[];
+  gemini_key_remove_ids?: string[];
+  openrouter_key?: string;
+  notion_token?: string;
+  notion_db_id?: string;
+}

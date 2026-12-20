@@ -31,6 +31,14 @@ def _supabase_anon_key() -> str:
     return (get_secret("SUPABASE_ANON_KEY") or os.getenv("SUPABASE_ANON_KEY", "")).strip()
 
 
+def get_public_supabase_config() -> dict[str, str]:
+    url = _supabase_url()
+    anon = _supabase_anon_key()
+    if not url or not anon:
+        return {"url": "", "anon_key": ""}
+    return {"url": url, "anon_key": anon}
+
+
 def is_supabase_configured() -> bool:
     return bool(_supabase_url() and (_supabase_anon_key() or _supabase_service_key()))
 

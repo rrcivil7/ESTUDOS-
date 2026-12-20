@@ -28,6 +28,7 @@ from backend.core.user_auth import (
     format_public_vault,
     get_current_context,
     get_user_vault,
+    get_public_supabase_config,
     is_supabase_configured,
     reset_current_context,
     save_user_vault,
@@ -354,11 +355,15 @@ def health() -> dict[str, Any]:
     pool = get_gemini_keys()
     snap = ai_router.get_health_snapshot(pool)
     active_keys = sum(1 for k in snap["keys"] if k["state"] == "active")
+    supa_pub = get_public_supabase_config()
     return {
         "status": "ok",
         "storage_mode": get_storage_mode(),
         "auth_required": bool(get_app_password() or is_supabase_configured()),
         "supabase_configured": is_supabase_configured(),
+        "supabase_url": supa_pub["url"],
+        "supabase_anon_key": supa_pub["anon_key"],
+        "legacy_password_enabled": bool(get_app_password()),
         "gemini_keys_total": len(pool),
         "gemini_keys_active": active_keys,
         "ai": snap,

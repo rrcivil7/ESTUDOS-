@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, GraduationCap, Layers, LogOut, Moon, Settings, Sun, Terminal } from "lucide-react";
+import { AlertTriangle, BookOpen, KeyRound, Layers, LogOut, Moon, Settings, Sun, Terminal } from "lucide-react";
+import { AccountVaultModal } from "./components/AccountVaultModal";
+import { AuthScreen } from "./components/AuthScreen";
 import { ConsoleDevDrawer } from "./components/ConsoleDevDrawer";
-import { checkAnkiLocal } from "./lib/ankiLocal";
-import { api, loadSessionCreds, saveSessionCreds } from "./lib/api";
-import { applyThemeToDocument, resolveInitialTheme, toggleThemeMode, type ThemeMode } from "./lib/theme";
 import { TokenUsageBadge } from "./components/TokenUsageBadge";
+import { checkAnkiLocal } from "./lib/ankiLocal";
+import { api, clearLocalConsoleCreds, loadSessionCreds, saveSessionCreds, type UserVault } from "./lib/api";
+import {
+  clearStoredSession,
+  configureSupabaseAuth,
+  getValidAccessToken,
+  handleAuthCallbackFromUrl,
+  signOutSupabase,
+} from "./lib/supabaseAuth";
+import { applyThemeToDocument, resolveInitialTheme, toggleThemeMode, type ThemeMode } from "./lib/theme";
 import type { AppConfig } from "./lib/types";
 import { AnkiPage } from "./pages/AnkiPage";
 import { HomePage } from "./pages/HomePage";
@@ -21,8 +30,12 @@ export function App() {
   const [booting, setBooting] = useState(true);
   const [locked, setLocked] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
-  const [pwd, setPwd] = useState("");
-  const [pwdErr, setPwdErr] = useState("");
+  const [supabaseReady, setSupabaseReady] = useState(false);
+  const [legacyPasswordEnabled, setLegacyPasswordEnabled] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [vault, setVault] = useState<UserVault | null>(null);
+  const [vaultOpen, setVaultOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
   const [notionSub, setNotionSub] = useState<"live" | "optimize" | "material">("live");
   const [consoleOpen, setConsoleOpen] = useState(false);
@@ -51,24 +64,74 @@ export function App() {
 
   const boot = useCallback(async () => {
     setBooting(true);
+    setAuthError("");
     try {
       const h = await api.health();
+      const supaUrl = h.supabase_url || "";
+      const supaAnon = h.supabase_anon_key || "";
+      const supaReady = Boolean(supaUrl && supaAnon);
+      configureSupabaseAuth(supaUrl, supaAnon);
+      setSupabaseReady(supaReady);
+      setLegacyPasswordEnabled(Boolean(h.legacy_password_enabled));
       setAuthRequired(h.auth_required);
-      if (h.auth_required) {
-        const saved = loadSessionCreds().appPassword;
-        if (!saved) {
+
+      if (supaReady) {
+        const cb = await handleAuthCallbackFromUrl();
+        if (cb.error) {
+          setAuthError(cb.error);
           setLocked(true);
           setBooting(false);
           return;
         }
-        try {
-          await api.checkAuth(saved);
-        } catch {
+        if (cb.isRecovery) {
+          setRecoveryMode(true);
           setLocked(true);
           setBooting(false);
           return;
         }
       }
+
+      if (h.auth_required) {
+        let authenticated = false;
+        if (supaReady) {
+          const bearer = await getValidAccessToken();
+          if (bearer) {
+            authenticated = true;
+          }
+        }
+        if (!authenticated) {
+          const saved = loadSessionCreds().appPassword;
+          if (saved) {
+            try {
+              await api.checkAuth(saved);
+              authenticated = true;
+            } catch {
+              authenticated = false;
+            }
+          }
+        }
+        if (!authenticated) {
+          setVault(null);
+          setLocked(true);
+          setBooting(false);
+          return;
+        }
+      }
+
+      try {
+        const me = await api.getAuthMe();
+        setVault(me);
+      } catch (err) {
+        if (h.auth_required) {
+          clearStoredSession();
+          setVault(null);
+          setAuthError((err as Error).message);
+          setLocked(true);
+          setBooting(false);
+          return;
+        }
+      }
+
       setLocked(false);
       const cfg = await api.getConfig();
       const resolvedTheme = resolveInitialTheme();
@@ -79,14 +142,14 @@ export function App() {
       });
       await refreshMeta();
     } catch (e) {
-      setPwdErr((e as Error).message);
+      setAuthError((e as Error).message);
     } finally {
       setBooting(false);
     }
   }, [refreshMeta]);
 
   useEffect(() => {
-    boot();
+    void boot();
   }, [boot]);
 
   useEffect(() => {
@@ -116,6 +179,33 @@ export function App() {
     }
   };
 
+  const handleLegacyPasswordLogin = async (password: string) => {
+    clearStoredSession();
+    await api.checkAuth(password);
+    saveSessionCreds({ ...loadSessionCreds(), appPassword: password });
+    setAuthError("");
+    await boot();
+  };
+
+  const handleLogout = async () => {
+    setGearOpen(false);
+    setVaultOpen(false);
+    setConsoleOpen(false);
+    await signOutSupabase();
+    clearLocalConsoleCreds();
+    saveSessionCreds({
+      appPassword: "",
+      geminiKeys: "",
+      notionToken: "",
+      notionParent: "",
+      ankiUrl: "http://127.0.0.1:8765",
+    });
+    setVault(null);
+    setRecoveryMode(false);
+    setTab("home");
+    setLocked(true);
+  };
+
   if (booting) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center bg-[#F3F5F9] text-sm text-slate-600 dark:bg-[#0D1117] dark:text-[#9BA3B0]">
@@ -124,57 +214,38 @@ export function App() {
     );
   }
 
-  if (locked) {
-    const handleUnlock = async () => {
-      try {
-        await api.checkAuth(pwd);
-        saveSessionCreds({ ...loadSessionCreds(), appPassword: pwd });
-        setPwdErr("");
-        boot();
-      } catch (err) {
-        setPwdErr((err as Error).message);
-      }
-    };
-
+  if (locked || recoveryMode) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-[#F3F5F9] px-4 dark:bg-[#0D1117]">
-        <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-lg dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#F0F6FC]">
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
-              <GraduationCap className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="font-semibold text-base text-slate-900 dark:text-[#F0F6FC]">Estudos</div>
-              <div className="text-xs text-slate-500 dark:text-[#9BA3B0]">Acesso restrito</div>
-            </div>
-          </div>
-          {pwdErr && (
-            <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/50 dark:text-red-200">
-              {pwdErr}
-            </div>
-          )}
-          <input
-            type="password"
-            value={pwd}
-            placeholder="Senha de acesso"
-            onChange={(e) => setPwd(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleUnlock()}
-            className="mb-3 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590] dark:focus:border-sky-400"
-          />
-          <button
-            type="button"
-            onClick={handleUnlock}
-            className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700"
-          >
-            Entrar
-          </button>
-        </div>
-      </div>
+      <AuthScreen
+        supabaseReady={supabaseReady}
+        legacyPasswordEnabled={legacyPasswordEnabled}
+        recoveryMode={recoveryMode}
+        initialError={authError}
+        onAuthenticated={() => void boot()}
+        onLegacyPasswordLogin={handleLegacyPasswordLogin}
+        onRecoveryComplete={() => {
+          setRecoveryMode(false);
+          void boot();
+        }}
+      />
     );
   }
 
   const isFullWidth = tab === "notion" && notionSub === "live";
   const creds = loadSessionCreds();
+  const isAdmin = !vault || vault.plan === "admin" || vault.is_legacy_admin;
+  const needsOwnGeminiKey = Boolean(
+    vault && !vault.is_legacy_admin && !vault.can_use_server_keys && vault.gemini_keys_count === 0
+  );
+  const planBadge = isAdmin
+    ? "Admin"
+    : vault?.plan === "pro" && vault.plan_active
+    ? "Pro"
+    : "Grátis · BYOK";
+  const effectiveNotionParent =
+    vault && !vault.is_legacy_admin && vault.user_id !== "local-dev"
+      ? vault.notion_db_id
+      : creds.notionParent;
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-[#F3F5F9] text-[#0F172A] dark:bg-[#0D1117] dark:text-[#F0F6FC]">
@@ -248,13 +319,31 @@ export function App() {
                 <Settings className="h-4 w-4" />
                 <span
                   className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-white dark:ring-[#0D1117] ${
-                    ankiStatus.online ? "bg-emerald-500" : pendingCount > 0 ? "bg-amber-500" : "bg-slate-400"
+                    needsOwnGeminiKey
+                      ? "bg-amber-500"
+                      : ankiStatus.online
+                      ? "bg-emerald-500"
+                      : pendingCount > 0
+                      ? "bg-amber-500"
+                      : "bg-slate-400"
                   }`}
                 />
               </button>
 
               {gearOpen && (
-                <div className="absolute right-0 mt-2 w-60 rounded-xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]">
+                <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]">
+                  {vault && (
+                    <>
+                      <div className="px-2.5 py-1.5">
+                        <div className="truncate text-xs font-semibold">{vault.email || "Conta conectada"}</div>
+                        <div className="mt-1 inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                          {planBadge}
+                        </div>
+                      </div>
+                      <div className="my-1.5 h-px bg-slate-100 dark:bg-[rgba(240,246,252,0.12)]" />
+                    </>
+                  )}
+
                   <div className="space-y-1 px-2.5 py-1.5 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500 dark:text-[#9BA3B0]">Anki Desktop</span>
@@ -275,24 +364,37 @@ export function App() {
                     type="button"
                     onClick={() => {
                       setGearOpen(false);
-                      setConsoleOpen(true);
+                      setVaultOpen(true);
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:text-[#F0F6FC] dark:hover:bg-[#1F2630]"
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:text-[#F0F6FC] dark:hover:bg-[#1F2630]"
                   >
-                    <Terminal className="h-3.5 w-3.5 text-sky-500" />
-                    <span>Console Dev</span>
+                    <span className="inline-flex items-center gap-2">
+                      <KeyRound className="h-3.5 w-3.5 text-sky-500" />
+                      <span>Chaves de API & Plano</span>
+                    </span>
+                    {needsOwnGeminiKey && <span className="h-2 w-2 rounded-full bg-amber-500" />}
                   </button>
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGearOpen(false);
+                        setConsoleOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:text-[#F0F6FC] dark:hover:bg-[#1F2630]"
+                    >
+                      <Terminal className="h-3.5 w-3.5 text-sky-500" />
+                      <span>Console Dev</span>
+                    </button>
+                  )}
 
                   {authRequired && (
                     <>
                       <div className="my-1.5 h-px bg-slate-100 dark:bg-[rgba(240,246,252,0.12)]" />
                       <button
                         type="button"
-                        onClick={() => {
-                          setGearOpen(false);
-                          saveSessionCreds({ ...loadSessionCreds(), appPassword: "" });
-                          setLocked(true);
-                        }}
+                        onClick={() => void handleLogout()}
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                       >
                         <LogOut className="h-3.5 w-3.5" />
@@ -307,6 +409,26 @@ export function App() {
         </div>
       </header>
 
+      {needsOwnGeminiKey && (
+        <div className="border-b border-amber-200/80 bg-amber-50/90 px-3 py-2 text-xs text-amber-900 sm:px-6 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                Sua conta está no plano <strong>Grátis (BYOK)</strong> e ainda não tem chaves do Gemini cadastradas para estudos.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setVaultOpen(true)}
+              className="rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-700"
+            >
+              Cadastrar chaves
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className={`mx-auto w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 ${isFullWidth ? "max-w-[1600px]" : "max-w-5xl"}`}>
         {tab === "home" ? (
           <HomePage
@@ -316,7 +438,7 @@ export function App() {
         ) : tab === "notion" ? (
           <NotionPage
             dark={dark}
-            defaultParent={creds.notionParent}
+            defaultParent={effectiveNotionParent}
             onSubChange={setNotionSub}
             onSendToAnki={(text, tag) => {
               setPrefill({ text, tag });
@@ -359,7 +481,19 @@ export function App() {
         )}
       </main>
 
-      <ConsoleDevDrawer open={consoleOpen} onClose={() => setConsoleOpen(false)} onCredsChanged={refreshMeta} />
+      <AccountVaultModal
+        open={vaultOpen}
+        vault={vault}
+        onClose={() => setVaultOpen(false)}
+        onVaultUpdated={(next) => {
+          setVault(next);
+          void refreshMeta();
+        }}
+      />
+
+      {isAdmin && (
+        <ConsoleDevDrawer open={consoleOpen} onClose={() => setConsoleOpen(false)} onCredsChanged={refreshMeta} />
+      )}
     </div>
   );
 }

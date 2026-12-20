@@ -1,4 +1,7 @@
 import { recordTokenUsage } from "./tokenUsageStore";
+import { getStoredSession, getValidAccessToken } from "./supabaseAuth";
+import type { UserVault, UserVaultKeyItem, UserVaultUpdate } from "./types";
+export type { UserVault, UserVaultKeyItem, UserVaultUpdate };
 import type {
   AgendaCard,
   AnkiCollectionResponse,
@@ -94,10 +97,15 @@ export function clearLocalConsoleCreds(): void {
 
 const API_BASE = (import.meta.env?.VITE_API_BASE || "").replace(/\/+$/, "");
 
-function authHeaders(isJson = true): Record<string, string> {
-  const c = loadSessionCreds();
+function authHeaders(isJson = true, bearerToken?: string): Record<string, string> {
   const h: Record<string, string> = {};
   if (isJson) h["Content-Type"] = "application/json";
+  const token = (bearerToken !== undefined ? bearerToken : getStoredSession()?.access_token || "").trim();
+  if (token) {
+    h["Authorization"] = `Bearer ${token}`;
+    return h;
+  }
+  const c = loadSessionCreds();
   if (c.appPassword) h["X-App-Password"] = c.appPassword;
   if (c.geminiKeys) h["X-Gemini-Keys"] = c.geminiKeys;
   if (c.notionToken) h["X-Notion-Token"] = c.notionToken;
@@ -219,12 +227,14 @@ async function req<T>(
     else init.signal.addEventListener("abort", () => controller.abort(), { once: true });
   }
 
+  const isPublicRoute = path === "/api/health" || path.startsWith("/api/auth/check");
+  const bearer = isPublicRoute ? "" : await getValidAccessToken();
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       ...init,
       signal: controller.signal,
-      headers: { ...authHeaders(isJson), ...(init?.headers as Record<string, string> | undefined) },
+      headers: { ...authHeaders(isJson, bearer), ...(init?.headers as Record<string, string> | undefined) },
     });
   } catch (err) {
     window.clearTimeout(timer);
@@ -300,11 +310,19 @@ export const api = {
       status: string;
       storage_mode: string;
       auth_required: boolean;
+      supabase_configured?: boolean;
+      supabase_url?: string;
+      supabase_anon_key?: string;
+      legacy_password_enabled?: boolean;
       gemini_keys_total?: number;
       gemini_keys_active?: number;
     }>("/api/health"),
   checkAuth: (password: string) =>
     req<{ ok: boolean }>("/api/auth/check", { method: "POST", body: JSON.stringify({ password }) }),
+  getAuthMe: () => req<UserVault>("/api/auth/me"),
+  getUserKeys: () => req<UserVault>("/api/user/keys"),
+  updateUserKeys: (patch: UserVaultUpdate) =>
+    req<UserVault>("/api/user/keys", { method: "PUT", body: JSON.stringify(patch) }),
 
   getSystemStatus: () => req<SystemStatus>("/api/system/status"),
   testGemini: () => req<{ ok: boolean; model: string; key_index: number; total_s: number }>("/api/system/test-gemini", { method: "POST" }),
@@ -668,7 +686,9 @@ export const api = {
       }>;
     }>("/api/notion/drafts"),
   liveDraftsEventsUrl: () => {
-    const pw = authHeaders()["X-App-Password"]?.trim();
+    const supa = getStoredSession()?.access_token?.trim();
+    if (supa) return `/api/live-drafts/events?token=${encodeURIComponent(supa)}`;
+    const pw = loadSessionCreds().appPassword?.trim();
     return pw ? `/api/live-drafts/events?token=${encodeURIComponent(pw)}` : "/api/live-drafts/events";
   },
   notionSaveDraft: (
