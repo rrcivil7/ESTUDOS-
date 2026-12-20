@@ -965,9 +965,24 @@ def generate_v4_cards(
         + (f"Tag padrão sugerida: {default_tag.strip()}\n" if default_tag.strip() else "")
         + f"\nConteúdo-base:\n{cleaned_source.strip()[:24000]}"
     )
+
+    def _validate_batch(obj: Any) -> tuple[bool, str]:
+        if isinstance(obj, list):
+            raw_cards = obj
+        elif isinstance(obj, dict) and isinstance(obj.get("cards"), list):
+            raw_cards = obj["cards"]
+        elif isinstance(obj, dict) and str(obj.get("frente", "")).strip() and str(obj.get("verso", "")).strip():
+            return True, ""
+        else:
+            return False, "Esperado JSON com lista 'cards'."
+        ok = any(isinstance(c, dict) and str(c.get("frente", "")).strip() and str(c.get("verso", "")).strip() for c in raw_cards)
+        return (True, "") if ok else (False, "Nenhum card válido com frente e verso encontrado.")
+
     eff_timeout = max(float(timeout_s or 0.0), 30.0)
-    raw_resp = router.generate(
+    parsed, raw_resp = router.generate_json(
         user_prompt,
+        fast=False,
+        validator=_validate_batch,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
@@ -977,21 +992,10 @@ def generate_v4_cards(
         max_output_tokens=6000,
         task_profile="deep_card",
     )
-    try:
-        parsed = parse_free_html_batch_json(raw_resp.text)
-    except Exception:
-        raw_resp = router.generate(
-            user_prompt,
-            system_instruction=V4_DIRECT_HTML_SYSTEM,
-            keys=keys,
-            extra_keys=extra_keys,
-            timeout_s=eff_timeout,
-            gemini_budget_s=32.0,
-            openrouter_max_tokens=7200,
-            max_output_tokens=7200,
-            task_profile="deep_card",
-        )
-        parsed = parse_free_html_batch_json(raw_resp.text)
+    if isinstance(parsed, list):
+        parsed = {"cards": parsed}
+    elif isinstance(parsed, dict) and "cards" not in parsed and "frente" in parsed:
+        parsed = {"cards": [parsed]}
     parsed = _restore_media_in_obj(parsed, media_map)
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Flashcard V4 ({raw_resp.model})")
     return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=raw_resp)
@@ -1139,7 +1143,6 @@ def optimize_v4_card(
     front_imgs = _extract_preserved_card_images(frente_raw)
     back_imgs = _extract_preserved_card_images(verso_raw)
     front_txt = html_to_text(clean_front_raw).strip()
-    has_imgs = bool(front_imgs or back_imgs)
     foco_img = str((respostas_usuario or {}).get("foco_imagem", "")).strip()
     extra_parts = [p.strip() for p in (instrucao_extra, instrucao_pontual) if p and p.strip()]
     extra = "\n".join(extra_parts) if extra_parts else (foco_img if not _is_no_info(foco_img) else "")
@@ -1171,11 +1174,11 @@ def optimize_v4_card(
     if trecho:
         pedido_parts.append(f'Trecho selecionado pelo aluno: "{trecho}"')
         if extra:
-            pedido_parts.append(f"Pedido do aluno:\n{extra}")
+            pedido_parts.append("Pedido do aluno:\n" + extra)
         else:
             pedido_parts.append("Pedido do aluno: melhore este trecho preservando o restante do card no padrão Flashcard V4.")
     elif extra:
-        pedido_parts.append(f"Pedido do aluno:\n{extra}")
+        pedido_parts.append("Pedido do aluno:\n" + extra)
     else:
         pedido_parts.append("Melhore este flashcard seguindo o padrão Flashcard V4.")
 
@@ -1186,9 +1189,20 @@ def optimize_v4_card(
         + f"\n\nTags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
     )
 
+    def _validate_single(obj: Any) -> tuple[bool, str]:
+        if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+            obj = obj[0]
+        if isinstance(obj, dict) and isinstance(obj.get("cards"), list) and obj["cards"]:
+            obj = obj["cards"][0]
+        if isinstance(obj, dict) and str(obj.get("frente", "")).strip() and str(obj.get("verso", "")).strip():
+            return True, ""
+        return False, "JSON precisa conter frente e verso em HTML V4."
+
     eff_timeout = max(float(timeout_s or 0.0), 24.0)
-    raw_resp = router.generate(
+    parsed, raw_resp = router.generate_json(
         user_prompt,
+        fast=False,
+        validator=_validate_single,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
@@ -1198,24 +1212,13 @@ def optimize_v4_card(
         max_output_tokens=3200,
         task_profile="deep_card",
     )
-    try:
-        payload = parse_free_html_json(raw_resp.text)
-    except Exception:
-        raw_resp = router.generate(
-            user_prompt,
-            system_instruction=V4_DIRECT_HTML_SYSTEM,
-            keys=keys,
-            extra_keys=extra_keys,
-            timeout_s=eff_timeout,
-            gemini_budget_s=26.0,
-            openrouter_max_tokens=3400,
-            max_output_tokens=3400,
-            task_profile="deep_card",
-        )
-        payload = parse_free_html_json(raw_resp.text)
+    if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+        parsed = parsed[0]
+    if isinstance(parsed, dict) and isinstance(parsed.get("cards"), list) and parsed["cards"]:
+        parsed = parsed["cards"][0]
 
     updated = build_free_html_card(
-        payload,
+        parsed,
         origem=f"Flashcard V4 ({raw_resp.model})",
         note_id=card.get("note_id"),
         fallback_tags=sanitize_tags(card.get("tags")),
