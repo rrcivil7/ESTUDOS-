@@ -1189,14 +1189,23 @@ def optimize_v4_card(
         + f"\n\nTags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
     )
 
+    def _has_empty_table_cell(html_str: str) -> bool:
+        for cell in re.findall(r"<td\b[^>]*>(.*?)</td>", str(html_str or ""), flags=re.IGNORECASE | re.DOTALL):
+            txt = html_to_text(cell).strip()
+            if not txt:
+                return True
+        return False
+
     def _validate_single(obj: Any) -> tuple[bool, str]:
         if isinstance(obj, list) and obj and isinstance(obj[0], dict):
             obj = obj[0]
         if isinstance(obj, dict) and isinstance(obj.get("cards"), list) and obj["cards"]:
             obj = obj["cards"][0]
-        if isinstance(obj, dict) and str(obj.get("frente", "")).strip() and str(obj.get("verso", "")).strip():
-            return True, ""
-        return False, "JSON precisa conter frente e verso em HTML V4."
+        if not isinstance(obj, dict) or not str(obj.get("frente", "")).strip() or not str(obj.get("verso", "")).strip():
+            return False, "JSON precisa conter frente e verso em HTML V4."
+        if _has_empty_table_cell(str(obj.get("verso", ""))):
+            return False, "Tabela ou subcard com célula vazia; preencha todas as colunas completamente."
+        return True, ""
 
     eff_timeout = max(float(timeout_s or 0.0), 24.0)
     parsed, raw_resp = router.generate_json(
@@ -1208,8 +1217,8 @@ def optimize_v4_card(
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
         gemini_budget_s=26.0,
-        openrouter_max_tokens=3200,
-        max_output_tokens=3200,
+        openrouter_max_tokens=4096,
+        max_output_tokens=4096,
         task_profile="deep_card",
     )
     if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
