@@ -664,6 +664,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO Qual é o 2º subtipo mais comum dos Linfomas Não-Hodgkin (LNH) e qual sua principal marca epidemiológica e "
+    },
+    {
+      "card_id": 1777814583697,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO Qual é o 2º subtipo mais comum dos Linfomas Não-Hodgkin (LNH) e qual sua principal marca epidemiológica e "
     }
   ],
   "edicoes_pendentes": [
@@ -1771,16 +1779,26 @@
       "last_ease": 2
     },
     "1777814583697": {
-      "ivl": 2,
+      "ivl": 1,
       "factor": 1300,
-      "reps": 23,
+      "reps": 24,
       "lapses": 3,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-19",
+      "due_date": "2026-12-20",
       "last_date": "2026-12-19",
-      "last_ease": 1,
-      "prev": null
+      "last_ease": 2,
+      "prev": {
+        "ivl": 2,
+        "factor": 1300,
+        "reps": 23,
+        "lapses": 3,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-19",
+        "last_date": "2026-12-19",
+        "last_ease": 1
+      }
     }
   }
 }
