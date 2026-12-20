@@ -20,7 +20,20 @@ from pydantic import BaseModel
 import logging
 from pathlib import Path
 
-from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, classify_token_usage, get_openrouter_config, router as ai_router
+from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, classify_token_usage, get_active_openrouter_config, get_openrouter_config, router as ai_router
+from backend.core.user_auth import (
+    AuthUser,
+    RequestVaultContext,
+    build_request_context,
+    format_public_vault,
+    get_current_context,
+    get_user_vault,
+    is_supabase_configured,
+    reset_current_context,
+    save_user_vault,
+    set_current_context,
+    verify_request_auth,
+)
 
 
 def _attach_usage_telemetry(res: Any, action: str) -> Any:
@@ -229,15 +242,42 @@ def _invalidate_acervo_cache(new_cards: list[dict[str, Any]] | None = None) -> N
         _ACERVO_STATS = None
 
 
-def require_auth(x_app_password: str = Header(default="")) -> None:
-    expected = get_app_password()
-    if not expected:
-        return
-    if not x_app_password or not hmac.compare_digest(x_app_password.strip(), expected):
-        raise HTTPException(status_code=401, detail="Senha inválida ou ausente.")
+def _authenticate_request(authorization: str = "", x_app_password: str = "") -> RequestVaultContext:
+    try:
+        user = verify_request_auth(authorization, x_app_password)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if user is None:
+        if not get_app_password() and not is_supabase_configured():
+            return RequestVaultContext(
+                user=AuthUser(user_id="local-dev", email="dev@local", plan="admin", is_legacy_admin=True),
+                plan="admin",
+                plan_active=True,
+            )
+        raise HTTPException(status_code=401, detail="Sessão inválida ou ausente. Entre com sua conta.")
+    try:
+        return build_request_context(user)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+async def require_auth(
+    authorization: str = Header(default=""),
+    x_app_password: str = Header(default=""),
+):
+    ctx = await asyncio.to_thread(_authenticate_request, authorization, x_app_password)
+    tok = set_current_context(ctx)
+    try:
+        yield ctx
+    finally:
+        reset_current_context(tok)
 
 
 def _resolve_notion_creds(x_notion_token: str = "", x_notion_parent: str = "") -> tuple[str, str]:
+    ctx = get_current_context()
+    if ctx is not None and not ctx.user.is_admin:
+        # Usuarios comuns (Free e Pro) usam exclusivamente o proprio Notion salvo na conta.
+        return (ctx.notion_token or "").strip(), (ctx.notion_db_id or "").strip()
     srv_tok, srv_parent = get_notion_config()
     return (x_notion_token or srv_tok).strip(), (x_notion_parent or srv_parent).strip()
 
@@ -317,7 +357,8 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "storage_mode": get_storage_mode(),
-        "auth_required": bool(get_app_password()),
+        "auth_required": bool(get_app_password() or is_supabase_configured()),
+        "supabase_configured": is_supabase_configured(),
         "gemini_keys_total": len(pool),
         "gemini_keys_active": active_keys,
         "ai": snap,
@@ -335,22 +376,87 @@ def auth_check(body: AuthCheckIn) -> dict[str, bool]:
     return {"ok": True}
 
 
+class UserKeysUpdateIn(BaseModel):
+    gemini_keys_replace: list[str] | None = None
+    gemini_keys_add: list[str] | None = None
+    gemini_key_remove_ids: list[str] | None = None
+    openrouter_key: str | None = None
+    notion_token: str | None = None
+    notion_db_id: str | None = None
+
+
+def _vault_dict_from_ctx(ctx: RequestVaultContext) -> dict[str, Any]:
+    return {
+        "plan": ctx.plan,
+        "plan_active": ctx.plan_active,
+        "plan_expires_at": ctx.plan_expires_at,
+        "gemini_keys": list(ctx.gemini_keys),
+        "openrouter_key": ctx.openrouter_key,
+        "notion_token": ctx.notion_token,
+        "notion_db_id": ctx.notion_db_id,
+    }
+
+
+@app.get("/api/auth/me")
+def auth_me(ctx: RequestVaultContext = Depends(require_auth)) -> dict[str, Any]:
+    return format_public_vault(ctx.user, _vault_dict_from_ctx(ctx))
+
+
+@app.get("/api/user/keys")
+def get_user_keys_route(ctx: RequestVaultContext = Depends(require_auth)) -> dict[str, Any]:
+    return format_public_vault(ctx.user, _vault_dict_from_ctx(ctx))
+
+
+@app.put("/api/user/keys")
+def put_user_keys_route(
+    body: UserKeysUpdateIn,
+    ctx: RequestVaultContext = Depends(require_auth),
+) -> dict[str, Any]:
+    try:
+        updated = save_user_vault(
+            ctx.user,
+            gemini_keys_replace=body.gemini_keys_replace,
+            gemini_keys_add=body.gemini_keys_add,
+            gemini_key_remove_ids=body.gemini_key_remove_ids,
+            openrouter_key=body.openrouter_key,
+            notion_token=body.notion_token,
+            notion_db_id=body.notion_db_id,
+        )
+        return format_public_vault(ctx.user, updated)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @app.post("/api/ai/test-openrouter", dependencies=[Depends(require_auth)])
 def test_openrouter() -> dict[str, Any]:
-    cfg = get_openrouter_config()
+    ctx = get_current_context()
+    cfg = get_active_openrouter_config()
     if not cfg.get("api_key"):
+        if ctx is not None and not ctx.can_use_server_keys:
+            raise HTTPException(
+                status_code=400,
+                detail="Cadastre sua chave OpenRouter em Configurações ou assine o plano Pro para usar o OpenRouter gerenciado.",
+            )
         raise HTTPException(status_code=503, detail="OpenRouter não configurado (OPENROUTER_API_KEY ausente).")
     t0 = time.monotonic()
     try:
         resp = ai_router._generate_openrouter(
             "Responda apenas com uma frase curta: OpenRouter conectado.",
+            cfg=cfg,
+            gemini_error=None,
+            t_start=t0,
+            system=None,
             max_tokens=32,
-            timeout_s=20.0,
+            temperature=0.0,
+            json_mode=False,
+            fallback_used=False,
         )
         elapsed_s = round(time.monotonic() - t0, 2)
         return {
             "ok": True,
-            "model": resp.model_used,
+            "model": getattr(resp, "model", None) or getattr(resp, "model_used", ""),
             "elapsed_s": elapsed_s,
             "reply": (resp.text or "").strip()[:120],
         }
@@ -369,18 +475,25 @@ def system_status(
     x_notion_parent: str = Header(default=""),
 ) -> dict[str, Any]:
     repo = get_repo()
-    pool = get_gemini_keys(x_gemini_keys)
+    ctx = get_current_context()
+    is_admin = ctx is None or ctx.user.is_admin
+    if ctx is not None and not ctx.can_use_server_keys:
+        pool = list(ctx.gemini_keys)
+    else:
+        pool = get_gemini_keys(x_gemini_keys)
     ntok, nparent = _resolve_notion_creds(x_notion_token, x_notion_parent)
     q = repo.load_anki_queue()
     _, gh_repo, gh_branch = get_github_config()
     return {
+        "plan": ctx.plan if ctx is not None else "admin",
+        "can_use_server_keys": ctx.can_use_server_keys if ctx is not None else True,
         "ai": ai_router.get_health_snapshot(pool),
         "available_models": MODEL_CASCADE,
         "storage": {
             "mode": get_storage_mode(),
-            "repo": gh_repo if get_storage_mode() == "github" else "",
-            "branch": gh_branch if get_storage_mode() == "github" else ".local_data",
-            "migration": _MIGRATION_INFO,
+            "repo": gh_repo if (get_storage_mode() == "github" and is_admin) else "",
+            "branch": gh_branch if (get_storage_mode() == "github" and is_admin) else ".local_data",
+            "migration": _MIGRATION_INFO if is_admin else {},
         },
         "notion": {"configured": bool(ntok), "has_parent": bool(nparent)},
         "anki_default_url": get_anki_connect_url(),
@@ -408,6 +521,9 @@ def test_gemini(x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
 
 @app.post("/api/system/reset-circuits", dependencies=[Depends(require_auth)])
 def reset_circuits() -> dict[str, bool]:
+    ctx = get_current_context()
+    if ctx is not None and not ctx.user.is_admin:
+        raise HTTPException(status_code=403, detail="Apenas administradores podem reiniciar os circuitos globais.")
     ai_router.reset_health()
     return {"ok": True}
 
@@ -415,6 +531,8 @@ def reset_circuits() -> dict[str, bool]:
 @app.post("/api/system/test-notion", dependencies=[Depends(require_auth)])
 def test_notion(x_notion_token: str = Header(default="")) -> dict[str, Any]:
     tok, _ = _resolve_notion_creds(x_notion_token)
+    if not tok:
+        return {"ok": False, "message": "Cadastre seu token do Notion em Configurações."}
     ok, msg = NotionClient(token=tok).test_connection()
     return {"ok": ok, "message": msg}
 
@@ -2164,9 +2282,17 @@ _live_drafts_hub = _LiveDraftsHub()
 @app.get("/api/live-drafts/events")
 async def live_drafts_events(
     token: str = Query(default=""),
+    authorization: str = Header(default=""),
     x_app_password: str = Header(default=""),
 ) -> StreamingResponse:
-    require_auth(x_app_password or token)
+    bearer = authorization
+    legacy = x_app_password
+    if token:
+        if token.count(".") == 2 and not bearer:
+            bearer = f"Bearer {token}"
+        elif not legacy:
+            legacy = token
+    await asyncio.to_thread(_authenticate_request, bearer, legacy)
     loop = asyncio.get_running_loop()
     queue = _live_drafts_hub.subscribe(loop)
 

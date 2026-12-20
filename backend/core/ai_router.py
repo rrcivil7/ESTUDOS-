@@ -12,6 +12,20 @@ import time
 from typing import Any, Callable, Iterator, Literal
 
 from backend.core.config import get_gemini_keys, get_secret
+from backend.core.user_auth import get_current_context
+
+
+def get_active_openrouter_config() -> dict[str, str]:
+    """Retorna OpenRouter do servidor apenas para Pro/Admin (ou sem contexto).
+    Usuarios Free usam exclusivamente a propria chave salva no cofre."""
+    cfg = get_openrouter_config()
+    ctx = get_current_context()
+    if ctx is None or ctx.can_use_server_keys:
+        return cfg
+    out = dict(cfg)
+    out["api_key"] = (ctx.openrouter_key or "").strip()
+    return out
+
 
 logger = logging.getLogger("estudos.ai_router")
 
@@ -885,9 +899,19 @@ class AIRouter:
         return client
 
     def _resolve_keys(self, keys: list[str] | None, extra_keys: str) -> list[str]:
+        ctx = get_current_context()
+        if ctx is not None and not ctx.can_use_server_keys:
+            # Usuario Free (BYOK): ignora pool do servidor e headers do navegador;
+            # usa exclusivamente as chaves salvas em estudos_api_keys.
+            return [k.strip() for k in ctx.gemini_keys if k and k.strip()]
         if keys is not None:
             return [k.strip() for k in keys if k and k.strip()]
-        return get_gemini_keys(extra_keys)
+        srv = get_gemini_keys(extra_keys)
+        if srv:
+            return srv
+        if ctx is not None and ctx.gemini_keys:
+            return [k.strip() for k in ctx.gemini_keys if k and k.strip()]
+        return []
 
     def _build_model_order(self, now: float, *, fast: bool = False) -> list[str]:
         base = list(FAST_MODEL_CASCADE if fast else MODEL_CASCADE)
@@ -1045,7 +1069,7 @@ class AIRouter:
             )
 
     def is_openrouter_primary_healthy(self) -> bool:
-        cfg = get_openrouter_config()
+        cfg = get_active_openrouter_config()
         if not cfg.get("api_key"):
             return False
         now = self._clock()
@@ -1090,7 +1114,14 @@ class AIRouter:
         _b64_stripped = bool(_c_b64 or _s_b64)
         if _b64_stripped:
             logger.warning("Trava central AIRouter: base64 residual removido antes do envio à IA.")
-        cfg = get_openrouter_config()
+        cfg = get_active_openrouter_config()
+        _req_ctx = get_current_context()
+        if _req_ctx is not None and not _req_ctx.can_use_server_keys:
+            if not _req_ctx.gemini_keys and not (use_openrouter and cfg.get("api_key")):
+                raise AIRouterError(
+                    "auth_error",
+                    "Cadastre pelo menos uma chave da API do Gemini em Configurações para usar o plano grátis (ou assine o Pro).",
+                )
         profile = TASK_PROFILES.get(str(task_profile or "").strip())
         models_override = list(profile["openrouter_models"]) if profile else None
         if profile and reasoning_effort is None:
@@ -1316,6 +1347,12 @@ class AIRouter:
     ) -> AIResponse:
         pool = self._resolve_keys(keys, extra_keys)
         if not pool:
+            _sctx = get_current_context()
+            if _sctx is not None and not _sctx.can_use_server_keys:
+                raise AIRouterError(
+                    "auth_error",
+                    "Cadastre pelo menos uma chave da API do Gemini em Configurações para usar o plano grátis (ou assine o Pro).",
+                )
             raise AIRouterError("auth_error", "Nenhuma chave Gemini configurada.")
         deadline = (self._clock() + gemini_budget_s) if gemini_budget_s else None
 
@@ -1578,7 +1615,7 @@ class AIRouter:
             err_reason[:160],
         )
 
-        cfg = get_openrouter_config()
+        cfg = get_active_openrouter_config()
         use_openrouter = bool(kwargs.get("use_openrouter", True))
 
         _gj_profile = TASK_PROFILES.get(str(kwargs.get("task_profile") or "").strip())
@@ -1850,7 +1887,7 @@ class AIRouter:
 
     def get_health_snapshot(self, keys: list[str] | None = None) -> dict[str, Any]:
         now = self._clock()
-        pool = keys if keys is not None else get_gemini_keys()
+        pool = keys if keys is not None else self._resolve_keys(None, "")
         with self._lock:
             models_info = []
             for m in MODEL_CASCADE:

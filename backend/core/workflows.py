@@ -1448,10 +1448,13 @@ def triage_notion_images(
     if len(to_process) == 1:
         results = [_classify_one(to_process[0])]
     elif to_process:
+        import contextvars
         from concurrent.futures import ThreadPoolExecutor
 
+        parent_ctx = contextvars.copy_context()
         with ThreadPoolExecutor(max_workers=min(4, len(to_process))) as pool:
-            results = list(pool.map(_classify_one, to_process))
+            futures = [pool.submit(parent_ctx.copy().run, _classify_one, it) for it in to_process]
+            results = [f.result() for f in futures]
 
     updated_md = str(markdown)
     kept_media: list[dict[str, str]] = []
