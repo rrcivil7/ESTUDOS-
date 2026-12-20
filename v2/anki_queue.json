@@ -96,6 +96,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Qual forma de esclerodermia acomete apenas pele e planos profundos locais, sem Raynaud e sem órgãos internos"
+    },
+    {
+      "card_id": 1777814583697,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO Qual é o 2º subtipo mais comum dos Linfomas Não-Hodgkin (LNH) e qual sua principal marca epidemiológica e "
     }
   ],
   "edicoes_pendentes": [
@@ -902,15 +910,26 @@
       "last_ease": 2
     },
     "1777814583697": {
-      "ivl": 1,
+      "ivl": 2,
       "factor": 1300,
-      "reps": 24,
+      "reps": 25,
       "lapses": 3,
       "queue": 2,
       "type": 2,
-      "due_date": "2026-12-20",
-      "last_date": "2026-12-19",
-      "last_ease": 2
+      "due_date": "2026-12-22",
+      "last_date": "2026-12-20",
+      "last_ease": 2,
+      "prev": {
+        "ivl": 1,
+        "factor": 1300,
+        "reps": 24,
+        "lapses": 3,
+        "queue": 2,
+        "type": 2,
+        "due_date": "2026-12-20",
+        "last_date": "2026-12-19",
+        "last_ease": 2
+      }
     },
     "1782862940842": {
       "ivl": 8,
@@ -1086,18 +1105,7 @@
       "type": 2,
       "due_date": "2026-12-21",
       "last_date": "2026-12-20",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 29,
-        "factor": 2600,
-        "reps": 5,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-20",
-        "last_date": "2026-12-20",
-        "last_ease": 1
-      }
+      "last_ease": 2
     },
     "1777157045727": {
       "ivl": 26,
