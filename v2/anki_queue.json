@@ -56,6 +56,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "Caso: Homem, 56 anos, hipertenso, inicia tratamento e evolui com monoartrite aguda intensa em hálux (podagra). Qual clas"
+    },
+    {
+      "card_id": 1776700536424,
+      "ease": 3,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA No LES , qual é o papel prioritário do Rituximabe e seu mecanismo de ação?"
     }
   ],
   "edicoes_pendentes": [
@@ -985,13 +993,24 @@
     "1776700536424": {
       "ivl": 2,
       "factor": 2250,
-      "reps": 9,
+      "reps": 10,
       "lapses": 2,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-20",
+      "due_date": "2026-12-22",
       "last_date": "2026-12-20",
-      "last_ease": 1
+      "last_ease": 3,
+      "prev": {
+        "ivl": 2,
+        "factor": 2250,
+        "reps": 9,
+        "lapses": 2,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-20",
+        "last_date": "2026-12-20",
+        "last_ease": 1
+      }
     },
     "1777564822951": {
       "ivl": 1,
@@ -1068,8 +1087,7 @@
       "type": 2,
       "due_date": "2027-07-13",
       "last_date": "2026-12-20",
-      "last_ease": 2,
-      "prev": null
+      "last_ease": 2
     }
   }
 }
