@@ -696,6 +696,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Quais anticorpos definem cada tipo de Hepatite Autoimune ? HAI Tipo 1 vs HAI Tipo 2"
+    },
+    {
+      "card_id": 1782317239535,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são as 2 contraindicações absolutas ao Entecavir (ETV) no tratamento da Hepatite B Crônica ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1868,7 +1876,18 @@
       "type": 2,
       "due_date": "2026-12-19",
       "last_date": "2026-12-19",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1782317239535": {
+      "ivl": 2,
+      "factor": 1900,
+      "reps": 14,
+      "lapses": 3,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
       "prev": null
     }
   }
