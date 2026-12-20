@@ -752,6 +752,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Quais anticorpos definem cada tipo de Hepatite Autoimune ? HAI Tipo 1 vs HAI Tipo 2"
+    },
+    {
+      "card_id": 1782057880301,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Quais anticorpos definem cada tipo de Hepatite Autoimune ? HAI Tipo 1 vs HAI Tipo 2"
     }
   ],
   "edicoes_pendentes": [
@@ -1925,24 +1933,24 @@
     },
     "1782057880301": {
       "ivl": 1,
-      "factor": 1800,
-      "reps": 6,
+      "factor": 1650,
+      "reps": 7,
       "lapses": 2,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-20",
+      "due_date": "2026-12-21",
       "last_date": "2026-12-20",
-      "last_ease": 1,
+      "last_ease": 2,
       "prev": {
         "ivl": 1,
-        "factor": 2000,
-        "reps": 5,
-        "lapses": 1,
-        "queue": 2,
+        "factor": 1800,
+        "reps": 6,
+        "lapses": 2,
+        "queue": 3,
         "type": 2,
         "due_date": "2026-12-20",
-        "last_date": "2026-12-19",
-        "last_ease": 2
+        "last_date": "2026-12-20",
+        "last_ease": 1
       }
     },
     "1782317239535": {
