@@ -808,6 +808,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Como se comporta a Hemoglobina na Leucemia Mieloide Crônica (LMC) em Fase Crônica ?"
+    },
+    {
+      "card_id": 1771340402649,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO O que é a Acidose Tubular Renal (ATR) Tipo 4 ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2135,7 +2143,18 @@
       "type": 2,
       "due_date": "2026-12-20",
       "last_date": "2026-12-20",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1771340402649": {
+      "ivl": 240,
+      "factor": 2650,
+      "reps": 6,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-08-17",
+      "last_date": "2026-12-20",
+      "last_ease": 2,
       "prev": null
     }
   }
