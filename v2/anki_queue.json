@@ -112,6 +112,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO No derrame pleural por serosite lúpica (LES) , como estão a glicose e o complemento ?"
+    },
+    {
+      "card_id": 1778510347304,
+      "ease": 1,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNOSTICO E CONDUTA O que define clinicamente a HIT tipo 2 e qual a estrategia medicamentosa?"
     }
   ],
   "edicoes_pendentes": [
@@ -1147,6 +1155,17 @@
       "factor": 2250,
       "reps": 12,
       "lapses": 2,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-20",
+      "last_ease": 1
+    },
+    "1778510347304": {
+      "ivl": 16,
+      "factor": 2450,
+      "reps": 9,
+      "lapses": 1,
       "queue": 3,
       "type": 2,
       "due_date": "2026-12-20",
