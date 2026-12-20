@@ -104,6 +104,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO Qual é o 2º subtipo mais comum dos Linfomas Não-Hodgkin (LNH) e qual sua principal marca epidemiológica e "
+    },
+    {
+      "card_id": 1776700536421,
+      "ease": 1,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO No derrame pleural por serosite lúpica (LES) , como estão a glicose e o complemento ?"
     }
   ],
   "edicoes_pendentes": [
@@ -926,18 +934,7 @@
       "type": 2,
       "due_date": "2026-12-22",
       "last_date": "2026-12-20",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 1,
-        "factor": 1300,
-        "reps": 24,
-        "lapses": 3,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-20",
-        "last_date": "2026-12-19",
-        "last_ease": 2
-      }
+      "last_ease": 2
     },
     "1782862940842": {
       "ivl": 8,
@@ -1136,6 +1133,18 @@
       "due_date": "2027-07-13",
       "last_date": "2026-12-20",
       "last_ease": 2
+    },
+    "1776700536421": {
+      "ivl": 14,
+      "factor": 2250,
+      "reps": 12,
+      "lapses": 2,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-20",
+      "last_ease": 1,
+      "prev": null
     }
   }
 }
