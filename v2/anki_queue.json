@@ -736,6 +736,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "Quais situações clínicas e medicamentos clássicos podem causar Azotemia Pré-Renal isolada (aumento exclusivo da Ureia se"
+    },
+    {
+      "card_id": 1774482548070,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Paciente com dor e edema crônico em joelho direito por Artrite Reumatoide desenvolve dor aguda, empastamento e grande ed"
     }
   ],
   "edicoes_pendentes": [
@@ -1941,7 +1949,18 @@
       "type": 2,
       "due_date": "2026-12-19",
       "last_date": "2026-12-19",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1774482548070": {
+      "ivl": 202,
+      "factor": 2650,
+      "reps": 6,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-07-09",
+      "last_date": "2026-12-19",
+      "last_ease": 2,
       "prev": null
     }
   }
