@@ -680,6 +680,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO DIFERENCIAL Sequestro Esplênico vs Crise Aplásica Como diferenciar rapidamente pelos reticulócitos ?"
+    },
+    {
+      "card_id": 1776700536388,
+      "ease": 1,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Caso: Paciente com LES , dor torácica ventilatório-dependente e ecocardiograma com derrame pericárdico moderado "
     }
   ],
   "edicoes_pendentes": [
@@ -1822,7 +1830,18 @@
       "type": 2,
       "due_date": "2026-12-27",
       "last_date": "2026-12-19",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1776700536388": {
+      "ivl": 20,
+      "factor": 2000,
+      "reps": 10,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-19",
+      "last_ease": 1,
       "prev": null
     }
   }
