@@ -672,6 +672,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO Qual é o 2º subtipo mais comum dos Linfomas Não-Hodgkin (LNH) e qual sua principal marca epidemiológica e "
+    },
+    {
+      "card_id": 1782862940842,
+      "ease": 2,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO DIFERENCIAL Sequestro Esplênico vs Crise Aplásica Como diferenciar rapidamente pelos reticulócitos ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1795,18 +1803,19 @@
       "type": 2,
       "due_date": "2026-12-20",
       "last_date": "2026-12-19",
+      "last_ease": 2
+    },
+    "1782862940842": {
+      "ivl": 8,
+      "factor": 2200,
+      "reps": 3,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-27",
+      "last_date": "2026-12-19",
       "last_ease": 2,
-      "prev": {
-        "ivl": 2,
-        "factor": 1300,
-        "reps": 23,
-        "lapses": 3,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-19",
-        "last_date": "2026-12-19",
-        "last_ease": 1
-      }
+      "prev": null
     }
   }
 }
