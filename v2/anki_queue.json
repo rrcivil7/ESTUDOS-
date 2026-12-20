@@ -784,6 +784,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "FISIOPATOLOGIA Qual a exata função do fibrinogênio na hemostasia primária?"
+    },
+    {
+      "card_id": 1775593277343,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "VACINAÇÃO Qual o esquema especial da vacina de Hepatite B na DRC e qual o corte do Anti-HBs ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2054,7 +2062,18 @@
       "type": 2,
       "due_date": "2027-01-23",
       "last_date": "2026-12-20",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1775593277343": {
+      "ivl": 17,
+      "factor": 1850,
+      "reps": 12,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-06",
+      "last_date": "2026-12-20",
+      "last_ease": 2,
       "prev": null
     }
   }
