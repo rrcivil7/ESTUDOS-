@@ -688,6 +688,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Caso: Paciente com LES , dor torácica ventilatório-dependente e ecocardiograma com derrame pericárdico moderado "
+    },
+    {
+      "card_id": 1782057880301,
+      "ease": 1,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Quais anticorpos definem cada tipo de Hepatite Autoimune ? HAI Tipo 1 vs HAI Tipo 2"
     }
   ],
   "edicoes_pendentes": [
@@ -1844,6 +1852,17 @@
       "ivl": 20,
       "factor": 2000,
       "reps": 10,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-19",
+      "last_date": "2026-12-19",
+      "last_ease": 1
+    },
+    "1782057880301": {
+      "ivl": 2,
+      "factor": 2150,
+      "reps": 4,
       "lapses": 1,
       "queue": 3,
       "type": 2,
