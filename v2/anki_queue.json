@@ -48,6 +48,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Qual exame de imagem obrigatório deve ser feito na Doença de Kawasaki (ao diagnóstico e no seguimento)?"
+    },
+    {
+      "card_id": 1775496261467,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Homem, 56 anos, hipertenso, inicia tratamento e evolui com monoartrite aguda intensa em hálux (podagra). Qual clas"
     }
   ],
   "edicoes_pendentes": [
@@ -1048,6 +1056,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-01-15",
+      "last_date": "2026-12-20",
+      "last_ease": 2
+    },
+    "1775496261467": {
+      "ivl": 205,
+      "factor": 2800,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-07-13",
       "last_date": "2026-12-20",
       "last_ease": 2,
       "prev": null
