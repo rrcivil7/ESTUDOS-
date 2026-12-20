@@ -24,6 +24,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Quanto ao uso de Bicarbonato de Sódio (NaHCO3) na Acidose Metabólica Crônica (DRC), informe: Via de administraçã"
+    },
+    {
+      "card_id": 1775095180847,
+      "ease": 1,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Quais são as 2 manifestações extra-articulares mais comuns e típicas da Espondilite Anquilosante ?"
     }
   ],
   "edicoes_pendentes": [
@@ -964,6 +972,17 @@
       "factor": 2450,
       "reps": 9,
       "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-20",
+      "last_ease": 1
+    },
+    "1775095180847": {
+      "ivl": 13,
+      "factor": 2800,
+      "reps": 14,
+      "lapses": 3,
       "queue": 3,
       "type": 2,
       "due_date": "2026-12-20",
