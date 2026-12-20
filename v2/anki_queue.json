@@ -760,6 +760,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Quais anticorpos definem cada tipo de Hepatite Autoimune ? HAI Tipo 1 vs HAI Tipo 2"
+    },
+    {
+      "card_id": 1773347008063,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Quais situações clínicas e medicamentos causam Azotemia Pré-Renal isolada (↑ Ureia sem lesão renal real)?"
     }
   ],
   "edicoes_pendentes": [
@@ -1940,18 +1948,7 @@
       "type": 2,
       "due_date": "2026-12-21",
       "last_date": "2026-12-20",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 1,
-        "factor": 1800,
-        "reps": 6,
-        "lapses": 2,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-20",
-        "last_date": "2026-12-20",
-        "last_ease": 1
-      }
+      "last_ease": 2
     },
     "1782317239535": {
       "ivl": 2,
@@ -1976,15 +1973,26 @@
       "last_ease": 3
     },
     "1773347008063": {
-      "ivl": 30,
-      "factor": 2450,
-      "reps": 10,
+      "ivl": 1,
+      "factor": 2300,
+      "reps": 11,
       "lapses": 1,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-19",
-      "last_date": "2026-12-19",
-      "last_ease": 1
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-20",
+      "last_ease": 2,
+      "prev": {
+        "ivl": 30,
+        "factor": 2450,
+        "reps": 10,
+        "lapses": 1,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-19",
+        "last_date": "2026-12-19",
+        "last_ease": 1
+      }
     },
     "1774482548070": {
       "ivl": 202,
