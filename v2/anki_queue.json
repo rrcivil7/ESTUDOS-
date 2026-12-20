@@ -768,6 +768,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Quais situações clínicas e medicamentos causam Azotemia Pré-Renal isolada (↑ Ureia sem lesão renal real)?"
+    },
+    {
+      "card_id": 1782057880302,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Qual é o anticorpo mais específico da Hepatite Autoimune (HAI) Tipo 1 e qual outro costuma vir associado?"
     }
   ],
   "edicoes_pendentes": [
@@ -1989,18 +1997,7 @@
       "type": 2,
       "due_date": "2026-12-21",
       "last_date": "2026-12-20",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 30,
-        "factor": 2450,
-        "reps": 10,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-19",
-        "last_date": "2026-12-19",
-        "last_ease": 1
-      }
+      "last_ease": 2
     },
     "1774482548070": {
       "ivl": 202,
@@ -2012,6 +2009,18 @@
       "due_date": "2027-07-09",
       "last_date": "2026-12-19",
       "last_ease": 2
+    },
+    "1782057880302": {
+      "ivl": 13,
+      "factor": 2200,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-02",
+      "last_date": "2026-12-20",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
