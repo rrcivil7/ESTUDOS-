@@ -712,6 +712,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual a Fórmula de Winter para calcular a resposta compensatória na Acidose Metabólica?"
+    },
+    {
+      "card_id": 1776700536388,
+      "ease": 3,
+      "data": "2026-12-19",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Caso: Paciente com LES , dor torácica ventilatório-dependente e ecocardiograma com derrame pericárdico moderado "
     }
   ],
   "edicoes_pendentes": [
@@ -1867,13 +1875,24 @@
     "1776700536388": {
       "ivl": 20,
       "factor": 2000,
-      "reps": 10,
+      "reps": 11,
       "lapses": 1,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-19",
+      "due_date": "2027-01-08",
       "last_date": "2026-12-19",
-      "last_ease": 1
+      "last_ease": 3,
+      "prev": {
+        "ivl": 20,
+        "factor": 2000,
+        "reps": 10,
+        "lapses": 1,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-19",
+        "last_date": "2026-12-19",
+        "last_ease": 1
+      }
     },
     "1782057880301": {
       "ivl": 2,
@@ -1906,8 +1925,7 @@
       "type": 2,
       "due_date": "2027-11-10",
       "last_date": "2026-12-19",
-      "last_ease": 3,
-      "prev": null
+      "last_ease": 3
     }
   }
 }
