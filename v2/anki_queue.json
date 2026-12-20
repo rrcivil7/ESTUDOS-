@@ -800,6 +800,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA No LES , qual é o papel prioritário do Rituximabe e seu mecanismo de ação?"
+    },
+    {
+      "card_id": 1777564822951,
+      "ease": 1,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Como se comporta a Hemoglobina na Leucemia Mieloide Crônica (LMC) em Fase Crônica ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2104,6 +2112,17 @@
       "factor": 2450,
       "reps": 8,
       "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-20",
+      "last_ease": 1
+    },
+    "1777564822951": {
+      "ivl": 1,
+      "factor": 1750,
+      "reps": 17,
+      "lapses": 3,
       "queue": 3,
       "type": 2,
       "due_date": "2026-12-20",
