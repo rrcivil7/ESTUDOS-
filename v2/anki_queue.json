@@ -40,6 +40,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Qual forma de esclerodermia acomete apenas pele e planos profundos locais, sem Raynaud e sem órgãos internos"
+    },
+    {
+      "card_id": 1777157045727,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Qual exame de imagem obrigatório deve ser feito na Doença de Kawasaki (ao diagnóstico e no seguimento)?"
     }
   ],
   "edicoes_pendentes": [
@@ -1022,7 +1030,18 @@
       "type": 2,
       "due_date": "2026-12-20",
       "last_date": "2026-12-20",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1777157045727": {
+      "ivl": 26,
+      "factor": 2150,
+      "reps": 10,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-15",
+      "last_date": "2026-12-20",
+      "last_ease": 2,
       "prev": null
     }
   }
