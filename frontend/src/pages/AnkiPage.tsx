@@ -2053,7 +2053,7 @@ export function AnkiPage({
 
       {/* === ABA REVISAR: SESSÃO ATIVA VERTICAL MOBILE-FIRST === */}
       {sub === "revisar" && reviewView === "session" && (
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col">
           {/* Topo ultrafino durante revisão */}
           <div className="mb-3 space-y-2">
             <div className="flex items-center justify-between gap-2">

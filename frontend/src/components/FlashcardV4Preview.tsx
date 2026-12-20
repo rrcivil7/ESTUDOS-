@@ -319,7 +319,7 @@ export function FlashcardV4Preview({
         onClick={handleCardClick}
         className={`relative transition-all duration-200 ${
           isReview
-            ? `mx-auto flex w-full max-w-md flex-col justify-start rounded-3xl border px-[14px] py-[12px] sm:p-6 ${
+            ? `mx-auto flex w-full max-w-2xl flex-col justify-start rounded-3xl border px-[14px] py-[12px] sm:p-6 ${
                 showBack ? "animate-card-glow border-indigo-400/40 dark:border-indigo-400/30" : ""
               } ${canTapToFlip ? "cursor-pointer active:scale-[0.99]" : ""}`
             : "rounded-2xl border p-3.5 sm:p-5"
@@ -454,7 +454,7 @@ interface CompareProps {
 export function FlashcardV4Compare({ original, updated, dark = false, onTextSelect }: CompareProps) {
   const [activeTab, setActiveTab] = useState<"depois" | "antes">("depois");
   return (
-    <div className="w-full max-w-md mx-auto">
+    <div className="w-full max-w-2xl mx-auto">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0E1117]">
           <button
