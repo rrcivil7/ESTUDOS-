@@ -560,26 +560,22 @@ def _normalize_study_mode(study_mode: str | None) -> str:
 
 
 def _study_mode_guidelines(study_mode: str | None, *, is_batch: bool = False) -> str:
-    mode = _normalize_study_mode(study_mode)
-    if mode == "estrategica":
-        escada = (
-            "- ESCADA ESTRATÉGICA NO LOTE: abra com 1 a 2 cards de visão panorâmica/algoritmo geral do tema "
-            "(badge 'MAPA GERAL' ou 'ALGORITMO') antes de descer para detalhes específicos ou valores de corte.\n"
-            if is_batch
-            else ""
-        )
-        return (
-            "MODO DE ESTUDO: ZERO DOMÍNIO (didática clara, estruturada e sem repetição):\n"
-            + escada
-            + "- Preencha 'trilha_contexto' (ex.: 'Tema › Subtema'). Na 'frente', deixe 100% claro de qual doença/situação se trata sem inventar 'caso_clinico' se o card original for pergunta direta.\n"
- "- Monte o verso com 2 a 3 módulos bem encadeados e fluxo lógico de raciocínio: 'resposta' direta no topo + explicação clara do raciocínio/mecanismo ('fluxograma', 'secoes' ou 'logica_mecanismo') + 'tabela'/'conduta'/'pegadinha' quando agregar.\n"
-            "- Preencha 'explicacao_base' com 2–3 bullets curtos e inéditos para o bloco recolhido <details>."
-        )
+    escada = (
+        "- VISÃO DE CONJUNTO NO LOTE: quando o tema for amplo, abra com 1 card panorâmico/algoritmo geral "
+        "(badge 'MAPA GERAL' ou 'ALGORITMO') antes de descer para cortes específicos.\n"
+        if is_batch
+        else ""
+    )
     return (
-        "MODO DE ESTUDO: REVISÃO RÁPIDA (enxuto, alto rendimento, sem repetição):\n"
-        "- Não gere 'explicacao_base'. Mantenha a 'frente' direta e clara (use tipo 'badge' com destaque; só use 'caso_clinico' se o original já for caso clínico).\n"
-        "- Topo ('resposta'): resposta direta curta + subtítulo ou critérios verticais (1 critério por item). Não repita o título.\n"
-        "- Complemente com no máximo 1–2 módulos úteis ('secoes', 'tabela' completa (sem omitir faixas/graus de conduta), 'fluxograma', 'conduta' ou 'pegadinha' com exceções reais de prova)."
+        "PADRÃO ÚNICO FLASHCARD V4 (técnico, aprofundado, sem repetição e fiel aos fatos):\n"
+        + escada
+        + "- PRECISÃO FACTUAL (ANTI-ALUCINAÇÃO): preserve integralmente os dados clínicos corretos do card/texto original. "
+        "Corrija apenas erro técnico evidente. Não invente doses, cortes, classificações ou condutas que não estejam "
+        "no material de origem ou no consenso médico estabelecido.\n"
+        "- 'frente': direta e clara (só use 'caso_clinico' se o original já trouxer caso clínico ou se o aluno pedir).\n"
+        "- 'verso': 'resposta' objetiva no topo (1 critério por linha quando houver lista) + 2 módulos de alto rendimento "
+        "bem encadeados ('secoes', 'tabela' completa sem omitir colunas/graus, 'fluxograma', 'conduta' ou 'pegadinha' "
+        "com exceções reais de prova). Se o aluno escrever uma instrução específica, siga-a como prioridade."
     )
 
 
@@ -987,7 +983,7 @@ def generate_v4_cards(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
-        gemini_budget_s=32.0,
+        gemini_budget_s=22.0,
         openrouter_max_tokens=8192,
         max_output_tokens=12288,
         task_profile="deep_card",

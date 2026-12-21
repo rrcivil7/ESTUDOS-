@@ -40,15 +40,15 @@ MODEL_CASCADE: list[str] = [
     "gemini-3.8-flash",
 ]
 FAST_MODEL_CASCADE: list[str] = [
-    "gemini-helium",
     "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
+    "gemini-helium",
 ]
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash:floor"
-DEFAULT_OPENROUTER_FALLBACK_MODEL = "google/gemini-helium:floor"
+DEFAULT_OPENROUTER_FALLBACK_MODEL = "deepseek/deepseek-v4-pro"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
 
@@ -58,7 +58,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "temperature": 0.0,
         "fast": True,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "anthropic/claude-haiku-5.5"],
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "meta/muse-ember-1.1"],
         "reasoning_effort": "medium",
     },
     "batch_volume": {
@@ -72,28 +72,28 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "temperature": 0.1,
         "fast": False,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4-pro"],
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "deepseek/deepseek-v4-pro"],
         "reasoning_effort": "medium",
     },
     "deep_card": {
-        "temperature": 0.45,
+        "temperature": 0.28,
         "fast": False,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4-pro", "anthropic/claude-haiku-5.5"],
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "deepseek/deepseek-v4-pro"],
         "reasoning_effort": "medium",
     },
     "clinical_card": {
-        "temperature": 0.35,
+        "temperature": 0.25,
         "fast": False,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["google/gemini-helium:floor", "deepseek/deepseek-v4-pro"],
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "deepseek/deepseek-v4-pro"],
         "reasoning_effort": "medium",
     },
     "deep_audit": {
         "temperature": 0.1,
         "fast": False,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4-pro", "google/gemini-helium:floor"],
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "deepseek/deepseek-v4-pro"],
         "reasoning_effort": "medium",
     },
 }
