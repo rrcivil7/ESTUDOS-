@@ -193,6 +193,16 @@ export function App() {
     setConsoleOpen(false);
     await signOutSupabase();
     clearLocalConsoleCreds();
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith("estudos_v2_") || k.startsWith("estudos_"))) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch {
+      // ignora erro de storage
+    }
     saveSessionCreds({
       appPassword: "",
       geminiKeys: "",
