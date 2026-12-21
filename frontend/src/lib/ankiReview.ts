@@ -745,6 +745,18 @@ export function computeAreaSummaries(
     else bucket.reviewCount += 1;
   });
 
+  const normalizedServerDone = new Map<string, { new: number; review: number; learning: number; total: number }>();
+  for (const [rawDeck, counts] of Object.entries(options?.serverDoneByDeck || {})) {
+    if (!counts || typeof counts !== "object") continue;
+    const normDeck = normalizeDeckName(rawDeck);
+    const acc = normalizedServerDone.get(normDeck) || { new: 0, review: 0, learning: 0, total: 0 };
+    acc.new += Math.max(0, Number(counts.new || 0));
+    acc.review += Math.max(0, Number(counts.review || 0));
+    acc.learning += Math.max(0, Number(counts.learning || 0));
+    acc.total += Math.max(0, Number(counts.total || 0));
+    normalizedServerDone.set(normDeck, acc);
+  }
+
   const useRoutine = isRoutineConfig(limitsOrRoutine);
   const summaries: AreaSummary[] = [];
 
@@ -752,7 +764,8 @@ export function computeAreaSummaries(
     const doneSet = new Set(doneKeysByDeck[deck] || []);
     const doneInAgendaItems = bucket.cards.filter((item) => doneSet.has(item.key));
     const doneInAgenda = doneInAgendaItems.length;
-    const srvDoneTotal = Math.max(0, Number(options?.serverDoneByDeck?.[deck]?.total || 0));
+    const srvDone = normalizedServerDone.get(deck);
+    const srvDoneTotal = Math.max(0, Number(srvDone?.total || 0));
     const doneToday = Math.max(doneSet.size, doneInAgenda + srvDoneTotal);
 
     let doneLearningToday = 0;
@@ -769,8 +782,6 @@ export function computeAreaSummaries(
     }
     const doneExtraCount = Math.max(0, doneSet.size - doneInAgenda);
     let doneReviewToday = doneReviewInAgenda + doneExtraCount;
-
-    const srvDone = options?.serverDoneByDeck?.[deck];
     if (srvDone) {
       const srvNew = Math.max(0, Number(srvDone.new || 0));
       const srvLearn = Math.max(0, Number(srvDone.learning || 0));
