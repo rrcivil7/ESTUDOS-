@@ -348,3 +348,228 @@ def place_image_in_card(
             pass
 
     return {"frente": frente, "verso": f"{verso}\n{block}".strip(), "image_url": final_url, "placed_by": "back_bottom"}
+
+
+_IMG_SRC_RE = re.compile(r'(<img\b[^>]*?\bsrc\s*=\s*)(["\'])([^"\']+)(\2)', flags=re.I)
+
+
+def _extract_media_entries_from_archive(raw_bytes: bytes) -> dict[str, bytes]:
+    import io
+    import zipfile
+
+    entries: dict[str, bytes] = {}
+    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+        names = set(zf.namelist())
+        if "media" in names:
+            try:
+                media_raw = zf.read("media").decode("utf-8", errors="strict")
+                media_map = json.loads(media_raw)
+                if isinstance(media_map, dict):
+                    for key, fname in media_map.items():
+                        if key in names and isinstance(fname, str) and fname.strip():
+                            entries[fname.strip()] = zf.read(key)
+            except Exception:
+                pass
+        # Fallback: .zip direto da pasta collection.media
+        for name in names:
+            base = name.rsplit("/", 1)[-1].strip()
+            if not base or base in ("media", "collection.anki2", "collection.anki21", "collection.anki21b"):
+                continue
+            low = base.lower()
+            if low.endswith((".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg")):
+                if base not in entries:
+                    entries[base] = zf.read(name)
+    return entries
+
+
+def _upload_bytes_to_supabase_dedup(raw_bytes: bytes, orig_filename: str) -> str | None:
+    import hashlib
+
+    supabase_url = (os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
+    supabase_key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY") or "").strip()
+    if not supabase_url or not supabase_key or not raw_bytes:
+        return None
+
+    low = orig_filename.lower()
+    if low.endswith(".png"):
+        ext, mime = "png", "image/png"
+    elif low.endswith(".webp"):
+        ext, mime = "webp", "image/webp"
+    elif low.endswith(".gif"):
+        ext, mime = "gif", "image/gif"
+    elif low.endswith(".svg"):
+        ext, mime = "svg", "image/svg+xml"
+    else:
+        ext, mime = "jpg", "image/jpeg"
+
+    digest = hashlib.sha1(raw_bytes).hexdigest()[:20]
+    bucket = "live-images"
+    filename = f"anki_{digest}.{ext}"
+    headers = {
+        "Authorization": f"Bearer {supabase_key}",
+        "apikey": supabase_key,
+        "Content-Type": mime,
+        "x-upsert": "true",
+    }
+    try:
+        req = urllib.request.Request(
+            f"{supabase_url}/storage/v1/object/{bucket}/{filename}",
+            data=raw_bytes,
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20):
+            pass
+        return f"{supabase_url}/storage/v1/object/public/{bucket}/{filename}"
+    except Exception:
+        return None
+
+
+def _is_local_anki_src(src: str) -> bool:
+    s = (src or "").strip()
+    if not s:
+        return False
+    low = s.lower()
+    if low.startswith(("http://", "https://", "data:", "blob:", "/")):
+        return False
+    return True
+
+
+def _find_local_srcs_in_cards(cards: list[dict[str, Any]]) -> set[str]:
+    found: set[str] = set()
+    for card in cards:
+        if not isinstance(card, dict):
+            continue
+        for field in ("frente", "verso"):
+            txt = str(card.get(field) or "")
+            for m in _IMG_SRC_RE.finditer(txt):
+                src = html.unescape(m.group(3)).strip()
+                if _is_local_anki_src(src):
+                    found.add(src)
+    return found
+
+
+def _replace_srcs_in_cards(cards: list[dict[str, Any]], url_map: dict[str, str]) -> tuple[bool, int]:
+    changed_any = False
+    cards_touched = 0
+    for card in cards:
+        if not isinstance(card, dict):
+            continue
+        card_changed = False
+        for field in ("frente", "verso"):
+            txt = str(card.get(field) or "")
+            if not txt or "<img" not in txt.lower():
+                continue
+
+            def _sub(m: re.Match[str]) -> str:
+                raw_src = html.unescape(m.group(3)).strip()
+                new_url = url_map.get(raw_src)
+                if not new_url:
+                    return m.group(0)
+                return f"{m.group(1)}{m.group(2)}{html.escape(new_url, quote=True)}{m.group(4)}"
+
+            new_txt = _IMG_SRC_RE.sub(_sub, txt)
+            if new_txt != txt:
+                card[field] = new_txt
+                card_changed = True
+                changed_any = True
+        if card_changed:
+            cards_touched += 1
+    return changed_any, cards_touched
+
+
+def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> dict[str, Any]:
+    entries = _extract_media_entries_from_archive(raw_bytes)
+    if not entries:
+        return {
+            "dry_run": dry_run,
+            "archive_files": 0,
+            "matched_files": 0,
+            "missing_files": 0,
+            "cards_agenda": 0,
+            "cards_acervo": 0,
+            "uploaded": 0,
+            "message": "Nenhuma imagem encontrada no arquivo. No Anki, exporte como .apkg marcando 'Incluir mídia' e 'Suporte a versões antigas do Anki' (ou envie um .zip da pasta collection.media).",
+        }
+
+    needed: set[str] = set()
+    agenda_cards_count = 0
+    acervo_cards_count = 0
+
+    def _scan_ag(agenda: dict[str, Any]) -> bool:
+        nonlocal agenda_cards_count
+        cards = list(agenda.get("cards") or [])
+        srcs = _find_local_srcs_in_cards(cards)
+        needed.update(srcs)
+        for c in cards:
+            if isinstance(c, dict) and (_find_local_srcs_in_cards([c]) & entries.keys()):
+                agenda_cards_count += 1
+        return False
+
+    def _scan_ac(acervo: list[dict[str, Any]]) -> bool:
+        nonlocal acervo_cards_count
+        srcs = _find_local_srcs_in_cards(acervo)
+        needed.update(srcs)
+        for c in acervo:
+            if isinstance(c, dict) and (_find_local_srcs_in_cards([c]) & entries.keys()):
+                acervo_cards_count += 1
+        return False
+
+    repo.mutate_agenda(_scan_ag)
+    repo.mutate_acervo(_scan_ac)
+
+    matched = sorted(needed & set(entries.keys()))
+    missing = sorted(needed - set(entries.keys()))
+
+    if dry_run or not matched:
+        return {
+            "dry_run": True,
+            "archive_files": len(entries),
+            "matched_files": len(matched),
+            "missing_files": len(missing),
+            "cards_agenda": agenda_cards_count,
+            "cards_acervo": acervo_cards_count,
+            "uploaded": 0,
+            "sample_files": matched[:6],
+        }
+
+    url_map: dict[str, str] = {}
+    for fname in matched:
+        pub_url = _upload_bytes_to_supabase_dedup(entries[fname], fname)
+        if pub_url:
+            url_map[fname] = pub_url
+
+    touched_ag = 0
+    touched_ac = 0
+
+    def _apply_ag(agenda: dict[str, Any]) -> bool:
+        nonlocal touched_ag
+        cards = list(agenda.get("cards") or [])
+        changed, cnt = _replace_srcs_in_cards(cards, url_map)
+        touched_ag = cnt
+        if changed:
+            agenda["cards"] = cards
+        return changed
+
+    def _apply_ac(acervo: list[dict[str, Any]]) -> bool:
+        nonlocal touched_ac
+        changed, cnt = _replace_srcs_in_cards(acervo, url_map)
+        touched_ac = cnt
+        return changed
+
+    if url_map:
+        repo.mutate_agenda(_apply_ag)
+        updated_ac = repo.mutate_acervo(_apply_ac)
+    else:
+        updated_ac = None
+
+    return {
+        "dry_run": False,
+        "archive_files": len(entries),
+        "matched_files": len(matched),
+        "missing_files": len(missing),
+        "cards_agenda": touched_ag,
+        "cards_acervo": touched_ac,
+        "uploaded": len(url_map),
+        "updated_acervo": updated_ac is not None and touched_ac > 0,
+    }

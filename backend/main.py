@@ -2494,6 +2494,28 @@ def anki_medical_images_apply(req: MedicalImageApplyReq) -> dict[str, Any]:
     )
 
 
+
+@app.post("/api/anki/media/restore-apkg", dependencies=[Depends(require_auth)])
+async def anki_restore_apkg_media(
+    file: UploadFile = File(...),
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    from backend.core.medical_images import restore_apkg_media
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Arquivo vazio.")
+    if len(raw) > 120 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Arquivo maior que 120 MB.")
+
+    repo = get_repo()
+    res = restore_apkg_media(raw, repo, dry_run=dry_run)
+    if not dry_run and res.get("updated_acervo"):
+        _invalidate_acervo_cache()
+    res.pop("updated_acervo", None)
+    return res
+
+
 # --- Frontend React SPA (servido pelo próprio FastAPI no Render) ---
 _FRONTEND_DIST = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
 if (_FRONTEND_DIST / "assets").is_dir():
