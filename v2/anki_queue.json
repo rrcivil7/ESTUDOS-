@@ -280,6 +280,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Gestante com Pneumotórax Espontâneo Primário Drenar agora vs VATS Quando indicar cada conduta e qual a janela id"
+    },
+    {
+      "card_id": 1780837766622,
+      "ease": 1,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO Na diverticulite aguda, o que define Hinchey I clássico e Hinchey I modificado ? Qual é a conduta de prova"
     }
   ],
   "edicoes_pendentes": [
@@ -1447,18 +1455,7 @@
       "type": 2,
       "due_date": "2026-12-22",
       "last_date": "2026-12-21",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 32,
-        "factor": 2600,
-        "reps": 5,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-20",
-        "last_date": "2026-12-20",
-        "last_ease": 1
-      }
+      "last_ease": 2
     },
     "1774051327469": {
       "ivl": 192,
@@ -1483,15 +1480,26 @@
       "last_ease": 2
     },
     "1780837766622": {
-      "ivl": 15,
-      "factor": 2600,
-      "reps": 8,
-      "lapses": 1,
+      "ivl": 1,
+      "factor": 2400,
+      "reps": 9,
+      "lapses": 2,
       "queue": 3,
       "type": 2,
-      "due_date": "2026-12-20",
-      "last_date": "2026-12-20",
-      "last_ease": 1
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-21",
+      "last_ease": 1,
+      "prev": {
+        "ivl": 15,
+        "factor": 2600,
+        "reps": 8,
+        "lapses": 1,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-20",
+        "last_date": "2026-12-20",
+        "last_ease": 1
+      }
     },
     "1781447314600": {
       "ivl": 1,
