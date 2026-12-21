@@ -288,6 +288,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO Na diverticulite aguda, o que define Hinchey I clássico e Hinchey I modificado ? Qual é a conduta de prova"
+    },
+    {
+      "card_id": 1780837766622,
+      "ease": 3,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO Na diverticulite aguda, o que define Hinchey I clássico e Hinchey I modificado ? Qual é a conduta de prova"
     }
   ],
   "edicoes_pendentes": [
@@ -1482,22 +1490,22 @@
     "1780837766622": {
       "ivl": 1,
       "factor": 2400,
-      "reps": 9,
+      "reps": 10,
       "lapses": 2,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-21",
+      "due_date": "2026-12-22",
       "last_date": "2026-12-21",
-      "last_ease": 1,
+      "last_ease": 3,
       "prev": {
-        "ivl": 15,
-        "factor": 2600,
-        "reps": 8,
-        "lapses": 1,
+        "ivl": 1,
+        "factor": 2400,
+        "reps": 9,
+        "lapses": 2,
         "queue": 3,
         "type": 2,
-        "due_date": "2026-12-20",
-        "last_date": "2026-12-20",
+        "due_date": "2026-12-21",
+        "last_date": "2026-12-21",
         "last_ease": 1
       }
     },
