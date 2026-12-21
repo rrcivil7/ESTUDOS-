@@ -136,6 +136,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNOSTICO O que indica o Sinal de Courvoisier-Terrier no paciente ictérico e qual a principal suspeita?"
+    },
+    {
+      "card_id": 1781447314597,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ONCOLOGIA DIGESTIVA Qual é o principal marcador tumoral sérico utilizado no seguimento pós-operatório do câncer de pâncr"
     }
   ],
   "edicoes_pendentes": [
@@ -1168,6 +1176,17 @@
       "last_ease": 2
     },
     "1781447314596": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-20",
+      "last_ease": 2
+    },
+    "1781447314597": {
       "ivl": 1,
       "factor": 2500,
       "reps": 1,
