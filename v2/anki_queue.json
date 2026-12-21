@@ -328,6 +328,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO Na Classificação de Johnson , quais são a localização e a secreção ácida da úlcera gástrica Tipo III ?"
+    },
+    {
+      "card_id": 1779627958147,
+      "ease": 1,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Na úlcera gástrica Tipo IV de Johnson : qual a particularidade anatômica e a conduta cirúrgica ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1659,7 +1667,18 @@
       "type": 2,
       "due_date": "2027-01-31",
       "last_date": "2026-12-21",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1779627958147": {
+      "ivl": 1,
+      "factor": 2550,
+      "reps": 11,
+      "lapses": 2,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-21",
+      "last_ease": 1,
       "prev": null
     }
   }
