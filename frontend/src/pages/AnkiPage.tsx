@@ -156,37 +156,7 @@ function StudyModeSelector({
   onChange: (mode: StudyMode) => void;
   disabled?: boolean;
 }) {
-  const options: Array<{ id: StudyMode; label: string; title: string }> = [
-    { id: "rapida", label: "⚡ Revisão Rápida", title: "Cards enxutos para temas que você já conhece" },
-    { id: "estrategica", label: "🧭 Zero Domínio", title: "Escada estratégica + lógica traduzida + gaveta Entender do zero aberta" },
-  ];
-  return (
-    <div
-      className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50/80 p-0.5 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117]"
-      role="group"
-      aria-label="Modo de estudo"
-    >
-      {options.map((opt) => {
-        const active = value === opt.id;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            disabled={disabled}
-            title={opt.title}
-            onClick={() => onChange(opt.id)}
-            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
-              active
-                ? "bg-white text-slate-900 shadow-2xs dark:bg-sky-600 dark:text-white"
-                : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
-            }`}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
-    </div>
-  );
+  return null;
 }
 
 
@@ -1219,7 +1189,7 @@ export function AnkiPage({
           setOkMsg(
             savedOffline
               ? `Card contextualizado no cache local${lbl}`
-              : `Card contextualizado em Zero Domínio${lbl}`
+              : `Card contextualizado no padrão V4${lbl}`
           );
         } catch (e) {
           setError(aiErrMsg(e));
