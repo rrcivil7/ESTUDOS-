@@ -855,13 +855,19 @@ export function AnkiPage({
             : meta.label;
         setFeedbackFlash({ id: Date.now(), label: flashLabel, tone: meta.tone });
 
+        const intervalDays = isLapse ? 0 : estimateAnswerIntervalDays(card, ease, card.deck_config);
+        const staysTodayInSteps = !isLapse && intervalDays <= 0;
+
         if (isLapse) {
           // Errei: move para Reaprendizagem/Erros (vermelho) sem encerrar o card hoje e sem consumir cota
           const nextLapsed = addSessionLapsedKey(activeDayKey, reviewKey);
           setLapsedState(nextLapsed);
           setSkippedKeys((prev) => [...prev.filter((k) => k !== reviewKey), reviewKey]);
+        } else if (staysTodayInSteps) {
+          // Etapas em minutos (6min/10min/15min): mantem o card na fila de hoje sem encerrar nem agendar futuro
+          setSkippedKeys((prev) => [...prev.filter((k) => k !== reviewKey), reviewKey]);
         } else {
-          // Bom/Difícil/Fácil: conclui o card na agenda do dia, atualiza agendamento futuro e limpa erros
+          // Graduou (>= 1 dia): conclui o card na agenda do dia, atualiza agendamento futuro e limpa erros
           const wasCarryoverOrLearning =
             isLearningCard(card) || lapsedState.carryoverKeys.includes(reviewKey);
           const updatedProgress = recordTodayAnswer(activeDayKey, deck, reviewKey, undefined, {
@@ -870,7 +876,6 @@ export function AnkiPage({
           setTodayProgress({ ...updatedProgress });
           const nextLapsed = removeLapsedKey(activeDayKey, reviewKey);
           setLapsedState(nextLapsed);
-          const intervalDays = estimateAnswerIntervalDays(card, ease, card.deck_config);
           const nextFuture = recordFutureScheduled(activeDayKey, reviewKey, deck, intervalDays, card.card_id);
           setFutureScheduled(nextFuture);
           setSkippedKeys((prev) => prev.filter((k) => k !== reviewKey));
