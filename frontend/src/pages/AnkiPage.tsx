@@ -25,6 +25,8 @@ import {
   Trophy,
   Undo2,
   X,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
 import { CardMediaField } from "../components/CardMediaField";
@@ -104,6 +106,7 @@ type SubTab = "revisar" | "criar" | "colecao" | "reciclar" | "sync";
 type CreateMode = "foto" | "texto" | "tema" | "pdf";
 type ReviewView = "decks" | "session";
 
+const DECK_ORDER_KEY = "estudos_v2_anki_deck_order";
 const STUDY_MODE_KEY = "estudos_v2_anki_study_mode";
 
 const CONTEXTUALIZAR_INSTRUCTION =
@@ -117,6 +120,8 @@ interface Props {
   prefillTag: string;
   syncedAreaLimits?: Record<string, number>;
   syncedRoutineConfig?: AnkiRoutineConfig;
+  syncedDeckOrder?: string[];
+  onSaveDeckOrder?: (order: string[]) => Promise<void> | void;
   onSaveAreaLimits?: (limits: Record<string, number>) => Promise<void> | void;
   onSaveRoutineConfig?: (routine: AnkiRoutineConfig) => Promise<void> | void;
   onClearPrefill: () => void;
@@ -206,7 +211,9 @@ export function AnkiPage({
   prefillTag,
   syncedAreaLimits,
   syncedRoutineConfig,
+  syncedDeckOrder,
   onSaveRoutineConfig,
+  onSaveDeckOrder,
   onClearPrefill,
   onQueueChange,
 }: Props) {
@@ -220,6 +227,32 @@ export function AnkiPage({
       return "rapida";
     }
   });
+  const [deckOrder, setDeckOrder] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(DECK_ORDER_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (!Array.isArray(syncedDeckOrder) || syncedDeckOrder.length === 0) return;
+    const clean = syncedDeckOrder.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
+    if (clean.length === 0) return;
+    setDeckOrder((prev) => {
+      if (prev.length === clean.length && prev.every((v, i) => v === clean[i])) return prev;
+      try {
+        localStorage.setItem(DECK_ORDER_KEY, JSON.stringify(clean));
+      } catch {
+        // ignora
+      }
+      return clean;
+    });
+  }, [syncedDeckOrder]);
+
   const updateStudyMode = useCallback((mode: StudyMode) => {
     setStudyMode(mode);
     try {
@@ -591,26 +624,59 @@ export function AnkiPage({
   );
 
   // Sumário por área e fila de revisão respeitando metas por tipo e ordenação configuradas
-  const areaSummaries = useMemo(
-    () =>
-      computeAreaSummaries(agendaCards, routineConfig, todayProgress.doneKeysByDeck, extraAllowance, {
-        lapsedKeys: lapsedState.carryoverKeys,
-        learningDoneKeys: todayProgress.learningDoneKeys,
-        futureScheduled,
-        studyDayKey,
-        serverDoneByDeck,
-      }),
-    [
-      agendaCards,
-      routineConfig,
-      todayProgress.doneKeysByDeck,
-      todayProgress.learningDoneKeys,
-      extraAllowance,
-      lapsedState.carryoverKeys,
+  const areaSummaries = useMemo(() => {
+    const raw = computeAreaSummaries(agendaCards, routineConfig, todayProgress.doneKeysByDeck, extraAllowance, {
+      lapsedKeys: lapsedState.carryoverKeys,
+      learningDoneKeys: todayProgress.learningDoneKeys,
       futureScheduled,
-      serverDoneByDeck,
       studyDayKey,
-    ]
+      serverDoneByDeck,
+    });
+    const orderIdx = new Map<string, number>();
+    deckOrder.forEach((name, idx) => {
+      if (!orderIdx.has(name)) orderIdx.set(name, idx);
+    });
+    return [...raw].sort((a, b) => {
+      const ia = orderIdx.has(a.deck) ? orderIdx.get(a.deck)! : Number.MAX_SAFE_INTEGER;
+      const ib = orderIdx.has(b.deck) ? orderIdx.get(b.deck)! : Number.MAX_SAFE_INTEGER;
+      if (ia !== ib) return ia - ib;
+      return a.deck.localeCompare(b.deck, "pt-BR", { sensitivity: "base" });
+    });
+  }, [
+    agendaCards,
+    routineConfig,
+    todayProgress.doneKeysByDeck,
+    todayProgress.learningDoneKeys,
+    extraAllowance,
+    lapsedState.carryoverKeys,
+    futureScheduled,
+    serverDoneByDeck,
+    studyDayKey,
+    deckOrder,
+  ]);
+
+  const moveDeckOrder = useCallback(
+    (deckName: string, delta: -1 | 1) => {
+      const currentVisible = areaSummaries.map((a) => a.deck);
+      const idx = currentVisible.indexOf(deckName);
+      const targetIdx = idx + delta;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= currentVisible.length) return;
+      const reorderedVisible = [...currentVisible];
+      const [moved] = reorderedVisible.splice(idx, 1);
+      reorderedVisible.splice(targetIdx, 0, moved);
+      const hiddenSaved = deckOrder.filter((d) => !reorderedVisible.includes(d));
+      const nextOrder = [...reorderedVisible, ...hiddenSaved];
+      setDeckOrder(nextOrder);
+      try {
+        localStorage.setItem(DECK_ORDER_KEY, JSON.stringify(nextOrder));
+      } catch {
+        // ignora
+      }
+      if (onSaveDeckOrder) {
+        void onSaveDeckOrder(nextOrder);
+      }
+    },
+    [areaSummaries, deckOrder, onSaveDeckOrder]
   );
 
   const totalPendingInGoals = useMemo(
@@ -1943,7 +2009,7 @@ export function AnkiPage({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {areaSummaries.map((area) => {
+              {areaSummaries.map((area, areaIdx) => {
                 const visual = getAreaVisualMeta(area.deck);
                 const hasBreakdown = area.newCount > 0 || area.reviewCount > 0 || area.learningCount > 0;
                 const revLimitLabel = area.reviewLimit === null ? "∞" : area.reviewLimit;
@@ -1980,6 +2046,34 @@ export function AnkiPage({
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              disabled={areaIdx === 0}
+                              aria-label={`Mover ${area.deck} para cima`}
+                              title="Subir baralho"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveDeckOrder(area.deck, -1);
+                              }}
+                              className="inline-flex h-8 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition active:scale-[0.95] hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-35 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={areaIdx === areaSummaries.length - 1}
+                              aria-label={`Mover ${area.deck} para baixo`}
+                              title="Descer baralho"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveDeckOrder(area.deck, 1);
+                              }}
+                              className="inline-flex h-8 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition active:scale-[0.95] hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-35 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                           <button
                             type="button"
                             aria-label={`Configurar limite de ${area.deck}`}

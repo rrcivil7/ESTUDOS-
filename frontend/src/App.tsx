@@ -453,6 +453,7 @@ export function App() {
             prefillTag={prefill.tag}
             syncedAreaLimits={config.preferencias?.anki_area_limits}
             syncedRoutineConfig={config.preferencias?.anki_routine}
+            syncedDeckOrder={config.preferencias?.anki_deck_order}
             onSaveAreaLimits={async (limits) => {
               setConfig((c) => ({
                 ...c,
@@ -471,6 +472,17 @@ export function App() {
               }));
               try {
                 await api.updateConfig({ preferencias: { anki_routine: routine } });
+              } catch {
+                // mantém salvo em localStorage mesmo offline
+              }
+            }}
+            onSaveDeckOrder={async (order) => {
+              setConfig((c) => ({
+                ...c,
+                preferencias: { ...(c.preferencias || {}), anki_deck_order: order },
+              }));
+              try {
+                await api.updateConfig({ preferencias: { anki_deck_order: order } });
               } catch {
                 // mantém salvo em localStorage mesmo offline
               }

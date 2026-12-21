@@ -43,6 +43,7 @@ export interface AppConfig {
   preferencias?: {
     anki_area_limits?: Record<string, number>;
     anki_routine?: AnkiRoutineConfig;
+    anki_deck_order?: string[];
     [key: string]: unknown;
   };
 }
