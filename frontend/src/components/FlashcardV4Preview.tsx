@@ -158,12 +158,15 @@ function IsolatedCardHtml({
           }
           hr { border-color: ${borderColor}; }
           .muted { color: ${mutedColor}; }
+          .v4-root { width: 100%; max-width: 100%; overflow-x: hidden; }
+          .v4-root > div { margin-left: 0 !important; margin-right: 0 !important; }
           @media (max-width: 480px) {
-            table { table-layout: fixed; }
-            th, td { font-size: 11px; padding: 3px 4px; }
+            table { width: 100% !important; table-layout: fixed; }
+            th, td { font-size: 10.5px; padding: 4px 3px; line-height: 1.28; }
+            .v4-table-wrap { margin-left: 0; margin-right: 0; }
           }
         </style>
-        <div>${themedHtml}</div>
+        <div class="v4-root">${themedHtml}</div>
       `;
       const imageHandlers: Array<{ image: HTMLImageElement; handler: (event: Event) => void }> = [];
       for (const image of Array.from(shadowRef.current.querySelectorAll("img"))) {
