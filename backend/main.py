@@ -2558,6 +2558,22 @@ def anki_restore_media_batch(req: MediaRestoreBatchReq) -> dict[str, Any]:
     return res
 
 
+
+@app.post("/api/anki/medical-images/upload", dependencies=[Depends(require_auth)])
+async def anki_medical_image_upload(file: UploadFile = File(...)) -> dict[str, Any]:
+    from backend.core.medical_images import upload_pasted_image_to_supabase
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Imagem vazia.")
+    if len(raw) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Imagem maior que 12 MB.")
+    url = upload_pasted_image_to_supabase(raw, file.content_type or "image/png")
+    if not url:
+        raise HTTPException(status_code=500, detail="Falha ao salvar imagem no Supabase.")
+    return {"image_url": url}
+
+
 # --- Frontend React SPA (servido pelo próprio FastAPI no Render) ---
 _FRONTEND_DIST = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
 if (_FRONTEND_DIST / "assets").is_dir():

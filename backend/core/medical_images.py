@@ -358,6 +358,26 @@ def search_medical_images(
     limit: int = 8,
 ) -> dict[str, Any]:
     manual_q = (query or "").strip()
+    google_configured = bool((os.getenv("GOOGLE_CSE_KEY") or "").strip() and (os.getenv("GOOGLE_CSE_CX") or "").strip())
+
+    if google_configured:
+        # Com Google Imagens, busca em portugues funciona perfeitamente (ex.: "Billroth I II esquema didatico")
+        if manual_q:
+            q_google = manual_q
+            queries = [manual_q]
+        else:
+            f_txt = _strip_html(frente, 160)
+            q_google = f"{f_txt} esquema didatico medicina".strip()
+            queries = [q_google]
+        g_results = search_google_images(q_google, limit=limit)
+        if g_results:
+            return {
+                "queries": queries,
+                "query_used": q_google,
+                "results": g_results,
+                "google_configured": True,
+            }
+
     if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
         queries = [manual_q]
     else:
@@ -365,40 +385,27 @@ def search_medical_images(
 
     primary_q = queries[0] if queries else "medical diagram"
     secondary_q = queries[1] if len(queries) > 1 else ""
-    tertiary_q = queries[2] if len(queries) > 2 else ""
-
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         f_wm1 = pool.submit(_search_wikimedia_relaxed, primary_q, 6)
-        f_nih = pool.submit(search_openi_nih, primary_q, 5)
-        f_wm2 = pool.submit(_search_wikimedia_relaxed, secondary_q, 5) if secondary_q else None
-        f_wm3 = pool.submit(_search_wikimedia_relaxed, tertiary_q, 4) if tertiary_q else None
-
+        f_wm2 = pool.submit(_search_wikimedia_relaxed, secondary_q, 4) if secondary_q else None
         wm1 = f_wm1.result()
-        nih = f_nih.result()
         wm2 = f_wm2.result() if f_wm2 else []
-        wm3 = f_wm3.result() if f_wm3 else []
 
     seen: set[str] = set()
     merged: list[dict[str, Any]] = []
-    buckets = [wm1, nih, wm2, wm3]
-    max_len = max((len(b) for b in buckets), default=0)
-    for i in range(max_len):
-        for b in buckets:
-            if i < len(b):
-                item = b[i]
-                key = item.get("image_url") or item.get("id")
-                if key and key not in seen:
-                    seen.add(key)
-                    merged.append(item)
-                    if len(merged) >= limit:
-                        break
-        if len(merged) >= limit:
-            break
+    for item in (wm1 + wm2):
+        key = item.get("image_url") or item.get("id")
+        if key and key not in seen:
+            seen.add(key)
+            merged.append(item)
+            if len(merged) >= limit:
+                break
 
     return {
         "queries": queries,
         "query_used": primary_q,
         "results": merged,
+        "google_configured": google_configured,
     }
 
 
@@ -831,3 +838,62 @@ def restore_media_batch(files: list[dict[str, str]], repo: Any) -> dict[str, Any
         "cards_agenda": touched_ag,
         "cards_acervo": touched_ac,
     }
+
+
+def search_google_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    api_key = (os.getenv("GOOGLE_CSE_KEY") or "").strip()
+    cx = (os.getenv("GOOGLE_CSE_CX") or "").strip()
+    q = (query or "").strip()
+    if not api_key or not cx or not q:
+        return []
+    params = urllib.parse.urlencode(
+        {
+            "key": api_key,
+            "cx": cx,
+            "q": q,
+            "searchType": "image",
+            "num": str(min(max(limit, 1), 10)),
+            "safe": "active",
+            "imgSize": "large",
+        }
+    )
+    url = f"https://www.googleapis.com/customsearch/v1?{params}"
+    try:
+        data = _http_get_json(url, timeout=8)
+    except Exception:
+        return []
+    items = data.get("items") or []
+    out: list[dict[str, Any]] = []
+    for idx, it in enumerate(items):
+        link = str(it.get("link") or "").strip()
+        if not link:
+            continue
+        img_info = it.get("image") or {}
+        thumb = str(img_info.get("thumbnailLink") or link).strip()
+        title = str(it.get("title") or "Imagem médica").strip()
+        out.append(
+            {
+                "id": f"gcse_{idx}_{uuid.uuid4().hex[:6]}",
+                "source": "Google Imagens",
+                "title": title[:100],
+                "caption": title[:180],
+                "thumb_url": thumb,
+                "image_url": link,
+                "page_url": str(img_info.get("contextLink") or ""),
+                "width": int(img_info.get("width") or 0),
+                "height": int(img_info.get("height") or 0),
+            }
+        )
+    return out
+
+
+def upload_pasted_image_to_supabase(raw_bytes: bytes, mime: str = "image/png") -> str | None:
+    ext = "png"
+    m = (mime or "").lower()
+    if "jpeg" in m or "jpg" in m:
+        ext = "jpg"
+    elif "webp" in m:
+        ext = "webp"
+    elif "gif" in m:
+        ext = "gif"
+    return _upload_bytes_to_supabase_dedup(raw_bytes, f"paste.{ext}")
