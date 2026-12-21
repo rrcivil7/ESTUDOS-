@@ -216,6 +216,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "FISIOPATOLOGIA Em relação aos Linfócitos T na cicatrização: qual seu pico , a substância liberada e seu papel principal "
+    },
+    {
+      "card_id": 1780837766622,
+      "ease": 1,
+      "data": "2026-12-20",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "O que define o estágio Hinchey I (clássico e modificado) na diverticulite aguda e qual é a conduta de prova?"
     }
   ],
   "edicoes_pendentes": [
@@ -1357,7 +1365,18 @@
       "type": 2,
       "due_date": "2027-01-23",
       "last_date": "2026-12-20",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1780837766622": {
+      "ivl": 15,
+      "factor": 2600,
+      "reps": 8,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-20",
+      "last_date": "2026-12-20",
+      "last_ease": 1,
       "prev": null
     }
   }
