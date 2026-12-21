@@ -149,18 +149,101 @@ def search_openi_nih(query: str, limit: int = 6) -> list[dict[str, Any]]:
     return out
 
 
+_PT_STOPWORDS = {
+    "a", "o", "as", "os", "um", "uma", "uns", "umas", "de", "do", "da", "dos", "das",
+    "em", "no", "na", "nos", "nas", "para", "pra", "por", "com", "sem", "sobre", "entre",
+    "que", "como", "mais", "menos", "muito", "imagem", "imagens", "foto", "fotos",
+    "figura", "figuras", "esquema", "esquemas", "diagrama", "diagramas", "didatica",
+    "didaticas", "didatico", "didaticos", "ilustracao", "ilustracoes", "mostrando",
+    "exemplo", "exemplos", "quero", "ver", "buscar", "preciso", "tratamento", "correcao",
+    "manejo", "abordagem", "conduta", "tecnica", "tecnicas", "tipo", "tipos",
+}
+
+_PT_EN_MEDICAL: list[tuple[str, str]] = [
+    ("ulcera gastrica", "gastric ulcer"),
+    ("ulceras gastricas", "gastric ulcer"),
+    ("ulcera peptica", "peptic ulcer"),
+    ("ulceras pepticas", "peptic ulcer"),
+    ("ulcera duodenal", "duodenal ulcer"),
+    ("doenca ulcerosa peptica", "peptic ulcer disease"),
+    ("billroth", "Billroth gastrectomy"),
+    ("gastrectomia", "gastrectomy"),
+    ("vagotomia", "vagotomy"),
+    ("y de roux", "Roux-en-Y"),
+    ("cirurgia", "surgery"),
+    ("cirurgias", "surgery"),
+    ("anatomia", "anatomy"),
+    ("fisiologia", "physiology"),
+    ("estomago", "stomach"),
+    ("figado", "liver"),
+    ("pancreas", "pancreas"),
+    ("vesicula", "gallbladder"),
+    ("apendicite", "appendicitis"),
+    ("hernia", "hernia"),
+    ("fratura", "fracture"),
+    ("radiografia", "X-ray"),
+    ("tomografia", "CT scan"),
+    ("ressonancia", "MRI"),
+    ("eletrocardiograma", "ECG"),
+    ("endoscopia", "endoscopy"),
+    ("infarto", "myocardial infarction"),
+    ("pneumonia", "pneumonia"),
+    ("derrame pleural", "pleural effusion"),
+    ("pneumotorax", "pneumothorax"),
+    ("avc", "stroke"),
+    ("edema", "edema"),
+    ("lesao", "lesion"),
+    ("cancer", "carcinoma"),
+    ("tumor", "tumor"),
+]
+
+
+def _normalize_ascii(text: str) -> str:
+    import unicodedata
+    nfd = unicodedata.normalize("NFD", str(text or ""))
+    return "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn").lower()
+
+
 def _looks_like_portuguese_or_sentence(text: str) -> bool:
     t = (text or "").strip()
     if not t:
         return False
     low = t.lower()
-    if any(ch in low for ch in "áàâãéêíóôõúç"):
+    if any(ch in low for ch in "áàâãéêíóôõúç?!"):
         return True
-    pt_words = ("imagens", "imagem", "sobre", "para", "correcao", "cirurgia", "cirurgias", "ulcera", "gastrica", "tratamento", "diagnostico", "exame", "mostrando", "como")
-    tokens = re.findall(r"[a-z]+", low)
-    if len(tokens) >= 5:
+    norm = _normalize_ascii(t)
+    tokens = re.findall(r"[a-z]+", norm)
+    if len(tokens) >= 4:
         return True
-    return any(w in tokens for w in pt_words)
+    return any(w in _PT_STOPWORDS for w in tokens)
+
+
+def _deterministic_pt_to_en_queries(text: str) -> list[str]:
+    norm = _normalize_ascii(text)
+    norm_clean = re.sub(r"[^a-z0-9\s-]", " ", norm)
+    matched_en: list[str] = []
+    for pt, en in _PT_EN_MEDICAL:
+        if pt in norm_clean and en not in matched_en:
+            matched_en.append(en)
+    out: list[str] = []
+    if len(matched_en) >= 2:
+        out.append(f"{matched_en[0]} {matched_en[1]}")
+    for term in matched_en:
+        if term not in out:
+            out.append(term)
+    if not out:
+        tokens = [w for w in norm_clean.split() if len(w) >= 4 and w not in _PT_STOPWORDS]
+        if tokens:
+            out.append(" ".join(tokens[:3]))
+            if len(tokens) > 1:
+                out.append(tokens[0])
+    # Deduplica mantendo ordem
+    dedup: list[str] = []
+    for q in out:
+        qq = q.strip()
+        if qq and qq.lower() not in {x.lower() for x in dedup}:
+            dedup.append(qq)
+    return dedup[:4]
 
 
 def suggest_medical_queries(
@@ -173,20 +256,21 @@ def suggest_medical_queries(
     v_txt = _strip_html(verso, 500)
     uq = (user_query or "").strip()
 
+    ai_queries: list[str] = []
     if ai_call is not None:
         if uq:
             prompt = (
-                "Converta o pedido abaixo do usuário em 3 termos curtos de busca em INGLÊS (2 a 4 palavras cada) "
-                "para encontrar diagramas médicos/cirúrgicos ou exames reais no Wikimedia Commons e PubMed Open-i. "
-                'Retorne APENAS JSON válido: {"queries": ["termo 1", "termo 2", "termo 3"]}.\n\n'
-                f"PEDIDO DO USUÁRIO: {uq}\n"
+                "Converta o pedido abaixo em 3 termos curtos de busca em INGLES (2 a 3 palavras cada) "
+                "para encontrar diagramas medicos/cirurgicos ou exames reais no Wikimedia Commons e PubMed Open-i. "
+                'Retorne APENAS JSON valido: {"queries": ["termo 1", "termo 2", "termo 3"]}.\n\n'
+                f"PEDIDO: {uq}\n"
                 f"CONTEXTO DO CARD: {f_txt[:220]}\n"
             )
         else:
             prompt = (
-                "Leia o flashcard médico abaixo e retorne APENAS JSON válido no formato "
-                '{"queries": ["termo 1", "termo 2", "termo 3"]} com 3 termos curtos em INGLÊS '
-                "(2 a 4 palavras cada) ideais para buscar diagramas anatômicos/cirúrgicos, RX, TC, ECG ou endoscopia "
+                "Leia o flashcard medico abaixo e retorne APENAS JSON valido no formato "
+                '{"queries": ["termo 1", "termo 2", "termo 3"]} com 3 termos curtos em INGLES '
+                "(2 a 3 palavras cada) ideais para buscar diagramas anatomicos/cirurgicos, RX, TC, ECG ou endoscopia "
                 "no Wikimedia Commons e PubMed Open-i.\n\n"
                 f"FRENTE: {f_txt}\nVERSO: {v_txt}\n"
             )
@@ -195,16 +279,75 @@ def suggest_medical_queries(
             m = re.search(r"\{[\s\S]*\}", raw)
             if m:
                 parsed = json.loads(m.group(0))
-                qs = [str(x).strip() for x in (parsed.get("queries") or []) if str(x).strip()]
-                if qs:
-                    return qs[:3]
+                ai_queries = [str(x).strip() for x in (parsed.get("queries") or []) if str(x).strip()]
         except Exception:
-            pass
+            ai_queries = []
 
-    if uq:
-        return [uq]
-    words = [w for w in re.findall(r"[A-Za-zÀ-ÿ0-9-]{4,}", f"{f_txt} {v_txt}")][:4]
-    return [" ".join(words)] if words else ["human anatomy diagram"]
+    det_queries = _deterministic_pt_to_en_queries(uq if uq else f"{f_txt} {v_txt}")
+    merged: list[str] = []
+    for q in (ai_queries + det_queries):
+        qq = q.strip()
+        if qq and qq.lower() not in {x.lower() for x in merged}:
+            merged.append(qq)
+    return merged[:4] if merged else ["human anatomy diagram"]
+
+
+def _search_wikimedia_relaxed(query: str, limit: int = 6) -> list[dict[str, Any]]:
+    res = search_wikimedia_commons(query, limit=limit)
+    if res:
+        return res
+    # Fallback sem filtro de filetype restrito
+    q = (query or "").strip()
+    if not q:
+        return []
+    params = urllib.parse.urlencode(
+        {
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrnamespace": "6",
+            "gsrsearch": q,
+            "gsrlimit": str(max(limit * 2, 10)),
+            "prop": "imageinfo",
+            "iiprop": "url|size|mime|extmetadata",
+            "iiurlwidth": "960",
+        }
+    )
+    url = f"https://commons.wikimedia.org/w/api.php?{params}"
+    try:
+        data = _http_get_json(url, timeout=8)
+    except Exception:
+        return []
+    pages = (data.get("query") or {}).get("pages") or {}
+    out: list[dict[str, Any]] = []
+    for page in sorted(pages.values(), key=lambda p: p.get("index", 999)):
+        infos = page.get("imageinfo") or []
+        if not infos:
+            continue
+        info = infos[0]
+        mime = str(info.get("mime") or "").lower()
+        if not mime.startswith("image/"):
+            continue
+        thumb = str(info.get("thumburl") or info.get("url") or "").strip()
+        if not thumb:
+            continue
+        title_clean = str(page.get("title") or "").replace("File:", "").rsplit(".", 1)[0].replace("_", " ").strip()
+        out.append(
+            {
+                "id": f"wm_{page.get('pageid', uuid.uuid4().hex[:8])}",
+                "source": "Wikimedia Commons",
+                "title": title_clean[:100] or "Imagem médica",
+                "caption": title_clean[:180],
+                "thumb_url": thumb,
+                "image_url": thumb,
+                "page_url": str(info.get("descriptionurl") or ""),
+                "width": int(info.get("width") or 0),
+                "height": int(info.get("height") or 0),
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
 
 
 def search_medical_images(
@@ -219,15 +362,16 @@ def search_medical_images(
         queries = [manual_q]
     else:
         queries = suggest_medical_queries(frente, verso, user_query=manual_q, ai_call=ai_call)
+
     primary_q = queries[0] if queries else "medical diagram"
-    secondary_q = queries[1] if len(queries) > 1 else primary_q
+    secondary_q = queries[1] if len(queries) > 1 else ""
     tertiary_q = queries[2] if len(queries) > 2 else ""
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        f_wm1 = pool.submit(search_wikimedia_commons, primary_q, 6)
+        f_wm1 = pool.submit(_search_wikimedia_relaxed, primary_q, 6)
         f_nih = pool.submit(search_openi_nih, primary_q, 5)
-        f_wm2 = pool.submit(search_wikimedia_commons, secondary_q, 4) if secondary_q != primary_q else None
-        f_wm3 = pool.submit(search_wikimedia_commons, tertiary_q, 3) if tertiary_q else None
+        f_wm2 = pool.submit(_search_wikimedia_relaxed, secondary_q, 5) if secondary_q else None
+        f_wm3 = pool.submit(_search_wikimedia_relaxed, tertiary_q, 4) if tertiary_q else None
 
         wm1 = f_wm1.result()
         nih = f_nih.result()
