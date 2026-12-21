@@ -1,3 +1,4 @@
+import type { RestoreApkgMediaResult } from "../lib/api";
 import { MedicalImageModal } from "../components/MedicalImageModal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -1075,6 +1076,9 @@ export function AnkiPage({
   }, [sub, reviewView, limitsModalOpen, curEntry, revealed, answerCurrent, undoLastAnswer, undoStack.length]);
 
   const [medImgOpen, setMedImgOpen] = useState(false);
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [mediaPreview, setMediaPreview] = useState<RestoreApkgMediaResult | null>(null);
+  const [mediaBusy, setMediaBusy] = useState(false);
 
   async function runRevOptimize(respostas?: Record<string, string>, forcar = false) {
     if (!curEntry) return;
@@ -3786,6 +3790,83 @@ export function AnkiPage({
                 });
               }}
             />
+          </div>
+
+          <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
+            <div className="mb-1 text-sm font-bold">4. Restaurar imagens antigas (.apkg ou .zip) — Somente mídia</div>
+            <p className="mb-3 text-xs text-slate-600 dark:text-[#9BA3B0]">
+              Extrai apenas as imagens que seus cards já referenciam, sobe para o Supabase e corrige os links quebrados.{" "}
+              <strong>Nenhum texto, tag ou revisão SM-2 é alterado.</strong>
+            </p>
+            <input
+              type="file"
+              accept=".apkg,.zip"
+              disabled={mediaBusy}
+              className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                setMediaFile(f);
+                setMediaPreview(null);
+                setMediaBusy(true);
+                clearFeedback();
+                try {
+                  const res = await api.restoreApkgMedia(f, true);
+                  setMediaPreview(res);
+                } catch (err) {
+                  setError((err as Error).message);
+                } finally {
+                  setMediaBusy(false);
+                }
+              }}
+            />
+            {mediaBusy && (
+              <div className="mt-2.5 text-xs text-sky-600 dark:text-sky-400">
+                Processando arquivo...
+              </div>
+            )}
+            {mediaPreview && (
+              <div className="mt-3 space-y-2.5 rounded-xl border border-slate-300/70 bg-slate-50/80 p-3 text-xs dark:border-slate-700 dark:bg-slate-900/60">
+                {mediaPreview.message ? (
+                  <div className="text-amber-700 dark:text-amber-300">{mediaPreview.message}</div>
+                ) : (
+                  <>
+                    <div className="font-semibold">
+                      Prévia segura: {mediaPreview.matched_files} imagem(ns) quebrada(s) encontrada(s) neste arquivo
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-[#9BA3B0]">
+                      Arquivos no pacote: {mediaPreview.archive_files} · Cards na agenda: {mediaPreview.cards_agenda} · Cards no acervo: {mediaPreview.cards_acervo}
+                      {mediaPreview.missing_files > 0 ? ` · Ainda faltam em outros pacotes: ${mediaPreview.missing_files}` : ""}
+                    </div>
+                    {mediaPreview.matched_files > 0 && mediaFile && (
+                      <button
+                        type="button"
+                        disabled={mediaBusy}
+                        onClick={async () => {
+                          setMediaBusy(true);
+                          clearFeedback();
+                          try {
+                            const applied = await api.restoreApkgMedia(mediaFile, false);
+                            setMediaPreview(null);
+                            setMediaFile(null);
+                            setOkMsg(
+                              `Restauradas ${applied.uploaded} imagem(ns) (${applied.cards_agenda} card(s) na agenda e ${applied.cards_acervo} no acervo). Recarregue a página para ver as imagens.`
+                            );
+                          } catch (err) {
+                            setError((err as Error).message);
+                          } finally {
+                            setMediaBusy(false);
+                          }
+                        }}
+                        className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {mediaBusy ? "Restaurando..." : `Confirmar e restaurar ${mediaPreview.matched_files} imagem(ns)`}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

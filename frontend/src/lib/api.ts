@@ -1,4 +1,17 @@
 
+export interface RestoreApkgMediaResult {
+  dry_run: boolean;
+  archive_files: number;
+  matched_files: number;
+  missing_files: number;
+  cards_agenda: number;
+  cards_acervo: number;
+  uploaded: number;
+  sample_files?: string[];
+  message?: string;
+}
+
+
 export interface MedicalImageItem {
   id: string;
   source: string;
@@ -485,6 +498,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ index, card, enqueue_edit }),
     }),
+  restoreApkgMedia: (file: File, dryRun = true) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<RestoreApkgMediaResult>(`/api/anki/media/restore-apkg?dry_run=${dryRun ? "true" : "false"}`, {
+      method: "POST",
+      body: fd,
+    });
+  },
   acervoImport: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);
