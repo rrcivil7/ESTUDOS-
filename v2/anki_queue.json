@@ -176,6 +176,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Cirurgia › Trauma Abdominal DIAGNÓSTICO No Lavado Peritoneal Diagnóstico (LPD), quais são os critérios de positividad"
+    },
+    {
+      "card_id": 1778166868529,
+      "ease": 4,
+      "data": "2026-12-20",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Como se classifica o risco de uma Revascularização de Membro Inferior (como um Bypass fêmoro-poplíteo)?"
     }
   ],
   "edicoes_pendentes": [
@@ -421,18 +429,7 @@
       "type": 2,
       "due_date": "2026-12-23",
       "last_date": "2026-12-20",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 1,
-        "factor": 1650,
-        "reps": 23,
-        "lapses": 5,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-20",
-        "last_date": "2026-12-19",
-        "last_ease": 2
-      }
+      "last_ease": 3
     },
     "1773873221732": {
       "ivl": 30,
@@ -853,15 +850,26 @@
       "last_ease": 2
     },
     "1778166868529": {
-      "ivl": 1,
-      "factor": 2600,
-      "reps": 6,
+      "ivl": 4,
+      "factor": 2750,
+      "reps": 7,
       "lapses": 1,
       "queue": 2,
       "type": 2,
-      "due_date": "2026-12-20",
-      "last_date": "2026-12-19",
-      "last_ease": 2
+      "due_date": "2026-12-24",
+      "last_date": "2026-12-20",
+      "last_ease": 4,
+      "prev": {
+        "ivl": 1,
+        "factor": 2600,
+        "reps": 6,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "due_date": "2026-12-20",
+        "last_date": "2026-12-19",
+        "last_ease": 2
+      }
     },
     "1779627346178": {
       "ivl": 148,
