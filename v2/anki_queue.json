@@ -184,6 +184,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Como se classifica o risco de uma Revascularização de Membro Inferior (como um Bypass fêmoro-poplíteo)?"
+    },
+    {
+      "card_id": 1773873221702,
+      "ease": 4,
+      "data": "2026-12-20",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é o principal hormônio responsável pelo crescimento celular na Hiperplasia Prostática Benigna (HPB) ?"
     }
   ],
   "edicoes_pendentes": [
@@ -858,18 +866,7 @@
       "type": 2,
       "due_date": "2026-12-24",
       "last_date": "2026-12-20",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2600,
-        "reps": 6,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-20",
-        "last_date": "2026-12-19",
-        "last_ease": 2
-      }
+      "last_ease": 4
     },
     "1779627346178": {
       "ivl": 148,
@@ -1277,6 +1274,18 @@
       "due_date": "2026-12-21",
       "last_date": "2026-12-20",
       "last_ease": 3
+    },
+    "1773873221702": {
+      "ivl": 82,
+      "factor": 2900,
+      "reps": 10,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-03-12",
+      "last_date": "2026-12-20",
+      "last_ease": 4,
+      "prev": null
     }
   }
 }
