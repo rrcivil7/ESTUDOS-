@@ -988,8 +988,8 @@ def generate_v4_cards(
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
         gemini_budget_s=32.0,
-        openrouter_max_tokens=6000,
-        max_output_tokens=6000,
+        openrouter_max_tokens=8192,
+        max_output_tokens=12288,
         task_profile="deep_card",
     )
     if isinstance(parsed, list):
@@ -1062,6 +1062,7 @@ def generate_v4_from_question_image(
             return False, "Cada card deve conter frente e verso em HTML V4."
         return True, ""
 
+    q_max_tokens = 12288 if norm_mode == "estrategica" else 8192
     parsed, resp = router.generate_json(
         [_make_part(image_bytes, mime), prompt],
         validator=_validator,
@@ -1069,9 +1070,35 @@ def generate_v4_from_question_image(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=6144 if norm_mode == "estrategica" else 4096,
+        openrouter_max_tokens=q_max_tokens,
+        max_output_tokens=q_max_tokens,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
     )
+    if _is_response_truncated(resp):
+        logger.warning(
+            "generate_v4_from_question_image truncado (finish_reason=%r); executando 1 retry com max_output_tokens=16384.",
+            getattr(resp, "finish_reason", ""),
+        )
+        try:
+            retry_prompt = (
+                "A resposta anterior foi truncada no meio. Retorne o JSON completo com todos os cards e tabelas inteiras, sem cortar nada.\n\n"
+                + prompt
+            )
+            parsed_r, resp_r = router.generate_json(
+                [_make_part(image_bytes, mime), retry_prompt],
+                validator=_validator,
+                task_profile="deep_card",
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=max(float(timeout_s or 0.0), 32.0),
+                openrouter_max_tokens=16384,
+                max_output_tokens=16384,
+                system_instruction=V4_DIRECT_HTML_SYSTEM,
+            )
+            if not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(resp.text or "")):
+                parsed, resp = parsed_r, resp_r
+        except Exception as exc:
+            logger.warning("Retry de truncamento em generate_v4_from_question_image falhou (%s); mantendo anterior.", exc)
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Questão V4 ({resp.model})")
     avisos = _collect_card_avisos(cards)
     dados = {
@@ -1207,7 +1234,7 @@ def optimize_v4_card(
             return False, "Tabela ou subcard com célula vazia; preencha todas as colunas completamente."
         return True, ""
 
-    eff_timeout = max(float(timeout_s or 0.0), 24.0)
+    eff_timeout = max(float(timeout_s or 0.0), 28.0)
     parsed, raw_resp = router.generate_json(
         user_prompt,
         fast=False,
@@ -1216,11 +1243,38 @@ def optimize_v4_card(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
-        gemini_budget_s=26.0,
-        openrouter_max_tokens=4096,
-        max_output_tokens=4096,
+        gemini_budget_s=32.0,
+        openrouter_max_tokens=8192,
+        max_output_tokens=8192,
         task_profile="deep_card",
     )
+    if _is_response_truncated(raw_resp):
+        logger.warning(
+            "optimize_v4_card truncado (finish_reason=%r); executando 1 retry com max_output_tokens=12288.",
+            getattr(raw_resp, "finish_reason", ""),
+        )
+        try:
+            retry_prompt = (
+                "A resposta anterior foi truncada no meio. Retorne o JSON completo com TODAS as células, tabelas e caixas preenchidas, sem cortar nada.\n\n"
+                + user_prompt
+            )
+            parsed_r, resp_r = router.generate_json(
+                retry_prompt,
+                fast=False,
+                validator=_validate_single,
+                system_instruction=V4_DIRECT_HTML_SYSTEM,
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=max(eff_timeout, 32.0),
+                gemini_budget_s=36.0,
+                openrouter_max_tokens=12288,
+                max_output_tokens=12288,
+                task_profile="deep_card",
+            )
+            if not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(raw_resp.text or "")):
+                parsed, raw_resp = parsed_r, resp_r
+        except Exception as exc:
+            logger.warning("Retry de truncamento em optimize_v4_card falhou (%s); mantendo resposta anterior.", exc)
     if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
         parsed = parsed[0]
     if isinstance(parsed, dict) and isinstance(parsed.get("cards"), list) and parsed["cards"]:
@@ -1313,7 +1367,7 @@ def build_notion_live_step(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=3072,
+        max_output_tokens=8192,
         system_instruction=_NOTION_LIVE_SYSTEM,
     )
     merged, touched, acao_real, merge_avisos = _merge_notion_live_patch(base_doc, patch, tema_aula)
@@ -1412,7 +1466,7 @@ def triage_notion_images(
                     fast=False,
                     timeout_s=max(10.0, float(per_image_timeout_s) + (4.0 if attempt else 0.0)),
                     gemini_budget_s=max(14.0, float(per_image_timeout_s) + 6.0 + (4.0 if attempt else 0.0)),
-                    max_output_tokens=3072,
+                    max_output_tokens=8192,
                     keys=attempt_keys,
                     extra_keys=extra_keys,
                 )
@@ -2936,7 +2990,7 @@ def consolidate_notion_sections(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        max_output_tokens=4096,
+        max_output_tokens=8192,
         system_instruction=_NOTION_PDF_CONSOLIDATE_SYSTEM,
     )
 
