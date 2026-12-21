@@ -43,6 +43,7 @@ import {
   syncQueueWithAnki,
   type SyncFailureDetail,
 } from "../lib/ankiLocal";
+import { ankiCall as ankiLocalCall } from "../lib/ankiLocal";
 import {
   addExtraAllowance,
   addSessionLapsedKey,
@@ -1079,6 +1080,7 @@ export function AnkiPage({
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [mediaPreview, setMediaPreview] = useState<RestoreApkgMediaResult | null>(null);
   const [mediaBusy, setMediaBusy] = useState(false);
+  const [mediaProgress, setMediaProgress] = useState("");
 
   async function runRevOptimize(respostas?: Record<string, string>, forcar = false) {
     if (!curEntry) return;
@@ -3793,80 +3795,134 @@ export function AnkiPage({
           </div>
 
           <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-            <div className="mb-1 text-sm font-bold">4. Restaurar imagens antigas (.apkg ou .zip) — Somente mídia</div>
+            <div className="mb-1 text-sm font-bold">4. Restaurar imagens antigas (1 clique via Anki Desktop)</div>
             <p className="mb-3 text-xs text-slate-600 dark:text-[#9BA3B0]">
-              Extrai apenas as imagens que seus cards já referenciam, sobe para o Supabase e corrige os links quebrados.{" "}
+              Busca automaticamente no seu Anki Desktop apenas as imagens quebradas dos seus cards, sobe para a nuvem e corrige os links. 
               <strong>Nenhum texto, tag ou revisão SM-2 é alterado.</strong>
             </p>
-            <input
-              type="file"
-              accept=".apkg,.zip"
-              disabled={mediaBusy}
-              className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                setMediaFile(f);
-                setMediaPreview(null);
+            <button
+              type="button"
+              disabled={mediaBusy || busy}
+              onClick={async () => {
                 setMediaBusy(true);
+                setMediaProgress("Verificando imagens quebradas...");
                 clearFeedback();
                 try {
-                  const res = await api.restoreApkgMedia(f, true);
-                  setMediaPreview(res);
+                  const info = await api.listMissingMedia();
+                  if (!info.missing_files.length) {
+                    setOkMsg("Nenhuma imagem quebrada encontrada nos seus cards.");
+                    return;
+                  }
+                  const total = info.missing_files.length;
+                  const batch: Array<{ filename: string; base64: string }> = [];
+                  let uploadedTotal = 0;
+                  let cardsAg = 0;
+                  let cardsAc = 0;
+
+                  for (let i = 0; i < total; i++) {
+                    const filename = info.missing_files[i];
+                    setMediaProgress(`Puxando do Anki Desktop (${i + 1}/${total})...`);
+                    try {
+                      const b64 = await ankiLocalCall<string | false>(ankiUrl, "retrieveMediaFile", { filename }, 15000);
+                      if (typeof b64 === "string" && b64.length > 0) {
+                        batch.push({ filename, base64: b64 });
+                      }
+                    } catch {
+                      // arquivo ausente no Anki local, segue para o proximo
+                    }
+                    if (batch.length >= 6 || i === total - 1) {
+                      if (batch.length > 0) {
+                        setMediaProgress(`Salvando imagens na nuvem (${i + 1}/${total})...`);
+                        const res = await api.restoreMediaBatch(batch.splice(0, batch.length));
+                        uploadedTotal += res.uploaded;
+                        cardsAg = Math.max(cardsAg, res.cards_agenda);
+                        cardsAc = Math.max(cardsAc, res.cards_acervo);
+                      }
+                    }
+                  }
+
+                  if (uploadedTotal === 0) {
+                    setError("Não foi possível puxar as imagens. Abra o Anki Desktop no computador com o AnkiConnect ativo e tente novamente.");
+                  } else {
+                    setOkMsg(`Pronto! ${uploadedTotal} imagem(ns) restaurada(s) em 1 clique. Recarregue a página para visualizar.`);
+                  }
                 } catch (err) {
-                  setError((err as Error).message);
+                  setError((err as Error).message || "Falha ao restaurar imagens via Anki Desktop.");
                 } finally {
                   setMediaBusy(false);
+                  setMediaProgress("");
                 }
               }}
-            />
-            {mediaBusy && (
-              <div className="mt-2.5 text-xs text-sky-600 dark:text-sky-400">
-                Processando arquivo...
-              </div>
-            )}
-            {mediaPreview && (
-              <div className="mt-3 space-y-2.5 rounded-xl border border-slate-300/70 bg-slate-50/80 p-3 text-xs dark:border-slate-700 dark:bg-slate-900/60">
-                {mediaPreview.message ? (
-                  <div className="text-amber-700 dark:text-amber-300">{mediaPreview.message}</div>
-                ) : (
-                  <>
-                    <div className="font-semibold">
-                      Prévia segura: {mediaPreview.matched_files} imagem(ns) quebrada(s) encontrada(s) neste arquivo
-                    </div>
-                    <div className="text-[11px] text-slate-600 dark:text-[#9BA3B0]">
-                      Arquivos no pacote: {mediaPreview.archive_files} · Cards na agenda: {mediaPreview.cards_agenda} · Cards no acervo: {mediaPreview.cards_acervo}
-                      {mediaPreview.missing_files > 0 ? ` · Ainda faltam em outros pacotes: ${mediaPreview.missing_files}` : ""}
-                    </div>
-                    {mediaPreview.matched_files > 0 && mediaFile && (
-                      <button
-                        type="button"
-                        disabled={mediaBusy}
-                        onClick={async () => {
-                          setMediaBusy(true);
-                          clearFeedback();
-                          try {
-                            const applied = await api.restoreApkgMedia(mediaFile, false);
-                            setMediaPreview(null);
-                            setMediaFile(null);
-                            setOkMsg(
-                              `Restauradas ${applied.uploaded} imagem(ns) (${applied.cards_agenda} card(s) na agenda e ${applied.cards_acervo} no acervo). Recarregue a página para ver as imagens.`
-                            );
-                          } catch (err) {
-                            setError((err as Error).message);
-                          } finally {
-                            setMediaBusy(false);
-                          }
-                        }}
-                        className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                      >
-                        {mediaBusy ? "Restaurando..." : `Confirmar e restaurar ${mediaPreview.matched_files} imagem(ns)`}
-                      </button>
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {mediaBusy ? (mediaProgress || "Restaurando...") : "Restaurar imagens quebradas agora"}
+            </button>
+
+            <details className="mt-3 rounded-xl border border-slate-200/80 px-3 py-2 text-xs dark:border-slate-800">
+              <summary className="cursor-pointer font-medium text-slate-600 dark:text-[#9BA3B0]">
+                Alternativa manual (sem Anki Desktop): enviar .apkg ou .zip
+              </summary>
+              <div className="mt-2.5 space-y-2">
+                <input
+                  type="file"
+                  accept=".apkg,.zip"
+                  disabled={mediaBusy}
+                  className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    setMediaFile(f);
+                    setMediaPreview(null);
+                    setMediaBusy(true);
+                    clearFeedback();
+                    try {
+                      const res = await api.restoreApkgMedia(f, true);
+                      setMediaPreview(res);
+                    } catch (err) {
+                      setError((err as Error).message);
+                    } finally {
+                      setMediaBusy(false);
+                    }
+                  }}
+                />
+                {mediaPreview && (
+                  <div className="space-y-2 rounded-lg border border-slate-300/70 bg-slate-50/80 p-2.5 dark:border-slate-700 dark:bg-slate-900/60">
+                    {mediaPreview.message ? (
+                      <div className="text-amber-700 dark:text-amber-300">{mediaPreview.message}</div>
+                    ) : (
+                      <>
+                        <div className="font-semibold">
+                          Prévia: {mediaPreview.matched_files} imagem(ns) encontrada(s) neste arquivo
+                        </div>
+                        {mediaPreview.matched_files > 0 && mediaFile && (
+                          <button
+                            type="button"
+                            disabled={mediaBusy}
+                            onClick={async () => {
+                              setMediaBusy(true);
+                              clearFeedback();
+                              try {
+                                const applied = await api.restoreApkgMedia(mediaFile, false);
+                                setMediaPreview(null);
+                                setMediaFile(null);
+                                setOkMsg(`Restauradas ${applied.uploaded} imagem(ns). Recarregue a página para ver.`);
+                              } catch (err) {
+                                setError((err as Error).message);
+                              } finally {
+                                setMediaBusy(false);
+                              }
+                            }}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            Confirmar e restaurar {mediaPreview.matched_files} imagem(ns)
+                          </button>
+                        )}
+                      </>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
-            )}
+            </details>
           </div>
         </div>
       )}

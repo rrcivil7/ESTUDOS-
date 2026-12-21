@@ -573,3 +573,85 @@ def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> 
         "uploaded": len(url_map),
         "updated_acervo": updated_ac is not None and touched_ac > 0,
     }
+
+
+def list_missing_local_media(repo: Any) -> dict[str, Any]:
+    missing_set: set[str] = set()
+    cards_agenda = 0
+    cards_acervo = 0
+
+    def _scan_ag(agenda: dict[str, Any]) -> bool:
+        nonlocal cards_agenda
+        for c in (agenda.get("cards") or []):
+            if isinstance(c, dict):
+                srcs = _find_local_srcs_in_cards([c])
+                if srcs:
+                    cards_agenda += 1
+                    missing_set.update(srcs)
+        return False
+
+    def _scan_ac(acervo: list[dict[str, Any]]) -> bool:
+        nonlocal cards_acervo
+        for c in acervo:
+            if isinstance(c, dict):
+                srcs = _find_local_srcs_in_cards([c])
+                if srcs:
+                    cards_acervo += 1
+                    missing_set.update(srcs)
+        return False
+
+    repo.mutate_agenda(_scan_ag)
+    repo.mutate_acervo(_scan_ac)
+    files = sorted(missing_set)
+    return {
+        "missing_files": files,
+        "count": len(files),
+        "cards_agenda": cards_agenda,
+        "cards_acervo": cards_acervo,
+    }
+
+
+def restore_media_batch(files: list[dict[str, str]], repo: Any) -> dict[str, Any]:
+    import base64
+
+    url_map: dict[str, str] = {}
+    for item in files:
+        fname = str(item.get("filename") or "").strip()
+        b64 = str(item.get("base64") or "").strip()
+        if not fname or not b64:
+            continue
+        try:
+            raw = base64.b64decode(b64)
+        except Exception:
+            continue
+        pub_url = _upload_bytes_to_supabase_dedup(raw, fname)
+        if pub_url:
+            url_map[fname] = pub_url
+
+    touched_ag = 0
+    touched_ac = 0
+
+    def _apply_ag(agenda: dict[str, Any]) -> bool:
+        nonlocal touched_ag
+        cards = list(agenda.get("cards") or [])
+        changed, cnt = _replace_srcs_in_cards(cards, url_map)
+        touched_ag = cnt
+        if changed:
+            agenda["cards"] = cards
+        return changed
+
+    def _apply_ac(acervo: list[dict[str, Any]]) -> bool:
+        nonlocal touched_ac
+        changed, cnt = _replace_srcs_in_cards(acervo, url_map)
+        touched_ac = cnt
+        return changed
+
+    if url_map:
+        repo.mutate_agenda(_apply_ag)
+        repo.mutate_acervo(_apply_ac)
+
+    return {
+        "uploaded": len(url_map),
+        "cards_agenda": touched_ag,
+        "cards_acervo": touched_ac,
+    }

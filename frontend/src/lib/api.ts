@@ -498,6 +498,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ index, card, enqueue_edit }),
     }),
+  listMissingMedia: () =>
+    req<{ missing_files: string[]; count: number; cards_agenda: number; cards_acervo: number }>(
+      "/api/anki/media/missing"
+    ),
+  restoreMediaBatch: (files: Array<{ filename: string; base64: string }>) =>
+    req<{ uploaded: number; cards_agenda: number; cards_acervo: number }>(
+      "/api/anki/media/restore-batch",
+      { method: "POST", body: JSON.stringify({ files }) }
+    ),
   restoreApkgMedia: (file: File, dryRun = true) => {
     const fd = new FormData();
     fd.append("file", file);

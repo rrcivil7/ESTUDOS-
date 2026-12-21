@@ -19,6 +19,7 @@ const SAFE_ACTIONS = new Set([
   "areSuspended",
   "answerCards",
   "sync",
+  "retrieveMediaFile",
 ]);
 
 export type AnkiCallFn = <T>(

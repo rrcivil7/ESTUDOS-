@@ -2516,6 +2516,33 @@ async def anki_restore_apkg_media(
     return res
 
 
+
+class MediaBatchFileItem(BaseModel):
+    filename: str
+    base64: str
+
+
+class MediaRestoreBatchReq(BaseModel):
+    files: list[MediaBatchFileItem]
+
+
+@app.get("/api/anki/media/missing", dependencies=[Depends(require_auth)])
+def anki_list_missing_media() -> dict[str, Any]:
+    from backend.core.medical_images import list_missing_local_media
+
+    return list_missing_local_media(get_repo())
+
+
+@app.post("/api/anki/media/restore-batch", dependencies=[Depends(require_auth)])
+def anki_restore_media_batch(req: MediaRestoreBatchReq) -> dict[str, Any]:
+    from backend.core.medical_images import restore_media_batch
+
+    res = restore_media_batch([f.model_dump() for f in req.files], get_repo())
+    if res.get("cards_acervo", 0) > 0:
+        _invalidate_acervo_cache()
+    return res
+
+
 # --- Frontend React SPA (servido pelo próprio FastAPI no Render) ---
 _FRONTEND_DIST = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
 if (_FRONTEND_DIST / "assets").is_dir():
