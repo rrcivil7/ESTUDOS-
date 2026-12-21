@@ -160,6 +160,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é a cirurgia curativa padrão-ouro estritamente indicada para ressecção oncológica dos tumores localizados na Cabeça"
+    },
+    {
+      "card_id": 1778170152615,
+      "ease": 3,
+      "data": "2026-12-20",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Cirurgia › Avaliação Pré-operatória CONDUTA Quais são as 3 indicações clássicas de ecocardiograma de repouso no pré-o"
     }
   ],
   "edicoes_pendentes": [
@@ -375,15 +383,26 @@
       "last_ease": 3
     },
     "1778170152615": {
-      "ivl": 1,
+      "ivl": 3,
       "factor": 2600,
-      "reps": 9,
+      "reps": 10,
       "lapses": 1,
       "queue": 2,
       "type": 2,
-      "due_date": "2026-12-20",
-      "last_date": "2026-12-19",
-      "last_ease": 2
+      "due_date": "2026-12-23",
+      "last_date": "2026-12-20",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 1,
+        "factor": 2600,
+        "reps": 9,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "due_date": "2026-12-20",
+        "last_date": "2026-12-19",
+        "last_ease": 2
+      }
     },
     "1779460248638": {
       "ivl": 70,
@@ -1241,8 +1260,7 @@
       "type": 2,
       "due_date": "2026-12-21",
       "last_date": "2026-12-20",
-      "last_ease": 3,
-      "prev": null
+      "last_ease": 3
     }
   }
 }
