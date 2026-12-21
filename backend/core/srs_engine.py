@@ -1,4 +1,4 @@
-"""Motor SM-2 server-side e rollover diário para tornar o site a central oficial."""
+"""Motor SM-2 server-side (alinhado ao preset padrão do AnkiDroid) e rollover diário."""
 from __future__ import annotations
 
 import copy
@@ -67,7 +67,7 @@ def _format_num_pt(val: float) -> str:
 
 def format_pt_interval(days: int, *, ease: int = 3, is_learning: bool = False) -> str:
     if days <= 0 or (is_learning and ease == 1):
-        return "<10min"
+        return "10min"
     if days == 1:
         return "1 dia"
     if days < 30:
@@ -77,43 +77,83 @@ def format_pt_interval(days: int, *, ease: int = 3, is_learning: bool = False) -
     return f"{_format_num_pt(days / 365.0)} anos"
 
 
+def _infer_learning_step(card_or_state: dict[str, Any], queue: int) -> int:
+    if queue == 0:
+        return 0
+    if card_or_state.get("step") is not None:
+        return max(0, _to_int(card_or_state.get("step"), 0))
+    if queue == 1:
+        return 1 if _to_int(card_or_state.get("reps"), 0) >= 1 else 0
+    return 0
+
+
 def compute_sm2_intervals(card_or_state: dict[str, Any]) -> dict[int, int]:
+    """Retorna o intervalo em DIAS para cada botão (0 = permanece em etapa de minutos hoje)."""
     queue = _to_int(card_or_state.get("queue"), 0)
     raw_ivl = card_or_state.get("ivl") if card_or_state.get("ivl") is not None else card_or_state.get("interval")
     ivl = max(0, _to_int(raw_ivl, 0))
     factor = normalize_factor(card_or_state.get("factor"), card_or_state.get("ease"))
+    overdue = max(0, _to_int(card_or_state.get("overdue_days"), 0))
     cfg = card_or_state.get("deck_config") if isinstance(card_or_state.get("deck_config"), dict) else {}
     hard_factor = max(1.0, _to_float(cfg.get("hard_factor"), 1.2))
     interval_mod = max(0.1, _to_float(cfg.get("interval_modifier"), 1.0))
     easy_bonus = max(1.0, _to_float(cfg.get("easy_bonus"), 1.3))
+    grad_ivl = max(1, _to_int(cfg.get("graduating_interval"), 1))
+    easy_ivl = max(grad_ivl + 1, _to_int(cfg.get("easy_interval"), 4))
+    min_ivl = max(1, _to_int(cfg.get("min_interval"), 1))
 
-    if queue in (0, 1, 3) or ivl <= 0:
-        if queue == 3 and ivl > 0:
-            good_days = max(1, ivl)
-            hard_days = max(1, min(good_days, round(good_days * 0.5))) if good_days > 1 else 1
-            easy_days = max(good_days + 1, round(good_days * easy_bonus * interval_mod))
-            return {1: 0, 2: hard_days, 3: good_days, 4: easy_days}
-        return {1: 0, 2: 1, 3: 1, 4: 4}
+    if queue == 0:
+        return {1: 0, 2: 0, 3: 0, 4: easy_ivl}
+
+    if queue == 1:
+        step = _infer_learning_step(card_or_state, queue)
+        if step <= 0:
+            return {1: 0, 2: 0, 3: 0, 4: easy_ivl}
+        return {1: 0, 2: 0, 3: grad_ivl, 4: easy_ivl}
+
+    if queue == 3 or ivl <= 0:
+        good_days = max(min_ivl, ivl) if (queue == 3 and ivl > 0) else min_ivl
+        easy_days = max(good_days + 1, round(good_days * easy_bonus * interval_mod))
+        return {1: 0, 2: 0, 3: good_days, 4: easy_days}
 
     ef = factor / 1000.0
     hard_days = max(ivl + 1, round(ivl * hard_factor * interval_mod))
-    good_days = max(hard_days + 1, round(ivl * ef * interval_mod))
-    easy_days = max(good_days + 1, round(ivl * ef * easy_bonus * interval_mod))
+    good_days = max(hard_days + 1, round((ivl + overdue / 2.0) * ef * interval_mod))
+    easy_days = max(good_days + 1, round((ivl + overdue) * ef * easy_bonus * interval_mod))
     return {1: 0, 2: hard_days, 3: good_days, 4: easy_days}
 
 
 def build_next_reviews_labels(card_or_state: dict[str, Any]) -> list[str]:
     queue = _to_int(card_or_state.get("queue"), 0)
-    raw_ivl = card_or_state.get("ivl") if card_or_state.get("ivl") is not None else card_or_state.get("interval")
-    ivl = max(0, _to_int(raw_ivl, 0))
-    is_learning = queue in (0, 1, 3)
     intervals = compute_sm2_intervals(card_or_state)
-    hard_label = "15min" if (queue == 3 and ivl <= 1) else format_pt_interval(intervals[2], ease=2, is_learning=is_learning)
+
+    if queue == 0:
+        return ["1min", "6min", "10min", format_pt_interval(intervals[4], ease=4)]
+
+    if queue == 1:
+        step = _infer_learning_step(card_or_state, queue)
+        if step <= 0:
+            return ["1min", "6min", "10min", format_pt_interval(intervals[4], ease=4)]
+        return [
+            "1min",
+            "10min",
+            format_pt_interval(intervals[3], ease=3),
+            format_pt_interval(intervals[4], ease=4),
+        ]
+
+    if queue == 3:
+        return [
+            "10min",
+            "15min",
+            format_pt_interval(intervals[3], ease=3),
+            format_pt_interval(intervals[4], ease=4),
+        ]
+
     return [
-        format_pt_interval(intervals[1], ease=1, is_learning=True),
-        hard_label,
-        format_pt_interval(intervals[3], ease=3, is_learning=is_learning),
-        format_pt_interval(intervals[4], ease=4, is_learning=is_learning),
+        "10min",
+        format_pt_interval(intervals[2], ease=2),
+        format_pt_interval(intervals[3], ease=3),
+        format_pt_interval(intervals[4], ease=4),
     ]
 
 
@@ -130,6 +170,7 @@ def apply_sm2_answer(
     ease: int,
     review_day: str,
     keep_prev: bool = True,
+    overdue_days: int = 0,
 ) -> dict[str, Any]:
     clean_day = review_day if _is_iso_date(review_day) else current_study_day()
     has_meta = isinstance(current_state, dict) or isinstance(base_card, dict)
@@ -146,28 +187,65 @@ def apply_sm2_answer(
     factor = normalize_factor(src.get("factor"), src.get("ease"))
     reps = max(0, _to_int(src.get("reps"), 0))
     lapses = max(0, _to_int(src.get("lapses"), 0))
-    is_review = queue == 2 or typ == 2
-
-    intervals = compute_sm2_intervals({**src, "queue": queue, "ivl": ivl, "factor": factor})
-    clamped_ease = max(1, min(4, int(ease)))
+    step = _infer_learning_step(src, queue)
+    eff_overdue = max(0, overdue_days, _to_int(src.get("overdue_days"), 0))
+    is_review = queue == 2 or (queue == 3 and typ == 2)
+    is_pure_review = queue == 2
 
     cfg = src.get("deck_config") if isinstance(src.get("deck_config"), dict) else {}
     new_ivl_mult = max(0.0, _to_float(cfg.get("new_interval"), 0.0))
     min_ivl = max(1, _to_int(cfg.get("min_interval"), 1))
+
+    intervals = compute_sm2_intervals(
+        {**src, "queue": queue, "ivl": ivl, "factor": factor, "step": step, "overdue_days": eff_overdue}
+    )
+    clamped_ease = max(1, min(4, int(ease)))
+    new_step = 0
+
     if clamped_ease == 1:
-        new_ivl = max(min_ivl, round(ivl * new_ivl_mult)) if is_review and ivl > 0 else 0
-        new_factor = max(1300, factor - 200) if is_review else factor
-        new_lapses = lapses + 1 if is_review else lapses
-        new_queue = 3 if is_review else 1
-        new_type = 2 if is_review else 1
+        if is_pure_review:
+            new_ivl = max(min_ivl, round(ivl * new_ivl_mult)) if ivl > 0 else min_ivl
+            new_factor = max(1300, factor - 200)
+            new_lapses = lapses + 1
+            new_queue = 3
+            new_type = 2
+        elif queue == 3:
+            new_ivl = max(min_ivl, ivl)
+            new_factor = factor
+            new_lapses = lapses
+            new_queue = 3
+            new_type = 2
+        else:
+            new_ivl = 0
+            new_factor = factor
+            new_lapses = lapses
+            new_queue = 1
+            new_type = 1
+        new_step = 0
+        due_date = clean_day
+    elif intervals[clamped_ease] <= 0:
+        # Permanece em etapa de minutos hoje (ex.: Novo + Difícil/Bom na 1ª etapa, ou Reaprendizagem + Difícil 15min)
+        if queue == 3:
+            new_ivl = max(min_ivl, ivl)
+            new_queue = 3
+            new_type = 2
+            new_step = 0
+        else:
+            new_ivl = 0
+            new_queue = 1
+            new_type = 1
+            new_step = 1 if (clamped_ease == 3 and step == 0) else step
+        new_factor = factor
+        new_lapses = lapses
         due_date = clean_day
     else:
         new_ivl = max(1, intervals[clamped_ease])
         delta = -150 if clamped_ease == 2 else (150 if clamped_ease == 4 else 0)
-        new_factor = max(1300, min(4000, factor + delta)) if is_review else factor
+        new_factor = max(1300, min(4000, factor + delta)) if is_pure_review else factor
         new_lapses = lapses
         new_queue = 2
         new_type = 2
+        new_step = 0
         due_date = add_days(clean_day, new_ivl)
 
     next_state: dict[str, Any] = {
@@ -177,6 +255,7 @@ def apply_sm2_answer(
         "lapses": new_lapses,
         "queue": new_queue,
         "type": new_type,
+        "step": new_step,
         "due_date": due_date,
         "last_date": clean_day,
         "last_ease": clamped_ease,
@@ -307,6 +386,9 @@ def build_effective_agenda(
 
     candidates = list(raw_cards)
     added_count = 0
+    today_due: int | None = None
+    if _is_iso_date(base_agenda_data) and anchor_due is not None:
+        today_due = anchor_due + max(0, days_between(base_agenda_data, day))
 
     # Rollover automático a partir dos cards reais (com card_id) do acervo
     if _is_iso_date(base_agenda_data) and base_agenda_data < day and anchor_due is not None and acervo_by_id:
@@ -363,10 +445,20 @@ def build_effective_agenda(
                 merged["lapses"] = _to_int(st.get("lapses"), 0)
                 merged["queue"] = _to_int(st.get("queue"), 2)
                 merged["type"] = _to_int(st.get("type"), 2)
+                merged["step"] = _to_int(st.get("step"), 0)
+                if merged["queue"] == 2 and _is_iso_date(due_date):
+                    merged["overdue_days"] = max(0, days_between(due_date, day))
                 merged["next_reviews"] = build_next_reviews_labels(merged)
                 out_cards.append(merged)
                 continue
-        out_cards.append(c)
+
+        merged = dict(c)
+        if _to_int(merged.get("queue"), 0) == 2 and today_due is not None and merged.get("due") is not None:
+            due_val = _to_int(merged.get("due"), today_due)
+            if due_val >= 0:
+                merged["overdue_days"] = max(0, today_due - due_val)
+        merged["next_reviews"] = build_next_reviews_labels(merged)
+        out_cards.append(merged)
 
     answered_today_ids: set[int] = set()
     for r in (queue.get("respostas_pendentes") or []):
@@ -383,7 +475,7 @@ def build_effective_agenda(
             continue
         cid_int = _to_int(cid, 0)
         reviewed_day = str(
-            st.get("last_review") or st.get("last_review_date") or st.get("review_day") or ""
+            st.get("last_review") or st.get("last_review_date") or st.get("review_day") or st.get("last_date") or ""
         ).strip()
         if reviewed_day != day and cid_int not in answered_today_ids:
             continue

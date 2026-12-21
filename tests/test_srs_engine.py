@@ -119,18 +119,41 @@ class TestSrsEngine(unittest.TestCase):
 
 
     def test_today_done_by_deck_conta_novos_respondidos(self) -> None:
-        from backend.core.srs_engine import apply_sm2_answer, build_effective_agenda
+        from backend.core.srs_engine import apply_sm2_answer, build_effective_agenda, build_next_reviews_labels
         day = "2026-12-19"
         card = {"card_id": 999001, "deck": "Cirurgia (MEDCURSO)", "type": 0, "queue": 0, "ivl": 0, "reps": 0}
-        st = apply_sm2_answer(card, None, ease=3, review_day=day)
+        self.assertEqual(build_next_reviews_labels(card), ["1min", "6min", "10min", "4 dias"])
+        # 1º Bom avanca para etapa 10m (ainda hoje)
+        st1 = apply_sm2_answer(card, None, ease=3, review_day=day)
+        self.assertEqual(st1["due_date"], day)
+        self.assertEqual(st1["queue"], 1)
+        self.assertEqual(st1["step"], 1)
+        self.assertEqual(build_next_reviews_labels(st1), ["1min", "10min", "1 dia", "4 dias"])
+        # 2º Bom gradua para amanha
+        st2 = apply_sm2_answer(card, st1, ease=3, review_day=day)
+        self.assertEqual(st2["due_date"], "2026-12-20")
         agenda = {"agenda_data": day, "agenda_idx": 0, "cards": [card]}
         queue = {
-            "srs_state": {"999001": st},
+            "srs_state": {"999001": st2},
             "respostas_pendentes": [{"card_id": 999001, "ease": 3, "data": day}],
         }
         res = build_effective_agenda(agenda, queue, study_day=day)
         self.assertEqual(res["today_done_by_deck"]["Cirurgia (MEDCURSO)"]["new"], 1)
         self.assertEqual(res["today_done_by_deck"]["Cirurgia (MEDCURSO)"]["total"], 1)
+
+    def test_reaprendizagem_dificil_fica_hoje_15min_e_overdue_soma_na_revisao(self) -> None:
+        from backend.core.srs_engine import build_next_reviews_labels, compute_sm2_intervals
+        day = "2026-12-19"
+        rev = {"card_id": 500, "queue": 2, "type": 2, "ivl": 10, "factor": 2500, "reps": 3, "lapses": 0}
+        # Reaprendizagem apos Errei
+        s_fail = apply_sm2_answer(rev, None, ease=1, review_day=day)
+        self.assertEqual(build_next_reviews_labels(s_fail), ["10min", "15min", "1 dia", "2 dias"])
+        s_hard = apply_sm2_answer(rev, s_fail, ease=2, review_day=day)
+        self.assertEqual(s_hard["due_date"], day)
+        self.assertEqual(s_hard["queue"], 3)
+        # Revisao atrasada 10 dias: Bom = (10 + 5) * 2.5 = 38; Facil = (10 + 10) * 2.5 * 1.3 = 65
+        ivls = compute_sm2_intervals({**rev, "overdue_days": 10})
+        self.assertEqual(ivls, {1: 0, 2: 12, 3: 38, 4: 65})
 
 
 if __name__ == "__main__":
