@@ -104,11 +104,14 @@ def compute_sm2_intervals(card_or_state: dict[str, Any]) -> dict[int, int]:
 
 def build_next_reviews_labels(card_or_state: dict[str, Any]) -> list[str]:
     queue = _to_int(card_or_state.get("queue"), 0)
+    raw_ivl = card_or_state.get("ivl") if card_or_state.get("ivl") is not None else card_or_state.get("interval")
+    ivl = max(0, _to_int(raw_ivl, 0))
     is_learning = queue in (0, 1, 3)
     intervals = compute_sm2_intervals(card_or_state)
+    hard_label = "15min" if (queue == 3 and ivl <= 1) else format_pt_interval(intervals[2], ease=2, is_learning=is_learning)
     return [
         format_pt_interval(intervals[1], ease=1, is_learning=True),
-        format_pt_interval(intervals[2], ease=2, is_learning=is_learning),
+        hard_label,
         format_pt_interval(intervals[3], ease=3, is_learning=is_learning),
         format_pt_interval(intervals[4], ease=4, is_learning=is_learning),
     ]

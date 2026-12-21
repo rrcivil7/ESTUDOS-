@@ -2437,10 +2437,6 @@ export function AnkiPage({
                 {revealed && (
                   <div className={`mt-3 rounded-2xl border p-3.5 sm:p-4 ${cardSurface}`}>
                     <div className="space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-slate-500 dark:text-[#9BA3B0]">Modo</span>
-                        <StudyModeSelector value={studyMode} onChange={updateStudyMode} disabled={busy} />
-                      </div>
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
