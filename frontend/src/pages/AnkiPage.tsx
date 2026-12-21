@@ -1,3 +1,4 @@
+import { MedicalImageModal } from "../components/MedicalImageModal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -1072,6 +1073,8 @@ export function AnkiPage({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sub, reviewView, limitsModalOpen, curEntry, revealed, answerCurrent, undoLastAnswer, undoStack.length]);
+
+  const [medImgOpen, setMedImgOpen] = useState(false);
 
   async function runRevOptimize(respostas?: Record<string, string>, forcar = false) {
     if (!curEntry) return;
@@ -2462,7 +2465,61 @@ export function AnkiPage({
                         >
                           ✂️ Alterar trecho específico
                         </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setMedImgOpen(true)}
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${subtleBtn}`}
+                        >
+                          🖼️ Imagem médica
+                        </button>
                       </div>
+                      {curEntry && (
+                        <MedicalImageModal
+                          open={medImgOpen}
+                          frente={curEntry.card.frente}
+                          verso={curEntry.card.verso}
+                          onClose={() => setMedImgOpen(false)}
+                          onApplied={async (res) => {
+                            const updatedCard: V4Card = {
+                              ...curEntry.card,
+                              frente: res.frente,
+                              verso: res.verso,
+                              tags: curEntry.card.tags ?? [],
+                            };
+                            let savedCard = updatedCard;
+                            try {
+                              const saved = await api.saveAgendaCard({
+                                index: curEntry.origIdx,
+                                card_id: curEntry.card.card_id,
+                                note_id: curEntry.card.note_id,
+                                card: updatedCard,
+                                enqueue_edit: true,
+                              });
+                              if (saved.card) savedCard = { ...updatedCard, ...saved.card };
+                            } catch (saveErr) {
+                              if (isTransientNetworkError(saveErr)) {
+                                enqueueOfflineCardSave({
+                                  index: curEntry.origIdx,
+                                  card_id: curEntry.card.card_id,
+                                  note_id: curEntry.card.note_id,
+                                  card: updatedCard,
+                                  enqueue_edit: true,
+                                });
+                                setAgendaOffline(true);
+                              } else {
+                                setError((saveErr as Error).message);
+                                return;
+                              }
+                            }
+                            setAgendaCards((prev) => {
+                              const next = applyCardOptimizationToAgenda(prev, curEntry.origIdx, savedCard);
+                              saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
+                              return next;
+                            });
+                          }}
+                        />
+                      )}
                       <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
 
                       {revSnippet.trim() && (

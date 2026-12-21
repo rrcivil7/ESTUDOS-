@@ -1,3 +1,16 @@
+
+export interface MedicalImageItem {
+  id: string;
+  source: string;
+  title: string;
+  caption: string;
+  thumb_url: string;
+  image_url: string;
+  page_url: string;
+  width: number;
+  height: number;
+}
+
 import { recordTokenUsage } from "./tokenUsageStore";
 import { getStoredSession, getValidAccessToken } from "./supabaseAuth";
 import type { UserVault, UserVaultKeyItem, UserVaultUpdate } from "./types";
@@ -491,6 +504,23 @@ export const api = {
     req<AiEnvelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 180_000),
   generateQuestion: (fd: FormData) =>
     req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 180_000),
+  searchMedicalImages: (body: { frente: string; verso: string; query?: string; limit?: number }) =>
+    req<{ queries: string[]; query_used: string; results: MedicalImageItem[] }>("/api/anki/medical-images/search", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  applyMedicalImage: (body: {
+    frente: string;
+    verso: string;
+    image_url: string;
+    caption?: string;
+    placement?: string;
+    instruction?: string;
+  }) =>
+    req<{ frente: string; verso: string; image_url: string; placed_by: string }>("/api/anki/medical-images/apply", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   optimizeCard: (body: {
     card: V4Card;
     frente?: string;
