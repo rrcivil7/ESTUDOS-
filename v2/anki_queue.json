@@ -296,6 +296,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO Na diverticulite aguda, o que define Hinchey I clássico e Hinchey I modificado ? Qual é a conduta de prova"
+    },
+    {
+      "card_id": 1781443846290,
+      "ease": 3,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Quais são os 3 critérios de Atlanta para Pancreatite Aguda e quantos fecham o diagnóstico?"
     }
   ],
   "edicoes_pendentes": [
@@ -1504,18 +1512,7 @@
       "type": 2,
       "due_date": "2026-12-22",
       "last_date": "2026-12-21",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 1,
-        "factor": 2400,
-        "reps": 9,
-        "lapses": 2,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-21",
-        "last_ease": 1
-      }
+      "last_ease": 3
     },
     "1781447314600": {
       "ivl": 1,
@@ -1571,6 +1568,18 @@
       "due_date": "2026-12-22",
       "last_date": "2026-12-21",
       "last_ease": 2
+    },
+    "1781443846290": {
+      "ivl": 46,
+      "factor": 2400,
+      "reps": 12,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-02-05",
+      "last_date": "2026-12-21",
+      "last_ease": 3,
+      "prev": null
     }
   }
 }
