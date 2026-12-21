@@ -88,9 +88,12 @@ def compute_sm2_intervals(card_or_state: dict[str, Any]) -> dict[int, int]:
     easy_bonus = max(1.0, _to_float(cfg.get("easy_bonus"), 1.3))
 
     if queue in (0, 1, 3) or ivl <= 0:
-        good_days = max(1, ivl) if (queue == 3 and ivl > 0) else 1
-        easy_days = max(4, good_days + 1)
-        return {1: 0, 2: 1, 3: good_days, 4: easy_days}
+        if queue == 3 and ivl > 0:
+            good_days = max(1, ivl)
+            hard_days = max(1, min(good_days, round(good_days * 0.5))) if good_days > 1 else 1
+            easy_days = max(good_days + 1, round(good_days * easy_bonus * interval_mod))
+            return {1: 0, 2: hard_days, 3: good_days, 4: easy_days}
+        return {1: 0, 2: 1, 3: 1, 4: 4}
 
     ef = factor / 1000.0
     hard_days = max(ivl + 1, round(ivl * hard_factor * interval_mod))
@@ -145,8 +148,11 @@ def apply_sm2_answer(
     intervals = compute_sm2_intervals({**src, "queue": queue, "ivl": ivl, "factor": factor})
     clamped_ease = max(1, min(4, int(ease)))
 
+    cfg = src.get("deck_config") if isinstance(src.get("deck_config"), dict) else {}
+    new_ivl_mult = max(0.0, _to_float(cfg.get("new_interval"), 0.0))
+    min_ivl = max(1, _to_int(cfg.get("min_interval"), 1))
     if clamped_ease == 1:
-        new_ivl = max(1, round(ivl * 0.2)) if is_review and ivl > 0 else 0
+        new_ivl = max(min_ivl, round(ivl * new_ivl_mult)) if is_review and ivl > 0 else 0
         new_factor = max(1300, factor - 200) if is_review else factor
         new_lapses = lapses + 1 if is_review else lapses
         new_queue = 3 if is_review else 1
