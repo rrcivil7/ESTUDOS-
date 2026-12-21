@@ -200,6 +200,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Gestante com Pneumotórax Espontâneo Primário (PEP) : quando indicar cirurgia definitiva (VATS) ?"
+    },
+    {
+      "card_id": 1774051327469,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "No contexto do trauma, a Ruptura Traumática de Aorta Torácica é considerada uma lesão ameaçadora à vida ou potencialment"
     }
   ],
   "edicoes_pendentes": [
@@ -1312,6 +1320,18 @@
       "due_date": "2026-12-20",
       "last_date": "2026-12-20",
       "last_ease": 1
+    },
+    "1774051327469": {
+      "ivl": 192,
+      "factor": 2800,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-06-30",
+      "last_date": "2026-12-20",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
