@@ -989,8 +989,41 @@ class StudyRepository:
             task()
 
 
-def create_default_repository(local_dir: str | Path = ".local_data") -> StudyRepository:
+class PrefixedStorageBackend:
+    """Isola leitura/escrita de um usuario sob um prefixo (ex.: users/<user_id>/)."""
+
+    def __init__(self, inner: StorageBackend, prefix: str = "") -> None:
+        clean = str(prefix or "").strip().strip("/")
+        self._inner = inner
+        self._prefix = f"{clean}/" if clean else ""
+
+    def _p(self, path: str) -> str:
+        rel = str(path or "").lstrip("/")
+        return f"{self._prefix}{rel}" if self._prefix else rel
+
+    def read_json(self, path: str, *, force_refresh: bool = False) -> Any | None:
+        return self._inner.read_json(self._p(path), force_refresh=force_refresh)
+
+    def write_json(self, path: str, data: Any, message: str) -> bool:
+        return self._inner.write_json(self._p(path), data, message)
+
+    def exists(self, path: str) -> bool:
+        return self._inner.exists(self._p(path))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def create_default_repository(
+    local_dir: str | Path = ".local_data",
+    *,
+    prefix: str = "",
+) -> StudyRepository:
     if get_storage_mode() == "github":
         token, repo, branch = get_github_config()
-        return StudyRepository(GitHubBranchStore(token=token, repo=repo, branch=branch))
-    return StudyRepository(LocalJsonStore(root_dir=local_dir))
+        backend: StorageBackend = GitHubBranchStore(token=token, repo=repo, branch=branch)
+    else:
+        backend = LocalJsonStore(root_dir=local_dir)
+    if prefix:
+        backend = PrefixedStorageBackend(backend, prefix=prefix)
+    return StudyRepository(backend)

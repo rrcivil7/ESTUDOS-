@@ -171,76 +171,98 @@ app.add_middleware(
 )
 
 _STATE_LOCK = threading.RLock()
-_REPO: StudyRepository | None = None
+_PRIMARY_OWNER_EMAIL = (os.getenv("PRIMARY_OWNER_EMAIL", "rrcivil7@gmail.com") or "rrcivil7@gmail.com").strip().lower()
+_REPOS: dict[str, StudyRepository] = {}
+_INJECTED_REPO: StudyRepository | None = None
 _MIGRATION_INFO: dict[str, Any] = {}
-_ACERVO_CACHE: list[dict[str, Any]] | None = None
-_ACERVO_INDEX: AnkiSearchIndex | None = None
-_ACERVO_LINT: dict[str, Any] | None = None
-_ACERVO_STATS: dict[str, Any] | None = None
+_ACERVO_BUNDLES: dict[str, tuple[list[dict[str, Any]], AnkiSearchIndex | None, dict[str, Any] | None, dict[str, Any] | None]] = {}
 _NOTION_CHILDREN_TTL_S = 60.0
 _NOTION_CHILDREN_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
 
+def _current_storage_namespace() -> tuple[str, str]:
+    """Retorna (namespace_key, storage_prefix).
+    A conta principal (rrcivil7@gmail.com) e o modo admin legado ficam na raiz (prefix='')
+    para preservar 100% do acervo atual. Demais contas ficam isoladas em users/<user_id>/.
+    """
+    ctx = get_current_context()
+    if ctx is None or ctx.user.is_legacy_admin:
+        return "root", ""
+    email = (ctx.user.email or "").strip().lower()
+    if email and email == _PRIMARY_OWNER_EMAIL:
+        return "root", ""
+    uid = re.sub(r"[^a-zA-Z0-9_-]", "_", str(ctx.user.user_id or "").strip())
+    if not uid:
+        return "root", ""
+    return f"user:{uid}", f"users/{uid}"
+
+
 def reset_runtime_state(repo: StudyRepository | None = None) -> None:
     """Usado em testes para injetar repositório isolado."""
-    global _REPO, _MIGRATION_INFO, _ACERVO_CACHE, _ACERVO_INDEX, _ACERVO_LINT, _ACERVO_STATS
+    global _INJECTED_REPO, _MIGRATION_INFO
     with _STATE_LOCK:
-        if _ACERVO_INDEX is not None:
-            try:
-                _ACERVO_INDEX.close()
-            except Exception:
-                pass
-        _REPO = repo
+        for _, idx, _, _ in _ACERVO_BUNDLES.values():
+            if idx is not None:
+                try:
+                    idx.close()
+                except Exception:
+                    pass
+        _ACERVO_BUNDLES.clear()
+        _REPOS.clear()
+        _INJECTED_REPO = repo
         _MIGRATION_INFO = {}
-        _ACERVO_CACHE = None
-        _ACERVO_INDEX = None
-        _ACERVO_LINT = None
-        _ACERVO_STATS = None
         _NOTION_CHILDREN_CACHE.clear()
     clear_notion_page_cache()
 
 
 def get_repo() -> StudyRepository:
-    global _REPO, _MIGRATION_INFO
+    global _MIGRATION_INFO
     with _STATE_LOCK:
-        if _REPO is None:
-            _REPO = create_default_repository()
-            try:
-                _MIGRATION_INFO = _REPO.migrate_from_legacy_if_needed()
-            except Exception as exc:
-                _MIGRATION_INFO = {"migrated": False, "error": str(exc)}
-        return _REPO
+        if _INJECTED_REPO is not None:
+            return _INJECTED_REPO
+        ns, prefix = _current_storage_namespace()
+        repo = _REPOS.get(ns)
+        if repo is None:
+            repo = create_default_repository(prefix=prefix)
+            if ns == "root":
+                try:
+                    _MIGRATION_INFO = repo.migrate_from_legacy_if_needed()
+                except Exception as exc:
+                    _MIGRATION_INFO = {"migrated": False, "error": str(exc)}
+            _REPOS[ns] = repo
+        return repo
 
 
 def _get_acervo_bundle(*, force_refresh: bool = False) -> tuple[list[dict[str, Any]], AnkiSearchIndex, dict[str, Any], dict[str, Any]]:
-    global _ACERVO_CACHE, _ACERVO_INDEX, _ACERVO_LINT, _ACERVO_STATS
     with _STATE_LOCK:
-        if force_refresh or _ACERVO_CACHE is None:
-            cards = get_repo().load_acervo(force_refresh=force_refresh)
-            if _ACERVO_INDEX is not None:
+        ns, _ = _current_storage_namespace()
+        existing = _ACERVO_BUNDLES.get(ns)
+        if force_refresh or existing is None or existing[1] is None or existing[2] is None or existing[3] is None:
+            cards = get_repo().load_acervo(force_refresh=force_refresh) if (force_refresh or existing is None) else existing[0]
+            if existing is not None and existing[1] is not None:
                 try:
-                    _ACERVO_INDEX.close()
+                    existing[1].close()
                 except Exception:
                     pass
-            _ACERVO_CACHE = cards
-            _ACERVO_INDEX = AnkiSearchIndex(cards)
-            _ACERVO_LINT = lint_acervo(cards)
-            _ACERVO_STATS = compute_acervo_stats(cards)
-        return _ACERVO_CACHE, _ACERVO_INDEX, _ACERVO_LINT, _ACERVO_STATS
+            idx = AnkiSearchIndex(cards)
+            lint = lint_acervo(cards)
+            stats = compute_acervo_stats(cards)
+            _ACERVO_BUNDLES[ns] = (cards, idx, lint, stats)
+            return cards, idx, lint, stats
+        return existing[0], existing[1], existing[2], existing[3]
 
 
 def _invalidate_acervo_cache(new_cards: list[dict[str, Any]] | None = None) -> None:
-    global _ACERVO_CACHE, _ACERVO_INDEX, _ACERVO_LINT, _ACERVO_STATS
     with _STATE_LOCK:
-        if _ACERVO_INDEX is not None:
+        ns, _ = _current_storage_namespace()
+        existing = _ACERVO_BUNDLES.pop(ns, None)
+        if existing is not None and existing[1] is not None:
             try:
-                _ACERVO_INDEX.close()
+                existing[1].close()
             except Exception:
                 pass
-        _ACERVO_CACHE = new_cards
-        _ACERVO_INDEX = None
-        _ACERVO_LINT = None
-        _ACERVO_STATS = None
+        if new_cards is not None:
+            _ACERVO_BUNDLES[ns] = (new_cards, None, None, None)
 
 
 def _authenticate_request(authorization: str = "", x_app_password: str = "") -> RequestVaultContext:
