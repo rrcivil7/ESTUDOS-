@@ -2428,6 +2428,72 @@ def notion_delete_draft(
     return {"ok": True, "count": len(drafts)}
 
 
+
+class MedicalImageSearchReq(BaseModel):
+    frente: str = ""
+    verso: str = ""
+    query: str = ""
+    limit: int = 8
+
+
+class MedicalImageApplyReq(BaseModel):
+    frente: str = ""
+    verso: str = ""
+    image_url: str
+    caption: str = ""
+    placement: str = "auto"  # auto | front | back_top | back_bottom
+    instruction: str = ""
+
+
+def _make_quick_text_ai_call():
+    from backend.core.ai_router import AIRouter
+
+    def _call(prompt: str) -> str:
+        router = AIRouter()
+        for method_name in ("generate_text", "call_text", "complete_text", "generate"):
+            fn = getattr(router, method_name, None)
+            if callable(fn):
+                res = fn(prompt)
+                if isinstance(res, tuple):
+                    return str(res[0] or "")
+                if isinstance(res, dict):
+                    return str(res.get("text") or res.get("raw") or "")
+                return str(res or "")
+        return ""
+
+    return _call
+
+
+@app.post("/api/anki/medical-images/search", dependencies=[Depends(require_auth)])
+def anki_medical_images_search(req: MedicalImageSearchReq) -> dict[str, Any]:
+    from backend.core.medical_images import search_medical_images
+
+    return search_medical_images(
+        frente=req.frente,
+        verso=req.verso,
+        query=req.query,
+        ai_call=_make_quick_text_ai_call(),
+        limit=max(2, min(int(req.limit or 8), 12)),
+    )
+
+
+@app.post("/api/anki/medical-images/apply", dependencies=[Depends(require_auth)])
+def anki_medical_images_apply(req: MedicalImageApplyReq) -> dict[str, Any]:
+    from backend.core.medical_images import place_image_in_card
+
+    if not (req.image_url or "").strip():
+        raise HTTPException(status_code=400, detail="URL da imagem é obrigatória.")
+    return place_image_in_card(
+        frente=req.frente,
+        verso=req.verso,
+        image_url=req.image_url,
+        caption=req.caption,
+        placement=req.placement,
+        instruction=req.instruction,
+        ai_call=_make_quick_text_ai_call(),
+    )
+
+
 # --- Frontend React SPA (servido pelo próprio FastAPI no Render) ---
 _FRONTEND_DIST = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
 if (_FRONTEND_DIST / "assets").is_dir():
