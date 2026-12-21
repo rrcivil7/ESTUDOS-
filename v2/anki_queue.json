@@ -352,6 +352,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é a principal vantagem prática do escore BISAP em relação aos critérios de Ranson na admissão da Pancreatite Aguda "
+    },
+    {
+      "card_id": 1772362900393,
+      "ease": 1,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO AAST - BAÇO Grau I vs Grau II Como diferenciar no trauma esplênico quanto à laceração e ao hematoma subcap"
     }
   ],
   "edicoes_pendentes": [
@@ -1724,7 +1732,18 @@
       "type": 2,
       "due_date": "2027-03-08",
       "last_date": "2026-12-21",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1772362900393": {
+      "ivl": 1,
+      "factor": 2400,
+      "reps": 15,
+      "lapses": 2,
+      "queue": 3,
+      "type": 2,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-21",
+      "last_ease": 1,
       "prev": null
     }
   }
