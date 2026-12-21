@@ -2446,6 +2446,7 @@ class MedicalImageApplyReq(BaseModel):
 
 
 def _make_quick_text_ai_call():
+    import inspect
     from backend.core.ai_router import AIRouter
 
     def _call(prompt: str) -> str:
@@ -2453,7 +2454,21 @@ def _make_quick_text_ai_call():
         for method_name in ("generate_text", "call_text", "complete_text", "generate"):
             fn = getattr(router, method_name, None)
             if callable(fn):
-                res = fn(prompt)
+                sig = inspect.signature(fn)
+                kw: dict[str, Any] = {}
+                if "task_profile" in sig.parameters:
+                    kw["task_profile"] = "mechanical_fast"
+                if "fast" in sig.parameters:
+                    kw["fast"] = True
+                if "temperature" in sig.parameters:
+                    kw["temperature"] = 0.0
+                if "max_output_tokens" in sig.parameters:
+                    kw["max_output_tokens"] = 250
+                if "timeout_s" in sig.parameters:
+                    kw["timeout_s"] = 12.0
+                res = fn(prompt, **kw)
+                if hasattr(res, "text"):
+                    return str(res.text or "")
                 if isinstance(res, tuple):
                     return str(res[0] or "")
                 if isinstance(res, dict):

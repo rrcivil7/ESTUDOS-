@@ -24,7 +24,7 @@ def _strip_html(raw: str, max_len: int = 1200) -> str:
     return txt[:max_len]
 
 
-def _http_get_json(url: str, timeout: int = 12) -> Any:
+def _http_get_json(url: str, timeout: int = 8) -> Any:
     req = urllib.request.Request(
         url,
         headers={
@@ -56,7 +56,7 @@ def search_wikimedia_commons(query: str, limit: int = 6) -> list[dict[str, Any]]
     )
     url = f"https://commons.wikimedia.org/w/api.php?{params}"
     try:
-        data = _http_get_json(url, timeout=12)
+        data = _http_get_json(url, timeout=8)
     except Exception:
         return []
 
@@ -112,7 +112,7 @@ def search_openi_nih(query: str, limit: int = 6) -> list[dict[str, Any]]:
     params = urllib.parse.urlencode({"m": "1", "n": str(max(limit + 2, 8)), "query": q})
     url = f"https://openi.nlm.nih.gov/api/search?{params}"
     try:
-        data = _http_get_json(url, timeout=12)
+        data = _http_get_json(url, timeout=8)
     except Exception:
         return []
 
@@ -149,21 +149,47 @@ def search_openi_nih(query: str, limit: int = 6) -> list[dict[str, Any]]:
     return out
 
 
+def _looks_like_portuguese_or_sentence(text: str) -> bool:
+    t = (text or "").strip()
+    if not t:
+        return False
+    low = t.lower()
+    if any(ch in low for ch in "áàâãéêíóôõúç"):
+        return True
+    pt_words = ("imagens", "imagem", "sobre", "para", "correcao", "cirurgia", "cirurgias", "ulcera", "gastrica", "tratamento", "diagnostico", "exame", "mostrando", "como")
+    tokens = re.findall(r"[a-z]+", low)
+    if len(tokens) >= 5:
+        return True
+    return any(w in tokens for w in pt_words)
+
+
 def suggest_medical_queries(
     frente: str,
     verso: str,
+    user_query: str = "",
     ai_call: Callable[[str], str] | None = None,
 ) -> list[str]:
-    f_txt = _strip_html(frente, 500)
-    v_txt = _strip_html(verso, 700)
+    f_txt = _strip_html(frente, 400)
+    v_txt = _strip_html(verso, 500)
+    uq = (user_query or "").strip()
+
     if ai_call is not None:
-        prompt = (
-            "Você é um assistente de medicina. Leia o flashcard abaixo e retorne APENAS um JSON válido "
-            'no formato {"queries": ["termo 1", "termo 2", "termo 3"]} com 2 a 3 termos curtos em INGLÊS '
-            "(2 a 5 palavras cada) ideais para buscar imagens médicas reais (diagramas anatômicos/cirúrgicos, "
-            "radiografias, ECG, dermatologia ou endoscopia) no Wikimedia Commons e no PubMed Open-i.\n\n"
-            f"FRENTE: {f_txt}\nVERSO: {v_txt}\n"
-        )
+        if uq:
+            prompt = (
+                "Converta o pedido abaixo do usuário em 3 termos curtos de busca em INGLÊS (2 a 4 palavras cada) "
+                "para encontrar diagramas médicos/cirúrgicos ou exames reais no Wikimedia Commons e PubMed Open-i. "
+                'Retorne APENAS JSON válido: {"queries": ["termo 1", "termo 2", "termo 3"]}.\n\n'
+                f"PEDIDO DO USUÁRIO: {uq}\n"
+                f"CONTEXTO DO CARD: {f_txt[:220]}\n"
+            )
+        else:
+            prompt = (
+                "Leia o flashcard médico abaixo e retorne APENAS JSON válido no formato "
+                '{"queries": ["termo 1", "termo 2", "termo 3"]} com 3 termos curtos em INGLÊS '
+                "(2 a 4 palavras cada) ideais para buscar diagramas anatômicos/cirúrgicos, RX, TC, ECG ou endoscopia "
+                "no Wikimedia Commons e PubMed Open-i.\n\n"
+                f"FRENTE: {f_txt}\nVERSO: {v_txt}\n"
+            )
         try:
             raw = ai_call(prompt) or ""
             m = re.search(r"\{[\s\S]*\}", raw)
@@ -175,8 +201,9 @@ def suggest_medical_queries(
         except Exception:
             pass
 
-    # Fallback simples sem IA
-    words = [w for w in re.findall(r"[A-Za-zÀ-ÿ0-9-]{4,}", f"{f_txt} {v_txt}")][:5]
+    if uq:
+        return [uq]
+    words = [w for w in re.findall(r"[A-Za-zÀ-ÿ0-9-]{4,}", f"{f_txt} {v_txt}")][:4]
     return [" ".join(words)] if words else ["human anatomy diagram"]
 
 
@@ -188,23 +215,28 @@ def search_medical_images(
     limit: int = 8,
 ) -> dict[str, Any]:
     manual_q = (query or "").strip()
-    queries = [manual_q] if manual_q else suggest_medical_queries(frente, verso, ai_call=ai_call)
+    if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
+        queries = [manual_q]
+    else:
+        queries = suggest_medical_queries(frente, verso, user_query=manual_q, ai_call=ai_call)
     primary_q = queries[0] if queries else "medical diagram"
     secondary_q = queries[1] if len(queries) > 1 else primary_q
+    tertiary_q = queries[2] if len(queries) > 2 else ""
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        f_wm1 = pool.submit(search_wikimedia_commons, primary_q, 5)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_wm1 = pool.submit(search_wikimedia_commons, primary_q, 6)
         f_nih = pool.submit(search_openi_nih, primary_q, 5)
-        f_wm2 = pool.submit(search_wikimedia_commons, secondary_q, 3) if secondary_q != primary_q else None
+        f_wm2 = pool.submit(search_wikimedia_commons, secondary_q, 4) if secondary_q != primary_q else None
+        f_wm3 = pool.submit(search_wikimedia_commons, tertiary_q, 3) if tertiary_q else None
 
         wm1 = f_wm1.result()
         nih = f_nih.result()
         wm2 = f_wm2.result() if f_wm2 else []
+        wm3 = f_wm3.result() if f_wm3 else []
 
     seen: set[str] = set()
     merged: list[dict[str, Any]] = []
-    # Intercala Wikimedia e NIH para dar variedade (diagramas + exames reais)
-    buckets = [wm1, nih, wm2]
+    buckets = [wm1, nih, wm2, wm3]
     max_len = max((len(b) for b in buckets), default=0)
     for i in range(max_len):
         for b in buckets:
