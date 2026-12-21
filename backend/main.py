@@ -2269,38 +2269,46 @@ def notion_replace(body: NotionReplaceIn, x_notion_token: str = Header(default="
 class _LiveDraftsHub:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._clients: set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[str]]] = set()
+        self._clients: dict[str, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[str]]]] = {}
 
-    def subscribe(self, loop: asyncio.AbstractEventLoop) -> asyncio.Queue[str]:
+    def subscribe(self, loop: asyncio.AbstractEventLoop, namespace: str = "root") -> asyncio.Queue[str]:
         q: asyncio.Queue[str] = asyncio.Queue(maxsize=64)
         with self._lock:
-            self._clients.add((loop, q))
+            self._clients.setdefault(namespace, set()).add((loop, q))
         return q
 
-    def unsubscribe(self, loop: asyncio.AbstractEventLoop, q: asyncio.Queue[str]) -> None:
+    def unsubscribe(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        q: asyncio.Queue[str],
+        namespace: str = "root",
+    ) -> None:
         with self._lock:
-            self._clients.discard((loop, q))
+            bucket = self._clients.get(namespace)
+            if bucket is not None:
+                bucket.discard((loop, q))
+                if not bucket:
+                    self._clients.pop(namespace, None)
 
-    def publish(self, event: dict[str, Any]) -> None:
+    def publish(self, event: dict[str, Any], namespace: str = "root") -> None:
         payload = json.dumps(event, ensure_ascii=False)
         with self._lock:
-            clients = list(self._clients)
-        for loop, q in clients:
-            def _put(queue: asyncio.Queue[str] = q, msg: str = payload) -> None:
+            targets = list(self._clients.get(namespace, ()))
+        for loop, q in targets:
+            def _push(queue: asyncio.Queue[str] = q, data: str = payload) -> None:
                 if queue.full():
                     try:
                         queue.get_nowait()
                     except asyncio.QueueEmpty:
                         pass
                 try:
-                    queue.put_nowait(msg)
+                    queue.put_nowait(data)
                 except asyncio.QueueFull:
                     pass
-
             try:
-                loop.call_soon_threadsafe(_put)
+                loop.call_soon_threadsafe(_push)
             except RuntimeError:
-                self.unsubscribe(loop, q)
+                pass
 
 
 _live_drafts_hub = _LiveDraftsHub()
@@ -2319,9 +2327,15 @@ async def live_drafts_events(
             bearer = f"Bearer {token}"
         elif not legacy:
             legacy = token
-    await asyncio.to_thread(_authenticate_request, bearer, legacy)
+    auth_ctx = await asyncio.to_thread(_authenticate_request, bearer, legacy)
+    if auth_ctx is None or getattr(getattr(auth_ctx, "user", None), "is_legacy_admin", False):
+        ns = "root"
+    else:
+        auth_email = (getattr(auth_ctx.user, "email", "") or "").strip().lower()
+        auth_uid = re.sub(r"[^a-zA-Z0-9_-]", "_", str(getattr(auth_ctx.user, "user_id", "") or "").strip())
+        ns = "root" if (not auth_uid or (auth_email and auth_email == _PRIMARY_OWNER_EMAIL)) else f"user:{auth_uid}"
     loop = asyncio.get_running_loop()
-    queue = _live_drafts_hub.subscribe(loop)
+    queue = _live_drafts_hub.subscribe(loop, namespace=ns)
 
     async def event_stream():
         try:
@@ -2333,7 +2347,7 @@ async def live_drafts_events(
                 except asyncio.TimeoutError:
                     yield ": ping\n\n"
         finally:
-            _live_drafts_hub.unsubscribe(loop, queue)
+            _live_drafts_hub.unsubscribe(loop, queue, namespace=ns)
 
     return StreamingResponse(
         event_stream(),
@@ -2385,11 +2399,12 @@ def notion_save_draft(
     drafts.insert(0, entry)
     est["resumos_notion"] = drafts
     repo.save_estudos(est)
+    _ns, _ = _current_storage_namespace()
     _live_drafts_hub.publish({
         "type": "draft_updated",
         "device_id": x_device_id.strip(),
         "draft": entry,
-    })
+    }, namespace=_ns)
     return {"ok": True, "count": len(drafts)}
 
 
