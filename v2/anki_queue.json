@@ -208,6 +208,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "No contexto do trauma, a Ruptura Traumática de Aorta Torácica é considerada uma lesão ameaçadora à vida ou potencialment"
+    },
+    {
+      "card_id": 1775126733742,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA Em relação aos Linfócitos T na cicatrização: qual seu pico , a substância liberada e seu papel principal "
     }
   ],
   "edicoes_pendentes": [
@@ -1337,6 +1345,17 @@
       "queue": 2,
       "type": 2,
       "due_date": "2027-06-30",
+      "last_date": "2026-12-20",
+      "last_ease": 2
+    },
+    "1775126733742": {
+      "ivl": 34,
+      "factor": 2150,
+      "reps": 14,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2027-01-23",
       "last_date": "2026-12-20",
       "last_ease": 2,
       "prev": null
