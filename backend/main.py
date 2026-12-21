@@ -2419,11 +2419,12 @@ def notion_delete_draft(
     drafts = [d for d in existing if d.get("id") != draft_id and d.get("titulo") != draft_id]
     est["resumos_notion"] = drafts
     repo.save_estudos(est)
+    _ns, _ = _current_storage_namespace()
     _live_drafts_hub.publish({
         "type": "draft_deleted",
         "device_id": x_device_id.strip(),
         "id": draft_id,
-    })
+    }, namespace=_ns)
     return {"ok": True, "count": len(drafts)}
 
 
