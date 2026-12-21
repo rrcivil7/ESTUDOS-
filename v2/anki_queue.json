@@ -128,6 +128,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "FISIOPATOLOGIA No Câncer de Pâncreas (adenocarcinoma ductal), qual é o principal oncogene ativado logo no início da doen"
+    },
+    {
+      "card_id": 1781447314596,
+      "ease": 2,
+      "data": "2026-12-20",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNOSTICO O que indica o Sinal de Courvoisier-Terrier no paciente ictérico e qual a principal suspeita?"
     }
   ],
   "edicoes_pendentes": [
@@ -1141,6 +1149,17 @@
       "last_ease": 1
     },
     "1781447314595": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 1,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-20",
+      "last_ease": 2
+    },
+    "1781447314596": {
       "ivl": 1,
       "factor": 2500,
       "reps": 1,
