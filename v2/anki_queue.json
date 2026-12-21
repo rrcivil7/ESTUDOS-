@@ -272,6 +272,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Câncer de Pâncreas DIAGNÓSTICO Qual é o fator de risco ambiental modificável mais importante para"
+    },
+    {
+      "card_id": 1773956231851,
+      "ease": 2,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Gestante com Pneumotórax Espontâneo Primário Drenar agora vs VATS Quando indicar cada conduta e qual a janela id"
     }
   ],
   "edicoes_pendentes": [
@@ -837,18 +845,7 @@
       "type": 2,
       "due_date": "2026-12-24",
       "last_date": "2026-12-21",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 1,
-        "factor": 2500,
-        "reps": 2,
-        "lapses": 0,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-20",
-        "last_date": "2026-12-19",
-        "last_ease": 3
-      }
+      "last_ease": 3
     },
     "1781447314592": {
       "ivl": 1,
@@ -1434,15 +1431,26 @@
       "last_ease": 4
     },
     "1773956231851": {
-      "ivl": 32,
-      "factor": 2600,
-      "reps": 5,
+      "ivl": 1,
+      "factor": 2450,
+      "reps": 6,
       "lapses": 1,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-20",
-      "last_date": "2026-12-20",
-      "last_ease": 1
+      "due_date": "2026-12-22",
+      "last_date": "2026-12-21",
+      "last_ease": 2,
+      "prev": {
+        "ivl": 32,
+        "factor": 2600,
+        "reps": 5,
+        "lapses": 1,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-20",
+        "last_date": "2026-12-20",
+        "last_ease": 1
+      }
     },
     "1774051327469": {
       "ivl": 192,
