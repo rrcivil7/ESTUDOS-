@@ -1425,6 +1425,7 @@ def chat_v4_card(
     card_original: dict[str, Any] | None = None,
     historico: list[dict[str, Any]] | None = None,
     trecho_selecionado: str = "",
+    contexto_extra: str = "",
     study_mode: str = "rapida",
     keys: list[str] | None = None,
     extra_keys: str = "",
@@ -1501,6 +1502,10 @@ def chat_v4_card(
 
     if hist_lines:
         parts.append("=== HISTÓRICO RECENTE DA CONVERSA ===\n" + "\n".join(hist_lines))
+
+    ctx_extra = str(contexto_extra or "").strip()
+    if ctx_extra:
+        parts.append(f"=== CONTEXTO ADICIONAL (FRAGMENTO / ORIGEM) ===\n{ctx_extra}")
 
     trecho = str(trecho_selecionado or "").strip()
     if trecho:

@@ -152,6 +152,7 @@ class AnkiCardChatIn(BaseModel):
     mensagem: str = ""
     historico: list[dict[str, Any]] = Field(default_factory=list)
     trecho_selecionado: str = ""
+    contexto_extra: str = ""
     study_mode: str = "rapida"
 
 

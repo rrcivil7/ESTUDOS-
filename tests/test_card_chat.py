@@ -210,6 +210,28 @@ class TestCardChat(unittest.TestCase):
         )
         self.assertEqual(res["dados"]["nota_ia"], "")
 
+    def test_contexto_extra_injected_when_provided(self):
+        router = _MockRouter(
+            {
+                "resposta_usuario": "Mantenho este fragmento atômico focado apenas na dose.",
+                "atualizou_card": False,
+                "resumo_mudanca": "",
+                "card": None,
+            }
+        )
+        ctx_text = "Este card é o fragmento #2 (Dose de ataque) extraído do card original; mantenha-o atômico."
+        res = chat_v4_card(
+            {"frente": "<div>Dose de ataque?</div>", "verso": "<div>15 mg/kg</div>"},
+            "Faltou alguma exceção do card original?",
+            card_original={"frente": "<div>Card mãe completo</div>", "verso": "<div>Conduta + dose + exceções</div>"},
+            contexto_extra=ctx_text,
+            router=router,
+        )
+        sent_prompt = str(router.calls[0]["contents"])
+        self.assertIn("CONTEXTO ADICIONAL", sent_prompt)
+        self.assertIn(ctx_text, sent_prompt)
+        self.assertFalse(res["dados"]["atualizou_card"])
+
 
 if __name__ == "__main__":
     unittest.main()

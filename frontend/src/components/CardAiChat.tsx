@@ -25,10 +25,14 @@ export interface CardAiChatProps {
   cardOriginal: V4Card;
   cardAtual: V4Card;
   trechoSelecionado?: string;
+  contextoExtra?: string;
   studyMode: StudyMode;
   initialNote?: string;
   initialNoteSeq?: number;
   defaultOpen?: boolean;
+  dark?: boolean;
+  disabled?: boolean;
+  compact?: boolean;
   onCardDraft: (newCard: V4Card) => void;
 }
 
@@ -65,10 +69,14 @@ export function CardAiChat({
   cardOriginal,
   cardAtual,
   trechoSelecionado = "",
+  contextoExtra = "",
   studyMode,
   initialNote = "",
   initialNoteSeq = 0,
   defaultOpen = false,
+  dark: _dark,
+  disabled = false,
+  compact = false,
   onCardDraft,
 }: CardAiChatProps) {
   const [open, setOpen] = useState(defaultOpen);
@@ -136,7 +144,7 @@ export function CardAiChat({
 
   async function sendMessage(rawText: string) {
     const msg = rawText.trim();
-    if (!msg || loading) return;
+    if (!msg || loading || disabled) return;
 
     const historyPayload: CardChatMessage[] = turns
       .slice(-10)
@@ -165,6 +173,7 @@ export function CardAiChat({
           mensagem: msg,
           historico: historyPayload,
           trecho_selecionado: trechoSelecionado.trim(),
+          contexto_extra: contextoExtra.trim() || undefined,
           study_mode: studyMode,
         },
         { signal: ctrl.signal }
@@ -333,7 +342,7 @@ export function CardAiChat({
               <button
                 key={chip}
                 type="button"
-                disabled={loading}
+                disabled={loading || disabled}
                 onClick={() => sendMessage(chip)}
                 className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50 dark:border-[#30363D] dark:bg-[#0D1117] dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-200"
               >
@@ -344,22 +353,23 @@ export function CardAiChat({
 
           <div className="flex items-end gap-2">
             <textarea
-              rows={2}
+              rows={compact ? 1 : 2}
               value={input}
-              disabled={loading}
+              disabled={loading || disabled}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
+                  e.stopPropagation();
                   void sendMessage(input);
                 }
               }}
               placeholder="Pergunte algo sobre este card ou peça um ajuste... (Enter envia, Shift+Enter quebra linha)"
-              className="flex-1 resize-none rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-[#30363D] dark:bg-[#0D1117] dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="flex-1 resize-none rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none disabled:opacity-50 dark:border-[#30363D] dark:bg-[#0D1117] dark:text-slate-100 dark:placeholder:text-slate-500"
             />
             <button
               type="button"
-              disabled={loading || !input.trim()}
+              disabled={loading || disabled || !input.trim()}
               onClick={() => void sendMessage(input)}
               className="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
               aria-label="Enviar mensagem para a IA"

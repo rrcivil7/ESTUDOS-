@@ -655,6 +655,7 @@ export const api = {
     mensagem: string;
     historico?: CardChatMessage[];
     trecho_selecionado?: string;
+    contexto_extra?: string;
     study_mode?: StudyMode;
   }, opts?: { signal?: AbortSignal }) =>
     req<AiEnvelope<CardChatData>>(

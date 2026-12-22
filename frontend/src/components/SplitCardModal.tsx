@@ -24,6 +24,7 @@ import {
   type StudyMode,
 } from "../lib/api";
 import type { AgendaCard, V4Card } from "../lib/types";
+import { CardAiChat } from "./CardAiChat";
 import { FlashcardV4Preview } from "./FlashcardV4Preview";
 
 interface Props {
@@ -95,6 +96,7 @@ export function SplitCardModal({
   const [meta, setMeta] = useState<AiMeta | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [regenId, setRegenId] = useState<string | null>(null);
+  const [regenCountMap, setRegenCountMap] = useState<Record<string, number>>({});
   const [bulkDeck, setBulkDeck] = useState("");
 
   const abortRef = useRef<AbortController | null>(null);
@@ -210,6 +212,7 @@ export function SplitCardModal({
     setGenCards([]);
     setGenErrors([]);
     setLastSubmittedPlan([]);
+    setRegenCountMap({});
     setAcaoOriginal("suspend");
     void runPlan("");
   }, [open, card, originalIndex, runPlan, cancelInFlight]);
@@ -353,6 +356,7 @@ export function SplitCardModal({
       incluir_imagens: Boolean(target.incluir_imagens),
     };
     setRegenId(planItem.id);
+    setRegenCountMap((prev) => ({ ...prev, [planItem.id]: (prev[planItem.id] ?? 0) + 1 }));
     await runGenerate([planItem], true);
   }
 
@@ -949,6 +953,54 @@ export function SplitCardModal({
                           showBack={true}
                         />
                       )}
+
+                      <CardAiChat
+                        cardKey={`${openedKeyRef.current}::${gc.fragment_id || idx}::r${regenCountMap[gc.fragment_id || ""] ?? 0}`}
+                        cardOriginal={toV4Card(card)}
+                        cardAtual={{
+                          frente: gc.frente,
+                          verso: gc.verso,
+                          tags: parseTagsCsv(gc.tagsText),
+                          deck: gc.deck,
+                          origem: gc.origem || "Flashcard V4 Split",
+                          rodape: gc.rodape || "",
+                        }}
+                        contextoExtra={(() => {
+                          const planItem = lastSubmittedPlan.find((f) => f.id === gc.fragment_id);
+                          const titulo = planItem?.titulo || gc.titulo || `Fragmento ${idx + 1}`;
+                          const foco = planItem?.foco ? ` — foco: ${planItem.foco}` : "";
+                          return `Este card é o fragmento #${idx + 1} (${titulo}${foco}) extraído do card original; mantenha-o atômico e só traga conteúdo do original se o aluno pedir.`;
+                        })()}
+                        studyMode={studyMode}
+                        defaultOpen={false}
+                        dark={dark}
+                        disabled={regenId === gc.fragment_id}
+                        compact
+                        onCardDraft={(newCard) => {
+                          setGenCards((prev) =>
+                            prev.map((c, i) => {
+                              if (i !== idx) return c;
+                              const nextTags = newCard.tags?.length ? newCard.tags : undefined;
+                              return {
+                                ...c,
+                                frente: newCard.frente,
+                                verso: newCard.verso,
+                                rodape: newCard.rodape !== undefined ? newCard.rodape : c.rodape,
+                                ...(nextTags
+                                  ? { tags: nextTags, tagsText: nextTags.join(", ") }
+                                  : {}),
+                                deck: c.deck,
+                                selected: c.selected,
+                                fragment_id: c.fragment_id,
+                                titulo: c.titulo,
+                                tipo: c.tipo,
+                                incluir_imagens: c.incluir_imagens,
+                                editingHtml: c.editingHtml,
+                              };
+                            })
+                          );
+                        }}
+                      />
                     </div>
                   );
                 })}

@@ -1909,6 +1909,7 @@ def anki_card_chat(body: AnkiCardChatIn, x_gemini_keys: str = Header(default="")
                 card_original=dict(body.card_original) if isinstance(body.card_original, dict) else None,
                 historico=list(body.historico or []),
                 trecho_selecionado=body.trecho_selecionado,
+                contexto_extra=body.contexto_extra,
                 study_mode=getattr(body, "study_mode", "rapida") or "rapida",
                 extra_keys=x_gemini_keys,
             ),
