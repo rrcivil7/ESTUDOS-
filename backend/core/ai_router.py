@@ -106,8 +106,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "minimax/minimax-m4",
             "deepseek/deepseek-v4.1-flash-1214",
+            "minimax/minimax-m4",
             "thinkingmachines/inkling-2-small",
         ],
         "reasoning_effort": "low",
@@ -762,7 +762,7 @@ def _call_openrouter(
         payload["response_format"] = {"type": "json_object"}
     if reasoning_effort and model not in _OPENROUTER_NO_REASONING_MODELS:
         payload["reasoning"] = {"effort": reasoning_effort}
-    if model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+    if model.lower().startswith("deepseek/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
         payload["provider"] = {
             "quantizations": ["fp8", "bf16", "fp16"],
             "allow_fallbacks": True,
@@ -1259,7 +1259,7 @@ class AIRouter:
                 gemini_error=exc,
                 t_start=t_start,
                 system=system_instruction,
-                max_tokens=int(openrouter_max_tokens or max_output_tokens or 6144),
+                max_tokens=int(openrouter_max_tokens or max_output_tokens or 4096),
                 temperature=temperature,
                 json_mode=response_mime_type == "application/json",
                 fallback_used=True,
@@ -1693,7 +1693,7 @@ class AIRouter:
                         gemini_error=None,
                         t_start=t_start,
                         system=kwargs.get("system_instruction"),
-                        max_tokens=int(kwargs.get("openrouter_max_tokens") or 6144),
+                        max_tokens=int(kwargs.get("openrouter_max_tokens") or 4096),
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
@@ -1768,7 +1768,7 @@ class AIRouter:
                         gemini_error=None,
                         t_start=t_start,
                         system=kwargs.get("system_instruction"),
-                        max_tokens=int(kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 6144),
+                        max_tokens=int(kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 4096),
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
