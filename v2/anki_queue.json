@@ -480,6 +480,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "EMERGÊNCIA Após Manobra de Pringle , o sangramento hepático persiste . Qual a origem do sangramento?"
+    },
+    {
+      "card_id": 1773189555793,
+      "ease": 4,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é o papel atual do Coma Barbitúrico no manejo da Hipertensão Intracraniana (HIC) no TCE grave ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2045,7 +2053,19 @@
       "step": 0,
       "due_date": "2026-12-21",
       "last_date": "2026-12-21",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1773189555793": {
+      "ivl": 83,
+      "factor": 3050,
+      "reps": 9,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-03-14",
+      "last_date": "2026-12-21",
+      "last_ease": 4,
       "prev": null
     }
   }
