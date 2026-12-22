@@ -488,6 +488,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é o papel atual do Coma Barbitúrico no manejo da Hipertensão Intracraniana (HIC) no TCE grave ?"
+    },
+    {
+      "card_id": 1781443846300,
+      "ease": 3,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Como diferenciar clinicamente os três principais sinais semiológicos de hemorragia retroperitoneal na Pancreatite Aguda "
     }
   ],
   "edicoes_pendentes": [
@@ -2065,7 +2073,19 @@
       "step": 0,
       "due_date": "2027-03-14",
       "last_date": "2026-12-21",
-      "last_ease": 4,
+      "last_ease": 4
+    },
+    "1781443846300": {
+      "ivl": 201,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-07-10",
+      "last_date": "2026-12-21",
+      "last_ease": 3,
       "prev": null
     }
   }
