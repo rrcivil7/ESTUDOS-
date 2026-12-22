@@ -552,6 +552,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "EMERGÊNCIA Após Manobra de Pringle , o sangramento hepático persiste . Qual a origem do sangramento?"
+    },
+    {
+      "card_id": 1781443846315,
+      "ease": 1,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE Quais são os 5 parâmetros do escore BISAP na Pancreatite Aguda?"
     }
   ],
   "edicoes_pendentes": [
@@ -2149,19 +2157,7 @@
       "step": 0,
       "due_date": "2026-12-23",
       "last_date": "2026-12-21",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2450,
-        "reps": 13,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-21",
-        "last_ease": 1
-      }
+      "last_ease": 4
     },
     "1773189555793": {
       "ivl": 83,
@@ -2186,6 +2182,19 @@
       "due_date": "2027-07-10",
       "last_date": "2026-12-21",
       "last_ease": 3
+    },
+    "1781443846315": {
+      "ivl": 1,
+      "factor": 2000,
+      "reps": 6,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-21",
+      "last_ease": 1,
+      "prev": null
     }
   }
 }
