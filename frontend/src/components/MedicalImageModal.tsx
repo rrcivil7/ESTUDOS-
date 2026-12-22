@@ -317,8 +317,7 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
                 ))}
               </div>
               {placement === "auto" && (
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
                   placeholder="Opcional: ex. 'logo abaixo da classificação de Johnson' ou 'junto da pegadinha de prova'"

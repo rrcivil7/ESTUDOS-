@@ -2228,7 +2228,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                           </div>
                         </div>
                       )}
-                      <input
+                      <textarea rows={1}
                         className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
                         value={optInstr}
                         onChange={(e) => setOptInstr(e.target.value)}
@@ -2712,7 +2712,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                 placeholder="Ou cole um trecho de texto (opcional)"
               />
             )}
-            <input
+            <textarea rows={1}
               className={`mb-3 w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
               value={matInstr}
               onChange={(e) => setMatInstr(e.target.value)}

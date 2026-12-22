@@ -2553,12 +2553,12 @@ export function AnkiPage({
                         />
                       )}
 
-                      <input
+                      <textarea rows={1}
                         className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
                         value={revOptInstr}
                         onChange={(e) => setRevOptInstr(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" && !busy) runRevOptimize();
+                          if (e.key === "Enter" && !e.shiftKey && !busy) runRevOptimize();
                         }}
                         placeholder="Instrução adicional (opcional)"
                       />
@@ -2615,7 +2615,7 @@ export function AnkiPage({
                           )}
 
                           {revDraftSnippetMode && (
-                            <input
+                            <textarea rows={1}
                               className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
                               value={revDraftSnippet}
                               onChange={(e) => setRevDraftSnippet(e.target.value)}
@@ -2624,12 +2624,12 @@ export function AnkiPage({
                           )}
 
                           <div className="flex gap-2">
-                            <input
+                            <textarea rows={1}
                               className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
                               value={revDraftRefineInstr}
                               onChange={(e) => setRevDraftRefineInstr(e.target.value)}
                               onKeyDown={(e) => {
-                                if (e.key === "Enter" && !busy) runRevDraftRefine();
+                                if (e.key === "Enter" && !e.shiftKey && !busy) runRevDraftRefine();
                               }}
                               placeholder="Refinar trecho ou card..."
                             />
@@ -3162,7 +3162,7 @@ export function AnkiPage({
                 )}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <input className={`rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={qGab} onChange={(e) => setQGab(e.target.value)} placeholder="Gabarito" />
-                  <input className={`rounded-lg border px-3 py-2 text-xs sm:col-span-2 ${inputSurface}`} value={qFoco} onChange={(e) => setQFoco(e.target.value)} placeholder="Ponto que achou mais interessante (opcional)" />
+                  <textarea rows={1} className={`rounded-lg border px-3 py-2 text-xs sm:col-span-2 ${inputSurface}`} value={qFoco} onChange={(e) => setQFoco(e.target.value)} placeholder="Ponto que achou mais interessante (opcional)" />
                 </div>
                 <button
                   type="button"
@@ -3185,7 +3185,7 @@ export function AnkiPage({
                   onChange={(e) => setSrcText(e.target.value)}
                   placeholder="Cole o resumo ou trecho..."
                 />
-                <input className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Orientação opcional" />
+                <textarea rows={1} className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Orientação opcional" />
                 <button type="button" disabled={busy || !srcText.trim()} onClick={() => runTextGenerate(srcText)} className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
                   {busy ? "Gerando cards V4..." : "Gerar flashcards V4"}
                 </button>
@@ -3195,7 +3195,7 @@ export function AnkiPage({
             {createMode === "tema" && (
               <div className="space-y-2.5">
                 <input className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${inputSurface}`} value={temaText} onChange={(e) => setTemaText(e.target.value)} placeholder="Tema" />
-                <input className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Foco (opcional)" />
+                <textarea rows={1} className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Foco (opcional)" />
                 <button type="button" disabled={busy || !temaText.trim()} onClick={() => runTextGenerate(`Tema: ${temaText}`)} className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
                   {busy ? "Gerando cards V4..." : "Gerar flashcards V4 do tema"}
                 </button>
@@ -3303,7 +3303,7 @@ export function AnkiPage({
                     </div>
                   </details>
                   <div className="mt-3 flex gap-2">
-                    <input
+                    <textarea rows={1}
                       className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
                       value={editInputs[i] || ""}
                       onChange={(e) => setEditInputs((prev) => ({ ...prev, [i]: e.target.value }))}
@@ -3556,12 +3556,12 @@ export function AnkiPage({
                       />
                     )}
 
-                    <input
+                    <textarea rows={1}
                       className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
                       value={recInstr}
                       onChange={(e) => setRecInstr(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && !busy) runRecOptimize();
+                        if (e.key === "Enter" && !e.shiftKey && !busy) runRecOptimize();
                       }}
                       placeholder="Instrução adicional (opcional)"
                     />
@@ -3613,7 +3613,7 @@ export function AnkiPage({
                         )}
 
                         {recDraftSnippetMode && (
-                          <input
+                          <textarea rows={1}
                             className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
                             value={recDraftSnippet}
                             onChange={(e) => setRecDraftSnippet(e.target.value)}
