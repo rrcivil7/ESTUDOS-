@@ -350,28 +350,110 @@ def _search_wikimedia_relaxed(query: str, limit: int = 6) -> list[dict[str, Any]
     return out
 
 
+_CARD_NOISE_PREFIXES = (
+    "conduta", "diagnostico", "diagnóstico", "tratamento", "etiologia",
+    "quadro clinico", "quadro clínico", "fisiopatologia", "pegadinha de prova",
+    "definicao", "definição", "classificacao", "classificação", "resumo",
+    "conduta pre-operatoria", "conduta pré-operatória", "manejo",
+)
+
+_GENERIC_REFINEMENT_WORDS = {
+    "imagem", "imagens", "foto", "fotos", "figura", "figuras", "esquema", "esquemas",
+    "diagrama", "diagramas", "desenho", "desenhos", "ilustracao", "ilustracoes",
+    "ilustração", "ilustrações", "didatica", "didaticas", "didatico", "didaticos",
+    "didática", "didáticas", "didático", "didáticos", "mais", "melhor", "melhores",
+    "simples", "bonita", "bonitas", "clara", "claras", "visual", "visuais",
+    "cirurgia", "cirurgias", "cirurgico", "cirurgica", "anatomia", "anatomico",
+    "exame", "exames", "tabela", "fluxograma", "resumo", "colorido", "colorida",
+    "em", "de", "da", "do", "das", "dos", "para", "com", "sobre", "por", "favor",
+}
+
+
+def _clean_phrase(text: str, max_len: int = 75) -> str:
+    t = re.sub(r"\s+", " ", str(text or "")).strip(" :;-–—?!.,•▸►")
+    for pref in _CARD_NOISE_PREFIXES:
+        t = re.sub(rf"^{re.escape(pref)}\b[\s:;-]*", "", t, flags=re.IGNORECASE).strip()
+    t = re.sub(r"\b(qual|quais|como|onde|quando|por que)\b.*$", "", t, flags=re.IGNORECASE).strip(" :;-–—?!.,")
+    return t[:max_len].strip()
+
+
+def _extract_card_topic_chips(frente: str, verso: str) -> tuple[str, list[str]]:
+    f_plain = _strip_html(frente, 260)
+    base_topic = _clean_phrase(f_plain, 65)
+    if len(base_topic) < 4:
+        base_topic = _clean_phrase(_strip_html(verso, 180), 65) or "medicina"
+
+    # Extrai termos destacados em negrito/titulos do HTML do card (sem gastar IA)
+    raw_html = f"{frente or ''}\n{verso or ''}"
+    highlights = re.findall(r"<(?:b|strong|h[1-4])[^>]*>(.*?)</(?:b|strong|h[1-4])>", raw_html, flags=re.IGNORECASE | re.DOTALL)
+    clean_highlights: list[str] = []
+    for h in highlights:
+        txt = _clean_phrase(_strip_html(h, 80), 55)
+        low = _normalize_ascii(txt)
+        if not txt or len(txt) < 4 or len(txt.split()) > 7:
+            continue
+        if low in _CARD_NOISE_PREFIXES or low.startswith("pegadinha") or low.startswith("conduta"):
+            continue
+        if any(w in low for w in ("particularidade", "sem vagotomia", "obrigatoria", "normo ou")):
+            continue
+        if low not in {_normalize_ascii(x) for x in clean_highlights}:
+            clean_highlights.append(txt)
+
+    chips: list[str] = []
+    def _add(q: str) -> None:
+        qq = re.sub(r"\s+", " ", q).strip()
+        if qq and _normalize_ascii(qq) not in {_normalize_ascii(x) for x in chips}:
+            chips.append(qq)
+
+    # 1) Busca principal limpa + esquema
+    _add(f"{base_topic} esquema medicina")
+    # 2) Ate 3 subtopicos especificos destacados no card (ex: Gastrectomia Subtotal + Y de Roux, Vagotomia troncular)
+    for hl in clean_highlights[:3]:
+        if _normalize_ascii(hl) not in _normalize_ascii(base_topic):
+            _add(f"{hl} esquema")
+        else:
+            _add(f"{hl} diagrama")
+    # 3) Variacoes de foco para o usuario enveredar com 1 clique
+    _add(f"{base_topic} cirurgia ilustracao")
+    _add(f"{base_topic} anatomia diagrama")
+    _add(f"{base_topic} exame imagem")
+
+    return base_topic, chips[:6]
+
+
+def _is_generic_refinement(query: str) -> bool:
+    tokens = re.findall(r"[a-zà-ÿ0-9]+", (query or "").lower())
+    if not tokens:
+        return False
+    return all(tok in _GENERIC_REFINEMENT_WORDS for tok in tokens)
+
+
 def search_medical_images(
     frente: str,
     verso: str,
     query: str = "",
     ai_call: Callable[[str], str] | None = None,
-    limit: int = 8,
+    limit: int = 24,
 ) -> dict[str, Any]:
     manual_q = (query or "").strip()
+    effective_limit = max(int(limit or 24), 24)
     brave_configured = bool((os.getenv("BRAVE_API_KEY") or "").strip())
     serper_configured = bool((os.getenv("SERPER_API_KEY") or "").strip())
     google_configured = bool((os.getenv("GOOGLE_CSE_KEY") or "").strip() and (os.getenv("GOOGLE_CSE_CX") or "").strip())
 
+    base_topic, topic_chips = _extract_card_topic_chips(frente, verso)
+
     def _build_q() -> tuple[str, list[str]]:
         if manual_q:
-            return manual_q, [manual_q]
-        f_txt = _strip_html(frente, 140)
-        q_auto = f"{f_txt} esquema didatico medicina".strip()
-        return q_auto, [q_auto]
+            if _is_generic_refinement(manual_q):
+                combined = f"{base_topic} {manual_q}".strip()
+                return combined, [combined] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(combined)][:5]
+            return manual_q, [manual_q] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(manual_q)][:5]
+        return topic_chips[0], topic_chips
 
     if brave_configured:
         q_brave, queries = _build_q()
-        b_results = search_brave_images(q_brave, limit=limit)
+        b_results = search_brave_images(q_brave, limit=effective_limit)
         if b_results:
             return {
                 "queries": queries,
@@ -382,7 +464,7 @@ def search_medical_images(
 
     if serper_configured:
         q_serper, queries = _build_q()
-        s_results = search_serper_images(q_serper, limit=limit)
+        s_results = search_serper_images(q_serper, limit=effective_limit)
         if s_results:
             return {
                 "queries": queries,
@@ -393,7 +475,7 @@ def search_medical_images(
 
     if google_configured:
         q_google, queries = _build_q()
-        g_results = search_google_images(q_google, limit=limit)
+        g_results = search_google_images(q_google, limit=min(effective_limit, 10))
         if g_results:
             return {
                 "queries": queries,
@@ -403,15 +485,15 @@ def search_medical_images(
             }
 
     if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
-        queries = [manual_q]
+        queries = [manual_q] + topic_chips[:4]
     else:
         queries = suggest_medical_queries(frente, verso, user_query=manual_q, ai_call=ai_call)
 
     primary_q = queries[0] if queries else "medical diagram"
     secondary_q = queries[1] if len(queries) > 1 else ""
     with ThreadPoolExecutor(max_workers=2) as pool:
-        f_wm1 = pool.submit(_search_wikimedia_relaxed, primary_q, 6)
-        f_wm2 = pool.submit(_search_wikimedia_relaxed, secondary_q, 4) if secondary_q else None
+        f_wm1 = pool.submit(_search_wikimedia_relaxed, primary_q, 12)
+        f_wm2 = pool.submit(_search_wikimedia_relaxed, secondary_q, 8) if secondary_q else None
         wm1 = f_wm1.result()
         wm2 = f_wm2.result() if f_wm2 else []
 
@@ -422,7 +504,7 @@ def search_medical_images(
         if key and key not in seen:
             seen.add(key)
             merged.append(item)
-            if len(merged) >= limit:
+            if len(merged) >= effective_limit:
                 break
 
     return {
@@ -933,7 +1015,7 @@ def search_brave_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
     params = urllib.parse.urlencode(
         {
             "q": q,
-            "count": str(min(max(limit, 1), 20)),
+            "count": str(min(max(limit + 6, 24), 50)),
             "safesearch": "strict",
             "search_lang": "pt-br",
         }

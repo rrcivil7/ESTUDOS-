@@ -2433,7 +2433,7 @@ class MedicalImageSearchReq(BaseModel):
     frente: str = ""
     verso: str = ""
     query: str = ""
-    limit: int = 8
+    limit: int = 24
 
 
 class MedicalImageApplyReq(BaseModel):

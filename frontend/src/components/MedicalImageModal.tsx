@@ -100,7 +100,7 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
           <div>
             <h3 className="text-sm font-bold text-white">🖼️ Buscar imagem médica real</h3>
-            <p className="text-[11px] text-slate-400">Wikimedia Commons + Open-i / NIH (salva no seu Supabase)</p>
+            <p className="text-[11px] text-slate-400">Brave Imagens · até 24 resultados por busca (salva no seu Supabase)</p>
           </div>
           <button
             type="button"
@@ -135,7 +135,7 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
 
           {suggestedQueries.length > 1 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-slate-400">Sugestões da IA:</span>
+              <span className="text-[11px] text-slate-400">Explorar tópicos:</span>
               {suggestedQueries.map((q) => (
                 <button
                   key={q}
