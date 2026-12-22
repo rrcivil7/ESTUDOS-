@@ -1145,6 +1145,77 @@ def generate_v4_from_question_image(
     return _envelope(dados, avisos=avisos, resp=resp)
 
 
+
+def _build_card_vision_contents(
+    frente_html: str,
+    verso_html: str,
+    prompt: str,
+    max_images: int = 4,
+) -> Any:
+    """Baixa as <img> HTTP(S) do card e anexa como partes multimodais com a URL exata
+    para que o Gemini enxergue os pixels reais antes de legendar ou reorganizar."""
+    import re
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+
+    raw_html = f"{frente_html or ''}\n{verso_html or ''}"
+    found_urls = re.findall(r'<img\b[^>]*\bsrc=["\'](https?://[^"\']+)["\']', raw_html, flags=re.IGNORECASE)
+    urls: list[str] = []
+    for u in found_urls:
+        u_clean = u.strip()
+        if u_clean and u_clean not in urls:
+            urls.append(u_clean)
+        if len(urls) >= max_images:
+            break
+
+    if not urls:
+        return prompt
+
+    def _fetch(url: str) -> tuple[str, bytes, str] | None:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ESTUDOS-App/1.0"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                data = resp.read(4 * 1024 * 1024 + 1)
+                if not data or len(data) > 4 * 1024 * 1024:
+                    return None
+                if not ctype.startswith("image/"):
+                    low = url.lower()
+                    if ".png" in low:
+                        ctype = "image/png"
+                    elif ".webp" in low:
+                        ctype = "image/webp"
+                    elif ".gif" in low:
+                        ctype = "image/gif"
+                    else:
+                        ctype = "image/jpeg"
+                return (url, data, ctype)
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=min(len(urls), 4)) as pool:
+        fetched = [r for r in pool.map(_fetch, urls) if r is not None]
+
+    if not fetched:
+        return prompt
+
+    parts: list[Any] = [
+        (
+            "VISÃO REAL DAS IMAGENS DO CARD (OBRIGATÓRIO):\n"
+            "Abaixo estão os pixels reais de cada <img> presente neste card, identificados pela URL exata.\n"
+            "- Ao criar ou corrigir legendas (<figcaption> / descrições) e ao posicionar cada imagem, "
+            "baseie-se EXCLUSIVAMENTE no que você VÊ na imagem correspondente àquela URL.\n"
+            "- NUNCA chute ou troque legendas apenas pelo texto do card.\n"
+            "- Preserve exatamente as mesmas URLs (src) das imagens."
+        )
+    ]
+    for idx, (url, data, mime) in enumerate(fetched, start=1):
+        parts.append(f"IMAGEM {idx} — URL exata no HTML: {url}")
+        parts.append(_make_part(data, mime))
+    parts.append(prompt)
+    return parts
+
+
 def optimize_v4_card(
     card: dict[str, Any],
     *,
@@ -1231,8 +1302,13 @@ def optimize_v4_card(
         return True, ""
 
     eff_timeout = max(float(timeout_s or 0.0), 28.0)
-    parsed, raw_resp = router.generate_json(
+    vision_contents = _build_card_vision_contents(
+        str(card.get("frente") or ""),
+        str(card.get("verso") or ""),
         user_prompt,
+    )
+    parsed, raw_resp = router.generate_json(
+        vision_contents,
         fast=False,
         validator=_validate_single,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
@@ -1254,8 +1330,13 @@ def optimize_v4_card(
                 "A resposta anterior foi truncada no meio. Retorne o JSON completo com TODAS as células, tabelas e caixas preenchidas, sem cortar nada.\n\n"
                 + user_prompt
             )
-            parsed_r, resp_r = router.generate_json(
+            retry_contents = _build_card_vision_contents(
+                str(card.get("frente") or ""),
+                str(card.get("verso") or ""),
                 retry_prompt,
+            )
+            parsed_r, resp_r = router.generate_json(
+                retry_contents,
                 fast=False,
                 validator=_validate_single,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
