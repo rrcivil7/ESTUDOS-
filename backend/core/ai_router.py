@@ -47,54 +47,70 @@ FAST_MODEL_CASCADE: list[str] = [
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash:floor"
-DEFAULT_OPENROUTER_FALLBACK_MODEL = "deepseek/deepseek-v4-pro"
+DEFAULT_OPENROUTER_MODEL = "thinkingmachines/inkling-2-small"
+DEFAULT_OPENROUTER_FALLBACK_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
 
-# Perfis segmentados (sem modelos caros de $2/$10): Gemini grátis primeiro; OpenRouter econômico em fallback.
+# Perfis segmentados (combo custo-benefício): Gemini grátis primeiro; OpenRouter com reasoning travado em "low".
 TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
         "temperature": 0.0,
         "fast": True,
-        "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "meta/muse-ember-1.1"],
-        "reasoning_effort": "medium",
+        "thinking_level": "LOW",
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash-1214", "thinkingmachines/inkling-2-small"],
+        "reasoning_effort": None,
     },
     "batch_volume": {
         "temperature": 0.25,
         "fast": False,
-        "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "qwen/qwen3.8-flash"],
-        "reasoning_effort": "medium",
+        "thinking_level": "LOW",
+        "openrouter_models": ["deepseek/deepseek-v4.1-flash-1214", "thinkingmachines/inkling-2-small"],
+        "reasoning_effort": "low",
     },
     "surgical_edit": {
         "temperature": 0.1,
         "fast": False,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "deepseek/deepseek-v4-pro"],
-        "reasoning_effort": "medium",
+        "openrouter_models": [
+            "thinkingmachines/inkling-2-small",
+            "deepseek/deepseek-v4.1-flash-1214",
+            "minimax/minimax-m4",
+        ],
+        "reasoning_effort": "low",
     },
     "deep_card": {
         "temperature": 0.28,
         "fast": False,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "deepseek/deepseek-v4-pro"],
-        "reasoning_effort": "medium",
+        "openrouter_models": [
+            "thinkingmachines/inkling-2-small",
+            "deepseek/deepseek-v4.1-flash-1214",
+            "minimax/minimax-m4",
+        ],
+        "reasoning_effort": "low",
     },
     "clinical_card": {
         "temperature": 0.25,
         "fast": False,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "deepseek/deepseek-v4-pro"],
-        "reasoning_effort": "medium",
+        "openrouter_models": [
+            "thinkingmachines/inkling-2-small",
+            "deepseek/deepseek-v4.1-flash-1214",
+            "minimax/minimax-m4",
+        ],
+        "reasoning_effort": "low",
     },
     "deep_audit": {
         "temperature": 0.1,
         "fast": False,
         "thinking_level": "MEDIUM",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash:floor", "deepseek/deepseek-v4-pro"],
-        "reasoning_effort": "medium",
+        "openrouter_models": [
+            "thinkingmachines/inkling-2-small",
+            "minimax/minimax-m4",
+            "deepseek/deepseek-v4.1-flash-1214",
+        ],
+        "reasoning_effort": "low",
     },
 }
 
@@ -691,10 +707,14 @@ def _estimate_openrouter_cost_usd(
         in_rate, cache_rate, out_rate = (0.75, 0.0375, 3.75) if ":floor" in m else (1.50, 0.075, 7.50)
     elif "gemini-4-hydrogen" in m:
         in_rate, cache_rate, out_rate = 1.50, 0.15, 7.50
+    elif "minimax-m4" in m:
+        in_rate, cache_rate, out_rate = 0.80, 0.08, 3.10
+    elif "inkling-2-small" in m:
+        in_rate, cache_rate, out_rate = 0.30, 0.03, 1.00
     elif "deepseek-v4-pro" in m:
-        in_rate, cache_rate, out_rate = 0.75, 0.10, 1.56
+        in_rate, cache_rate, out_rate = 0.75, 0.10, 1.51
     elif "deepseek-v4.1-flash" in m:
-        in_rate, cache_rate, out_rate = 0.05, 0.01, 0.48
+        in_rate, cache_rate, out_rate = 0.034, 0.004, 0.46
     elif "qwen3.8-flash" in m:
         in_rate, cache_rate, out_rate = 0.15, 0.02, 0.47
     else:
@@ -1637,12 +1657,12 @@ class AIRouter:
                         gemini_error=None,
                         t_start=t_start,
                         system=kwargs.get("system_instruction"),
-                        max_tokens=int(kwargs.get("openrouter_max_tokens") or 8192),
+                        max_tokens=int(kwargs.get("openrouter_max_tokens") or 4096),
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
                         models_override=[fb_model],
-                        reasoning_effort=kwargs.get("reasoning_effort"),
+                        reasoning_effort=_gj_effort,
                     )
                     ok_fb, parsed_fb, err_fb = self._try_parse_and_validate(resp_fb.text, validator)
                     if ok_fb:
@@ -1712,7 +1732,7 @@ class AIRouter:
                         gemini_error=None,
                         t_start=t_start,
                         system=kwargs.get("system_instruction"),
-                        max_tokens=int(kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 8192),
+                        max_tokens=int(kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 4096),
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
