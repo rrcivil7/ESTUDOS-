@@ -632,6 +632,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Como se comporta a Hemoglobina na Leucemia Mieloide Crônica (LMC) em Fase Crônica ?"
+    },
+    {
+      "card_id": 1773347008111,
+      "ease": 1,
+      "data": "2026-12-21",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Quanto ao uso de Bicarbonato de Sódio (NaHCO3) na Acidose Metabólica Crônica (DRC), informe: Via de administraçã"
     }
   ],
   "edicoes_pendentes": [
@@ -1785,18 +1793,7 @@
       "step": 0,
       "due_date": "2026-12-24",
       "last_date": "2026-12-21",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 1,
-        "factor": 1550,
-        "reps": 19,
-        "lapses": 4,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-20",
-        "last_ease": 3
-      }
+      "last_ease": 3
     },
     "1771340402649": {
       "ivl": 240,
@@ -1811,14 +1808,26 @@
     },
     "1773347008111": {
       "ivl": 1,
-      "factor": 2300,
-      "reps": 10,
-      "lapses": 1,
-      "queue": 2,
+      "factor": 2100,
+      "reps": 11,
+      "lapses": 2,
+      "queue": 3,
       "type": 2,
+      "step": 0,
       "due_date": "2026-12-21",
-      "last_date": "2026-12-20",
-      "last_ease": 2
+      "last_date": "2026-12-21",
+      "last_ease": 1,
+      "prev": {
+        "ivl": 1,
+        "factor": 2300,
+        "reps": 10,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "due_date": "2026-12-21",
+        "last_date": "2026-12-20",
+        "last_ease": 2
+      }
     },
     "1775095180847": {
       "ivl": 1,
