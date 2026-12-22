@@ -59,6 +59,7 @@ import {
   createDefaultRoutineConfig,
   enqueueOfflineAnswer,
   enqueueOfflineCardSave,
+  applyLocalSrsTransition,
   estimateAnswerIntervalDays,
   getAnkiStudyDayKey,
   getAreaVisualMeta,
@@ -861,6 +862,15 @@ export function AnkiPage({
         const intervalDays = isLapse ? 0 : estimateAnswerIntervalDays(card, ease, card.deck_config);
         const staysTodayInSteps = !isLapse && intervalDays <= 0;
 
+        const optimisticCard = applyLocalSrsTransition(card, ease, card.deck_config);
+        setAgendaCards((prev) =>
+          prev.map((c, idx) => {
+            const sameId = Boolean(card.card_id && c.card_id === card.card_id);
+            const sameIdx = !card.card_id && idx === origIdx;
+            return sameId || sameIdx ? optimisticCard : c;
+          })
+        );
+
         if (isLapse) {
           // Errei: move para Reaprendizagem/Erros (vermelho) sem encerrar o card hoje e sem consumir cota
           const nextLapsed = addSessionLapsedKey(activeDayKey, reviewKey);
@@ -906,7 +916,39 @@ export function AnkiPage({
             frente: stripCardHtml(card.frente).slice(0, 120),
           };
           try {
-            await api.enqueueAnswer(payload);
+            const answerRes = await api.enqueueAnswer(payload);
+            if (answerRes?.srs) {
+              const s = answerRes.srs;
+              setAgendaCards((prev) =>
+                prev.map((c, idx) => {
+                  const sameId = Boolean(card.card_id && c.card_id === card.card_id);
+                  const sameIdx = !card.card_id && idx === origIdx;
+                  if (!sameId && !sameIdx) return c;
+                  const merged: AgendaCard = {
+                    ...c,
+                    ivl: s.ivl ?? c.ivl,
+                    interval: s.ivl ?? c.interval,
+                    factor: s.factor ?? c.factor,
+                    ease: s.factor ?? c.ease,
+                    reps: s.reps ?? c.reps,
+                    lapses: s.lapses ?? c.lapses,
+                    queue: s.queue ?? c.queue,
+                    type: s.type ?? c.type,
+                    step: s.step ?? c.step,
+                    due_date: s.due_date ?? c.due_date,
+                    next_reviews:
+                      Array.isArray(s.next_reviews) && s.next_reviews.length === 4
+                        ? s.next_reviews
+                        : undefined,
+                  };
+                  return {
+                    ...merged,
+                    next_reviews:
+                      merged.next_reviews || computeAnkiIntervals(merged, merged.deck_config),
+                  };
+                })
+              );
+            }
             enqueuedOnServer = true;
             onQueueChange();
             if (loadOfflineOutbox().length > 0 || loadOfflineCardSaves().length > 0) {
@@ -978,6 +1020,13 @@ export function AnkiPage({
       }
       setStreak(last.prevStreak);
       setSkippedKeys((prev) => prev.filter((k) => k !== last.reviewKey));
+      setAgendaCards((prev) =>
+        prev.map((c, idx) => {
+          const sameId = Boolean(last.card.card_id && c.card_id === last.card.card_id);
+          const sameIdx = !last.card.card_id && idx === last.origIdx;
+          return sameId || sameIdx ? last.card : c;
+        })
+      );
       setPinnedUndoKey(last.reviewKey);
       setRevealed(false);
       setRevOptInstr("");

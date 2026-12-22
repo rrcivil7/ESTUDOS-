@@ -1,3 +1,15 @@
+export interface AnkiAnswerSrsState {
+  ivl?: number;
+  factor?: number;
+  reps?: number;
+  lapses?: number;
+  queue?: number;
+  type?: number;
+  step?: number;
+  due_date?: string;
+  next_reviews?: string[];
+}
+
 
 export interface RestoreApkgMediaResult {
   dry_run: boolean;
@@ -360,7 +372,7 @@ export const api = {
 
   getQueue: (refresh = false) => req<AnkiQueue>(`/api/anki/queue?refresh=${refresh}`),
   enqueueAnswer: (payload: { card_id: number; ease: number; deck?: string; frente?: string }) =>
-    req<{ ok: boolean; total_respostas: number }>("/api/anki/queue/answer", { method: "POST", body: JSON.stringify(payload) }),
+    req<{ ok: boolean; total_respostas: number; srs?: AnkiAnswerSrsState | null }>("/api/anki/queue/answer", { method: "POST", body: JSON.stringify(payload) }),
   undoAnswer: (payload: { card_id: number; ease?: number; data?: string }) =>
     req<{ ok: boolean; removed: boolean; total_respostas: number }>("/api/anki/undo", { method: "POST", body: JSON.stringify(payload) }),
   enqueueEdit: (payload: { note_id: number; frente: string; verso: string }) =>

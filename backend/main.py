@@ -646,7 +646,7 @@ def get_anki_queue(refresh: bool = False) -> dict[str, Any]:
 
 
 from backend.core.srs_engine import (
-    apply_sm2_answer,
+    apply_sm2_answer, build_next_reviews_labels,
     build_effective_agenda,
     current_study_day,
     dedup_pending_answers,
@@ -725,10 +725,16 @@ def enqueue_anki_answer(body: AnkiAnswerIn) -> dict[str, Any]:
 
     q = repo.mutate_anki_queue(_mutate)
     st_saved = (q.get("srs_state") or {}).get(str(body.card_id))
+    srs_out = None
+    if isinstance(st_saved, dict):
+        srs_out = {k: v for k, v in st_saved.items() if k != "prev"}
+        merged_for_labels = dict(card_meta) if isinstance(card_meta, dict) else {}
+        merged_for_labels.update(srs_out)
+        srs_out["next_reviews"] = build_next_reviews_labels(merged_for_labels)
     return {
         "ok": True,
         "total_respostas": len(q["respostas_pendentes"]),
-        "srs": {k: v for k, v in st_saved.items() if k != "prev"} if isinstance(st_saved, dict) else None,
+        "srs": srs_out,
     }
 
 

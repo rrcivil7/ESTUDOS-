@@ -118,6 +118,8 @@ export interface AgendaCard {
   lapses?: number;
   left?: number;
   deck_config?: AnkiDeckConfig;
+  step?: number;
+  due_date?: string;
 }
 
 export interface AnkiQueueEditItem {
