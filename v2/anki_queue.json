@@ -584,6 +584,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "ESCORE Quais são os 5 parâmetros do escore BISAP na Pancreatite Aguda?"
+    },
+    {
+      "card_id": 1781443846320,
+      "ease": 3,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO DE ATLANTA Como é definida a Pancreatite Aguda Leve ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2233,11 +2241,23 @@
       "step": 0,
       "due_date": "2026-12-22",
       "last_date": "2026-12-21",
+      "last_ease": 3
+    },
+    "1781443846320": {
+      "ivl": 1,
+      "factor": 2450,
+      "reps": 8,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-22",
+      "last_date": "2026-12-21",
       "last_ease": 3,
       "prev": {
         "ivl": 1,
-        "factor": 2000,
-        "reps": 6,
+        "factor": 2450,
+        "reps": 7,
         "lapses": 1,
         "queue": 3,
         "type": 2,
@@ -2246,18 +2266,6 @@
         "last_date": "2026-12-21",
         "last_ease": 1
       }
-    },
-    "1781443846320": {
-      "ivl": 1,
-      "factor": 2450,
-      "reps": 7,
-      "lapses": 1,
-      "queue": 3,
-      "type": 2,
-      "step": 0,
-      "due_date": "2026-12-21",
-      "last_date": "2026-12-21",
-      "last_ease": 1
     },
     "1775126733720": {
       "ivl": 211,
