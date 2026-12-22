@@ -106,9 +106,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "thinkingmachines/inkling-2-small",
             "minimax/minimax-m4",
             "deepseek/deepseek-v4.1-flash-1214",
+            "thinkingmachines/inkling-2-small",
         ],
         "reasoning_effort": "low",
     },
@@ -694,6 +694,7 @@ def _contents_to_text(contents: Any) -> str:
 
 
 _OPENROUTER_NO_REASONING_MODELS: set[str] = set()
+_OPENROUTER_NO_QUANT_FILTER_MODELS: set[str] = set()
 
 
 def _estimate_openrouter_cost_usd(
@@ -739,7 +740,7 @@ def _call_openrouter(
     timeout_s: float,
     reasoning_effort: str | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
-    """Uma única chamada HTTP (zero retry, exceto fallback de reasoning 400). Retorna (texto, modelo_efetivo, usage_meta)."""
+    """Uma única chamada HTTP (zero retry, exceto fallback único de reasoning 400 e filtro de quantização 400/404). Retorna (texto, modelo_efetivo, usage_meta)."""
     import httpx
 
     messages: list[dict[str, Any]] = []
@@ -761,6 +762,11 @@ def _call_openrouter(
         payload["response_format"] = {"type": "json_object"}
     if reasoning_effort and model not in _OPENROUTER_NO_REASONING_MODELS:
         payload["reasoning"] = {"effort": reasoning_effort}
+    if model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+        payload["provider"] = {
+            "quantizations": ["fp8", "bf16", "fp16"],
+            "allow_fallbacks": True,
+        }
 
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     resp = httpx.post(
@@ -769,19 +775,42 @@ def _call_openrouter(
         headers=headers,
         timeout=timeout_s,
     )
-    if (
-        resp.status_code == 400
-        and "reasoning" in payload
-        and ("reasoning" in resp.text.lower() or "effort" in resp.text.lower())
-    ):
-        _OPENROUTER_NO_REASONING_MODELS.add(model)
-        payload.pop("reasoning", None)
-        resp = httpx.post(
-            OPENROUTER_URL,
-            json=payload,
-            headers=headers,
-            timeout=timeout_s,
-        )
+    for _ in range(2):
+        low_text = resp.text.lower()
+        if (
+            resp.status_code == 400
+            and "reasoning" in payload
+            and ("reasoning" in low_text or "effort" in low_text)
+        ):
+            _OPENROUTER_NO_REASONING_MODELS.add(model)
+            payload.pop("reasoning", None)
+            resp = httpx.post(
+                OPENROUTER_URL,
+                json=payload,
+                headers=headers,
+                timeout=timeout_s,
+            )
+            continue
+        if (
+            resp.status_code in (400, 404)
+            and "provider" in payload
+            and any(tok in low_text for tok in ("provider", "quantiz", "no endpoints"))
+        ):
+            _OPENROUTER_NO_QUANT_FILTER_MODELS.add(model)
+            payload.pop("provider", None)
+            logger.warning(
+                "OpenRouter HTTP %s rejeitou filtro de quantização em %s; memorizado e reenviado sem filtro.",
+                resp.status_code,
+                model,
+            )
+            resp = httpx.post(
+                OPENROUTER_URL,
+                json=payload,
+                headers=headers,
+                timeout=timeout_s,
+            )
+            continue
+        break
 
     if resp.status_code >= 400:
         raise RuntimeError(f"OpenRouter HTTP {resp.status_code}: {resp.text[:200]}")
@@ -799,6 +828,13 @@ def _call_openrouter(
     comp_details = usage.get("completion_tokens_details") or {}
     cached_tokens = int(details.get("cached_tokens") or usage.get("cache_read_input_tokens") or 0)
     reasoning_tokens = int(comp_details.get("reasoning_tokens") or 0)
+    if finish_reason.lower() == "length":
+        logger.warning(
+            "OpenRouter resposta truncada (finish_reason=length): model=%s completion_tokens=%d reasoning_tokens=%d",
+            used_model,
+            completion_tokens,
+            reasoning_tokens,
+        )
     raw_cost = usage.get("cost")
     if raw_cost is not None:
         cost_usd = float(raw_cost)
@@ -1223,7 +1259,7 @@ class AIRouter:
                 gemini_error=exc,
                 t_start=t_start,
                 system=system_instruction,
-                max_tokens=int(openrouter_max_tokens or max_output_tokens or 4096),
+                max_tokens=int(openrouter_max_tokens or max_output_tokens or 6144),
                 temperature=temperature,
                 json_mode=response_mime_type == "application/json",
                 fallback_used=True,
@@ -1657,7 +1693,7 @@ class AIRouter:
                         gemini_error=None,
                         t_start=t_start,
                         system=kwargs.get("system_instruction"),
-                        max_tokens=int(kwargs.get("openrouter_max_tokens") or 4096),
+                        max_tokens=int(kwargs.get("openrouter_max_tokens") or 6144),
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
@@ -1732,7 +1768,7 @@ class AIRouter:
                         gemini_error=None,
                         t_start=t_start,
                         system=kwargs.get("system_instruction"),
-                        max_tokens=int(kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 4096),
+                        max_tokens=int(kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 6144),
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
