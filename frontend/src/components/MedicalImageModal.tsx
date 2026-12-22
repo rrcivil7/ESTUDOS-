@@ -9,6 +9,8 @@ interface Props {
   onApplied: (next: { frente: string; verso: string; image_url: string; placed_by: string }) => Promise<void> | void;
 }
 
+type SelectedImage = MedicalImageItem & { customCaption: string };
+
 const PLACEMENT_OPTIONS = [
   { id: "auto", label: "✨ Automático (IA escolhe o melhor lugar)" },
   { id: "front", label: "Frente (final)" },
@@ -20,11 +22,12 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
   const [query, setQuery] = useState("");
   const [suggestedQueries, setSuggestedQueries] = useState<string[]>([]);
   const [results, setResults] = useState<MedicalImageItem[]>([]);
-  const [selected, setSelected] = useState<MedicalImageItem | null>(null);
-  const [placement, setPlacement] = useState<string>("auto");
+  const [selectedList, setSelectedList] = useState<SelectedImage[]>([]);
+  const [placement, setPlacement] = useState<string>("back_bottom");
   const [instruction, setInstruction] = useState("");
   const [searching, setSearching] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [applyProgress, setApplyProgress] = useState("");
   const [err, setErr] = useState("");
 
   async function runSearch(customQuery?: string) {
@@ -32,15 +35,10 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
     setErr("");
     try {
       const q = customQuery !== undefined ? customQuery : query;
-      const res = await api.searchMedicalImages({ frente, verso, query: q.trim(), limit: 8 });
+      const res = await api.searchMedicalImages({ frente, verso, query: q.trim(), limit: 24 });
       setResults(res.results || []);
       if (res.queries?.length) setSuggestedQueries(res.queries);
       if (!q.trim() && res.query_used) setQuery(res.query_used);
-      if ((res.results || []).length > 0) {
-        setSelected(res.results[0]);
-      } else {
-        setSelected(null);
-      }
     } catch (e) {
       setErr((e as Error).message || "Erro ao buscar imagens médicas.");
     } finally {
@@ -53,9 +51,10 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
     setQuery("");
     setSuggestedQueries([]);
     setResults([]);
-    setSelected(null);
-    setPlacement("auto");
+    setSelectedList([]);
+    setPlacement("back_bottom");
     setInstruction("");
+    setApplyProgress("");
     setErr("");
     void runSearch("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -63,25 +62,70 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
 
   if (!open) return null;
 
+  function toggleSelect(item: MedicalImageItem) {
+    setSelectedList((prev) => {
+      const exists = prev.some((x) => x.image_url === item.image_url);
+      if (exists) {
+        return prev.filter((x) => x.image_url !== item.image_url);
+      }
+      return [
+        ...prev,
+        {
+          ...item,
+          customCaption: (item.title || item.caption || "").slice(0, 140),
+        },
+      ];
+    });
+  }
+
+  function updateCaption(imageUrl: string, nextCaption: string) {
+    setSelectedList((prev) =>
+      prev.map((x) => (x.image_url === imageUrl ? { ...x, customCaption: nextCaption } : x))
+    );
+  }
+
+  function removeSelected(imageUrl: string) {
+    setSelectedList((prev) => prev.filter((x) => x.image_url !== imageUrl));
+  }
+
   async function handleApply() {
-    if (!selected) return;
+    if (selectedList.length === 0) return;
     setApplying(true);
     setErr("");
     try {
-      const res = await api.applyMedicalImage({
-        frente,
-        verso,
-        image_url: selected.image_url,
-        caption: selected.title || selected.caption || "",
-        placement,
-        instruction: instruction.trim(),
-      });
-      await onApplied(res);
-      onClose();
+      let curFrente = frente;
+      let curVerso = verso;
+      let lastRes: { frente: string; verso: string; image_url: string; placed_by: string } | null = null;
+
+      for (let i = 0; i < selectedList.length; i++) {
+        const item = selectedList[i];
+        setApplyProgress(
+          selectedList.length > 1
+            ? `Salvando imagem ${i + 1} de ${selectedList.length}...`
+            : "Salvando e posicionando..."
+        );
+        const res = await api.applyMedicalImage({
+          frente: curFrente,
+          verso: curVerso,
+          image_url: item.image_url,
+          caption: (item.customCaption || item.title || item.caption || "").trim(),
+          placement,
+          instruction: instruction.trim(),
+        });
+        curFrente = res.frente;
+        curVerso = res.verso;
+        lastRes = res;
+      }
+
+      if (lastRes) {
+        await onApplied(lastRes);
+        onClose();
+      }
     } catch (e) {
       setErr((e as Error).message || "Erro ao inserir imagem no card.");
     } finally {
       setApplying(false);
+      setApplyProgress("");
     }
   }
 
@@ -94,13 +138,15 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0F131A] text-slate-100 shadow-2xl"
+        className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0F131A] text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
           <div>
             <h3 className="text-sm font-bold text-white">🖼️ Buscar imagem médica real</h3>
-            <p className="text-[11px] text-slate-400">Brave Imagens · até 24 resultados por busca (salva no seu Supabase)</p>
+            <p className="text-[11px] text-slate-400">
+              Brave Imagens · até 24 resultados · clique para selecionar várias (mantém seleção entre buscas)
+            </p>
           </div>
           <button
             type="button"
@@ -120,7 +166,7 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !searching) void runSearch(query);
               }}
-              placeholder="Termo em inglês (ex.: gastric ulcer Johnson classification, ECG anterior STEMI...)"
+              placeholder="Busque em português ou inglês (ex.: Billroth II esquema, Y de Roux cirurgia, ECG STEMI...)"
               className="flex-1 rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
             />
             <button
@@ -160,27 +206,33 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
 
           {searching ? (
             <div className="py-10 text-center text-xs text-slate-400">
-              Gerando termos clínicos e consultando Wikimedia Commons + Open-i/NIH...
+              Buscando imagens didáticas no Brave Imagens...
             </div>
           ) : results.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">
-              Nenhuma imagem encontrada para esse termo. Tente outro termo técnico em inglês.
+              Nenhuma imagem encontrada para esse termo. Tente outro termo ou clique em um tópico acima.
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="grid max-h-[42vh] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-4">
               {results.map((item) => {
-                const isSel = selected?.id === item.id;
+                const selIdx = selectedList.findIndex((x) => x.image_url === item.image_url);
+                const isSel = selIdx !== -1;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSelected(item)}
-                    className={`group flex flex-col overflow-hidden rounded-xl border text-left transition ${
+                    onClick={() => toggleSelect(item)}
+                    className={`group relative flex flex-col overflow-hidden rounded-xl border text-left transition ${
                       isSel
-                        ? "border-sky-400 bg-sky-950/40 ring-2 ring-sky-500/40"
+                        ? "border-emerald-400 bg-emerald-950/30 ring-2 ring-emerald-500/40"
                         : "border-slate-800 bg-slate-900/60 hover:border-slate-600"
                     }`}
                   >
+                    {isSel && (
+                      <span className="absolute right-1.5 top-1.5 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[10px] font-bold text-slate-950 shadow">
+                        {selIdx + 1}
+                      </span>
+                    )}
                     <div className="flex h-28 w-full items-center justify-center bg-black/50 p-1">
                       <img
                         src={item.thumb_url}
@@ -199,9 +251,55 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
             </div>
           )}
 
-          {selected && (
+          {selectedList.length > 0 && (
             <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-              <div className="text-xs font-semibold text-slate-200">Onde inserir a imagem?</div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-emerald-300">
+                  Selecionadas ({selectedList.length}) — ajuste a legenda para a IA saber o que cada foto mostra:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedList([])}
+                  className="text-[11px] text-slate-400 hover:text-rose-300"
+                >
+                  Limpar seleção
+                </button>
+              </div>
+
+              <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                {selectedList.map((item, idx) => (
+                  <div
+                    key={item.image_url}
+                    className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-1.5"
+                  >
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[10px] font-bold text-emerald-300">
+                      {idx + 1}
+                    </span>
+                    <img
+                      src={item.thumb_url}
+                      alt={item.customCaption}
+                      className="h-9 w-9 shrink-0 rounded bg-black/40 object-contain"
+                    />
+                    <input
+                      type="text"
+                      value={item.customCaption}
+                      onChange={(e) => updateCaption(item.image_url, e.target.value)}
+                      placeholder="Legenda da imagem (ex.: Reconstrução em Y de Roux)"
+                      className="min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeSelected(item.image_url)}
+                      className="rounded px-1.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                      title="Remover"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-1 text-xs font-semibold text-slate-200">Onde inserir?</div>
               <div className="flex flex-wrap gap-1.5">
                 {PLACEMENT_OPTIONS.map((opt) => (
                   <button
@@ -241,11 +339,15 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
           </button>
           <button
             type="button"
-            disabled={!selected || applying}
+            disabled={selectedList.length === 0 || applying}
             onClick={() => void handleApply()}
             className="rounded-xl bg-gradient-to-r from-emerald-600 to-sky-600 px-4 py-2 text-xs font-semibold text-white hover:from-emerald-500 hover:to-sky-500 disabled:opacity-50"
           >
-            {applying ? "Salvando e posicionando..." : "Inserir imagem no card"}
+            {applying
+              ? applyProgress || "Salvando..."
+              : selectedList.length > 1
+              ? `Inserir ${selectedList.length} imagens no card`
+              : "Inserir imagem no card"}
           </button>
         </div>
       </div>
