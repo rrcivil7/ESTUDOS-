@@ -448,6 +448,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é a característica estrutural do Colágeno Tipo 1 que o torna ideal para a fase de maturação?"
+    },
+    {
+      "card_id": 1779638191891,
+      "ease": 2,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNOSTICO Quais os 3 principais déficits nutricionais (além do ferro) e o achado laboratorial hepático inespecífico na"
     }
   ],
   "edicoes_pendentes": [
@@ -1956,6 +1964,18 @@
       "type": 2,
       "step": 0,
       "due_date": "2027-06-20",
+      "last_date": "2026-12-21",
+      "last_ease": 2
+    },
+    "1779638191891": {
+      "ivl": 25,
+      "factor": 1750,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-01-15",
       "last_date": "2026-12-21",
       "last_ease": 2,
       "prev": null
