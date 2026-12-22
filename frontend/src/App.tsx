@@ -262,7 +262,7 @@ export function App() {
       <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur-md dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]/92">
         <div className="mx-auto flex w-full min-w-0 max-w-[1600px] items-center justify-between gap-1 px-2 py-1.5 sm:gap-3 sm:px-6 sm:py-2">
           <div className="flex shrink-0 items-center gap-2">
-            <img src="/logo.png" alt="ESTUDOS" className="h-7 w-7 rounded-lg object-cover sm:h-8 sm:w-8" />
+            <img src="/logo-mark.svg" alt="ESTUDOS" className="h-8 w-8 shrink-0 sm:h-9 sm:w-9" />
             <span className="hidden text-xs font-bold tracking-tight text-slate-900 sm:inline dark:text-[#F0F6FC]">
               ESTUDOS
             </span>

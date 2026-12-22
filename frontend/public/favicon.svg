@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <clipPath id="frontCardClip">
+      <rect x="94" y="172" width="280" height="212" rx="28"/>
+    </clipPath>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="#0D1117"/>
+  <rect x="126" y="128" width="292" height="218" rx="30" fill="#4F46E5"/>
+  <rect x="82" y="160" width="304" height="236" rx="40" fill="#0D1117"/>
+  <g clip-path="url(#frontCardClip)">
+    <rect x="94" y="172" width="280" height="212" fill="#0EA5E9"/>
+    <rect x="94" y="172" width="280" height="56" fill="#38BDF8"/>
+  </g>
+  <rect x="219" y="260" width="30" height="92" rx="3" fill="#0D1117"/>
+  <rect x="188" y="291" width="92" height="30" rx="3" fill="#0D1117"/>
+  <g transform="translate(320.55 179) scale(0.42)">
+    <path fill="#0D1117" fill-rule="evenodd" d="M20 12 H54 A22 22 0 0 1 62.75 54.2 L79.65 88 H64 L48 56 H34 V88 H20 Z M34 25 V43 H54 A9 9 0 0 0 54 25 Z"/>
+  </g>
+</svg>

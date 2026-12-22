@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, GraduationCap, KeyRound, Loader2, Lock, Mail } from "lucide-react";
+import { AlertCircle, CheckCircle2, KeyRound, Loader2, Lock, Mail } from "lucide-react";
 import {
   sendPasswordReset,
   signInWithPassword,
@@ -112,9 +112,7 @@ export function AuthScreen({
     <div className="flex min-h-[100dvh] items-center justify-center bg-[#F3F5F9] px-4 py-8 dark:bg-[#0D1117]">
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-lg dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#F0F6FC]">
         <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
-            <GraduationCap className="h-5 w-5" />
-          </div>
+          <img src="/favicon.svg" alt="ESTUDOS" className="h-10 w-10 shrink-0" />
           <div>
             <h1 className="text-base font-bold text-slate-900 dark:text-[#F0F6FC]">ESTUDOS</h1>
             <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
