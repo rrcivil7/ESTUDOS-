@@ -1152,8 +1152,8 @@ def _build_card_vision_contents(
     prompt: str,
     max_images: int = 4,
 ) -> Any:
-    """Baixa as <img> HTTP(S) do card e anexa como partes multimodais com a URL exata
-    para que o Gemini enxergue os pixels reais antes de legendar ou reorganizar."""
+    """Baixa as <img> HTTP(S) do card, numera cada uma com URL exata e anexa os pixels
+    reais para o Gemini multimodal (evitando que modelos só-texto finjam 'ver' a imagem)."""
     import re
     import urllib.request
     from concurrent.futures import ThreadPoolExecutor
@@ -1173,11 +1173,17 @@ def _build_card_vision_contents(
 
     def _fetch(url: str) -> tuple[str, bytes, str] | None:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "ESTUDOS-App/1.0"})
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                    "Accept": "image/*,*/*;q=0.8",
+                },
+            )
             with urllib.request.urlopen(req, timeout=6) as resp:
                 ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-                data = resp.read(4 * 1024 * 1024 + 1)
-                if not data or len(data) > 4 * 1024 * 1024:
+                data = resp.read(3 * 1024 * 1024 + 1)
+                if not data or len(data) > 3 * 1024 * 1024:
                     return None
                 if not ctype.startswith("image/"):
                     low = url.lower()
@@ -1199,20 +1205,28 @@ def _build_card_vision_contents(
     if not fetched:
         return prompt
 
+    mapping_lines = []
     parts: list[Any] = [
         (
-            "VISÃO REAL DAS IMAGENS DO CARD (OBRIGATÓRIO):\n"
-            "Abaixo estão os pixels reais de cada <img> presente neste card, identificados pela URL exata.\n"
-            "- Ao criar ou corrigir legendas (<figcaption> / descrições) e ao posicionar cada imagem, "
-            "baseie-se EXCLUSIVAMENTE no que você VÊ na imagem correspondente àquela URL.\n"
-            "- NUNCA chute ou troque legendas apenas pelo texto do card.\n"
-            "- Preserve exatamente as mesmas URLs (src) das imagens."
+            "INSTRUÇÃO OBRIGATÓRIA DE VISÃO COMPUTACIONAL:\n"
+            "Você está recebendo os pixels reais de cada imagem do card abaixo.\n"
+            "1. Olhe o desenho/foto de cada IMAGEM numerada antes de escrever qualquer legenda.\n"
+            "2. Só descreva estruturas anatômicas, cirurgias ou rótulos que você realmente VÊ nos pixels daquela imagem específica.\n"
+            "3. Nunca copie legenda de outra imagem nem invente classificação que não aparece no desenho.\n"
+            "4. Mantenha a URL exata (src) de cada imagem intacta."
         )
     ]
     for idx, (url, data, mime) in enumerate(fetched, start=1):
-        parts.append(f"IMAGEM {idx} — URL exata no HTML: {url}")
+        mapping_lines.append(f"- IMAGEM {idx} <-> src=\"{url}\"")
+        parts.append(f"=== IMAGEM {idx} (URL: {url}) ===")
         parts.append(_make_part(data, mime))
-    parts.append(prompt)
+
+    parts.append(
+        "Mapeamento das imagens anexadas:\n"
+        + "\n".join(mapping_lines)
+        + "\n\n"
+        + prompt
+    )
     return parts
 
 
@@ -1310,6 +1324,7 @@ def optimize_v4_card(
     parsed, raw_resp = router.generate_json(
         vision_contents,
         fast=False,
+        prefer_openrouter=False,
         validator=_validate_single,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
@@ -1338,6 +1353,7 @@ def optimize_v4_card(
             parsed_r, resp_r = router.generate_json(
                 retry_contents,
                 fast=False,
+                prefer_openrouter=False,
                 validator=_validate_single,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
                 keys=keys,
