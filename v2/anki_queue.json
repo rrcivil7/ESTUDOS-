@@ -472,6 +472,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "A partir de quantos pontos no escore de BISAP o paciente apresenta risco significativamente aumentado de mortalidade na "
+    },
+    {
+      "card_id": 1770759789982,
+      "ease": 1,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "EMERGÊNCIA Após Manobra de Pringle , o sangramento hepático persiste . Qual a origem do sangramento?"
     }
   ],
   "edicoes_pendentes": [
@@ -2025,7 +2033,19 @@
       "step": 0,
       "due_date": "2027-01-16",
       "last_date": "2026-12-21",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1770759789982": {
+      "ivl": 1,
+      "factor": 2450,
+      "reps": 10,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-21",
+      "last_ease": 1,
       "prev": null
     }
   }
