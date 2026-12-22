@@ -1,5 +1,7 @@
 import type { RestoreApkgMediaResult } from "../lib/api";
 import { MedicalImageModal } from "../components/MedicalImageModal";
+import { SplitCardModal } from "../components/SplitCardModal";
+import type { SplitApplyResult, SplitGeneratedCard, SplitOriginalAction } from "../lib/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -238,6 +240,7 @@ export function AnkiPage({
   const [contextualizing, setContextualizing] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
+  const [splitTarget, setSplitTarget] = useState<{ mode: "review" | "recycle"; card: V4Card; origIdx: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [aiRunning, setAiRunning] = useState(false);
   const [aiMeta, setAiMeta] = useState<AiMeta | null>(null);
@@ -2522,6 +2525,21 @@ export function AnkiPage({
                         </button>
                         <button
                           type="button"
+                          disabled={busy || !curEntry}
+                          onClick={() => {
+                            if (!curEntry) return;
+                            const base = revOptDraft ? { ...curEntry.card, frente: revOptDraft.frente, verso: revOptDraft.verso, tags: revOptDraft.tags?.length ? revOptDraft.tags : curEntry.card.tags || [] } : curEntry.card;
+                            setSplitTarget({ mode: "review", card: { ...base, tags: base.tags ?? [] }, origIdx: curEntry.origIdx });
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                            "border-violet-500/45 bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 dark:border-violet-400/40 dark:text-violet-200"
+                          }`}
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          Fragmentar card
+                        </button>
+                        <button
+                          type="button"
                           disabled={busy}
                           onClick={() => setMedImgOpen(true)}
                           className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${subtleBtn}`}
@@ -3577,6 +3595,21 @@ export function AnkiPage({
                       >
                         ✂️ Alterar trecho específico
                       </button>
+                      <button
+                        type="button"
+                        disabled={busy || !selectedRec}
+                        onClick={() => {
+                          if (!selectedRec) return;
+                          const base = recCand ? { ...selectedRec.card, frente: recCand.frente, verso: recCand.verso, tags: recCand.tags?.length ? recCand.tags : selectedRec.card.tags || [] } : selectedRec.card;
+                          setSplitTarget({ mode: "recycle", card: base, origIdx: selectedRec.index });
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                          "border-violet-500/45 bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 dark:border-violet-400/40 dark:text-violet-200"
+                        }`}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        Fragmentar card
+                      </button>
                     </div>
                     <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
 
@@ -3975,6 +4008,76 @@ export function AnkiPage({
           </div>
         </div>
       )}
+
+      <SplitCardModal
+        open={Boolean(splitTarget)}
+        card={splitTarget?.card ?? null}
+        originalIndex={splitTarget?.origIdx}
+        availableDecks={Array.from(new Set([...(localDecks), ...agendaCards.map((c) => c.deck || "").filter(Boolean)]))}
+        studyMode={studyMode}
+        dark={dark}
+        onClose={() => setSplitTarget(null)}
+        onApplied={(res: SplitApplyResult, ctx: { acao_original: SplitOriginalAction; firstCard: SplitGeneratedCard | null }) => {
+          if (!splitTarget) return;
+          const avisoExtra = res.avisos?.length ? ` · ${res.avisos.join(" ")}` : "";
+          if (splitTarget.mode === "review") {
+            if (ctx.acao_original === "suspend") {
+              handleCollectionCardsUpdated([{ ...splitTarget.card, suspended: true }]);
+              setRevealed(false);
+              setRevOptDraft(null);
+              setOkMsg(`Card original suspenso · ${res.added_new} novo(s) card(s) na fila do Anki.${avisoExtra}`);
+            } else if (ctx.acao_original === "replace" && ctx.firstCard) {
+              const updatedCard: AgendaCard = {
+                ...splitTarget.card,
+                frente: ctx.firstCard.frente,
+                verso: ctx.firstCard.verso,
+                tags: ctx.firstCard.tags?.length ? ctx.firstCard.tags : splitTarget.card.tags || [],
+                deck: ctx.firstCard.deck || splitTarget.card.deck,
+                origem: ctx.firstCard.origem || splitTarget.card.origem,
+              };
+              handleCollectionCardsUpdated([updatedCard]);
+              setRevealed(false);
+              setRevOptDraft(null);
+              setOkMsg(`Original substituído pelo 1º fragmento · ${res.added_new} novo(s) card(s) na fila do Anki.${avisoExtra}`);
+            } else {
+              setOkMsg(`Original mantido · ${res.added_new} novo(s) card(s) na fila do Anki.${avisoExtra}`);
+            }
+          } else {
+            if (ctx.acao_original === "suspend") {
+              setRecItems((prev) =>
+                prev.map((it) =>
+                  it.index === splitTarget.origIdx
+                    ? { ...it, card: { ...it.card, suspended: true } }
+                    : it
+                )
+              );
+              if (splitTarget.card.card_id || splitTarget.card.note_id) {
+                handleCollectionCardsUpdated([{ ...splitTarget.card, suspended: true }]);
+              }
+              setOkMsg(`Card original suspenso · ${res.added_new} novo(s) card(s) na fila do Anki.${avisoExtra}`);
+            } else if (ctx.acao_original === "replace" && ctx.firstCard) {
+              const updatedCard: V4Card = {
+                ...splitTarget.card,
+                frente: ctx.firstCard.frente,
+                verso: ctx.firstCard.verso,
+                tags: ctx.firstCard.tags?.length ? ctx.firstCard.tags : splitTarget.card.tags || [],
+                deck: ctx.firstCard.deck || splitTarget.card.deck,
+                origem: ctx.firstCard.origem || splitTarget.card.origem,
+              };
+              setRecItems((prev) =>
+                prev.map((it) => (it.index === splitTarget.origIdx ? { ...it, card: updatedCard } : it))
+              );
+              saveCachedAcervoEdit(splitTarget.origIdx, updatedCard);
+              setRecCand(null);
+              setOkMsg(`Original substituído pelo 1º fragmento · ${res.added_new} novo(s) card(s) na fila do Anki.${avisoExtra}`);
+            } else {
+              setOkMsg(`Original mantido · ${res.added_new} novo(s) card(s) na fila do Anki.${avisoExtra}`);
+            }
+          }
+          onQueueChange();
+        }}
+      />
+
     </div>
   );
 }

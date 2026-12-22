@@ -1384,6 +1384,727 @@ def optimize_v4_card(
     return _envelope({"card": updated}, avisos=avisos, resp=raw_resp)
 
 
+SPLIT_PLAN_SYSTEM = """Você é um especialista em Anki de alta performance para Residência Médica brasileira (princípio do conhecimento mínimo / cards atômicos).
+Sua tarefa é analisar UM flashcard existente e decidir se vale fragmentá-lo em 2 ou mais cards independentes, curtos e diretos (cada um testando UM único alvo de memória, respondível em 5–15 segundos).
+
+Regras obrigatórias:
+1. Não invente dados clínicos fora do card original. Distribua TODOS os dados relevantes do original (valores de corte, prazos, critérios, exceções e pegadinhas) no campo "manter_conteudo" dos fragmentos para que nada se perca na divisão.
+2. Se o card já for atômico e enxuto (1 único alvo de memória claro), retorne "vale_fragmentar": false, "fragmentos": [] e explique em 1 frase no campo "motivo".
+3. Quando valer fragmentar, gere entre 2 e N fragmentos realmente distintos (onde N é o máximo pedido), sem sobreposição desnecessária.
+4. Cada "frente_sugerida" deve ser objetiva e deixar explícito o que o aluno precisa responder (ex.: "critérios", "janela ideal", "esquema", "indicações").
+5. Se o card original tiver imagens, marque "incluir_imagens": true apenas nos fragmentos que realmente dependem da imagem.
+6. Responda exclusivamente em JSON válido seguindo exatamente este schema:
+{
+  "vale_fragmentar": true,
+  "motivo": "Explicação curta (1 frase) do porquê dividir em fragmentos melhora o estudo.",
+  "fragmentos": [
+    {
+      "titulo": "Rótulo curto (3 a 7 palavras)",
+      "tipo": "CONDUTA",
+      "foco": "Alvo exato de memória que este card deve cobrar.",
+      "manter_conteudo": "Fatos, números, critérios e exceções do card original que precisam aparecer neste card.",
+      "frente_sugerida": "Pergunta direta sugerida para a frente do card.",
+      "incluir_imagens": false
+    }
+  ]
+}"""
+
+
+def plan_v4_card_split(
+    card: dict[str, Any],
+    *,
+    instrucao_extra: str = "",
+    max_fragmentos: int = 4,
+    study_mode: str = "rapida",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    timeout_s: float = 18.0,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    """Analisa um card denso e sugere um plano rápido de fragmentação em cards atômicos."""
+    frente_raw = str(card.get("frente", ""))
+    verso_raw = str(card.get("verso", ""))
+    clean_front_raw, _ = strip_trilha_pill_html(frente_raw)
+    front_imgs = _extract_preserved_card_images(frente_raw)
+    back_imgs = _extract_preserved_card_images(verso_raw)
+    front_txt = html_to_text(clean_front_raw).strip()
+    back_txt = html_to_text(verso_raw).strip()
+    tags_list = sanitize_tags(card.get("tags"))
+    origem_deck = str(card.get("deck") or card.get("baralho") or card.get("deck_name") or "").strip()
+    max_n = max(2, min(int(max_fragmentos or 4), 5))
+    has_imgs = bool(front_imgs or back_imgs)
+
+    if not front_txt and not back_txt:
+        return _envelope(
+            {
+                "vale_fragmentar": False,
+                "motivo": "Card sem texto suficiente para planejar fragmentação.",
+                "fragmentos": [],
+                "origem_deck": origem_deck,
+                "origem_tags": tags_list,
+                "tem_imagens": has_imgs,
+            },
+            avisos=["Card sem conteúdo textual para analisar."],
+        )
+
+    img_note = ""
+    if has_imgs:
+        img_note = (
+            f"\n\nImagens presentes no card original: {len(front_imgs)} na frente, "
+            f"{len(back_imgs)} no verso."
+        )
+    extra_note = f"\n\nPreferência do aluno:\n{instrucao_extra.strip()}" if str(instrucao_extra or "").strip() else ""
+
+    prompt = (
+        f"Máximo de fragmentos permitidos: {max_n}."
+        f"{extra_note}"
+        f"\n\nFrente do card:\n{front_txt or '(apenas imagem)'}"
+        f"\n\nVerso do card:\n{back_txt or '(vazio)'}"
+        f"\n\nBaralho atual: {origem_deck or 'não informado'}"
+        f"\nTags atuais: {', '.join(tags_list) or 'nenhuma'}"
+        f"{img_note}"
+    )
+
+    def _validate_plan(obj: Any) -> tuple[bool, str]:
+        if not isinstance(obj, dict):
+            return False, "Resposta precisa ser um objeto JSON."
+        frags = obj.get("fragmentos")
+        if not isinstance(frags, list):
+            return False, "Campo 'fragmentos' precisa ser uma lista."
+        vale = bool(obj.get("vale_fragmentar", len(frags) >= 2))
+        if vale and len(frags) < 2:
+            return False, "Quando vale_fragmentar=true, inclua pelo menos 2 fragmentos."
+        for i, item in enumerate(frags[:max_n]):
+            if not isinstance(item, dict):
+                return False, f"Fragmento {i + 1} precisa ser um objeto."
+            if not str(item.get("titulo") or "").strip() or not str(item.get("foco") or "").strip():
+                return False, f"Fragmento {i + 1} precisa ter 'titulo' e 'foco' preenchidos."
+        return True, ""
+
+    parsed, raw_resp = router.generate_json(
+        prompt,
+        fast=False,
+        prefer_openrouter=False,
+        validator=_validate_plan,
+        system_instruction=SPLIT_PLAN_SYSTEM,
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=max(float(timeout_s or 0.0), 18.0),
+        gemini_budget_s=22.0,
+        openrouter_max_tokens=1800,
+        max_output_tokens=1800,
+        task_profile="batch_volume",
+    )
+
+    raw_frags = parsed.get("fragmentos") if isinstance(parsed, dict) else []
+    norm_frags: list[dict[str, Any]] = []
+    for idx, item in enumerate((raw_frags or [])[:max_n], start=1):
+        if not isinstance(item, dict):
+            continue
+        titulo = str(item.get("titulo") or "").strip()
+        foco = str(item.get("foco") or "").strip()
+        if not titulo or not foco:
+            continue
+        norm_frags.append(
+            {
+                "id": f"frag_{idx}",
+                "titulo": titulo[:90],
+                "tipo": str(item.get("tipo") or "CONCEITO").strip().upper()[:24],
+                "foco": foco,
+                "manter_conteudo": str(item.get("manter_conteudo") or "").strip(),
+                "frente_sugerida": str(item.get("frente_sugerida") or "").strip(),
+                "deck": origem_deck,
+                "tags": list(tags_list),
+                "incluir_imagens": bool(item.get("incluir_imagens")) and has_imgs,
+            }
+        )
+
+    vale_final = bool(parsed.get("vale_fragmentar", len(norm_frags) >= 2)) and len(norm_frags) >= 2
+    motivo = str(parsed.get("motivo") or "").strip()
+    if not vale_final and not motivo:
+        motivo = "O card já parece suficientemente focado em um único alvo de memória."
+
+    avisos: list[str] = []
+    if _is_response_truncated(raw_resp):
+        avisos.append("A resposta do planejador atingiu o limite de tokens; confira os fragmentos antes de gerar.")
+
+    return _envelope(
+        {
+            "vale_fragmentar": vale_final,
+            "motivo": motivo,
+            "fragmentos": norm_frags if vale_final else [],
+            "origem_deck": origem_deck,
+            "origem_tags": tags_list,
+            "tem_imagens": has_imgs,
+        },
+        avisos=avisos,
+        resp=raw_resp,
+    )
+
+
+def _merge_parallel_ai_responses(resps: list[AIResponse], wall_s: float) -> AIResponse:
+    """Agrega tokens, custo e usage_ledger de múltiplas chamadas paralelas."""
+    from backend.core.ai_router import merge_usage_ledgers
+
+    first = resps[0]
+    models = list(dict.fromkeys(str(r.model or "") for r in resps if str(r.model or "")))
+    providers = list(dict.fromkeys(str(r.provider or "") for r in resps if str(r.provider or "")))
+    merged = AIResponse(
+        text="",
+        model=(" + ".join(models)[:120] or str(first.model or "")),
+        key_index=int(getattr(first, "key_index", 0) or 0),
+        ttft_s=max(float(getattr(r, "ttft_s", 0.0) or 0.0) for r in resps),
+        total_s=sum(float(getattr(r, "total_s", 0.0) or 0.0) for r in resps),
+        finish_reason="length" if any(str(getattr(r, "finish_reason", "")) == "length" for r in resps) else "stop",
+        attempts=[a for r in resps for a in (getattr(r, "attempts", None) or [])],
+        provider=(providers[0] if len(providers) == 1 else ("misto" if providers else "")),
+    )
+    for attr, val in (
+        ("wall_s", float(wall_s)),
+        ("fallback_used", any(bool(getattr(r, "fallback_used", False)) for r in resps)),
+        ("base64_stripped", any(bool(getattr(r, "base64_stripped", False)) for r in resps)),
+        ("prompt_tokens", sum(int(getattr(r, "prompt_tokens", 0) or 0) for r in resps)),
+        ("completion_tokens", sum(int(getattr(r, "completion_tokens", 0) or 0) for r in resps)),
+        ("cached_tokens", sum(int(getattr(r, "cached_tokens", 0) or 0) for r in resps)),
+        ("reasoning_tokens", sum(int(getattr(r, "reasoning_tokens", 0) or 0) for r in resps)),
+        ("cost_usd", sum(float(getattr(r, "cost_usd", 0.0) or 0.0) for r in resps)),
+    ):
+        if hasattr(merged, attr):
+            setattr(merged, attr, val)
+    if hasattr(merged, "usage_ledger"):
+        merged.usage_ledger = merge_usage_ledgers(*(getattr(r, "usage_ledger", None) for r in resps))
+    if hasattr(merged, "cost_source"):
+        sources = {str(getattr(r, "cost_source", "") or "") for r in resps if getattr(r, "cost_source", None)}
+        if not sources:
+            merged.cost_source = "free_tier" if merged.provider == "gemini" else "estimated"
+        elif len(sources) == 1:
+            merged.cost_source = next(iter(sources))
+        elif "api_exact" in sources:
+            merged.cost_source = "api_exact"
+        elif "estimated" in sources:
+            merged.cost_source = "estimated"
+        else:
+            merged.cost_source = "free_tier"
+    return merged
+
+
+def generate_v4_split_cards(
+    card: dict[str, Any],
+    fragmentos: list[dict[str, Any]],
+    *,
+    study_mode: str = "rapida",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    timeout_s: float = 28.0,
+    max_workers: int = 4,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    """Gera em paralelo os flashcards V4 atômicos a partir do plano aprovado pelo aluno."""
+    from concurrent.futures import ThreadPoolExecutor
+    import contextvars
+    import time
+
+    frente_raw = str(card.get("frente", ""))
+    verso_raw = str(card.get("verso", ""))
+    clean_front_raw, _ = strip_trilha_pill_html(frente_raw)
+    front_imgs = _extract_preserved_card_images(frente_raw)
+    back_imgs = _extract_preserved_card_images(verso_raw)
+    has_imgs = bool(front_imgs or back_imgs)
+    front_txt = html_to_text(clean_front_raw).strip()
+    back_txt = html_to_text(verso_raw).strip()
+    origem_deck = str(card.get("deck") or card.get("baralho") or card.get("deck_name") or "").strip()
+    origem_tags = sanitize_tags(card.get("tags"))
+
+    valid_frags: list[dict[str, Any]] = []
+    for idx, raw in enumerate((fragmentos or [])[:5], start=1):
+        if not isinstance(raw, dict):
+            continue
+        titulo = str(raw.get("titulo") or "").strip()
+        foco = str(raw.get("foco") or "").strip()
+        frente_sug = str(raw.get("frente_sugerida") or "").strip()
+        if not (titulo or foco or frente_sug):
+            continue
+        frag_tags = sanitize_tags(raw.get("tags")) if raw.get("tags") is not None else list(origem_tags)
+        valid_frags.append(
+            {
+                "id": str(raw.get("id") or f"frag_{idx}").strip(),
+                "titulo": (titulo or f"Fragmento {idx}")[:90],
+                "tipo": str(raw.get("tipo") or "CONCEITO").strip().upper()[:24],
+                "foco": foco or frente_sug or titulo,
+                "manter_conteudo": str(raw.get("manter_conteudo") or "").strip(),
+                "frente_sugerida": frente_sug,
+                "instrucao_extra": str(raw.get("instrucao_extra") or "").strip(),
+                "deck": str(raw.get("deck") or origem_deck).strip(),
+                "tags": frag_tags,
+                "incluir_imagens": bool(raw.get("incluir_imagens")) and has_imgs,
+            }
+        )
+
+    if not valid_frags:
+        return _envelope(
+            {"cards": [], "erros": []},
+            avisos=["Nenhum fragmento válido foi enviado para geração."],
+        )
+
+    def _has_empty_table_cell(html_str: str) -> bool:
+        for cell in re.findall(r"<td\b[^>]*>(.*?)</td>", str(html_str or ""), flags=re.IGNORECASE | re.DOTALL):
+            if not html_to_text(cell).strip():
+                return True
+        return False
+
+    def _validate_single(obj: Any) -> tuple[bool, str]:
+        if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+            obj = obj[0]
+        if isinstance(obj, dict) and isinstance(obj.get("cards"), list) and obj["cards"]:
+            obj = obj["cards"][0]
+        if not isinstance(obj, dict) or not str(obj.get("frente", "")).strip() or not str(obj.get("verso", "")).strip():
+            return False, "JSON precisa conter frente e verso em HTML V4."
+        if _has_empty_table_cell(str(obj.get("verso", ""))):
+            return False, "Tabela ou subcard com célula vazia; preencha todas as colunas completamente."
+        return True, ""
+
+    eff_timeout = max(float(timeout_s or 0.0), 28.0)
+
+    def _build_one(pos: int, frag: dict[str, Any]) -> tuple[int, dict[str, Any], AIResponse]:
+        parts = [
+            "TAREFA: Crie EXATAMENTE 1 flashcard atômico no padrão Flashcard V4, derivado do card original abaixo.",
+            f"Título do fragmento: {frag['titulo']} (tipo: {frag['tipo']})",
+            f"Alvo único de memória (foco exclusivo deste card): {frag['foco']}",
+        ]
+        if frag["frente_sugerida"]:
+            parts.append(f"Frente sugerida (pode refinar para ficar ainda mais clara e direta): {frag['frente_sugerida']}")
+        if frag["manter_conteudo"]:
+            parts.append(
+                "Conteúdo obrigatório deste fragmento (inclua todos os valores de corte, prazos, critérios e exceções aqui):\n"
+                + frag["manter_conteudo"]
+            )
+        if frag["instrucao_extra"]:
+            parts.append("Preferência adicional do aluno:\n" + frag["instrucao_extra"])
+
+        parts.append(
+            "Regras obrigatórias de qualidade:\n"
+            "- Comece o verso diretamente pela RESPOSTA OBJETIVA no topo.\n"
+            "- Não duplique o mesmo conteúdo em quadro de destaque e tabela logo abaixo.\n"
+            "- A frente deve deixar explícito o que precisa ser respondido (ex.: critérios, esquema, indicações, janela ideal).\n"
+            "- NÃO despeje conteúdo que pertença a outros fragmentos; mantenha este card curto e atômico.\n"
+            "- Retorne um único objeto JSON com as chaves 'frente', 'verso' e 'rodape' (opcional)."
+        )
+        parts.append(
+            f"Card original apenas como referência clínica (não copie tudo):\n"
+            f"Frente original: {front_txt or '(apenas imagem)'}\n"
+            f"Verso original: {back_txt or '(vazio)'}"
+        )
+        prompt = "\n\n".join(parts)
+
+        keep_imgs = bool(frag["incluir_imagens"])
+        contents: Any = (
+            _build_card_vision_contents(
+                str(card.get("frente") or ""),
+                str(card.get("verso") or ""),
+                prompt,
+            )
+            if keep_imgs
+            else prompt
+        )
+
+        parsed, raw_resp = router.generate_json(
+            contents,
+            fast=False,
+            prefer_openrouter=False,
+            validator=_validate_single,
+            system_instruction=V4_DIRECT_HTML_SYSTEM,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=eff_timeout,
+            gemini_budget_s=30.0,
+            openrouter_max_tokens=4096,
+            max_output_tokens=4096,
+            task_profile="clinical_card",
+        )
+        if _is_response_truncated(raw_resp):
+            logger.warning(
+                "generate_v4_split_cards truncado em %s (finish_reason=%r); 1 retry com max_tokens=6144.",
+                frag["id"],
+                getattr(raw_resp, "finish_reason", ""),
+            )
+            try:
+                retry_prompt = (
+                    "A resposta anterior foi truncada. Retorne o JSON completo sem cortar nenhuma tag ou célula.\n\n"
+                    + prompt
+                )
+                retry_contents: Any = (
+                    _build_card_vision_contents(
+                        str(card.get("frente") or ""),
+                        str(card.get("verso") or ""),
+                        retry_prompt,
+                    )
+                    if keep_imgs
+                    else retry_prompt
+                )
+                parsed_r, resp_r = router.generate_json(
+                    retry_contents,
+                    fast=False,
+                    prefer_openrouter=False,
+                    validator=_validate_single,
+                    system_instruction=V4_DIRECT_HTML_SYSTEM,
+                    keys=keys,
+                    extra_keys=extra_keys,
+                    timeout_s=max(eff_timeout, 32.0),
+                    gemini_budget_s=34.0,
+                    openrouter_max_tokens=6144,
+                    max_output_tokens=6144,
+                    task_profile="clinical_card",
+                )
+                if not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(raw_resp.text or "")):
+                    parsed, raw_resp = parsed_r, resp_r
+            except Exception as exc:
+                logger.warning("Retry de truncamento em split %s falhou (%s); mantendo anterior.", frag["id"], exc)
+
+        if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+            parsed = parsed[0]
+        if isinstance(parsed, dict) and isinstance(parsed.get("cards"), list) and parsed["cards"]:
+            parsed = parsed["cards"][0]
+
+        built = build_free_html_card(
+            parsed,
+            origem=f"Flashcard V4 Split ({raw_resp.model})",
+            note_id=None,
+            fallback_tags=frag["tags"],
+            preserved_front_imgs=front_imgs if keep_imgs else None,
+            preserved_back_imgs=back_imgs if keep_imgs else None,
+        )
+        # Mantém explicitamente deck/tags escolhidos para este fragmento
+        built["tags"] = list(frag["tags"]) if frag["tags"] else list(built.get("tags") or [])
+        built["deck"] = frag["deck"]
+        built["fragment_id"] = frag["id"]
+        built["titulo"] = frag["titulo"]
+        built["tipo"] = frag["tipo"]
+        built["incluir_imagens"] = keep_imgs
+        built["model_used"] = str(raw_resp.model or "")
+        built["provider"] = str(raw_resp.provider or "")
+        built["elapsed_s"] = round(float(getattr(raw_resp, "wall_s", 0.0) or raw_resp.total_s or 0.0), 1)
+        return pos, built, raw_resp
+
+    t0 = time.perf_counter()
+    workers = min(max(1, int(max_workers or 4)), len(valid_frags), 4)
+    results_by_pos: dict[int, tuple[dict[str, Any], AIResponse]] = {}
+    erros: list[dict[str, str]] = []
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        future_map = {}
+        for pos, frag in enumerate(valid_frags):
+            # Cada thread recebe uma cópia própria do ContextVar de autenticação
+            ctx = contextvars.copy_context()
+            fut = pool.submit(ctx.run, _build_one, pos, frag)
+            future_map[fut] = (pos, frag)
+        for fut, (pos, frag) in future_map.items():
+            try:
+                idx_out, built_card, resp_item = fut.result()
+                results_by_pos[idx_out] = (built_card, resp_item)
+            except Exception as exc:
+                logger.warning("Falha ao gerar fragmento %s (%s): %s", frag["id"], frag["titulo"], exc)
+                erros.append({"id": frag["id"], "titulo": frag["titulo"], "erro": str(exc)[:220]})
+
+    wall_s = time.perf_counter() - t0
+    ordered_cards = [results_by_pos[i][0] for i in sorted(results_by_pos)]
+    ordered_resps = [results_by_pos[i][1] for i in sorted(results_by_pos)]
+
+    if not ordered_cards:
+        raise RuntimeError(
+            "Nenhum fragmento pôde ser gerado: "
+            + "; ".join(f"{e['titulo']}: {e['erro']}" for e in erros)
+        )
+
+    avisos: list[str] = []
+    if erros:
+        avisos.append(
+            f"{len(erros)} de {len(valid_frags)} fragmento(s) falharam e podem ser gerados novamente: "
+            + ", ".join(e["titulo"] for e in erros)
+        )
+
+    agg_resp = _merge_parallel_ai_responses(ordered_resps, wall_s)
+    return _envelope(
+        {
+            "cards": ordered_cards,
+            "erros": erros,
+            "origem_deck": origem_deck,
+            "origem_tags": origem_tags,
+        },
+        avisos=avisos,
+        resp=agg_resp,
+    )
+
+
+def _safe_int_id(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        s = str(value).strip()
+        if not s:
+            return None
+        return int(float(s)) if "." in s else int(s)
+    except (TypeError, ValueError):
+        return None
+
+
+def apply_v4_card_split(
+    repo: Any,
+    card: dict[str, Any],
+    fragmentos: list[dict[str, Any]],
+    *,
+    acao_original: str = "suspend",
+    default_deck: str = "",
+    original_index: int | None = None,
+) -> dict[str, Any]:
+    """Persiste a fragmentação: aplica ação no original (suspend/replace/keep) e enfileira novos cards."""
+    acao = str(acao_original or "suspend").strip().lower()
+    if acao not in ("suspend", "replace", "keep"):
+        raise ValueError(f"acao_original inválida: {acao!r}. Use 'suspend', 'replace' ou 'keep'.")
+
+    orig_nid = _safe_int_id(card.get("note_id"))
+    orig_cid = _safe_int_id(card.get("card_id"))
+    orig_deck = str(card.get("deck") or card.get("baralho") or card.get("deck_name") or "").strip()
+    orig_tags = sanitize_tags(card.get("tags"))
+    fallback_deck = str(default_deck or orig_deck or "Residência Médica").strip() or "Residência Médica"
+
+    avisos: list[str] = []
+    clean_frags: list[dict[str, Any]] = []
+    for idx, raw in enumerate(fragmentos or [], start=1):
+        if not isinstance(raw, dict):
+            avisos.append(f"Fragmento #{idx} ignorado (formato inválido).")
+            continue
+        frente = str(raw.get("frente") or "").strip()
+        verso = str(raw.get("verso") or "").strip()
+        if not frente or not verso:
+            avisos.append(f"Fragmento #{idx} ignorado (frente ou verso vazio).")
+            continue
+        raw_tags = raw.get("tags")
+        tags = sanitize_tags(raw_tags) if raw_tags is not None else list(orig_tags)
+        deck = str(raw.get("deck") or fallback_deck).strip() or fallback_deck
+        origem = str(raw.get("origem") or "Flashcard V4 Split").strip() or "Flashcard V4 Split"
+        rodape = str(raw.get("rodape") or "").strip()
+        clean_frags.append(
+            {
+                "frente": frente,
+                "verso": verso,
+                "tags": tags,
+                "deck": deck,
+                "origem": origem,
+                "rodape": rodape,
+            }
+        )
+
+    if not clean_frags:
+        raise ValueError("Nenhum fragmento válido (com frente e verso preenchidos) para salvar.")
+
+    def _matches_item(item: dict[str, Any], *, prefer_card: bool) -> bool:
+        it_cid = _safe_int_id(item.get("card_id"))
+        it_nid = _safe_int_id(item.get("note_id"))
+        if prefer_card:
+            if orig_cid is not None and it_cid is not None:
+                return it_cid == orig_cid
+            if orig_cid is None and orig_nid is not None and it_nid is not None:
+                return it_nid == orig_nid
+            return False
+        if orig_nid is not None and it_nid is not None:
+            return it_nid == orig_nid
+        if orig_cid is not None and it_cid is not None:
+            return it_cid == orig_cid
+        return False
+
+    def _apply_to_dict(item: dict[str, Any], frag: dict[str, Any] | None, *, update_content: bool, update_deck: bool) -> dict[str, Any]:
+        updated = dict(item)
+        if acao == "suspend":
+            updated["suspended"] = True
+        elif acao == "replace" and frag is not None:
+            if update_content:
+                updated["frente"] = frag["frente"]
+                updated["verso"] = frag["verso"]
+                updated["tags"] = list(frag["tags"])
+                updated["origem"] = frag["origem"]
+                if frag["rodape"]:
+                    updated["rodape"] = frag["rodape"]
+            if update_deck and frag["deck"]:
+                updated["deck"] = frag["deck"]
+        return updated
+
+    agenda_updated = False
+    acervo_updated = False
+    enqueued_edit = False
+    total_edicoes: int | None = None
+    replaced_frag: dict[str, Any] | None = None
+    to_enqueue_new = list(clean_frags)
+
+    if acao in ("suspend", "replace"):
+        if acao == "replace":
+            replaced_frag = clean_frags[0]
+            to_enqueue_new = clean_frags[1:]
+
+        matched_deck_before = orig_deck
+        matched_nid = orig_nid
+        matched_cid = orig_cid
+
+        def _mutate_ag(agenda: dict[str, Any]) -> bool:
+            nonlocal agenda_updated, matched_deck_before, matched_nid, matched_cid
+            cards = list(agenda.get("cards") or [])
+            changed = False
+            if acao == "suspend":
+                has_cid_match = orig_cid is not None and any(
+                    isinstance(it, dict) and _safe_int_id(it.get("card_id")) == orig_cid for it in cards
+                )
+                for i, it in enumerate(cards):
+                    if not isinstance(it, dict):
+                        continue
+                    hit = (_safe_int_id(it.get("card_id")) == orig_cid) if has_cid_match else _matches_item(it, prefer_card=True)
+                    if not hit and orig_nid is not None and not has_cid_match:
+                        hit = _safe_int_id(it.get("note_id")) == orig_nid
+                    if hit:
+                        cards[i] = _apply_to_dict(it, None, update_content=False, update_deck=False)
+                        matched_nid = matched_nid or _safe_int_id(it.get("note_id"))
+                        matched_cid = matched_cid or _safe_int_id(it.get("card_id"))
+                        changed = True
+                if not changed and original_index is not None and 0 <= original_index < len(cards) and isinstance(cards[original_index], dict):
+                    it = cards[original_index]
+                    cards[original_index] = _apply_to_dict(it, None, update_content=False, update_deck=False)
+                    matched_nid = matched_nid or _safe_int_id(it.get("note_id"))
+                    matched_cid = matched_cid or _safe_int_id(it.get("card_id"))
+                    changed = True
+            else:
+                # replace: atualiza conteúdo por note_id (ou card_id/index) e deck no card correspondente
+                for i, it in enumerate(cards):
+                    if not isinstance(it, dict):
+                        continue
+                    content_hit = _matches_item(it, prefer_card=False)
+                    deck_hit = _matches_item(it, prefer_card=True) or (orig_cid is None and content_hit)
+                    if content_hit or deck_hit:
+                        if deck_hit and not matched_deck_before:
+                            matched_deck_before = str(it.get("deck") or "").strip()
+                        cards[i] = _apply_to_dict(it, replaced_frag, update_content=content_hit, update_deck=deck_hit)
+                        matched_nid = matched_nid or _safe_int_id(it.get("note_id"))
+                        matched_cid = matched_cid or _safe_int_id(it.get("card_id"))
+                        changed = True
+                if not changed and original_index is not None and 0 <= original_index < len(cards) and isinstance(cards[original_index], dict):
+                    it = cards[original_index]
+                    if not matched_deck_before:
+                        matched_deck_before = str(it.get("deck") or "").strip()
+                    cards[original_index] = _apply_to_dict(it, replaced_frag, update_content=True, update_deck=True)
+                    matched_nid = matched_nid or _safe_int_id(it.get("note_id"))
+                    matched_cid = matched_cid or _safe_int_id(it.get("card_id"))
+                    changed = True
+            if changed:
+                agenda["cards"] = cards
+                agenda_updated = True
+            return changed
+
+        repo.mutate_agenda(_mutate_ag)
+
+        if matched_nid is not None or matched_cid is not None:
+            def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
+                nonlocal acervo_updated, matched_deck_before
+                changed = False
+                if acao == "suspend":
+                    has_cid_match = matched_cid is not None and any(
+                        isinstance(it, dict) and _safe_int_id(it.get("card_id")) == matched_cid for it in acervo
+                    )
+                    for i, it in enumerate(acervo):
+                        if not isinstance(it, dict):
+                            continue
+                        hit = (
+                            (_safe_int_id(it.get("card_id")) == matched_cid)
+                            if has_cid_match
+                            else (matched_nid is not None and _safe_int_id(it.get("note_id")) == matched_nid)
+                        )
+                        if hit:
+                            acervo[i] = _apply_to_dict(it, None, update_content=False, update_deck=False)
+                            changed = True
+                else:
+                    for i, it in enumerate(acervo):
+                        if not isinstance(it, dict):
+                            continue
+                        content_hit = (
+                            (matched_nid is not None and _safe_int_id(it.get("note_id")) == matched_nid)
+                            or (matched_nid is None and matched_cid is not None and _safe_int_id(it.get("card_id")) == matched_cid)
+                        )
+                        deck_hit = (
+                            (matched_cid is not None and _safe_int_id(it.get("card_id")) == matched_cid)
+                            or (matched_cid is None and content_hit)
+                        )
+                        if content_hit or deck_hit:
+                            if deck_hit and not matched_deck_before:
+                                matched_deck_before = str(it.get("deck") or "").strip()
+                            acervo[i] = _apply_to_dict(it, replaced_frag, update_content=content_hit, update_deck=deck_hit)
+                            changed = True
+                if changed:
+                    acervo_updated = True
+                return changed
+
+            repo.mutate_acervo(_mutate_ac)
+
+        if matched_nid is not None or matched_cid is not None:
+            if acao == "suspend":
+                edit_entry: dict[str, Any] = {"tipo": "collection_edit", "suspended": True}
+            else:
+                assert replaced_frag is not None
+                edit_entry = {
+                    "tipo": "v4_recycle",
+                    "frente": replaced_frag["frente"],
+                    "verso": replaced_frag["verso"],
+                    "tags": list(replaced_frag["tags"]),
+                }
+                if replaced_frag["deck"] and replaced_frag["deck"] != matched_deck_before:
+                    edit_entry["new_deck"] = replaced_frag["deck"]
+            if matched_nid is not None:
+                edit_entry["note_id"] = matched_nid
+            if matched_cid is not None:
+                edit_entry["card_id"] = matched_cid
+            q_edit = repo.upsert_anki_edit(edit_entry)
+            enqueued_edit = True
+            total_edicoes = len(q_edit.get("edicoes_pendentes") or [])
+        elif not agenda_updated and not acervo_updated:
+            avisos.append(
+                "Card original sem note_id/card_id e não encontrado na agenda: novos fragmentos foram salvos, mas o original não foi alterado."
+            )
+
+    new_entries = [
+        {
+            "frente": f["frente"],
+            "verso": f["verso"],
+            "tags": list(f["tags"]),
+            "deck": f["deck"],
+            "origem": f["origem"],
+        }
+        for f in to_enqueue_new
+    ]
+    if new_entries:
+        def _mutate_q(q: dict[str, Any]) -> bool:
+            q.setdefault("novos_pendentes", []).extend(new_entries)
+            return True
+
+        q_new = repo.mutate_anki_queue(_mutate_q)
+        total_novos = len(q_new.get("novos_pendentes") or [])
+    else:
+        q_cur = repo.load_anki_queue()
+        total_novos = len(q_cur.get("novos_pendentes") or [])
+
+    return {
+        "ok": True,
+        "acao_original": acao,
+        "original_atualizado": bool(agenda_updated or acervo_updated or enqueued_edit),
+        "agenda_updated": agenda_updated,
+        "acervo_updated": acervo_updated,
+        "enqueued_edit": enqueued_edit,
+        **({"total_edicoes": total_edicoes} if total_edicoes is not None else {}),
+        "replaced_with": (
+            {"frente": replaced_frag["frente"], "deck": replaced_frag["deck"], "tags": replaced_frag["tags"]}
+            if replaced_frag is not None
+            else None
+        ),
+        "added_new": len(new_entries),
+        "total_novos": total_novos,
+        "avisos": avisos,
+    }
+
+
 def edit_v4_card_spec(
     card: dict[str, Any],
     instruction: str = "",

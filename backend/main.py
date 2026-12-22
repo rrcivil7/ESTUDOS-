@@ -118,6 +118,9 @@ from backend.core.workflows import (
     generate_v4_from_question_image,
     optimize_notion_content,
     optimize_v4_card,
+    plan_v4_card_split,
+    generate_v4_split_cards,
+    apply_v4_card_split,
     polish_and_audit_notion_doc,
     segment_topic_sections,
     triage_notion_images,
@@ -1890,6 +1893,106 @@ def anki_edit_spec(body: AnkiEditSpecBody, x_gemini_keys: str = Header(default="
             study_mode=getattr(body, "study_mode", "rapida") or "rapida",
             extra_keys=x_gemini_keys,
         ), "anki_edit_spec")
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+from pydantic import BaseModel as _SplitBaseModel, Field as _SplitField
+
+
+class AnkiSplitPlanBody(_SplitBaseModel):
+    card: dict[str, Any] = _SplitField(default_factory=dict)
+    frente: str = ""
+    verso: str = ""
+    deck: str = ""
+    tags: Any = None
+    instrucao_extra: str = ""
+    max_fragmentos: int = 4
+    study_mode: str = "rapida"
+
+
+@app.post("/api/anki/split/plan", dependencies=[Depends(require_auth)])
+def anki_split_plan(body: AnkiSplitPlanBody, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    try:
+        effective_card = dict(body.card or {})
+        if body.frente and not effective_card.get("frente"):
+            effective_card["frente"] = body.frente
+        if body.verso and not effective_card.get("verso"):
+            effective_card["verso"] = body.verso
+        if body.deck and not effective_card.get("deck"):
+            effective_card["deck"] = body.deck
+        if body.tags is not None and not effective_card.get("tags"):
+            effective_card["tags"] = body.tags
+        return _attach_usage_telemetry(
+            plan_v4_card_split(
+                effective_card,
+                instrucao_extra=body.instrucao_extra,
+                max_fragmentos=body.max_fragmentos,
+                study_mode=body.study_mode or "rapida",
+                extra_keys=x_gemini_keys,
+            ),
+            "anki_split_plan",
+        )
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+class AnkiSplitGenerateBody(_SplitBaseModel):
+    card: dict[str, Any] = _SplitField(default_factory=dict)
+    frente: str = ""
+    verso: str = ""
+    deck: str = ""
+    tags: Any = None
+    fragmentos: list[dict[str, Any]] = _SplitField(default_factory=list)
+    study_mode: str = "rapida"
+
+
+@app.post("/api/anki/split/generate", dependencies=[Depends(require_auth)])
+def anki_split_generate(body: AnkiSplitGenerateBody, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    try:
+        effective_card = dict(body.card or {})
+        if body.frente and not effective_card.get("frente"):
+            effective_card["frente"] = body.frente
+        if body.verso and not effective_card.get("verso"):
+            effective_card["verso"] = body.verso
+        if body.deck and not effective_card.get("deck"):
+            effective_card["deck"] = body.deck
+        if body.tags is not None and not effective_card.get("tags"):
+            effective_card["tags"] = body.tags
+        return _attach_usage_telemetry(
+            generate_v4_split_cards(
+                effective_card,
+                body.fragmentos,
+                study_mode=body.study_mode or "rapida",
+                extra_keys=x_gemini_keys,
+            ),
+            "anki_split_generate",
+        )
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+class AnkiSplitApplyBody(_SplitBaseModel):
+    card: dict[str, Any] = _SplitField(default_factory=dict)
+    fragmentos: list[dict[str, Any]] = _SplitField(default_factory=list)
+    acao_original: str = "suspend"
+    default_deck: str = ""
+    index: int | None = None
+
+
+@app.post("/api/anki/split/apply", dependencies=[Depends(require_auth)])
+def anki_split_apply(body: AnkiSplitApplyBody) -> dict[str, Any]:
+    try:
+        return apply_v4_card_split(
+            get_repo(),
+            dict(body.card or {}),
+            list(body.fragmentos or []),
+            acao_original=body.acao_original,
+            default_deck=body.default_deck,
+            original_index=body.index,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         _raise_domain_error(exc)
 

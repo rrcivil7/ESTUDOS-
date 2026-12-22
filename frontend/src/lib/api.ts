@@ -164,6 +164,67 @@ export interface AiMeta {
 
 export type AiEnvelope<T> = Envelope<T> & Partial<AiMeta>;
 
+export type SplitOriginalAction = "suspend" | "replace" | "keep";
+
+export interface SplitPlanFragment {
+  id: string;
+  titulo: string;
+  tipo: string;
+  foco: string;
+  manter_conteudo: string;
+  frente_sugerida: string;
+  deck: string;
+  tags: string[];
+  incluir_imagens: boolean;
+  instrucao_extra?: string;
+}
+
+export interface SplitPlanData {
+  vale_fragmentar: boolean;
+  motivo: string;
+  fragmentos: SplitPlanFragment[];
+  origem_deck: string;
+  origem_tags: string[];
+  tem_imagens: boolean;
+}
+
+export interface SplitGeneratedCard extends V4Card {
+  fragment_id?: string;
+  titulo?: string;
+  tipo?: string;
+  incluir_imagens?: boolean;
+  model_used?: string;
+  provider?: string;
+  elapsed_s?: number;
+}
+
+export interface SplitGenerateError {
+  id: string;
+  titulo: string;
+  erro: string;
+}
+
+export interface SplitGenerateData {
+  cards: SplitGeneratedCard[];
+  erros: SplitGenerateError[];
+  origem_deck: string;
+  origem_tags: string[];
+}
+
+export interface SplitApplyResult {
+  ok: boolean;
+  acao_original: SplitOriginalAction;
+  original_atualizado: boolean;
+  agenda_updated: boolean;
+  acervo_updated: boolean;
+  enqueued_edit: boolean;
+  total_edicoes?: number;
+  replaced_with?: { frente: string; deck: string; tags: string[] } | null;
+  added_new: number;
+  total_novos: number;
+  avisos: string[];
+}
+
 /** Ex.: `Gemini · gemini-3.8-flash · 3,1s` ou `OpenRouter · claude-sonnet-5.5 · 2,4s`. */
 export function formatAiMeta(meta?: Partial<AiMeta> | null): string {
   if (!meta || !meta.provider || !meta.model_used) return "";
@@ -600,6 +661,61 @@ export const api = {
       true,
       90000
     ),
+  splitCardPlan: (
+    body: {
+      card: V4Card;
+      frente?: string;
+      verso?: string;
+      deck?: string;
+      tags?: string[];
+      instrucao_extra?: string;
+      max_fragmentos?: number;
+      study_mode?: StudyMode;
+    },
+    opts?: { signal?: AbortSignal }
+  ) =>
+    req<AiEnvelope<SplitPlanData>>(
+      "/api/anki/split/plan",
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
+      true,
+      60_000
+    ),
+  splitCardGenerate: (
+    body: {
+      card: V4Card;
+      frente?: string;
+      verso?: string;
+      deck?: string;
+      tags?: string[];
+      fragmentos: SplitPlanFragment[];
+      study_mode?: StudyMode;
+    },
+    opts?: { signal?: AbortSignal }
+  ) =>
+    req<AiEnvelope<SplitGenerateData>>(
+      "/api/anki/split/generate",
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
+      true,
+      120_000
+    ),
+  splitCardApply: (body: {
+    card: V4Card;
+    fragmentos: Array<{
+      frente: string;
+      verso: string;
+      tags?: string[];
+      deck?: string;
+      origem?: string;
+      rodape?: string;
+    }>;
+    acao_original: SplitOriginalAction;
+    default_deck?: string;
+    index?: number;
+  }) =>
+    req<SplitApplyResult>("/api/anki/split/apply", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   exportStrict: (cards: V4Card[], allow_images = false) =>
     req<{ text: string; exported: number; blocked: Array<{ index: number; reasons: string[] }>; avisos: string[] }>("/api/anki/export", { method: "POST", body: JSON.stringify({ cards, allow_images }) }),
 
