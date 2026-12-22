@@ -648,6 +648,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Quais são as 2 manifestações extra-articulares mais comuns e típicas da Espondilite Anquilosante ?"
+    },
+    {
+      "card_id": 1775748974070,
+      "ease": 4,
+      "data": "2026-12-21",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Qual forma de esclerodermia acomete apenas pele e planos profundos locais, sem Raynaud e sem órgãos internos"
     }
   ],
   "edicoes_pendentes": [
@@ -1836,29 +1844,30 @@
       "step": 0,
       "due_date": "2026-12-24",
       "last_date": "2026-12-21",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1775748974070": {
+      "ivl": 4,
+      "factor": 2600,
+      "reps": 7,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-25",
+      "last_date": "2026-12-21",
+      "last_ease": 4,
       "prev": {
         "ivl": 1,
-        "factor": 2650,
-        "reps": 15,
-        "lapses": 3,
+        "factor": 2450,
+        "reps": 6,
+        "lapses": 1,
         "queue": 2,
         "type": 2,
         "due_date": "2026-12-21",
         "last_date": "2026-12-20",
         "last_ease": 2
       }
-    },
-    "1775748974070": {
-      "ivl": 1,
-      "factor": 2450,
-      "reps": 6,
-      "lapses": 1,
-      "queue": 2,
-      "type": 2,
-      "due_date": "2026-12-21",
-      "last_date": "2026-12-20",
-      "last_ease": 2
     },
     "1777157045727": {
       "ivl": 26,
