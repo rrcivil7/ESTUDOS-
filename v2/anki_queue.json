@@ -440,6 +440,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "UROLOGIA Na clínica da HPB , quais são os 4 principais sintomas de esvaziamento (obstrutivos)? Diferencie dos sintomas d"
+    },
+    {
+      "card_id": 1775126733759,
+      "ease": 2,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é a característica estrutural do Colágeno Tipo 1 que o torna ideal para a fase de maturação?"
     }
   ],
   "edicoes_pendentes": [
@@ -1929,7 +1937,19 @@
       "step": 0,
       "due_date": "2026-12-21",
       "last_date": "2026-12-21",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1775126733759": {
+      "ivl": 181,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-06-20",
+      "last_date": "2026-12-21",
+      "last_ease": 2,
       "prev": null
     }
   }
