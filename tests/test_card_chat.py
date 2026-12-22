@@ -1,0 +1,215 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from backend.core.user_auth import (
+    AuthUser,
+    RequestVaultContext,
+    get_current_context,
+    reset_current_context,
+    set_current_context,
+)
+from backend.core.workflows import chat_v4_card, optimize_v4_card
+from backend.main import _attach_usage_telemetry
+
+
+class _MockRouter:
+    def __init__(self, payload, *, model="test-model", provider="openrouter", prompt_tokens=120, completion_tokens=80, cost_usd=0.0012):
+        self.payload = payload
+        self.model = model
+        self.provider = provider
+        self.prompt_tokens = prompt_tokens
+        self.completion_tokens = completion_tokens
+        self.cost_usd = cost_usd
+        self.calls = []
+        self.seen_user_ids = []
+
+    def generate_json(self, contents, **kwargs):
+        validator = kwargs.get("validator")
+        ctx = get_current_context()
+        self.seen_user_ids.append(ctx.user.user_id if ctx and ctx.user else None)
+        self.calls.append({"contents": contents, "kwargs": kwargs})
+        payload = self.payload
+        if isinstance(payload, list):
+            # Sequência de respostas para testar validação rejeitando a 1ª e aceitando a 2ª
+            for candidate in payload:
+                if validator:
+                    ok, reason = validator(candidate)
+                    if not ok:
+                        continue
+                return candidate, self._resp()
+            raise AssertionError("Nenhum payload mock passou no validator.")
+        if validator:
+            ok, reason = validator(payload)
+            if not ok:
+                raise ValueError(f"Validator rejected mock payload: {reason}")
+        return payload, self._resp()
+
+    def _resp(self):
+        return SimpleNamespace(
+            model=self.model,
+            provider=self.provider,
+            ttft_s=0.45,
+            total_s=1.25,
+            wall_s=1.25,
+            fallback_used=False,
+            prompt_tokens=self.prompt_tokens,
+            completion_tokens=self.completion_tokens,
+            cached_tokens=0,
+            reasoning_tokens=0,
+            cost_usd=self.cost_usd,
+            cost_source="openrouter",
+            key_index=0,
+            attempts=[],
+            finish_reason="stop",
+            text="{}",
+            usage_ledger=None,
+        )
+
+
+class TestCardChat(unittest.TestCase):
+    def test_pure_question_does_not_update_card(self):
+        router = _MockRouter(
+            {
+                "resposta_usuario": "Sim, você entendeu corretamente: a primeira escolha no choque anafilático é adrenalina IM no vasto lateral.",
+                "atualizou_card": False,
+                "resumo_mudanca": "",
+                "card": None,
+            }
+        )
+        card = {
+            "card_id": 101,
+            "note_id": 202,
+            "deck": "Clínica::Emergência",
+            "frente": "<div>Qual a conduta imediata na anafilaxia?</div>",
+            "verso": "<div><b>Adrenalina IM</b> 0,3-0,5 mg</div>",
+            "tags": ["Clinica::Emergencia"],
+        }
+        res = chat_v4_card(
+            card,
+            "Entendi certo que adrenalina IM vem antes do corticoide?",
+            historico=[{"role": "user", "content": "Oi"}, {"role": "assistant", "content": "Pode perguntar."}],
+            study_mode="rapida",
+            router=router,
+        )
+        self.assertEqual(res["dados"]["atualizou_card"], False)
+        self.assertIsNone(res["dados"]["card"])
+        self.assertIn("adrenalina IM", res["dados"]["resposta_usuario"])
+        self.assertEqual(res["dados"]["resumo_mudanca"], "")
+        self.assertEqual(router.calls[0]["kwargs"]["task_profile"], "clinical_card")
+        self.assertTrue(len(router.calls[0]["kwargs"]["system_instruction"]) >= 1024)
+
+    def test_edit_request_preserves_images_and_blocks_empty_td(self):
+        bad_payload = {
+            "resposta_usuario": "Vou organizar em tabela.",
+            "atualizou_card": True,
+            "resumo_mudanca": "Organizou em tabela.",
+            "card": {
+                "frente": "<div>Qual o achado?</div>",
+                "verso": "<table><tr><td>Item</td><td>   </td></tr></table>",
+                "tags": ["Cardio::ECG"],
+            },
+        }
+        good_payload = {
+            "resposta_usuario": "Deixei mais enxuto e mantive os valores críticos.",
+            "atualizou_card": True,
+            "resumo_mudanca": "Verso resumido em tabela completa.",
+            "card": {
+                "frente": "<div>Qual o achado?</div>",
+                "verso": "<table><tr><td><b>Critério</b></td><td><b>Supra ST</b></td></tr></table>",
+                "rodape": "Cardiologia / ECG",
+                "tags": ["Cardio::ECG"],
+            },
+        }
+        router = _MockRouter([bad_payload, good_payload])
+        card = {
+            "card_id": 77,
+            "note_id": 88,
+            "deck": "Cardiologia::ECG",
+            "frente": '<div>Qual o ritmo? <img src="https://example.com/ecg.png" alt="ECG" /></div>',
+            "verso": "<div>Fibrilação atrial</div>",
+            "tags": ["Cardio::ECG"],
+        }
+        with patch("backend.core.workflows._build_card_vision_contents", side_effect=lambda f, v, p: p):
+            res = chat_v4_card(
+                card,
+                "Deixe mais enxuto em uma tabela",
+                study_mode="estrategica",
+                router=router,
+            )
+        self.assertTrue(res["dados"]["atualizou_card"])
+        self.assertEqual(res["dados"]["resumo_mudanca"], "Verso resumido em tabela completa.")
+        updated = res["dados"]["card"]
+        self.assertIsNotNone(updated)
+        self.assertEqual(updated["card_id"], 77)
+        self.assertEqual(updated["note_id"], 88)
+        self.assertEqual(updated["deck"], "Cardiologia::ECG")
+        # Imagem original preservada mesmo sem a IA repetir <img>
+        self.assertIn("https://example.com/ecg.png", updated["frente"])
+        # Validador bloqueou o payload com <td> vazia
+        validator = router.calls[0]["kwargs"]["validator"]
+        ok_bad, err_bad = validator(bad_payload)
+        self.assertFalse(ok_bad)
+        self.assertIn("<td>", err_bad)
+
+    def test_contextvar_and_usage_telemetry_preserved(self):
+        router = _MockRouter(
+            {
+                "resposta_usuario": "Corrigindo: nesse caso a conduta é cardioversão sincronizada.",
+                "atualizou_card": False,
+                "resumo_mudanca": "",
+                "card": None,
+            }
+        )
+        token = set_current_context(
+            RequestVaultContext(user=AuthUser(user_id="user-chat-test-1", email="test@example.com"))
+        )
+        try:
+            res = chat_v4_card(
+                {"frente": "<div>Taquicardia instável</div>", "verso": "<div>Cardioversão</div>"},
+                "Posso usar amiodarona primeiro?",
+                router=router,
+            )
+            self.assertEqual(router.seen_user_ids, ["user-chat-test-1"])
+            attached = _attach_usage_telemetry(res, "anki_card_chat")
+            self.assertIn("usage_telemetry", attached)
+            self.assertEqual(attached["usage_telemetry"]["action"], "anki_card_chat")
+            self.assertEqual(attached["usage_telemetry"]["model"], "test-model")
+        finally:
+            reset_current_context(token)
+
+    def test_optimize_returns_optional_nota_ia(self):
+        router = _MockRouter(
+            {
+                "frente": "<div>Frente V4</div>",
+                "verso": "<div>Verso V4</div>",
+                "tags": ["Clinica::Geral"],
+                "nota_ia": "Resumi o verso e destaquei o valor de corte para facilitar a revisão.",
+            }
+        )
+        res = optimize_v4_card(
+            {"frente": "<div>Frente antiga</div>", "verso": "<div>Verso antigo longo</div>", "tags": ["Clinica::Geral"]},
+            router=router,
+        )
+        self.assertEqual(
+            res["dados"]["nota_ia"],
+            "Resumi o verso e destaquei o valor de corte para facilitar a revisão.",
+        )
+
+    def test_optimize_handles_missing_nota_ia(self):
+        router = _MockRouter(
+            {
+                "frente": "<div>Frente V4</div>",
+                "verso": "<div>Verso V4</div>",
+                "tags": ["Clinica::Geral"],
+            }
+        )
+        res = optimize_v4_card(
+            {"frente": "<div>Frente antiga</div>", "verso": "<div>Verso antigo</div>"},
+            router=router,
+        )
+        self.assertEqual(res["dados"]["nota_ia"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

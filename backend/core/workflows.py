@@ -1290,6 +1290,11 @@ def optimize_v4_card(
     else:
         pedido_parts.append("Melhore este flashcard seguindo o padrão Flashcard V4.")
 
+    pedido_parts.append(
+        'Além de "frente", "verso" e "tags", inclua opcionalmente o campo "nota_ia" no JSON '
+        "(1 a 3 frases curtas explicando o raciocínio da melhoria aplicada ou alertando sobre algum detalhe clínico relevante)."
+    )
+
     user_prompt = (
         "\n\n".join(pedido_parts)
         + f"\n\nFrente atual:\n{clean_front_raw or '(apenas imagem)'}"
@@ -1373,6 +1378,8 @@ def optimize_v4_card(
     if isinstance(parsed, dict) and isinstance(parsed.get("cards"), list) and parsed["cards"]:
         parsed = parsed["cards"][0]
 
+    nota_ia = str(parsed.get("nota_ia") or "").strip() if isinstance(parsed, dict) else ""
+
     updated = build_free_html_card(
         parsed,
         origem=f"Flashcard V4 ({raw_resp.model})",
@@ -1381,7 +1388,199 @@ def optimize_v4_card(
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,
     )
-    return _envelope({"card": updated}, avisos=avisos, resp=raw_resp)
+    return _envelope({"card": updated, "nota_ia": nota_ia}, avisos=avisos, resp=raw_resp)
+
+
+CARD_CHAT_SYSTEM = (
+    "Você é o tutor médico colega especialista em Residência Médica brasileira e criador de Flashcards V4.\n"
+    "Você está em uma conversa direta multi-turno com o aluno sobre UM flashcard específico (e suas imagens, se houver).\n\n"
+    "CONTRATO DE SAÍDA OBRIGATÓRIO — Responda EXCLUSIVAMENTE com um JSON válido no formato:\n"
+    "{\n"
+    '  "resposta_usuario": "Resposta direta, clara e clinicamente fundamentada fora do card (responde dúvidas, confirma ou corrige interpretações do aluno e explica o raciocínio ou o que mudou).",\n'
+    '  "atualizou_card": false,\n'
+    '  "resumo_mudanca": "",\n'
+    '  "card": null\n'
+    "}\n\n"
+    "REGRAS OBRIGATÓRIAS:\n"
+    "1. PERGUNTA, DÚVIDA OU VALIDAÇÃO SEM PEDIDO DE EDIÇÃO: Se o aluno apenas fizer uma pergunta, pedir explicação do raciocínio ou conferir se interpretou corretamente (ex.: \"entendi certo que X?\"), responda de forma objetiva e fundamentada em \"resposta_usuario\" e retorne OBRIGATORIAMENTE \"atualizou_card\": false, \"resumo_mudanca\": \"\" e \"card\": null. NÃO reescreva o card sem necessidade.\n"
+    "2. PEDIDO DE ALTERAÇÃO NO CARD (OU DÚVIDA + EDIÇÃO): Se o aluno pedir explicitamente uma alteração no card (ex.: deixar mais enxuto, ajustar dose/critério, adicionar pegadinha, reestruturar, aplicar ajuste), responda e explique o que mudou em \"resposta_usuario\", marque \"atualizou_card\": true, preencha \"resumo_mudanca\" (1 frase curta e direta) e devolva \"card\": {\"frente\": \"<html inline V4>\", \"verso\": \"<html inline V4>\", \"rodape\": \"Especialidade / Subtema\", \"tags\": [\"Especialidade::Subtema\"]} seguindo integralmente o padrão Flashcard V4 abaixo — sem células <td> vazias e preservando imagens originais do card (nunca invente novas tags <img>).\n"
+    "3. RIGOR E CANDURA CLÍNICA: Se o aluno estiver errado ou tiver interpretado mal um ponto clínico, corrija com clareza e candura de colega médico (sem bajulação nem rodeios).\n"
+    "4. VISÃO COMPUTACIONAL: Se houver imagens (<img>) anexadas no card, analise os pixels reais para responder perguntas sobre ECG, RX, TC, fotos clínicas ou diagramas e preserve as URLs originais (src) ao editar.\n\n"
+    "=== PADRÃO VISUAL FLASHCARD V4 (aplicável apenas quando atualizou_card=true) ===\n"
+    + V4_DIRECT_HTML_SYSTEM
+)
+
+
+def _has_empty_td_cell(html_str: str) -> bool:
+    for cell in re.findall(r"<td\b[^>]*>(.*?)</td>", str(html_str or ""), flags=re.IGNORECASE | re.DOTALL):
+        if not html_to_text(cell).strip():
+            return True
+    return False
+
+
+def chat_v4_card(
+    card_atual: dict[str, Any],
+    mensagem: str,
+    *,
+    card_original: dict[str, Any] | None = None,
+    historico: list[dict[str, Any]] | None = None,
+    trecho_selecionado: str = "",
+    study_mode: str = "rapida",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    timeout_s: float = 28.0,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    """Chat multi-turno direto com a IA sobre um flashcard V4 (dúvidas clínicas + edições iterativas)."""
+    msg_clean = str(mensagem or "").strip()
+    if not msg_clean:
+        return _envelope(
+            {
+                "resposta_usuario": "Envie uma dúvida clínica ou pedido de ajuste sobre este card.",
+                "atualizou_card": False,
+                "resumo_mudanca": "",
+                "card": None,
+            },
+            avisos=["Mensagem vazia."],
+        )
+
+    cur = card_atual if isinstance(card_atual, dict) else {}
+    orig = card_original if isinstance(card_original, dict) else None
+    norm_mode = _normalize_study_mode(study_mode)
+
+    frente_raw = str(cur.get("frente") or "")
+    verso_raw = str(cur.get("verso") or "")
+    clean_front_raw, _ = strip_trilha_pill_html(frente_raw)
+    front_imgs = _extract_preserved_card_images(frente_raw)
+    back_imgs = _extract_preserved_card_images(verso_raw)
+    tags_cur = sanitize_tags(cur.get("tags"))
+    deck_cur = str(cur.get("deck") or (orig.get("deck") if orig else "") or "").strip()
+
+    # Sanitiza histórico: apenas últimas 10 mensagens, papel user/assistant, texto puro sem HTML pesado
+    hist_lines: list[str] = []
+    for item in (historico or [])[-10:]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip().lower()
+        if role not in ("user", "assistant"):
+            continue
+        content = str(item.get("content") or "").strip()
+        if not content:
+            continue
+        if len(content) > 1500:
+            content = content[:1500].rstrip() + "..."
+        label = "Aluno" if role == "user" else "Tutor IA"
+        hist_lines.append(f"{label}: {content}")
+
+    mode_note = (
+        "Modo de estudo: estratégica (aprofunde raciocínio fisiopatológico, critérios e pegadinhas quando relevante)."
+        if norm_mode == "estrategica"
+        else "Modo de estudo: rápida (seja conciso, direto e escaneável)."
+    )
+
+    parts: list[str] = [mode_note]
+
+    parts.append(
+        "=== CARD ATUAL (estado vivo) ===\n"
+        f"Frente atual:\n{clean_front_raw or '(apenas imagem)'}\n\n"
+        f"Verso atual:\n{verso_raw or '(vazio)'}\n\n"
+        f"Tags atuais: {', '.join(tags_cur) or 'nenhuma'}"
+    )
+
+    if orig and (
+        str(orig.get("frente") or "").strip() != frente_raw.strip()
+        or str(orig.get("verso") or "").strip() != verso_raw.strip()
+    ):
+        orig_front_plain = html_to_text(str(orig.get("frente") or "")).strip()[:600]
+        orig_back_plain = html_to_text(str(orig.get("verso") or "")).strip()[:900]
+        parts.append(
+            "=== CARD ORIGINAL (resumo do ponto de partida) ===\n"
+            f"Frente original: {orig_front_plain or '(sem texto)'}\n"
+            f"Verso original: {orig_back_plain or '(sem texto)'}"
+        )
+
+    if hist_lines:
+        parts.append("=== HISTÓRICO RECENTE DA CONVERSA ===\n" + "\n".join(hist_lines))
+
+    trecho = str(trecho_selecionado or "").strip()
+    if trecho:
+        parts.append(f'=== TRECHO SELECIONADO PELO ALUNO ===\n"{trecho}"')
+
+    parts.append(f"=== MENSAGEM ATUAL DO ALUNO ===\n{msg_clean}")
+    user_prompt = "\n\n".join(parts)
+
+    def _validate_chat(obj: Any) -> tuple[bool, str]:
+        if not isinstance(obj, dict):
+            return False, "Resposta precisa ser um objeto JSON."
+        resp_txt = str(obj.get("resposta_usuario") or "").strip()
+        if not resp_txt:
+            return False, "Campo resposta_usuario é obrigatório e não pode estar vazio."
+        atualizou = bool(obj.get("atualizou_card", False))
+        if atualizou:
+            c = obj.get("card")
+            if not isinstance(c, dict):
+                return False, "Quando atualizou_card=true, o campo card deve ser um objeto com frente e verso."
+            cf = str(c.get("frente") or "").strip()
+            cv = str(c.get("verso") or "").strip()
+            if not cf or not cv:
+                return False, "Quando atualizou_card=true, card.frente e card.verso são obrigatórios."
+            if _has_empty_td_cell(cv):
+                return False, "Tabela ou subcard com célula <td> vazia; preencha todas as colunas completamente."
+        return True, ""
+
+    eff_timeout = max(float(timeout_s or 0.0), 28.0)
+    vision_contents = _build_card_vision_contents(frente_raw, verso_raw, user_prompt)
+    max_toks = 10240 if norm_mode == "estrategica" else 8192
+
+    parsed, raw_resp = router.generate_json(
+        vision_contents,
+        fast=(norm_mode != "estrategica"),
+        prefer_openrouter=False,
+        validator=_validate_chat,
+        system_instruction=CARD_CHAT_SYSTEM,
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=eff_timeout,
+        gemini_budget_s=32.0 if norm_mode == "estrategica" else 28.0,
+        openrouter_max_tokens=max_toks,
+        max_output_tokens=max_toks,
+        task_profile="clinical_card",
+    )
+
+    resposta_usuario = str(parsed.get("resposta_usuario") or "").strip()
+    atualizou_card = bool(parsed.get("atualizou_card", False))
+    resumo_mudanca = str(parsed.get("resumo_mudanca") or "").strip() if atualizou_card else ""
+    updated_card: dict[str, Any] | None = None
+
+    if atualizou_card and isinstance(parsed.get("card"), dict):
+        model_label = getattr(raw_resp, "model", "") or "IA"
+        updated_card = build_free_html_card(
+            parsed["card"],
+            origem=f"Flashcard V4 ({model_label})",
+            note_id=cur.get("note_id") if cur.get("note_id") is not None else (orig.get("note_id") if orig else None),
+            fallback_tags=tags_cur or sanitize_tags(orig.get("tags") if orig else None),
+            preserved_front_imgs=front_imgs,
+            preserved_back_imgs=back_imgs,
+        )
+        # Mantém identificadores de estudo e deck coerentes (sem sobrescrever deck)
+        card_id_keep = cur.get("card_id") if cur.get("card_id") is not None else (orig.get("card_id") if orig else None)
+        if card_id_keep is not None:
+            updated_card["card_id"] = card_id_keep
+        if deck_cur:
+            updated_card["deck"] = deck_cur
+        if not updated_card.get("tags") and tags_cur:
+            updated_card["tags"] = tags_cur
+
+    return _envelope(
+        {
+            "resposta_usuario": resposta_usuario,
+            "atualizou_card": atualizou_card and updated_card is not None,
+            "resumo_mudanca": resumo_mudanca,
+            "card": updated_card,
+        },
+        resp=raw_resp,
+    )
+
 
 
 SPLIT_PLAN_SYSTEM = """Você é um especialista em Anki de alta performance para Residência Médica brasileira (princípio do conhecimento mínimo / cards atômicos).

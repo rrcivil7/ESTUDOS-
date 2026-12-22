@@ -164,6 +164,18 @@ export interface AiMeta {
 
 export type AiEnvelope<T> = Envelope<T> & Partial<AiMeta>;
 
+export interface CardChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface CardChatData {
+  resposta_usuario: string;
+  atualizou_card: boolean;
+  resumo_mudanca: string;
+  card: V4Card | null;
+}
+
 export type SplitOriginalAction = "suspend" | "replace" | "keep";
 
 export interface SplitPlanFragment {
@@ -636,7 +648,21 @@ export const api = {
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
   }, opts?: { signal?: AbortSignal }) =>
-    req<AiEnvelope<{ card: V4Card | null }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 90_000),
+    req<AiEnvelope<{ card: V4Card | null; nota_ia?: string }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 90_000),
+  chatCard: (body: {
+    card_atual: V4Card;
+    card_original?: V4Card | null;
+    mensagem: string;
+    historico?: CardChatMessage[];
+    trecho_selecionado?: string;
+    study_mode?: StudyMode;
+  }, opts?: { signal?: AbortSignal }) =>
+    req<AiEnvelope<CardChatData>>(
+      "/api/anki/card-chat",
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
+      true,
+      90_000
+    ),
   editCardSpec: (body: {
     card: V4Card;
     frente?: string;

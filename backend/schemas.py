@@ -146,6 +146,15 @@ class AnkiEditSpecIn(BaseModel):
     trecho_selecionado: str = ""
 
 
+class AnkiCardChatIn(BaseModel):
+    card_atual: dict[str, Any] = Field(default_factory=dict)
+    card_original: dict[str, Any] | None = None
+    mensagem: str = ""
+    historico: list[dict[str, Any]] = Field(default_factory=list)
+    trecho_selecionado: str = ""
+    study_mode: str = "rapida"
+
+
 class AnkiExportIn(BaseModel):
     cards: list[dict[str, Any]]
     allow_images: bool = False

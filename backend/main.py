@@ -110,6 +110,7 @@ from backend.core.study_math import compute_acervo_stats
 from backend.core.text_tools import chunk_text_by_headings, extract_document_text, html_to_text, normalize_for_search
 from backend.core.workflows import (
     build_notion_live_step,
+    chat_v4_card,
     consolidate_notion_sections,
     edit_v4_card_spec,
     generate_notion_from_material,
@@ -130,6 +131,7 @@ from backend.schemas import (
     AnkiAgendaIn,
     AnkiAnswerIn,
     AnkiAnswerUndoIn,
+    AnkiCardChatIn,
     AnkiCollectionBulkIn,
     AnkiCollectionCardUpdateIn,
     AnkiCollectionSnapshotIn,
@@ -1893,6 +1895,25 @@ def anki_edit_spec(body: AnkiEditSpecBody, x_gemini_keys: str = Header(default="
             study_mode=getattr(body, "study_mode", "rapida") or "rapida",
             extra_keys=x_gemini_keys,
         ), "anki_edit_spec")
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+@app.post("/api/anki/card-chat", dependencies=[Depends(require_auth)])
+def anki_card_chat(body: AnkiCardChatIn, x_gemini_keys: str = Header(default="")) -> dict[str, Any]:
+    try:
+        return _attach_usage_telemetry(
+            chat_v4_card(
+                dict(body.card_atual or {}),
+                body.mensagem,
+                card_original=dict(body.card_original) if isinstance(body.card_original, dict) else None,
+                historico=list(body.historico or []),
+                trecho_selecionado=body.trecho_selecionado,
+                study_mode=getattr(body, "study_mode", "rapida") or "rapida",
+                extra_keys=x_gemini_keys,
+            ),
+            "anki_card_chat",
+        )
     except Exception as exc:
         _raise_domain_error(exc)
 

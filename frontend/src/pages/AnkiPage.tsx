@@ -33,6 +33,7 @@ import {
   ArrowDown,
 } from "lucide-react";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
+import { CardAiChat } from "../components/CardAiChat";
 import { CardMediaField } from "../components/CardMediaField";
 import { FlashcardV4Compare, FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
 import { PerguntasCard } from "../components/PerguntasCard";
@@ -292,6 +293,8 @@ export function AnkiPage({
 
   const [revOptInstr, setRevOptInstr] = useState("");
   const [revOptDraft, setRevOptDraft] = useState<V4Card | null>(null);
+  const [revAiNote, setRevAiNote] = useState("");
+  const [revAiNoteSeq, setRevAiNoteSeq] = useState(0);
   const [revPerguntas, setRevPerguntas] = useState<PerguntaPendente[]>([]);
   const [revSnippetMode, setRevSnippetMode] = useState(false);
   const [revSnippet, setRevSnippet] = useState("");
@@ -335,6 +338,8 @@ export function AnkiPage({
   const [recSelIdx, setRecSelIdx] = useState<number | null>(null);
   const [recInstr, setRecInstr] = useState("");
   const [recCand, setRecCand] = useState<V4Card | null>(null);
+  const [recAiNote, setRecAiNote] = useState("");
+  const [recAiNoteSeq, setRecAiNoteSeq] = useState(0);
   const [recRefino, setRecRefino] = useState("");
   const [recPerguntas, setRecPerguntas] = useState<PerguntaPendente[]>([]);
   const [recSnippetMode, setRecSnippetMode] = useState(false);
@@ -1152,6 +1157,10 @@ export function AnkiPage({
         }, aiOpts());
         setRevPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setRevOptDraft(env.dados.card);
+        if (env.dados.nota_ia?.trim()) {
+          setRevAiNote(env.dados.nota_ia.trim());
+          setRevAiNoteSeq((s) => s + 1);
+        }
         setRevDraftSnippet("");
         setRevDraftSnippetMode(false);
         const lbl = aiLabel(env);
@@ -1651,6 +1660,10 @@ export function AnkiPage({
         }, aiOpts());
         setRecPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setRecCand(env.dados.card);
+        if (env.dados.nota_ia?.trim()) {
+          setRecAiNote(env.dados.nota_ia.trim());
+          setRecAiNoteSeq((s) => s + 1);
+        }
         setRecDraftSnippet("");
         setRecDraftSnippetMode(false);
         if (env.dados.card) setOkMsg(`Card melhorado${aiLabel(env)}`);
@@ -2735,6 +2748,24 @@ export function AnkiPage({
                         </div>
                       </div>
                     )}
+                    <CardAiChat
+                      cardKey={`rev-${curEntry.card.card_id ?? curEntry.card.note_id ?? curEntry.origIdx}`}
+                      cardOriginal={{ ...curEntry.card, tags: curEntry.card.tags || [] }}
+                      cardAtual={revOptDraft ?? { ...curEntry.card, tags: curEntry.card.tags || [] }}
+                      trechoSelecionado={revDraftSnippet.trim() || revSnippet.trim()}
+                      studyMode={studyMode}
+                      initialNote={revAiNote}
+                      initialNoteSeq={revAiNoteSeq}
+                      onCardDraft={(newCard) =>
+                        setRevOptDraft({
+                          ...newCard,
+                          card_id: curEntry.card.card_id,
+                          note_id: curEntry.card.note_id,
+                          deck: curEntry.card.deck,
+                          tags: newCard.tags?.length ? newCard.tags : curEntry.card.tags || [],
+                        })
+                      }
+                    />
                   </div>
                 )}
               </div>
@@ -3765,6 +3796,24 @@ export function AnkiPage({
                       onTextSelect={(txt) => setRecSnippet(txt)}
                     />
                   )}
+                  <CardAiChat
+                    cardKey={`rec-${selectedRec.index}-${selectedRec.card.note_id ?? selectedRec.card.card_id ?? ""}`}
+                    cardOriginal={selectedRec.card}
+                    cardAtual={recCand ?? selectedRec.card}
+                    trechoSelecionado={recDraftSnippet.trim() || recSnippet.trim()}
+                    studyMode={studyMode}
+                    initialNote={recAiNote}
+                    initialNoteSeq={recAiNoteSeq}
+                    onCardDraft={(newCard) =>
+                      setRecCand({
+                        ...newCard,
+                        card_id: selectedRec.card.card_id,
+                        note_id: selectedRec.card.note_id,
+                        deck: selectedRec.card.deck,
+                        tags: newCard.tags?.length ? newCard.tags : selectedRec.card.tags || [],
+                      })
+                    }
+                  />
                 </div>
               )}
             </>
