@@ -656,6 +656,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO Qual forma de esclerodermia acomete apenas pele e planos profundos locais, sem Raynaud e sem órgãos internos"
+    },
+    {
+      "card_id": 1782056960330,
+      "ease": 2,
+      "data": "2026-12-21",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são os quatro parâmetros do escore FIB-4 e qual o ponto de corte de alto risco para fibrose avançada?"
     }
   ],
   "edicoes_pendentes": [
@@ -1856,18 +1864,7 @@
       "step": 0,
       "due_date": "2026-12-25",
       "last_date": "2026-12-21",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2450,
-        "reps": 6,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-20",
-        "last_ease": 2
-      }
+      "last_ease": 4
     },
     "1777157045727": {
       "ivl": 26,
@@ -2349,6 +2346,19 @@
       "due_date": "2027-07-20",
       "last_date": "2026-12-21",
       "last_ease": 2
+    },
+    "1782056960330": {
+      "ivl": 26,
+      "factor": 1900,
+      "reps": 7,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-01-16",
+      "last_date": "2026-12-21",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
