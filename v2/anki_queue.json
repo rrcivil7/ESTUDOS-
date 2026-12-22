@@ -506,14 +506,6 @@
       "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
     },
     {
-      "card_id": 1770759789982,
-      "ease": 1,
-      "data": "2026-12-21",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "EMERGÊNCIA Após Manobra de Pringle , o sangramento hepático persiste . Qual a origem do sangramento?"
-    },
-    {
       "card_id": 1773873221703,
       "ease": 1,
       "data": "2026-12-21",
@@ -528,6 +520,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "RASTREAMENTO Quais as duas principais endocrinopatias autoimunes associadas à Doença Celíaca ?"
+    },
+    {
+      "card_id": 1770759789982,
+      "ease": 1,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "EMERGÊNCIA Após Manobra de Pringle , o sangramento hepático persiste . Qual a origem do sangramento?"
     }
   ],
   "edicoes_pendentes": [
@@ -2093,19 +2093,7 @@
       "step": 0,
       "due_date": "2026-12-21",
       "last_date": "2026-12-21",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 1,
-        "factor": 2400,
-        "reps": 12,
-        "lapses": 2,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-21",
-        "last_ease": 1
-      }
+      "last_ease": 1
     },
     "1781443846316": {
       "ivl": 26,
@@ -2122,14 +2110,26 @@
     "1770759789982": {
       "ivl": 1,
       "factor": 2450,
-      "reps": 12,
+      "reps": 13,
       "lapses": 1,
       "queue": 3,
       "type": 2,
       "step": 0,
       "due_date": "2026-12-21",
       "last_date": "2026-12-21",
-      "last_ease": 1
+      "last_ease": 1,
+      "prev": {
+        "ivl": 1,
+        "factor": 2450,
+        "reps": 12,
+        "lapses": 1,
+        "queue": 3,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-21",
+        "last_date": "2026-12-21",
+        "last_ease": 1
+      }
     },
     "1773189555793": {
       "ivl": 83,
