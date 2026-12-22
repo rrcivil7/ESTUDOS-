@@ -624,6 +624,14 @@
       "deck": "Clínica Médica (MEDCURSO)",
       "eh_novo": false,
       "frente": "Quais são as 2 contraindicações absolutas ao Entecavir (ETV) no tratamento da Hepatite B Crônica ?"
+    },
+    {
+      "card_id": 1777564822951,
+      "ease": 3,
+      "data": "2026-12-21",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Como se comporta a Hemoglobina na Leucemia Mieloide Crônica (LMC) em Fase Crônica ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1687,18 +1695,7 @@
       "step": 0,
       "due_date": "2026-12-21",
       "last_date": "2026-12-21",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 2,
-        "factor": 1900,
-        "reps": 14,
-        "lapses": 3,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-19",
-        "last_ease": 2
-      }
+      "last_ease": 1
     },
     "1771340402684": {
       "ivl": 326,
@@ -1779,15 +1776,27 @@
       "last_ease": 3
     },
     "1777564822951": {
-      "ivl": 1,
+      "ivl": 3,
       "factor": 1550,
-      "reps": 19,
+      "reps": 20,
       "lapses": 4,
       "queue": 2,
       "type": 2,
-      "due_date": "2026-12-21",
-      "last_date": "2026-12-20",
-      "last_ease": 3
+      "step": 0,
+      "due_date": "2026-12-24",
+      "last_date": "2026-12-21",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 1,
+        "factor": 1550,
+        "reps": 19,
+        "lapses": 4,
+        "queue": 2,
+        "type": 2,
+        "due_date": "2026-12-21",
+        "last_date": "2026-12-20",
+        "last_ease": 3
+      }
     },
     "1771340402649": {
       "ivl": 240,
