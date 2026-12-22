@@ -72,10 +72,14 @@ export function CardMediaField({ label, value, onChange, rows, className }: Card
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    const files = Array.from(event.clipboardData.items)
+    const fromItems = Array.from(event.clipboardData?.items || [])
       .filter((item) => item.type.startsWith("image/"))
       .map((item) => item.getAsFile())
       .filter((file): file is File => Boolean(file));
+    const fromFiles = Array.from(event.clipboardData?.files || []).filter((file) =>
+      file.type.startsWith("image/")
+    );
+    const files = fromItems.length ? fromItems : fromFiles;
     if (!files.length) return;
 
     event.preventDefault();
@@ -153,7 +157,11 @@ export function CardMediaField({ label, value, onChange, rows, className }: Card
           className="hidden"
           onChange={handleFileChange}
         />
-        {uploading && <span className="text-[11px] text-sky-600">Enviando imagem...</span>}
+        {uploading ? (
+          <span className="text-[11px] text-sky-500">Enviando imagem...</span>
+        ) : (
+          <span className="text-[11px] text-slate-400">Dica: Ctrl+V cola imagem direto no cursor</span>
+        )}
       </div>
       {uploadError && <p role="alert" className="text-xs text-red-600">{uploadError}</p>}
       {images.length > 0 && (

@@ -1,3 +1,4 @@
+import { CardMediaField } from "./CardMediaField";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -890,25 +891,21 @@ export function AnkiCollectionBrowser({ dark, ankiUrl, onCardsUpdated, onQueueCh
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold">Frente</label>
-                <textarea
-                  rows={3}
-                  value={editFront}
-                  onChange={(e) => setEditFront(e.target.value)}
-                  className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
-                />
-              </div>
+              <CardMediaField
+                label="Frente"
+                value={editFront}
+                onChange={setEditFront}
+                rows={3}
+                className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+              />
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold">Verso</label>
-                <textarea
-                  rows={5}
-                  value={editBack}
-                  onChange={(e) => setEditBack(e.target.value)}
-                  className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
-                />
-              </div>
+              <CardMediaField
+                label="Verso"
+                value={editBack}
+                onChange={setEditBack}
+                rows={5}
+                className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+              />
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
