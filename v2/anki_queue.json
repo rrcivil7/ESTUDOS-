@@ -520,6 +520,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "EMERGÊNCIA Após Manobra de Pringle , o sangramento hepático persiste . Qual a origem do sangramento?"
+    },
+    {
+      "card_id": 1778168918897,
+      "ease": 3,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
     }
   ],
   "edicoes_pendentes": [
@@ -869,14 +877,26 @@
     "1778168918897": {
       "ivl": 1,
       "factor": 1300,
-      "reps": 27,
+      "reps": 28,
       "lapses": 5,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
       "step": 0,
-      "due_date": "2026-12-21",
+      "due_date": "2026-12-22",
       "last_date": "2026-12-21",
-      "last_ease": 1
+      "last_ease": 3,
+      "prev": {
+        "ivl": 1,
+        "factor": 1300,
+        "reps": 27,
+        "lapses": 5,
+        "queue": 3,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-21",
+        "last_date": "2026-12-21",
+        "last_ease": 1
+      }
     },
     "1775126733727": {
       "ivl": 4,
@@ -2109,19 +2129,7 @@
       "step": 0,
       "due_date": "2026-12-21",
       "last_date": "2026-12-21",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 1,
-        "factor": 2450,
-        "reps": 10,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-21",
-        "last_ease": 1
-      }
+      "last_ease": 1
     },
     "1773189555793": {
       "ivl": 83,
