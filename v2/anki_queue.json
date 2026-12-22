@@ -400,6 +400,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO AAST - BAÇO Grau I vs Grau II Como diferenciar no trauma esplênico quanto à laceração e ao hematoma subcap"
+    },
+    {
+      "card_id": 1779627958143,
+      "ease": 4,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Qual a cirurgia de escolha para a úlcera gástrica Tipo I de Johnson ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1821,30 +1829,30 @@
       "step": 0,
       "due_date": "2026-12-22",
       "last_date": "2026-12-21",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 1,
-        "factor": 2400,
-        "reps": 16,
-        "lapses": 2,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-21",
-        "last_ease": 2
-      }
+      "last_ease": 3
     },
     "1779627958143": {
-      "ivl": 1,
+      "ivl": 2,
       "factor": 1550,
-      "reps": 15,
+      "reps": 16,
       "lapses": 4,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
-      "due_date": "2026-12-21",
+      "step": 0,
+      "due_date": "2026-12-23",
       "last_date": "2026-12-21",
-      "last_ease": 1
+      "last_ease": 4,
+      "prev": {
+        "ivl": 1,
+        "factor": 1550,
+        "reps": 15,
+        "lapses": 4,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-21",
+        "last_date": "2026-12-21",
+        "last_ease": 1
+      }
     },
     "1781443846325": {
       "ivl": 1,
