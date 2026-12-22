@@ -386,20 +386,20 @@
       "frente": "CONDUTA Na Pancreatite Aguda grave ou com vômitos persistentes sem tolerância à via oral após 72 h , qual é a conduta nu"
     },
     {
-      "card_id": 1772362900393,
-      "ease": 2,
-      "data": "2026-12-21",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "CLASSIFICAÇÃO AAST - BAÇO Grau I vs Grau II Como diferenciar no trauma esplênico quanto à laceração e ao hematoma subcap"
-    },
-    {
       "card_id": 1779627958147,
       "ease": 4,
       "data": "2026-12-21",
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Na úlcera gástrica Tipo IV de Johnson : qual a particularidade anatômica e a conduta cirúrgica ?"
+    },
+    {
+      "card_id": 1772362900393,
+      "ease": 3,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO AAST - BAÇO Grau I vs Grau II Como diferenciar no trauma esplênico quanto à laceração e ao hematoma subcap"
     }
   ],
   "edicoes_pendentes": [
@@ -1783,19 +1783,7 @@
       "step": 0,
       "due_date": "2026-12-23",
       "last_date": "2026-12-21",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2550,
-        "reps": 12,
-        "lapses": 2,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-21",
-        "last_ease": 2
-      }
+      "last_ease": 4
     },
     "1779634313583": {
       "ivl": 283,
@@ -1822,14 +1810,26 @@
     "1772362900393": {
       "ivl": 1,
       "factor": 2400,
-      "reps": 16,
+      "reps": 17,
       "lapses": 2,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
       "step": 0,
-      "due_date": "2026-12-21",
+      "due_date": "2026-12-22",
       "last_date": "2026-12-21",
-      "last_ease": 2
+      "last_ease": 3,
+      "prev": {
+        "ivl": 1,
+        "factor": 2400,
+        "reps": 16,
+        "lapses": 2,
+        "queue": 3,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-21",
+        "last_date": "2026-12-21",
+        "last_ease": 2
+      }
     },
     "1779627958143": {
       "ivl": 1,
