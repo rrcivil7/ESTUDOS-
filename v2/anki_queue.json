@@ -736,6 +736,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA No trauma abdominal , em que consiste a Manobra de Cattell-Braasch ?"
+    },
+    {
+      "card_id": 1770759789990,
+      "ease": 2,
+      "data": "2026-12-22",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE E CONDUTA Caso: Idoso, queda da própria altura. Ao exame: Abre os olhos quando chamado pelo nome Formula frases c"
     }
   ],
   "edicoes_pendentes": [
@@ -2498,19 +2506,20 @@
       "step": 0,
       "due_date": "2026-12-23",
       "last_date": "2026-12-22",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 1,
-        "factor": 2650,
-        "reps": 15,
-        "lapses": 3,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-22",
-        "last_date": "2026-12-22",
-        "last_ease": 1
-      }
+      "last_ease": 3
+    },
+    "1770759789990": {
+      "ivl": 146,
+      "factor": 2200,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-05-17",
+      "last_date": "2026-12-22",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
