@@ -408,6 +408,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Qual a cirurgia de escolha para a úlcera gástrica Tipo I de Johnson ?"
+    },
+    {
+      "card_id": 1781443846325,
+      "ease": 4,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE Nos Critérios de Atlanta para Pancreatite Aguda , qual o corte temporal da falência orgânica que define definitiv"
     }
   ],
   "edicoes_pendentes": [
@@ -1841,29 +1849,30 @@
       "step": 0,
       "due_date": "2026-12-23",
       "last_date": "2026-12-21",
+      "last_ease": 4
+    },
+    "1781443846325": {
+      "ivl": 2,
+      "factor": 2300,
+      "reps": 5,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-23",
+      "last_date": "2026-12-21",
       "last_ease": 4,
       "prev": {
         "ivl": 1,
-        "factor": 1550,
-        "reps": 15,
-        "lapses": 4,
+        "factor": 2300,
+        "reps": 4,
+        "lapses": 1,
         "queue": 3,
         "type": 2,
         "due_date": "2026-12-21",
         "last_date": "2026-12-21",
         "last_ease": 1
       }
-    },
-    "1781443846325": {
-      "ivl": 1,
-      "factor": 2300,
-      "reps": 4,
-      "lapses": 1,
-      "queue": 3,
-      "type": 2,
-      "due_date": "2026-12-21",
-      "last_date": "2026-12-21",
-      "last_ease": 1
     },
     "1781443846330": {
       "ivl": 1,
