@@ -384,6 +384,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Na Pancreatite Aguda grave ou com vômitos persistentes sem tolerância à via oral após 72 h , qual é a conduta nu"
+    },
+    {
+      "card_id": 1779627958147,
+      "ease": 2,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Na úlcera gástrica Tipo IV de Johnson : qual a particularidade anatômica e a conduta cirúrgica ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1760,13 +1768,25 @@
     "1779627958147": {
       "ivl": 1,
       "factor": 2550,
-      "reps": 11,
+      "reps": 12,
       "lapses": 2,
       "queue": 3,
       "type": 2,
+      "step": 0,
       "due_date": "2026-12-21",
       "last_date": "2026-12-21",
-      "last_ease": 1
+      "last_ease": 2,
+      "prev": {
+        "ivl": 1,
+        "factor": 2550,
+        "reps": 11,
+        "lapses": 2,
+        "queue": 3,
+        "type": 2,
+        "due_date": "2026-12-21",
+        "last_date": "2026-12-21",
+        "last_ease": 1
+      }
     },
     "1779634313583": {
       "ivl": 283,
@@ -1832,8 +1852,7 @@
       "type": 2,
       "due_date": "2026-12-21",
       "last_date": "2026-12-21",
-      "last_ease": 1,
-      "prev": null
+      "last_ease": 1
     }
   }
 }
