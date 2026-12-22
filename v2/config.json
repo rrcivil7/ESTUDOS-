@@ -261,9 +261,25 @@
         "Medicina Preventiva (MEDCURSO)": {
           "new_limit": 5,
           "review_limit": 25
+        },
+        "Cirurgia (MEDCURSO)": {
+          "new_limit": 5,
+          "review_limit": 25
+        },
+        "IMAGENS (IGNORAR)": {
+          "new_limit": 5,
+          "review_limit": 25
+        },
+        "PEDIATRIA(MEDCURSO)": {
+          "new_limit": 5,
+          "review_limit": 25
+        },
+        "TESTE": {
+          "new_limit": 5,
+          "review_limit": 25
         }
       },
-      "order_mode": "new_first",
+      "order_mode": "reviews_first",
       "review_order": "due_first"
     }
   }
