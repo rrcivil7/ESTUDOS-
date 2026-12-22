@@ -424,6 +424,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Na Pancreatite Aguda grave ou com vômitos persistentes sem tolerância à via oral após 72 h , qual é a conduta nu"
+    },
+    {
+      "card_id": 1773692560460,
+      "ease": 2,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE AAST Quais critérios anatômicos e vasculares definem o Grau V no trauma hepático ?"
     }
   ],
   "edicoes_pendentes": [
@@ -1881,18 +1889,20 @@
       "step": 0,
       "due_date": "2026-12-23",
       "last_date": "2026-12-21",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2250,
-        "reps": 6,
-        "lapses": 2,
-        "queue": 3,
-        "type": 2,
-        "due_date": "2026-12-21",
-        "last_date": "2026-12-21",
-        "last_ease": 1
-      }
+      "last_ease": 4
+    },
+    "1773692560460": {
+      "ivl": 24,
+      "factor": 1350,
+      "reps": 21,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-01-14",
+      "last_date": "2026-12-21",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
