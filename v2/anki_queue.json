@@ -456,6 +456,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNOSTICO Quais os 3 principais déficits nutricionais (além do ferro) e o achado laboratorial hepático inespecífico na"
+    },
+    {
+      "card_id": 1779638191893,
+      "ease": 1,
+      "data": "2026-12-21",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são as duas principais doenças endócrinas autoimunes fortemente associadas à Doença Celíaca que frequentemente exi"
     }
   ],
   "edicoes_pendentes": [
@@ -1977,7 +1985,19 @@
       "step": 0,
       "due_date": "2027-01-15",
       "last_date": "2026-12-21",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1779638191893": {
+      "ivl": 1,
+      "factor": 2400,
+      "reps": 10,
+      "lapses": 2,
+      "queue": 3,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-21",
+      "last_date": "2026-12-21",
+      "last_ease": 1,
       "prev": null
     }
   }
