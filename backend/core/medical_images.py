@@ -358,17 +358,41 @@ def search_medical_images(
     limit: int = 8,
 ) -> dict[str, Any]:
     manual_q = (query or "").strip()
+    brave_configured = bool((os.getenv("BRAVE_API_KEY") or "").strip())
+    serper_configured = bool((os.getenv("SERPER_API_KEY") or "").strip())
     google_configured = bool((os.getenv("GOOGLE_CSE_KEY") or "").strip() and (os.getenv("GOOGLE_CSE_CX") or "").strip())
 
-    if google_configured:
-        # Com Google Imagens, busca em portugues funciona perfeitamente (ex.: "Billroth I II esquema didatico")
+    def _build_q() -> tuple[str, list[str]]:
         if manual_q:
-            q_google = manual_q
-            queries = [manual_q]
-        else:
-            f_txt = _strip_html(frente, 160)
-            q_google = f"{f_txt} esquema didatico medicina".strip()
-            queries = [q_google]
+            return manual_q, [manual_q]
+        f_txt = _strip_html(frente, 140)
+        q_auto = f"{f_txt} esquema didatico medicina".strip()
+        return q_auto, [q_auto]
+
+    if brave_configured:
+        q_brave, queries = _build_q()
+        b_results = search_brave_images(q_brave, limit=limit)
+        if b_results:
+            return {
+                "queries": queries,
+                "query_used": q_brave,
+                "results": b_results,
+                "google_configured": True,
+            }
+
+    if serper_configured:
+        q_serper, queries = _build_q()
+        s_results = search_serper_images(q_serper, limit=limit)
+        if s_results:
+            return {
+                "queries": queries,
+                "query_used": q_serper,
+                "results": s_results,
+                "google_configured": True,
+            }
+
+    if google_configured:
+        q_google, queries = _build_q()
         g_results = search_google_images(q_google, limit=limit)
         if g_results:
             return {
@@ -405,7 +429,7 @@ def search_medical_images(
         "queries": queries,
         "query_used": primary_q,
         "results": merged,
-        "google_configured": google_configured,
+        "google_configured": brave_configured or serper_configured or google_configured,
     }
 
 
@@ -897,3 +921,59 @@ def upload_pasted_image_to_supabase(raw_bytes: bytes, mime: str = "image/png") -
     elif "gif" in m:
         ext = "gif"
     return _upload_bytes_to_supabase_dedup(raw_bytes, f"paste.{ext}")
+
+
+def search_brave_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    import urllib.request
+
+    api_key = (os.getenv("BRAVE_API_KEY") or "").strip()
+    q = (query or "").strip()
+    if not api_key or not q:
+        return []
+    params = urllib.parse.urlencode(
+        {
+            "q": q,
+            "count": str(min(max(limit, 1), 20)),
+            "safesearch": "strict",
+            "search_lang": "pt-br",
+        }
+    )
+    req = urllib.request.Request(
+        f"https://api.search.brave.com/res/v1/images/search?{params}",
+        headers={
+            "Accept": "application/json",
+            "X-Subscription-Token": api_key,
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return []
+    results = data.get("results") or []
+    out: list[dict[str, Any]] = []
+    for idx, it in enumerate(results):
+        props = it.get("properties") or {}
+        thumb_obj = it.get("thumbnail") or {}
+        img_url = str(props.get("url") or it.get("url") or "").strip()
+        thumb_url = str(thumb_obj.get("src") or img_url).strip()
+        if not img_url:
+            continue
+        title = str(it.get("title") or "Imagem médica").strip()
+        out.append(
+            {
+                "id": f"brave_{idx}_{uuid.uuid4().hex[:6]}",
+                "source": "Brave Imagens",
+                "title": title[:100],
+                "caption": title[:180],
+                "thumb_url": thumb_url,
+                "image_url": img_url,
+                "page_url": str(it.get("url") or ""),
+                "width": int(props.get("width") or 0),
+                "height": int(props.get("height") or 0),
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
