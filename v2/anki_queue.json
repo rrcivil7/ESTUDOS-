@@ -760,6 +760,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO AAST - BAÇO Grau I vs Grau II Como diferenciar no trauma esplênico quanto à laceração e ao hematoma subcap"
+    },
+    {
+      "card_id": 1773873221703,
+      "ease": 1,
+      "data": "2026-12-24",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "UROLOGIA Na clínica da HPB , quais são os 4 principais sintomas de esvaziamento (obstrutivos)? Diferencie dos sintomas d"
     }
   ],
   "edicoes_pendentes": [
@@ -2303,19 +2311,7 @@
       "step": 0,
       "due_date": "2026-12-28",
       "last_date": "2026-12-24",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2400,
-        "reps": 17,
-        "lapses": 2,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-22",
-        "last_date": "2026-12-21",
-        "last_ease": 3
-      }
+      "last_ease": 4
     },
     "1779627958143": {
       "ivl": 2,
@@ -2366,16 +2362,28 @@
       "last_ease": 2
     },
     "1773873221703": {
-      "ivl": 2,
-      "factor": 1800,
-      "reps": 21,
-      "lapses": 2,
-      "queue": 2,
+      "ivl": 1,
+      "factor": 1600,
+      "reps": 22,
+      "lapses": 3,
+      "queue": 3,
       "type": 2,
       "step": 0,
       "due_date": "2026-12-24",
-      "last_date": "2026-12-22",
-      "last_ease": 2
+      "last_date": "2026-12-24",
+      "last_ease": 1,
+      "prev": {
+        "ivl": 2,
+        "factor": 1800,
+        "reps": 21,
+        "lapses": 2,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-24",
+        "last_date": "2026-12-22",
+        "last_ease": 2
+      }
     },
     "1775126733759": {
       "ivl": 181,
