@@ -426,6 +426,56 @@ def _envelope(
     }
 
 
+def _merge_telemetry_dicts(base: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any]:
+    """Soma tokens/custo/ledger de dicts de telemetria (formato `_ai_meta`) em uma cópia de `base`."""
+    from backend.core.ai_router import merge_usage_ledgers
+
+    parts = [d for d in [base, *others] if isinstance(d, dict) and d]
+    out = dict(base or {})
+    if len(parts) <= 1:
+        return out
+    for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "reasoning_tokens"):
+        out[k] = sum(int(d.get(k) or 0) for d in parts)
+    out["cost_usd"] = sum(float(d.get("cost_usd") or 0.0) for d in parts)
+    out["elapsed_s"] = round(sum(float(d.get("elapsed_s") or 0.0) for d in parts), 1)
+    out["fallback_used"] = any(bool(d.get("fallback_used")) for d in parts)
+    ledger = merge_usage_ledgers(*[((d.get("usage_breakdown") or {}).get("calls")) for d in parts])
+    if ledger:
+        out["usage_breakdown"] = build_usage_breakdown(ledger)
+    real = [d for d in parts if str(d.get("provider") or "") != "cache" and d.get("provider")]
+    pool = real or parts
+    providers = list(dict.fromkeys(str(d.get("provider") or "") for d in pool if d.get("provider")))
+    models = list(dict.fromkeys(str(d.get("model_used") or d.get("model") or "") for d in pool if (d.get("model_used") or d.get("model"))))
+    if providers:
+        out["provider"] = providers[0] if len(providers) == 1 else "misto"
+    if models:
+        out["model_used"] = " + ".join(models)[:120]
+        if "model" in out:
+            out["model"] = out["model_used"]
+    sources = {str(d.get("cost_source") or "") for d in parts if d.get("cost_source")}
+    if "api_exact" in sources:
+        out["cost_source"] = "api_exact"
+    elif "estimated" in sources:
+        out["cost_source"] = "estimated"
+    elif sources:
+        out["cost_source"] = next(iter(sources))
+    return out
+
+
+def _merge_envelope_usage(base: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any]:
+    """Mescla telemetria de envelopes `others` no envelope `base` (topo + `telemetria`)."""
+    tels = [e.get("telemetria") or {} for e in others if isinstance(e, dict)]
+    merged = _merge_telemetry_dicts(base.get("telemetria") or {}, tels)
+    base["telemetria"] = merged
+    for k in (
+        "provider", "model_used", "elapsed_s", "fallback_used", "prompt_tokens", "completion_tokens",
+        "cached_tokens", "reasoning_tokens", "cost_usd", "cost_source", "usage_breakdown",
+    ):
+        if k in merged:
+            base[k] = merged[k]
+    return base
+
+
 def _collect_card_avisos(cards: list[dict[str, Any]]) -> list[str]:
     out: list[str] = []
     for idx, c in enumerate(cards, start=1):
@@ -2376,11 +2426,14 @@ def build_notion_live_step(
         + (f"Diretriz estrutural/editorial do aluno: {instrucao_extra.strip()}\n" if instrucao_extra.strip() else "")
         + f"\nNova anotação / tópico do aluno:\n{novo_topico.strip()}"
     )
+    light_prompt, live_media_map = strip_heavy_media_for_ai(prompt)
     patch, resp = router.generate_json(
-        prompt,
+        light_prompt,
         openrouter_max_tokens=8192,
         prefer_openrouter=False,
-        task_profile="surgical_edit",
+        task_profile="batch_volume",
+        temperature=0.1,
+        gemini_budget_s=45.0,
         validator=_validate_notion_live_patch,
         keys=keys,
         extra_keys=extra_keys,
@@ -2388,6 +2441,8 @@ def build_notion_live_step(
         max_output_tokens=8192,
         system_instruction=_NOTION_LIVE_SYSTEM,
     )
+    if live_media_map:
+        patch = _restore_media_in_obj(patch, live_media_map)
     merged, touched, acao_real, merge_avisos = _merge_notion_live_patch(base_doc, patch, tema_aula)
     merged = _sanitize_doc_spec(merged)
     api_blocks = build_notion_blocks(merged["blocos"])
@@ -2442,6 +2497,8 @@ def triage_notion_images(
         return {"markdown": markdown, "media": items, "triage": []}
 
     fetcher = download_fn or _download_image_for_triage
+    triage_resps: list[AIResponse] = []
+    _triage_t0 = time.monotonic()
     to_process = items[: max(0, int(max_images))]
     overflow = items[max(0, int(max_images)) :]
 
@@ -2477,17 +2534,19 @@ def triage_notion_images(
             if attempt == 1 and isinstance(keys, list) and len(keys) > 1:
                 attempt_keys = keys[1:] + keys[:1]
             try:
-                parsed, _ = router.generate_json(
+                parsed, _resp = router.generate_json(
                     [_make_part(img_bytes, mime or "image/png"), _IMAGE_TRIAGE_PROMPT],
                     prefer_openrouter=False,
                     use_openrouter=False,
-                    fast=False,
+                    task_profile="mechanical_fast",
                     timeout_s=max(10.0, float(per_image_timeout_s) + (4.0 if attempt else 0.0)),
                     gemini_budget_s=max(14.0, float(per_image_timeout_s) + 6.0 + (4.0 if attempt else 0.0)),
-                    max_output_tokens=8192,
+                    max_output_tokens=6144,
                     keys=attempt_keys,
                     extra_keys=extra_keys,
                 )
+                if _resp is not None:
+                    triage_resps.append(_resp)
                 kind = str(parsed.get("tipo") or "").strip().upper() if isinstance(parsed, dict) else ""
                 extracted = str(parsed.get("conteudo_extraido") or "").strip() if isinstance(parsed, dict) else ""
                 if kind == "TEXTO_TABELA_QUESTAO" and not extracted and attempt == 0:
@@ -2549,7 +2608,16 @@ def triage_notion_images(
             {"ref": str(ov.get("ref") or "").upper(), "classification": "SKIPPED_LIMIT", "replaced": False}
         )
 
-    return {"markdown": updated_md, "media": kept_media, "triage": triage_log}
+    out: dict[str, Any] = {"markdown": updated_md, "media": kept_media, "triage": triage_log}
+    real_resps = [r for r in triage_resps if isinstance(r, AIResponse)]
+    if real_resps:
+        merged_resp = (
+            real_resps[0]
+            if len(real_resps) == 1
+            else _merge_parallel_ai_responses(real_resps, time.monotonic() - _triage_t0)
+        )
+        out["telemetria"] = _telemetry(merged_resp)
+    return out
 
 
 def optimize_notion_content(
@@ -3222,6 +3290,7 @@ def segment_topic_sections(
     keys: list[str] | None = None,
     extra_keys: str = "",
     router: AIRouter = default_router,
+    usage_sink: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Pipeline em 2 camadas + mesclagem inteligente:
     1) Detecção estrutural limpa (determinística, sem falsos positivos em frases >60 chars ou [[IMG_N]]).
@@ -3273,7 +3342,7 @@ def segment_topic_sections(
                 + "\n".join(preview_lines)
             )
             try:
-                parsed, _ = router.generate_json(
+                parsed, _seg_resp = router.generate_json(
                     ai_prompt,
                     prefer_openrouter=False,
                     use_openrouter=False,
@@ -3285,6 +3354,8 @@ def segment_topic_sections(
                     extra_keys=extra_keys,
                     system_instruction="Você segmenta textos médicos em tópicos limpos. Responda APENAS JSON válido.",
                 )
+                if usage_sink is not None and _seg_resp is not None:
+                    usage_sink.append(_seg_resp)
                 raw_secs = parsed.get("secoes") if isinstance(parsed, dict) else None
                 if isinstance(raw_secs, list) and len(raw_secs) >= 2:
                     markers: list[tuple[int, str]] = []
@@ -3864,6 +3935,8 @@ def generate_notion_section(
         call_budget=eff_budget,
     )
     sanitized_blocos, all_corr, sec_title_out, rendered_chars = _build_section_result(parsed)
+    all_resps: list[Any] = [resp]
+    _sec_t0 = time.monotonic()
 
     # Trava 1: retry automático se saída foi truncada (finish_reason == "length" / MAX_TOKENS ou JSON reparado no corte)
     if _is_response_truncated(resp):
@@ -3884,6 +3957,7 @@ def generate_notion_section(
                 call_timeout=timeout_s,
                 call_budget=None,
             )
+            all_resps.append(resp_t)
             b_t, c_t, t_t, r_t = _build_section_result(parsed_t)
             if not _is_response_truncated(resp_t) or r_t >= rendered_chars:
                 sanitized_blocos, all_corr, sec_title_out, rendered_chars = b_t, c_t, t_t, r_t
@@ -3918,6 +3992,7 @@ def generate_notion_section(
                 call_timeout=timeout_s,
                 call_budget=None,
             )
+            all_resps.append(resp_c)
             b_c, c_c, t_c, r_c = _build_section_result(parsed_c)
             if b_c and (r_c >= rendered_chars or _has_only_loose_heading(sanitized_blocos)):
                 sanitized_blocos, all_corr, sec_title_out, rendered_chars = b_c, c_c, t_c, r_c
@@ -3932,7 +4007,10 @@ def generate_notion_section(
     }, media_map)
     if sanitized_blocos:
         _ai_cache_set(sec_cache_key, dados)
-    return _envelope(dados, resp=resp)
+    final_resp = resp
+    if len(all_resps) > 1 and all(isinstance(r, AIResponse) for r in all_resps):
+        final_resp = _merge_parallel_ai_responses(all_resps, time.monotonic() - _sec_t0)
+    return _envelope(dados, resp=final_resp)
 
 
 def _extract_inline_antes_balanced_list(blocos: list[dict[str, Any]], erratas: list[str]) -> list[dict[str, Any]]:
@@ -4137,6 +4215,7 @@ def generate_notion_from_material(
         chunks = chunk_text_by_headings(raw_material, max_chars=5500)
         if len(chunks) > 1:
             sec_results: list[dict[str, Any]] = []
+            sec_envs: list[dict[str, Any]] = []
             for ch in chunks:
                 sec_env = generate_notion_section(
                     tema,
@@ -4151,7 +4230,8 @@ def generate_notion_from_material(
                     router=router,
                 )
                 sec_results.append(sec_env["dados"])
-            return consolidate_notion_sections(
+                sec_envs.append(sec_env)
+            consolidated_env = consolidate_notion_sections(
                 tema,
                 sections=sec_results,
                 instrucao_usuario=instrucao_usuario,
@@ -4160,6 +4240,9 @@ def generate_notion_from_material(
                 timeout_s=timeout_s,
                 router=router,
             )
+            if isinstance(consolidated_env, dict):
+                _merge_envelope_usage(consolidated_env, sec_envs)
+            return consolidated_env
 
     prompt = (
         f"Crie um resumo didático completo no padrão estruturado para Residência Médica sobre: {tema.strip()}.\n"
@@ -4387,7 +4470,7 @@ def polish_and_audit_notion_doc(
         gemini_budget_s=20.0,
         openrouter_max_tokens=1200,
         prefer_openrouter=prefer_openrouter,
-        task_profile="clinical_card",
+        task_profile="batch_volume",
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,

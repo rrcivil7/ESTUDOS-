@@ -108,6 +108,7 @@ from backend.core.storage import (
 )
 from backend.core.study_math import compute_acervo_stats
 from backend.core.text_tools import chunk_text_by_headings, extract_document_text, html_to_text, normalize_for_search
+from backend.core.workflows import _merge_telemetry_dicts, _telemetry as _workflows_telemetry
 from backend.core.workflows import (
     build_notion_live_step,
     chat_v4_card,
@@ -2107,6 +2108,7 @@ def notion_read_page(
         tok, _ = _resolve_notion_creds(x_notion_token)
         data = NotionClient(token=tok).read_page_audited(page_id, use_cache=not refresh)
         data.pop("raw_blocks", None)
+        usage_parts: list[dict[str, Any]] = []
         if data.get("media"):
             try:
                 triage_res = triage_notion_images(
@@ -2117,15 +2119,23 @@ def notion_read_page(
                 data["markdown"] = triage_res["markdown"]
                 data["media"] = triage_res["media"]
                 data["image_triage"] = triage_res["triage"]
+                if isinstance(triage_res.get("telemetria"), dict):
+                    usage_parts.append(triage_res["telemetria"])
             except Exception as exc:
                 logger.info("Triagem de imagens Notion pulada (%s).", exc)
+        seg_resps: list[Any] = []
         data["sections"] = segment_topic_sections(
             str(data.get("markdown") or ""),
             max_chars=2800,
             use_ai=True,
             extra_keys=x_gemini_keys,
+            usage_sink=seg_resps,
         )
-        return data
+        for r in seg_resps:
+            usage_parts.append(_workflows_telemetry(r))
+        if usage_parts:
+            data["telemetria"] = _merge_telemetry_dicts(usage_parts[0], usage_parts[1:])
+        return _attach_usage_telemetry(data, "notion_read_page")
     except Exception as exc:
         _raise_domain_error(exc)
 

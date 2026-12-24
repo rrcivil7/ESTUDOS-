@@ -562,7 +562,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     }
   });
   const [liveAutoStatus, setLiveAutoStatus] = useState<{
-    state: "idle" | "structuring" | "evaluating" | "updated";
+    state: "idle" | "structuring" | "evaluating" | "updated" | "error";
     label?: string;
   }>({ state: "idle" });
 
@@ -1461,7 +1461,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
         }
       }
     } catch {
-      setLiveAutoStatus({ state: "idle" });
+      setLiveAutoStatus({ state: "error" });
     } finally {
       autoQueueRunningRef.current = false;
     }
@@ -1918,6 +1918,14 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
                     {liveAutoStatus.state === "updated" && (
                       <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                         Atualizado
+                      </span>
+                    )}
+                    {liveAutoStatus.state === "error" && (
+                      <span
+                        className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                        title="A IA não respondeu a tempo. Seu texto está salvo; tente novamente ao continuar digitando."
+                      >
+                        Falha na estruturação automática
                       </span>
                     )}
                   </div>

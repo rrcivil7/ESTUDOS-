@@ -413,11 +413,11 @@ def classify_error(msg: str) -> ErrorKind:
 
 
 def resolve_thinking_level(model: str, requested: str | None = None) -> str:
-    """Nível de raciocínio seguro: piso MEDIUM em todos os fluxos e HIGH quando solicitado."""
+    """Nível de raciocínio seguro: respeita LOW/MEDIUM/HIGH quando solicitado; padrão MEDIUM."""
     if requested:
         req = str(requested).strip().upper()
-        if req == "HIGH":
-            return "HIGH"
+        if req in ("LOW", "MEDIUM", "HIGH"):
+            return req
     return "MEDIUM"
 
 
@@ -728,6 +728,45 @@ def _estimate_openrouter_cost_usd(
     ) / 1_000_000.0
 
 
+def _extract_openrouter_media(contents: Any) -> list[dict[str, Any]]:
+    """Extrai partes de imagem (types.Part.inline_data ou dict {mime_type, data}) para o formato image_url do OpenRouter."""
+    import base64
+
+    out: list[dict[str, Any]] = []
+    if contents is None or isinstance(contents, str):
+        return out
+    if isinstance(contents, (list, tuple)):
+        for item in contents:
+            out.extend(_extract_openrouter_media(item))
+        return out
+    mime = ""
+    raw_data: Any = None
+    if isinstance(contents, dict):
+        if "mime_type" in contents and "data" in contents:
+            mime = str(contents.get("mime_type") or "").strip().lower()
+            raw_data = contents.get("data")
+        elif isinstance(contents.get("inline_data"), dict):
+            inline = contents["inline_data"]
+            mime = str(inline.get("mime_type") or "").strip().lower()
+            raw_data = inline.get("data")
+    else:
+        inline = getattr(contents, "inline_data", None)
+        if inline is not None:
+            mime = str(getattr(inline, "mime_type", "") or "").strip().lower()
+            raw_data = getattr(inline, "data", None)
+    if not mime.startswith("image/") or not raw_data:
+        return out
+    if isinstance(raw_data, (bytes, bytearray)):
+        b64 = base64.b64encode(bytes(raw_data)).decode("ascii")
+    elif isinstance(raw_data, str):
+        b64 = raw_data.strip()
+    else:
+        return out
+    if b64:
+        out.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+    return out
+
+
 def _call_openrouter(
     api_key: str,
     model: str,
@@ -739,6 +778,7 @@ def _call_openrouter(
     json_mode: bool,
     timeout_s: float,
     reasoning_effort: str | None = None,
+    media_parts: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """Uma única chamada HTTP (zero retry, exceto fallback único de reasoning 400 e filtro de quantização 400/404). Retorna (texto, modelo_efetivo, usage_meta)."""
     import httpx
@@ -754,7 +794,12 @@ def _call_openrouter(
             )
         else:
             messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": prompt})
+    user_content: Any = (
+        [{"type": "text", "text": prompt}, *media_parts]
+        if media_parts
+        else prompt
+    )
+    messages.append({"role": "user", "content": user_content})
     payload: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": int(max_tokens)}
     if temperature is not None:
         payload["temperature"] = temperature
@@ -1222,6 +1267,7 @@ class AIRouter:
                 response_schema=response_schema,
                 fast=fast,
                 gemini_budget_s=22.0 if not fast else 18.0,
+                thinking_level=profile_thinking,
             )
             if or_error is not None:
                 resp.attempts = list(or_error.attempts) + list(resp.attempts)
@@ -1286,6 +1332,7 @@ class AIRouter:
         reasoning_effort: str | None = None,
     ) -> AIResponse:
         prompt = _contents_to_text(contents)
+        media_parts = _extract_openrouter_media(contents)
         attempts = list(gemini_error.attempts) if gemini_error is not None else []
         models: list[str] = []
         raw_models = models_override if models_override is not None else [cfg["model"], cfg["fallback_model"]]
@@ -1306,16 +1353,21 @@ class AIRouter:
                 continue
             t0 = self._clock()
             try:
+                call_kwargs: dict[str, Any] = {
+                    "system": system,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                    "json_mode": json_mode,
+                    "timeout_s": OPENROUTER_TIMEOUT_S,
+                    "reasoning_effort": reasoning_effort,
+                }
+                if media_parts:
+                    call_kwargs["media_parts"] = media_parts
                 call_res = _call_openrouter(
                     cfg["api_key"],
                     model,
                     prompt,
-                    system=system,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    json_mode=json_mode,
-                    timeout_s=OPENROUTER_TIMEOUT_S,
-                    reasoning_effort=reasoning_effort,
+                    **call_kwargs,
                 )
                 if isinstance(call_res, tuple) and len(call_res) == 3:
                     text, used, usage_meta = call_res
@@ -1677,6 +1729,7 @@ class AIRouter:
         _gj_profile = TASK_PROFILES.get(str(kwargs.get("task_profile") or "").strip())
         _gj_models_override = list(_gj_profile["openrouter_models"]) if _gj_profile else None
         _gj_effort = kwargs.get("reasoning_effort") or (_gj_profile.get("reasoning_effort") if _gj_profile else None)
+        _gj_thinking = str(_gj_profile.get("thinking_level")) if (_gj_profile and _gj_profile.get("thinking_level")) else None
 
         if resp.provider == "openrouter":
             # 1) Se falhou no modelo primário do OpenRouter, tenta o próximo modelo do perfil/fallback
@@ -1725,6 +1778,7 @@ class AIRouter:
                     response_schema=response_schema,
                     fast=eff_fast,
                     gemini_budget_s=22.0,
+                    thinking_level=_gj_thinking,
                 )
                 ok_g, parsed_g, err_g = self._try_parse_and_validate(resp_gem.text, validator)
                 if ok_g:
