@@ -784,6 +784,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "EMERGÊNCIA Após Manobra de Pringle , o sangramento hepático persiste . Qual a origem do sangramento?"
+    },
+    {
+      "card_id": 1770759789943,
+      "ease": 2,
+      "data": "2026-12-24",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "AAST HEPÁTICO (2018) O que diferencia Grau III de Grau IV ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2475,19 +2483,7 @@
       "step": 0,
       "due_date": "2026-12-29",
       "last_date": "2026-12-24",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 2,
-        "factor": 2450,
-        "reps": 14,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-23",
-        "last_date": "2026-12-21",
-        "last_ease": 4
-      }
+      "last_ease": 3
     },
     "1773189555793": {
       "ivl": 83,
@@ -2574,16 +2570,28 @@
       "last_ease": 2
     },
     "1770759789943": {
-      "ivl": 1,
+      "ivl": 2,
       "factor": 1300,
-      "reps": 36,
+      "reps": 37,
       "lapses": 4,
       "queue": 2,
       "type": 2,
       "step": 0,
-      "due_date": "2026-12-23",
-      "last_date": "2026-12-22",
-      "last_ease": 3
+      "due_date": "2026-12-26",
+      "last_date": "2026-12-24",
+      "last_ease": 2,
+      "prev": {
+        "ivl": 1,
+        "factor": 1300,
+        "reps": 36,
+        "lapses": 4,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-23",
+        "last_date": "2026-12-22",
+        "last_ease": 3
+      }
     },
     "1770759789967": {
       "ivl": 1,
