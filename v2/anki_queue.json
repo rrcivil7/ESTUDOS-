@@ -752,6 +752,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO Na diverticulite aguda, o que define Hinchey I clássico e Hinchey I modificado ? Qual é a conduta de prova"
+    },
+    {
+      "card_id": 1772362900393,
+      "ease": 4,
+      "data": "2026-12-24",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO AAST - BAÇO Grau I vs Grau II Como diferenciar no trauma esplênico quanto à laceração e ao hematoma subcap"
     }
   ],
   "edicoes_pendentes": [
@@ -2150,18 +2158,7 @@
       "step": 0,
       "due_date": "2026-12-28",
       "last_date": "2026-12-24",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2400,
-        "reps": 10,
-        "lapses": 2,
-        "queue": 2,
-        "type": 2,
-        "due_date": "2026-12-22",
-        "last_date": "2026-12-21",
-        "last_ease": 3
-      }
+      "last_ease": 4
     },
     "1781447314600": {
       "ivl": 1,
@@ -2297,16 +2294,28 @@
       "last_ease": 3
     },
     "1772362900393": {
-      "ivl": 1,
-      "factor": 2400,
-      "reps": 17,
+      "ivl": 4,
+      "factor": 2550,
+      "reps": 18,
       "lapses": 2,
       "queue": 2,
       "type": 2,
       "step": 0,
-      "due_date": "2026-12-22",
-      "last_date": "2026-12-21",
-      "last_ease": 3
+      "due_date": "2026-12-28",
+      "last_date": "2026-12-24",
+      "last_ease": 4,
+      "prev": {
+        "ivl": 1,
+        "factor": 2400,
+        "reps": 17,
+        "lapses": 2,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-22",
+        "last_date": "2026-12-21",
+        "last_ease": 3
+      }
     },
     "1779627958143": {
       "ivl": 2,
