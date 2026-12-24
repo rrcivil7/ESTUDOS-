@@ -677,8 +677,14 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
           const coords = ed.view.coordsAtPos(from);
           const rect = containerRef.current?.getBoundingClientRect();
           if (rect) {
+            const estimatedMenuH = 310;
+            const spaceBelow = window.innerHeight - coords.bottom;
+            const openUp = spaceBelow < estimatedMenuH && coords.top > estimatedMenuH;
+            const topPos = openUp
+              ? Math.max(44, coords.top - rect.top - estimatedMenuH)
+              : Math.max(44, coords.bottom - rect.top + 6);
             setSlashPos({
-              top: Math.max(44, coords.bottom - rect.top + 6),
+              top: topPos,
               left: Math.max(12, Math.min(coords.left - rect.left, rect.width - 220)),
             });
           }
@@ -815,7 +821,6 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
             className={btnClass(Boolean(editor?.isActive("heading", { level: 1 })))}
           >
             <Heading1 className="h-3.5 w-3.5" />
-            <span>H1</span>
           </button>
           <button
             type="button"
@@ -824,7 +829,6 @@ export const NotionLiveEditor = forwardRef<NotionLiveEditorHandle, NotionLiveEdi
             className={btnClass(Boolean(editor?.isActive("heading", { level: 2 })))}
           >
             <Heading2 className="h-3.5 w-3.5" />
-            <span>H2</span>
           </button>
           <button
             type="button"

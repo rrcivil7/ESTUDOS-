@@ -132,12 +132,14 @@ export function NotionLibraryBrowser({
 
   const mountedRef = useRef(true);
 
+  const [loadError, setLoadError] = useState("");
   const loadFolder = useCallback(
     async (
       pageId?: string,
       opts?: { refresh?: boolean; workspace?: boolean; resetTrailTo?: BreadcrumbNode[] },
     ) => {
       setLoading(true);
+      setLoadError("");
       try {
         const res = await api.notionChildren(pageId, {
           refresh: opts?.refresh,
@@ -154,7 +156,11 @@ export function NotionLibraryBrowser({
           setTrail((prev) => updateBreadcrumbTrail(prev, { id: res.id, title: res.title }));
         }
       } catch (e) {
-        if (mountedRef.current) onError((e as Error).message);
+        if (mountedRef.current) {
+          const msg = (e as Error).message;
+          setLoadError(msg);
+          onError(msg);
+        }
       } finally {
         if (mountedRef.current) setLoading(false);
       }
@@ -425,9 +431,22 @@ export function NotionLibraryBrowser({
           Carregando páginas do Notion...
         </div>
       ) : itemsToRender.length === 0 ? (
-        <div className="px-4 py-6 text-center text-xs text-slate-400 dark:text-[#7D8590]">
-          {searchResults !== null ? "Nenhuma página encontrada." : "Nenhuma subpágina nesta pasta."}
-        </div>
+        loadError ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-6 text-center text-xs text-rose-700 dark:text-rose-300">
+            <p className="font-medium">Não foi possível carregar as páginas do Notion.</p>
+            <button
+              type="button"
+              onClick={() => void loadFolder(tree?.id || undefined, { refresh: true })}
+              className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200 dark:hover:bg-rose-900/60"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        ) : (
+          <div className="px-4 py-6 text-center text-xs text-slate-400 dark:text-[#7D8590]">
+            {searchResults !== null ? "Nenhuma página encontrada." : "Nenhuma subpágina nesta pasta."}
+          </div>
+        )
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-[rgba(240,246,252,0.08)]">
           {itemsToRender.map((item) => {
