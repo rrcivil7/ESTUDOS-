@@ -880,6 +880,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CLASSIFICAÇÃO DE ATLANTA Como é definida a Pancreatite Aguda Leve ?"
+    },
+    {
+      "card_id": 1778030389760,
+      "ease": 1,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "UROLOGIA Qual classe usada na HPB reduz o PSA e como corrigir o valor no rastreamento?"
     }
   ],
   "edicoes_pendentes": [
@@ -2627,19 +2635,7 @@
       "step": 0,
       "due_date": "2026-12-25",
       "last_date": "2026-12-25",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 3,
-        "factor": 2450,
-        "reps": 9,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-25",
-        "last_date": "2026-12-22",
-        "last_ease": 3
-      }
+      "last_ease": 1
     },
     "1775126733720": {
       "ivl": 211,
@@ -2724,6 +2720,19 @@
       "due_date": "2026-12-27",
       "last_date": "2026-12-25",
       "last_ease": 4
+    },
+    "1778030389760": {
+      "ivl": 1,
+      "factor": 2600,
+      "reps": 5,
+      "lapses": 1,
+      "queue": 3,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-25",
+      "last_date": "2026-12-25",
+      "last_ease": 1,
+      "prev": null
     }
   }
 }
