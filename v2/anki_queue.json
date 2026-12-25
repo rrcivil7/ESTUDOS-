@@ -848,6 +848,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "UROLOGIA Na clínica da HPB , quais são os 4 principais sintomas de esvaziamento (obstrutivos)? Diferencie dos sintomas d"
+    },
+    {
+      "card_id": 1781443846325,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE Nos Critérios de Atlanta para Pancreatite Aguda , qual o corte temporal da falência orgânica que define definitiv"
     }
   ],
   "edicoes_pendentes": [
@@ -2434,16 +2442,28 @@
       "last_ease": 3
     },
     "1781443846325": {
-      "ivl": 2,
+      "ivl": 5,
       "factor": 2300,
-      "reps": 5,
+      "reps": 6,
       "lapses": 1,
       "queue": 2,
       "type": 2,
       "step": 0,
-      "due_date": "2026-12-23",
-      "last_date": "2026-12-21",
-      "last_ease": 4
+      "due_date": "2026-12-30",
+      "last_date": "2026-12-25",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 2,
+        "factor": 2300,
+        "reps": 5,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-23",
+        "last_date": "2026-12-21",
+        "last_ease": 4
+      }
     },
     "1781443846330": {
       "ivl": 2,
@@ -2479,19 +2499,7 @@
       "step": 0,
       "due_date": "2026-12-25",
       "last_date": "2026-12-25",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 1,
-        "factor": 1600,
-        "reps": 23,
-        "lapses": 3,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-25",
-        "last_date": "2026-12-25",
-        "last_ease": 2
-      }
+      "last_ease": 1
     },
     "1775126733759": {
       "ivl": 181,
