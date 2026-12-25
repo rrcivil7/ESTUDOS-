@@ -856,6 +856,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "ESCORE Nos Critérios de Atlanta para Pancreatite Aguda , qual o corte temporal da falência orgânica que define definitiv"
+    },
+    {
+      "card_id": 1781443846330,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Na Pancreatite Aguda grave ou com vômitos persistentes sem tolerância à via oral após 72 h , qual é a conduta nu"
     }
   ],
   "edicoes_pendentes": [
@@ -2451,12 +2459,24 @@
       "step": 0,
       "due_date": "2026-12-30",
       "last_date": "2026-12-25",
+      "last_ease": 3
+    },
+    "1781443846330": {
+      "ivl": 4,
+      "factor": 2250,
+      "reps": 8,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-25",
       "last_ease": 3,
       "prev": {
         "ivl": 2,
-        "factor": 2300,
-        "reps": 5,
-        "lapses": 1,
+        "factor": 2250,
+        "reps": 7,
+        "lapses": 2,
         "queue": 2,
         "type": 2,
         "step": 0,
@@ -2464,18 +2484,6 @@
         "last_date": "2026-12-21",
         "last_ease": 4
       }
-    },
-    "1781443846330": {
-      "ivl": 2,
-      "factor": 2250,
-      "reps": 7,
-      "lapses": 2,
-      "queue": 2,
-      "type": 2,
-      "step": 0,
-      "due_date": "2026-12-23",
-      "last_date": "2026-12-21",
-      "last_ease": 4
     },
     "1773692560460": {
       "ivl": 24,
