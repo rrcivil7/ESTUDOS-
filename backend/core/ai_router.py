@@ -47,70 +47,87 @@ FAST_MODEL_CASCADE: list[str] = [
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "thinkingmachines/inkling-2-small"
-DEFAULT_OPENROUTER_FALLBACK_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5.5"
+DEFAULT_OPENROUTER_FALLBACK_MODEL = "openai/gpt-6-luna"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
 
-# Perfis segmentados (combo custo-benefício): Gemini grátis primeiro; OpenRouter com reasoning travado em "low".
+# Perfis segmentados: ZERO modelos Google no OpenRouter; teto rígido < R$ 0,05/card.
 TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
         "temperature": 0.0,
         "fast": True,
         "thinking_level": "LOW",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash-1214", "thinkingmachines/inkling-2-small"],
+        "openrouter_models": [
+            "deepseek/deepseek-v4.1-flash-1214",
+            "minimax/minimax-m3.1-flash",
+        ],
         "reasoning_effort": None,
     },
     "batch_volume": {
         "temperature": 0.25,
         "fast": False,
         "thinking_level": "LOW",
-        "openrouter_models": ["deepseek/deepseek-v4.1-flash-1214", "thinkingmachines/inkling-2-small"],
+        "openrouter_models": [
+            "deepseek/deepseek-v4.1-flash-1214",
+            "anthropic/claude-haiku-5.5",
+        ],
         "reasoning_effort": "low",
     },
     "surgical_edit": {
-        "temperature": 0.1,
+        "temperature": 0.2,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "thinkingmachines/inkling-2-small",
-            "deepseek/deepseek-v4.1-flash-1214",
-            "minimax/minimax-m4",
+            "anthropic/claude-haiku-5.5",
+            "openai/gpt-6-luna",
+            "mistralai/mistral-large-4-0",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "deep_card": {
-        "temperature": 0.28,
+        "temperature": 0.35,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "thinkingmachines/inkling-2-small",
-            "deepseek/deepseek-v4.1-flash-1214",
-            "minimax/minimax-m4",
+            "anthropic/claude-haiku-5.5",
+            "openai/gpt-6-luna",
+            "mistralai/mistral-large-4-0",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "clinical_card": {
-        "temperature": 0.25,
+        "temperature": 0.35,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "thinkingmachines/inkling-2-small",
-            "deepseek/deepseek-v4.1-flash-1214",
-            "minimax/minimax-m4",
+            "anthropic/claude-haiku-5.5",
+            "openai/gpt-6-luna",
+            "mistralai/mistral-large-4-0",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
+    },
+    "atomic_split": {
+        "temperature": 0.3,
+        "fast": False,
+        "thinking_level": "MEDIUM",
+        "openrouter_models": [
+            "openai/gpt-6.1-terra",
+            "mistralai/mistral-large-4-0",
+            "anthropic/claude-haiku-5.5",
+        ],
+        "reasoning_effort": "medium",
     },
     "deep_audit": {
         "temperature": 0.1,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "deepseek/deepseek-v4.1-flash-1214",
-            "minimax/minimax-m4",
-            "thinkingmachines/inkling-2-small",
+            "openai/gpt-6-luna",
+            "anthropic/claude-haiku-5.5",
+            "mistralai/mistral-large-4-0",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
 }
 
@@ -701,23 +718,26 @@ def _estimate_openrouter_cost_usd(
     model: str, prompt_tokens: int, cached_tokens: int, completion_tokens: int
 ) -> float:
     m = (model or "").lower()
-    if "sonnet" in m:
+    if "claude-haiku-5.5" in m or "gpt-6-luna" in m:
+        in_rate, cache_rate, out_rate = 0.10, 0.01, 0.50
+    elif "gpt-6.1-terra" in m:
+        in_rate, cache_rate, out_rate = 1.00, 0.05, 5.00
+    elif "mistral-large-4" in m:
+        in_rate, cache_rate, out_rate = 0.70, 0.07, 2.10
+    elif "sonnet" in m:
         in_rate, cache_rate, out_rate = 2.00, 0.10, 10.00
-    elif "gemini-helium" in m:
-        # Flex (:floor) ~0.75/3.75; Standard ~1.50/7.50 (API oficial envia usage.cost exato)
-        in_rate, cache_rate, out_rate = (0.75, 0.0375, 3.75) if ":floor" in m else (1.50, 0.075, 7.50)
-    elif "gemini-4-hydrogen" in m:
-        in_rate, cache_rate, out_rate = 1.50, 0.15, 7.50
+    elif "minimax-m3.1-flash" in m:
+        in_rate, cache_rate, out_rate = 0.075, 0.007, 0.30
     elif "minimax-m4" in m:
-        in_rate, cache_rate, out_rate = 0.80, 0.08, 3.10
+        in_rate, cache_rate, out_rate = 0.80, 0.05, 3.10
     elif "inkling-2-small" in m:
-        in_rate, cache_rate, out_rate = 0.30, 0.03, 1.00
+        in_rate, cache_rate, out_rate = 0.15, 0.03, 0.50
     elif "deepseek-v4-pro" in m:
-        in_rate, cache_rate, out_rate = 0.75, 0.10, 1.51
+        in_rate, cache_rate, out_rate = 0.89, 0.20, 1.507
     elif "deepseek-v4.1-flash" in m:
-        in_rate, cache_rate, out_rate = 0.034, 0.004, 0.46
+        in_rate, cache_rate, out_rate = 0.020, 0.018, 0.100
     elif "qwen3.8-flash" in m:
-        in_rate, cache_rate, out_rate = 0.15, 0.02, 0.47
+        in_rate, cache_rate, out_rate = 0.15, 0.016, 0.47
     else:
         in_rate, cache_rate, out_rate = 0.10, 0.01, 0.50
     non_cached_in = max(0, int(prompt_tokens) - int(cached_tokens))
@@ -807,9 +827,17 @@ def _call_openrouter(
         payload["response_format"] = {"type": "json_object"}
     if reasoning_effort and model not in _OPENROUTER_NO_REASONING_MODELS:
         payload["reasoning"] = {"effort": reasoning_effort}
+    if model.lower().startswith("google/"):
+        raise RuntimeError(f"Modelo Google bloqueado no OpenRouter por política do projeto: {model}")
     if model.lower().startswith("deepseek/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
         payload["provider"] = {
             "quantizations": ["fp8", "bf16", "fp16"],
+            "sort": "throughput",
+            "allow_fallbacks": True,
+        }
+    elif model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+        payload["provider"] = {
+            "sort": "throughput",
             "allow_fallbacks": True,
         }
 

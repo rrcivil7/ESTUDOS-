@@ -1028,6 +1028,7 @@ def generate_v4_cards(
     parsed, raw_resp = router.generate_json(
         user_prompt,
         fast=False,
+        prefer_openrouter=True,
         validator=_validate_batch,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
@@ -1112,6 +1113,7 @@ def generate_v4_from_question_image(
     parsed, resp = router.generate_json(
         [_make_part(image_bytes, mime), prompt],
         validator=_validator,
+        prefer_openrouter=True,
         task_profile="deep_card",
         keys=keys,
         extra_keys=extra_keys,
@@ -1133,6 +1135,7 @@ def generate_v4_from_question_image(
             parsed_r, resp_r = router.generate_json(
                 [_make_part(image_bytes, mime), retry_prompt],
                 validator=_validator,
+                prefer_openrouter=True,
                 task_profile="deep_card",
                 keys=keys,
                 extra_keys=extra_keys,
@@ -1379,13 +1382,13 @@ def optimize_v4_card(
     parsed, raw_resp = router.generate_json(
         vision_contents,
         fast=False,
-        prefer_openrouter=False,
+        prefer_openrouter=True,
         validator=_validate_single,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
-        gemini_budget_s=32.0,
+        gemini_budget_s=24.0,
         openrouter_max_tokens=8192,
         max_output_tokens=8192,
         task_profile="deep_card",
@@ -1408,13 +1411,13 @@ def optimize_v4_card(
             parsed_r, resp_r = router.generate_json(
                 retry_contents,
                 fast=False,
-                prefer_openrouter=False,
+                prefer_openrouter=True,
                 validator=_validate_single,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
                 keys=keys,
                 extra_keys=extra_keys,
                 timeout_s=max(eff_timeout, 32.0),
-                gemini_budget_s=36.0,
+                gemini_budget_s=28.0,
                 openrouter_max_tokens=12288,
                 max_output_tokens=12288,
                 task_profile="deep_card",
@@ -1589,14 +1592,14 @@ def chat_v4_card(
 
     parsed, raw_resp = router.generate_json(
         vision_contents,
-        fast=(norm_mode != "estrategica"),
-        prefer_openrouter=False,
+        fast=False,
+        prefer_openrouter=True,
         validator=_validate_chat,
         system_instruction=CARD_CHAT_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
-        gemini_budget_s=32.0 if norm_mode == "estrategica" else 28.0,
+        gemini_budget_s=24.0,
         openrouter_max_tokens=max_toks,
         max_output_tokens=max_toks,
         task_profile="clinical_card",
@@ -1639,25 +1642,27 @@ def chat_v4_card(
 
 
 SPLIT_PLAN_SYSTEM = """Você é um especialista em Anki de alta performance para Residência Médica brasileira (princípio do conhecimento mínimo / cards atômicos).
-Sua tarefa é analisar UM flashcard existente e decidir se vale fragmentá-lo em 2 ou mais cards independentes, curtos e diretos (cada um testando UM único alvo de memória, respondível em 5–15 segundos).
+Sua tarefa é analisar UM flashcard existente e decidir se vale fragmentá-lo em 2 ou mais cards independentes, curtos, didáticos e diretos (cada um testando UM único conceito-chave compreensível, respondível em 5–15 segundos).
 
-Regras obrigatórias:
+Regras obrigatórias de atomização inteligente:
 1. Não invente dados clínicos fora do card original. Distribua TODOS os dados relevantes do original (valores de corte, prazos, critérios, exceções e pegadinhas) no campo "manter_conteudo" dos fragmentos para que nada se perca na divisão.
-2. Se o card já for atômico e enxuto (1 único alvo de memória claro), retorne "vale_fragmentar": false, "fragmentos": [] e explique em 1 frase no campo "motivo".
-3. Quando valer fragmentar, gere entre 2 e N fragmentos realmente distintos (onde N é o máximo pedido), sem sobreposição desnecessária.
-4. Cada "frente_sugerida" deve ser objetiva e deixar explícito o que o aluno precisa responder (ex.: "critérios", "janela ideal", "esquema", "indicações").
-5. Se o card original tiver imagens, marque "incluir_imagens": true apenas nos fragmentos que realmente dependem da imagem.
-6. Responda exclusivamente em JSON válido seguindo exatamente este schema:
+2. NUNCA fatie o texto mecanicamente ("parte 1", "parte 2"). Separe por eixo cognitivo real: ex. (a) Regra geral / Diagnóstico, (b) Critérios / Valores de corte, (c) Conduta / Esquema terapêutico, (d) Exceção / Pegadinha de prova, (e) Fisiopatologia / Por quê.
+3. Deixe o conceito-chave compreensível em cada fragmento: no campo "foco", explicite QUAL é a lógica ou gatilho central que o aluno deve dominar (não apenas um rótulo genérico).
+4. Se o card já for atômico e enxuto (1 único alvo de memória claro), retorne "vale_fragmentar": false, "fragmentos": [] e explique em 1 frase no campo "motivo".
+5. Quando valer fragmentar, gere entre 2 e N fragmentos realmente distintos (onde N é o máximo pedido), sem sobreposição desnecessária.
+6. Cada "frente_sugerida" deve ser autocontida, sem spoiler da resposta, e deixar explícito o que o aluno precisa responder (ex.: "critérios", "janela ideal", "esquema", "indicações", "por quê").
+7. Se o card original tiver imagens, marque "incluir_imagens": true apenas nos fragmentos que realmente dependem da imagem.
+8. Responda exclusivamente em JSON válido seguindo exatamente este schema:
 {
   "vale_fragmentar": true,
-  "motivo": "Explicação curta (1 frase) do porquê dividir em fragmentos melhora o estudo.",
+  "motivo": "Explicação curta (1 frase) do porquê dividir em fragmentos melhora o entendimento e a retenção.",
   "fragmentos": [
     {
       "titulo": "Rótulo curto (3 a 7 palavras)",
       "tipo": "CONDUTA",
-      "foco": "Alvo exato de memória que este card deve cobrar.",
+      "foco": "Conceito-chave e lógica/gatilho exato de memória que este card deve ensinar e cobrar.",
       "manter_conteudo": "Fatos, números, critérios e exceções do card original que precisam aparecer neste card.",
-      "frente_sugerida": "Pergunta direta sugerida para a frente do card.",
+      "frente_sugerida": "Pergunta direta, autocontida e sem spoiler sugerida para a frente do card.",
       "incluir_imagens": false
     }
   ]
@@ -1738,16 +1743,16 @@ def plan_v4_card_split(
     parsed, raw_resp = router.generate_json(
         prompt,
         fast=False,
-        prefer_openrouter=False,
+        prefer_openrouter=True,
         validator=_validate_plan,
         system_instruction=SPLIT_PLAN_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=max(float(timeout_s or 0.0), 18.0),
+        timeout_s=max(float(timeout_s or 0.0), 22.0),
         gemini_budget_s=22.0,
-        openrouter_max_tokens=1800,
-        max_output_tokens=1800,
-        task_profile="batch_volume",
+        openrouter_max_tokens=2200,
+        max_output_tokens=2200,
+        task_profile="atomic_split",
     )
 
     raw_frags = parsed.get("fragmentos") if isinstance(parsed, dict) else []
@@ -1938,6 +1943,7 @@ def generate_v4_split_cards(
         parts.append(
             "Regras obrigatórias de qualidade:\n"
             "- Comece o verso diretamente pela RESPOSTA OBJETIVA no topo.\n"
+            "- Deixe o conceito-chave fácil de entender (inclua a lógica/porquê em 1 linha direta ou fluxograma curto quando ajudar na compreensão).\n"
             "- Não duplique o mesmo conteúdo em quadro de destaque e tabela logo abaixo.\n"
             "- A frente deve deixar explícito o que precisa ser respondido (ex.: critérios, esquema, indicações, janela ideal).\n"
             "- NÃO despeje conteúdo que pertença a outros fragmentos; mantenha este card curto e atômico.\n"
@@ -1964,13 +1970,13 @@ def generate_v4_split_cards(
         parsed, raw_resp = router.generate_json(
             contents,
             fast=False,
-            prefer_openrouter=False,
+            prefer_openrouter=True,
             validator=_validate_single,
             system_instruction=V4_DIRECT_HTML_SYSTEM,
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=eff_timeout,
-            gemini_budget_s=30.0,
+            gemini_budget_s=24.0,
             openrouter_max_tokens=4096,
             max_output_tokens=4096,
             task_profile="clinical_card",
@@ -1998,13 +2004,13 @@ def generate_v4_split_cards(
                 parsed_r, resp_r = router.generate_json(
                     retry_contents,
                     fast=False,
-                    prefer_openrouter=False,
+                    prefer_openrouter=True,
                     validator=_validate_single,
                     system_instruction=V4_DIRECT_HTML_SYSTEM,
                     keys=keys,
                     extra_keys=extra_keys,
                     timeout_s=max(eff_timeout, 32.0),
-                    gemini_budget_s=34.0,
+                    gemini_budget_s=28.0,
                     openrouter_max_tokens=6144,
                     max_output_tokens=6144,
                     task_profile="clinical_card",
