@@ -816,6 +816,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "UROLOGIA Na clínica da HPB , quais são os 4 principais sintomas de esvaziamento (obstrutivos)? Diferencie dos sintomas d"
+    },
+    {
+      "card_id": 1773873200997,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Cálculo no ureter proximal de 8 mm , dor controlada e sem infecção. Qual a opção intervencionista menos invasiva"
     }
   ],
   "edicoes_pendentes": [
@@ -2447,19 +2455,7 @@
       "step": 0,
       "due_date": "2026-12-25",
       "last_date": "2026-12-25",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 1,
-        "factor": 1600,
-        "reps": 22,
-        "lapses": 3,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-24",
-        "last_date": "2026-12-24",
-        "last_ease": 1
-      }
+      "last_ease": 2
     },
     "1775126733759": {
       "ivl": 181,
@@ -2642,16 +2638,28 @@
       "last_ease": 2
     },
     "1773873200997": {
-      "ivl": 1,
+      "ivl": 2,
       "factor": 2250,
-      "reps": 14,
+      "reps": 15,
       "lapses": 2,
-      "queue": 3,
+      "queue": 2,
       "type": 2,
       "step": 0,
-      "due_date": "2026-12-24",
-      "last_date": "2026-12-24",
-      "last_ease": 1
+      "due_date": "2026-12-27",
+      "last_date": "2026-12-25",
+      "last_ease": 4,
+      "prev": {
+        "ivl": 1,
+        "factor": 2250,
+        "reps": 14,
+        "lapses": 2,
+        "queue": 3,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-24",
+        "last_date": "2026-12-24",
+        "last_ease": 1
+      }
     }
   }
 }
