@@ -832,6 +832,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Na úlcera gástrica Tipo IV de Johnson : qual a particularidade anatômica e a conduta cirúrgica ?"
+    },
+    {
+      "card_id": 1779627958143,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Qual a cirurgia de escolha para a úlcera gástrica Tipo I de Johnson ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2369,19 +2377,7 @@
       "step": 0,
       "due_date": "2026-12-28",
       "last_date": "2026-12-25",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 2,
-        "factor": 2550,
-        "reps": 13,
-        "lapses": 2,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-23",
-        "last_date": "2026-12-21",
-        "last_ease": 4
-      }
+      "last_ease": 2
     },
     "1779634313583": {
       "ivl": 283,
@@ -2418,16 +2414,28 @@
       "last_ease": 4
     },
     "1779627958143": {
-      "ivl": 2,
+      "ivl": 4,
       "factor": 1550,
-      "reps": 16,
+      "reps": 17,
       "lapses": 4,
       "queue": 2,
       "type": 2,
       "step": 0,
-      "due_date": "2026-12-23",
-      "last_date": "2026-12-21",
-      "last_ease": 4
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-25",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 2,
+        "factor": 1550,
+        "reps": 16,
+        "lapses": 4,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "due_date": "2026-12-23",
+        "last_date": "2026-12-21",
+        "last_ease": 4
+      }
     },
     "1781443846325": {
       "ivl": 2,
