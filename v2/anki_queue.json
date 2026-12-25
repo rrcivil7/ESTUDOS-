@@ -904,6 +904,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "UROLOGIA Qual classe usada na HPB reduz o PSA e como corrigir o valor no rastreamento?"
+    },
+    {
+      "card_id": 1772362936000,
+      "ease": 1,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CLASSIFICAÇÃO Trauma esplênico AAST Grau III : quais os critérios de laceração e de hematoma ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2755,19 +2763,20 @@
       "step": 0,
       "due_date": "2026-12-27",
       "last_date": "2026-12-25",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2600,
-        "reps": 5,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-25",
-        "last_date": "2026-12-25",
-        "last_ease": 1
-      }
+      "last_ease": 4
+    },
+    "1772362936000": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 18,
+      "lapses": 3,
+      "queue": 3,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-25",
+      "last_date": "2026-12-25",
+      "last_ease": 1,
+      "prev": null
     }
   }
 }
