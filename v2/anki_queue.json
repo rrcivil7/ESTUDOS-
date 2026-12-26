@@ -320,6 +320,16 @@
       "frente": "CONDUTA Qual é o esquema de corticoterapia de indução (1ª linha) na criança com Síndrome Nefrótica Idiopática ?",
       "ts": 1798262194778,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846339,
+      "ease": 4,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Na pancreatite crônica com dor refratária e ducto de Wirsung dilatado > 7 mm , qual é a cirurgia de escolha?",
+      "ts": 1798294537373,
+      "step_key": "learn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -463,17 +473,30 @@
       "last_ease": 4
     },
     "1781443846339": {
-      "ivl": 0,
+      "ivl": 4,
       "factor": 2500,
-      "reps": 4,
+      "reps": 5,
       "lapses": 0,
-      "queue": 1,
-      "type": 1,
+      "queue": 2,
+      "type": 2,
       "step": 0,
-      "left": 2,
-      "due_date": "2026-12-25",
-      "last_date": "2026-12-25",
-      "last_ease": 2
+      "left": 0,
+      "due_date": "2026-12-30",
+      "last_date": "2026-12-26",
+      "last_ease": 4,
+      "prev": {
+        "ivl": 0,
+        "factor": 2500,
+        "reps": 4,
+        "lapses": 0,
+        "queue": 1,
+        "type": 1,
+        "step": 0,
+        "left": 2,
+        "due_date": "2026-12-25",
+        "last_date": "2026-12-25",
+        "last_ease": 2
+      }
     },
     "1781443846342": {
       "ivl": 4,
@@ -720,8 +743,7 @@
       "left": 0,
       "due_date": "2027-02-15",
       "last_date": "2026-12-25",
-      "last_ease": 4,
-      "prev": null
+      "last_ease": 4
     }
   }
 }
