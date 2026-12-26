@@ -180,6 +180,16 @@
       "frente": "4 sinais maiores (hard signs) de trauma vascular e o que a presença deles indica na prática clínica?",
       "ts": 1798258099409,
       "step_key": "review"
+    },
+    {
+      "card_id": 1775095180876,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Menina de 3 anos com artrite no joelho direito e no tornozelo esquerdo há 3 meses . VHS e PCR normais, fator reuma",
+      "ts": 1798259037832,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -426,6 +436,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-08-31",
+      "last_date": "2026-12-25",
+      "last_ease": 3
+    },
+    "1775095180876": {
+      "ivl": 1,
+      "factor": 2600,
+      "reps": 7,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-26",
       "last_date": "2026-12-25",
       "last_ease": 3,
       "prev": null
