@@ -1,6 +1,22 @@
 {
   "schema_version": 2,
   "respostas_pendentes": [],
-  "edicoes_pendentes": [],
+  "edicoes_pendentes": [
+    {
+      "note_id": 1784648016950,
+      "card_id": 1784648016951,
+      "frente": "Qual é o principal exame de imagem inicial no manejo da <b>Insuficiência Cardíaca</b> capaz de atuar como divisor de águas clínico e o que ele define?",
+      "verso": "<h3>O Ecocardiograma Transtorácico (ECO TT), que define se a IC é de Fração de Ejeção Reduzida (ICFEr) ou Preservada (ICFEp).</h3><h4>Raciocínio Clínico de Alto Rendimento:</h4>O ECO TT é exame obrigatório na atualidade. Ele avalia de forma rápida e não invasiva a estrutura e as funções cardíacas. <ul><li><b>Funções avaliadas:</b> Sistólica (através da fração de ejeção) e diastólica (dopplerfluxometria transmitral e tecidual).</li><li><b>Avaliação estrutural:</b> Detecta aumentos camerais, hipertrofias, disfunções valvares e trombos intracavitários.</li></ul> (Apostila Medcurso - Ecocardiograma na IC)",
+      "new_deck": "Clínica Médica (MEDCURSO)",
+      "tags": [
+        "CARDIOLOGIA",
+        "ICC"
+      ],
+      "suspended": false,
+      "tipo": "collection_edit",
+      "updated_at": 1798313677,
+      "ts": 1798313677047
+    }
+  ],
   "novos_pendentes": []
 }
