@@ -140,6 +140,16 @@
       "frente": "📍 Gastroenterologia › Pancreatite Aguda › Antibioticoterapia CONDUTA Pancreatite aguda com SIRS precoce (FC 110 e FR 22",
       "ts": 1798258075429,
       "step_key": "learn:1"
+    },
+    {
+      "card_id": 1781443846333,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Pancreatite aguda necrosante no 7º dia com coleção necrótica estéril: qual a conduta?",
+      "ts": 1798258081288,
+      "step_key": "learn:0"
     }
   ],
   "edicoes_pendentes": [],
@@ -325,7 +335,20 @@
       "left": 0,
       "due_date": "2026-12-26",
       "last_date": "2026-12-25",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1781443846333": {
+      "ivl": 4,
+      "factor": 2500,
+      "reps": 6,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-25",
+      "last_ease": 4,
       "prev": null
     }
   }
