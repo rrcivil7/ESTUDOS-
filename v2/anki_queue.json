@@ -250,6 +250,16 @@
       "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda necrosante, como se chama a coleção com restos",
       "ts": 1798259877013,
       "step_key": "learn:1"
+    },
+    {
+      "card_id": 1781443846339,
+      "ease": 2,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Pancreatite Crônica › Dor Intratável › Conduta Cirúrgica CONDUTA Na pancreatite crônica com dor refratária e ducto de",
+      "ts": 1798259880862,
+      "step_key": "learn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -346,20 +356,7 @@
       "left": 0,
       "due_date": "2026-12-29",
       "last_date": "2026-12-25",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 0,
-        "factor": 2500,
-        "reps": 2,
-        "lapses": 0,
-        "queue": 1,
-        "type": 1,
-        "step": 1,
-        "left": 1,
-        "due_date": "2026-12-25",
-        "last_date": "2026-12-25",
-        "last_ease": 3
-      }
+      "last_ease": 4
     },
     "1781443846346": {
       "ivl": 4,
@@ -390,7 +387,7 @@
     "1781443846339": {
       "ivl": 0,
       "factor": 2500,
-      "reps": 2,
+      "reps": 3,
       "lapses": 0,
       "queue": 1,
       "type": 1,
@@ -398,7 +395,20 @@
       "left": 2,
       "due_date": "2026-12-25",
       "last_date": "2026-12-25",
-      "last_ease": 1
+      "last_ease": 2,
+      "prev": {
+        "ivl": 0,
+        "factor": 2500,
+        "reps": 2,
+        "lapses": 0,
+        "queue": 1,
+        "type": 1,
+        "step": 0,
+        "left": 2,
+        "due_date": "2026-12-25",
+        "last_date": "2026-12-25",
+        "last_ease": 1
+      }
     },
     "1781443846342": {
       "ivl": 4,
