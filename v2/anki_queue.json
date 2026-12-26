@@ -974,6 +974,22 @@
       "updated_at": 1798313282,
       "ts": 1798313282491,
       "new_deck": "Medicina Preventiva (MEDCURSO)"
+    },
+    {
+      "note_id": 1784647583595,
+      "card_id": 1784647583595,
+      "suspended": true,
+      "tipo": "bulk_edit",
+      "updated_at": 1798313312,
+      "ts": 1798313312338
+    },
+    {
+      "note_id": 1787488288019,
+      "card_id": 1787488288019,
+      "suspended": true,
+      "tipo": "bulk_edit",
+      "updated_at": 1798313312,
+      "ts": 1798313312338
     }
   ],
   "novos_pendentes": [],
