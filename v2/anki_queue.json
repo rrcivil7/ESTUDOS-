@@ -936,6 +936,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "DIAGNÓSTICO No EAS, cristais em formato de envelope de carta ou halter indicam qual cristal?"
+    },
+    {
+      "card_id": 1773873221730,
+      "ease": 2,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Caso: Paciente com HPB apresenta apenas sintomas irritativos (noctúria, urgência) e USG com resíduo pós-micciona"
     }
   ],
   "edicoes_pendentes": [
@@ -2827,19 +2835,20 @@
       "step": 0,
       "due_date": "2026-12-27",
       "last_date": "2026-12-25",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2600,
-        "reps": 6,
-        "lapses": 1,
-        "queue": 3,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-25",
-        "last_date": "2026-12-25",
-        "last_ease": 1
-      }
+      "last_ease": 4
+    },
+    "1773873221730": {
+      "ivl": 190,
+      "factor": 2500,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-07-03",
+      "last_date": "2026-12-25",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
