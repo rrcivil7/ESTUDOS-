@@ -1040,6 +1040,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Cirurgia eletiva em uso crônico de Warfarin : qual o manejo clássico? Pré-operatório: quando suspender? Pós-oper"
+    },
+    {
+      "card_id": 1775126733727,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA Na fase de maturação ou remodelação de uma ferida, qual é a principal célula atuante e qual mudança ocorr"
     }
   ],
   "edicoes_pendentes": [
@@ -1529,30 +1537,30 @@
       "step": 0,
       "due_date": "2026-12-28",
       "last_date": "2026-12-25",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 1,
-        "factor": 1300,
-        "reps": 28,
-        "lapses": 5,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "due_date": "2026-12-22",
-        "last_date": "2026-12-21",
-        "last_ease": 3
-      }
+      "last_ease": 3
     },
     "1775126733727": {
-      "ivl": 4,
+      "ivl": 9,
       "factor": 2200,
-      "reps": 20,
+      "reps": 21,
       "lapses": 3,
       "queue": 2,
       "type": 2,
-      "due_date": "2026-12-22",
-      "last_date": "2026-12-18",
-      "last_ease": 4
+      "step": 0,
+      "due_date": "2027-01-03",
+      "last_date": "2026-12-25",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 4,
+        "factor": 2200,
+        "reps": 20,
+        "lapses": 3,
+        "queue": 2,
+        "type": 2,
+        "due_date": "2026-12-22",
+        "last_date": "2026-12-18",
+        "last_ease": 4
+      }
     },
     "1779838312443": {
       "ivl": 146,
