@@ -290,6 +290,16 @@
       "frente": "CONDUTA Quanto ao uso de Bicarbonato de Sódio (NaHCO3) na Acidose Metabólica Crônica (DRC), informe: Via de administraçã",
       "ts": 1798262076498,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1782317239535,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são as 2 contraindicações absolutas ao Entecavir (ETV) no tratamento da Hepatite B Crônica ?",
+      "ts": 1798262080197,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -636,6 +646,19 @@
       "factor": 2450,
       "reps": 12,
       "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-27",
+      "last_date": "2026-12-25",
+      "last_ease": 4
+    },
+    "1782317239535": {
+      "ivl": 2,
+      "factor": 1700,
+      "reps": 16,
+      "lapses": 4,
       "queue": 2,
       "type": 2,
       "step": 0,
