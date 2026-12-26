@@ -1,45 +1,21 @@
 {
   "schema_version": 2,
-  "respostas_pendentes": [
-    {
-      "card_id": 1773873221732,
-      "ease": 2,
-      "data": "2026-12-25",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Urologia › HPB Além da falha sintomática crônica, quais são as 5 indicações clínicas ABSOLUTAS de abordagem cirúrgica",
-      "ts": 1798257729081,
-      "step_key": "review"
-    }
-  ],
+  "respostas_pendentes": [],
   "edicoes_pendentes": [],
   "novos_pendentes": [],
   "srs_state": {
     "1773873221732": {
-      "ivl": 8,
-      "factor": 2300,
-      "reps": 9,
+      "ivl": 7,
+      "factor": 2450,
+      "reps": 8,
       "lapses": 1,
       "queue": 2,
       "type": 2,
       "step": 0,
       "left": 0,
-      "due_date": "2027-01-02",
+      "due_date": "2027-01-01",
       "last_date": "2026-12-25",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 7,
-        "factor": 2450,
-        "reps": 8,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2027-01-01",
-        "last_date": "2026-12-25",
-        "last_ease": 3
-      }
+      "last_ease": 3
     },
     "1781443846343": {
       "ivl": 4,
