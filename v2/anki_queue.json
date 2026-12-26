@@ -102,16 +102,6 @@
       "step_key": "learn:0"
     },
     {
-      "card_id": 1781443846344,
-      "ease": 2,
-      "data": "2026-12-25",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Coleção da pancreatite aguda edematosa que ultrapassa 4 semanas e f",
-      "ts": 1798258051766,
-      "step_key": "learn:0"
-    },
-    {
       "card_id": 1781443846340,
       "ease": 1,
       "data": "2026-12-25",
@@ -270,6 +260,16 @@
       "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda com coleção ou necrose, qual achado na tomogra",
       "ts": 1798259884320,
       "step_key": "learn:1"
+    },
+    {
+      "card_id": 1781443846344,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Coleção da pancreatite aguda edematosa que ultrapassa 4 semanas e f",
+      "ts": 1798259887552,
+      "step_key": "learn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -431,6 +431,19 @@
       "left": 0,
       "due_date": "2026-12-29",
       "last_date": "2026-12-25",
+      "last_ease": 4
+    },
+    "1781443846344": {
+      "ivl": 4,
+      "factor": 2500,
+      "reps": 3,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-25",
       "last_ease": 4,
       "prev": {
         "ivl": 0,
@@ -439,25 +452,12 @@
         "lapses": 0,
         "queue": 1,
         "type": 1,
-        "step": 1,
-        "left": 1,
+        "step": 0,
+        "left": 2,
         "due_date": "2026-12-25",
         "last_date": "2026-12-25",
-        "last_ease": 3
+        "last_ease": 2
       }
-    },
-    "1781443846344": {
-      "ivl": 0,
-      "factor": 2500,
-      "reps": 2,
-      "lapses": 0,
-      "queue": 1,
-      "type": 1,
-      "step": 0,
-      "left": 2,
-      "due_date": "2026-12-25",
-      "last_date": "2026-12-25",
-      "last_ease": 2
     },
     "1781443846340": {
       "ivl": 0,
