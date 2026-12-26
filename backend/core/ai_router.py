@@ -33,18 +33,18 @@ TIER_LITE = "lite"
 TIER_FLASH = "flash"
 TIER_PRO = "pro"
 
-DEFAULT_MODEL = "gemini-helium"
+DEFAULT_MODEL = "gemini-3-flash-preview"
 MODEL_CASCADE: list[str] = [
-    "gemini-helium",
-    "gemini-3.6-flash",
     "gemini-3-flash-preview",
-    "gemini-4-hydrogen",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-helium",
     "gemini-3.8-flash",
 ]
 FAST_MODEL_CASCADE: list[str] = [
     "gemini-3-flash-preview",
     "gemini-3.5-flash-lite",
-    "gemini-3.6-flash",
+    "gemini-3.5-flash",
     "gemini-helium",
 ]
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
@@ -56,7 +56,7 @@ OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_
 OPENROUTER_TIMEOUT_S = 45.0
 
 # Perfis segmentados: Gemini GRÁTIS (4 chaves diretas) sempre primeiro; OpenRouter apenas como fallback
-# (ZERO modelos Google pagos no OpenRouter; fallback de alta qualidade didática sem Haiku mini).
+# (ZERO modelos Google pagos no OpenRouter; fallback de alta qualidade didática com reasoning equilibrado).
 TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
         "temperature": 0.0,
@@ -88,7 +88,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
             "mistralai/mistral-large-4-0",
             "anthropic/claude-sonnet-5.5",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "deep_card": {
         "temperature": 0.3,
@@ -99,7 +99,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
             "anthropic/claude-sonnet-5.5",
             "mistralai/mistral-large-4-0",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "clinical_card": {
         "temperature": 0.3,
@@ -110,7 +110,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
             "anthropic/claude-sonnet-5.5",
             "mistralai/mistral-large-4-0",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "atomic_split": {
         "temperature": 0.3,
@@ -1550,7 +1550,8 @@ class AIRouter:
                             f"Teto de {gemini_budget_s:.0f}s da fase Gemini esgotado.",
                             attempts=attempts,
                         )
-                    attempt_timeout = max(10.0, min(timeout_s, remaining))
+                    per_attempt_cap = max(12.0, float(gemini_budget_s or timeout_s) * 0.55) if len(models) > 1 else timeout_s
+                    attempt_timeout = max(10.0, min(timeout_s, remaining, per_attempt_cap))
                 client = self._get_client(raw_key, attempt_timeout)
                 kind: ErrorKind = "model_outage"
                 safe_msg = ""
