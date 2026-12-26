@@ -70,6 +70,16 @@
       "frente": "Qual é o tipo histológico que representa a esmagadora maioria (80 a 90 por cento) das neoplasias malignas do pâncreas?",
       "ts": 1798258002201,
       "step_key": "learn:0"
+    },
+    {
+      "card_id": 1781443846339,
+      "ease": 1,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Pancreatite Crônica › Dor Intratável › Conduta Cirúrgica CONDUTA Na pancreatite crônica com dor refratária e ducto de",
+      "ts": 1798258013064,
+      "step_key": "learn:0"
     }
   ],
   "edicoes_pendentes": [],
@@ -164,7 +174,20 @@
       "left": 0,
       "due_date": "2026-12-29",
       "last_date": "2026-12-25",
-      "last_ease": 4,
+      "last_ease": 4
+    },
+    "1781443846339": {
+      "ivl": 0,
+      "factor": 2500,
+      "reps": 2,
+      "lapses": 0,
+      "queue": 1,
+      "type": 1,
+      "step": 0,
+      "left": 2,
+      "due_date": "2026-12-25",
+      "last_date": "2026-12-25",
+      "last_ease": 1,
       "prev": null
     }
   }
