@@ -340,6 +340,16 @@
       "frente": "CONDUTA Pseudocisto pancreático volumoso e sintomático , com > 4 semanas e sem contato endoscópico : qual a cirurgia de ",
       "ts": 1798294969145,
       "step_key": "learn:0"
+    },
+    {
+      "card_id": 1770759789930,
+      "ease": 1,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Quais os 3 principais critérios para o tratamento conservador da lesão esplênica e até qual grau AAST ele é indi",
+      "ts": 1798295155376,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -759,6 +769,20 @@
       "due_date": "2027-02-15",
       "last_date": "2026-12-25",
       "last_ease": 4
+    },
+    "1770759789930": {
+      "ivl": 1,
+      "factor": 1300,
+      "reps": 19,
+      "lapses": 3,
+      "queue": 1,
+      "type": 3,
+      "step": 0,
+      "left": 1,
+      "due_date": "2026-12-26",
+      "last_date": "2026-12-26",
+      "last_ease": 1,
+      "prev": null
     }
   }
 }
