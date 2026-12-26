@@ -190,6 +190,16 @@
       "frente": "Caso: Menina de 3 anos com artrite no joelho direito e no tornozelo esquerdo há 3 meses . VHS e PCR normais, fator reuma",
       "ts": 1798259037832,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1788710586964,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO E CONDUTA Criança com síndrome nefrótica apresenta febre e dor abdominal difusa de início súbito . Qual é a ",
+      "ts": 1798259323809,
+      "step_key": "learn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -460,6 +470,20 @@
       "due_date": "2026-12-26",
       "last_date": "2026-12-25",
       "last_ease": 3
+    },
+    "1788710586964": {
+      "ivl": 0,
+      "factor": 2500,
+      "reps": 2,
+      "lapses": 0,
+      "queue": 1,
+      "type": 1,
+      "step": 1,
+      "left": 1,
+      "due_date": "2026-12-25",
+      "last_date": "2026-12-25",
+      "last_ease": 3,
+      "prev": null
     }
   }
 }
