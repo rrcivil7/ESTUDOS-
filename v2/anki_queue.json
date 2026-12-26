@@ -310,6 +310,16 @@
       "frente": "DIAGNOSTICO E CONDUTA O que define clinicamente a HIT tipo 2 e qual a estrategia medicamentosa?",
       "ts": 1798262082876,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1770073685222,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Qual é o esquema de corticoterapia de indução (1ª linha) na criança com Síndrome Nefrótica Idiopática ?",
+      "ts": 1798262194778,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -696,6 +706,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2026-12-27",
+      "last_date": "2026-12-25",
+      "last_ease": 4
+    },
+    "1770073685222": {
+      "ivl": 52,
+      "factor": 1800,
+      "reps": 16,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-02-15",
       "last_date": "2026-12-25",
       "last_ease": 4,
       "prev": null
