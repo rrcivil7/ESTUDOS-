@@ -200,6 +200,16 @@
       "frente": "DIAGNÓSTICO E CONDUTA Criança com síndrome nefrótica apresenta febre e dor abdominal difusa de início súbito . Qual é a ",
       "ts": 1798259323809,
       "step_key": "learn:0"
+    },
+    {
+      "card_id": 1770073685226,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO E CONDUTA Criança com síndrome nefrótica apresenta febre e dor abdominal difusa de início súbito . Qual é a ",
+      "ts": 1798259328854,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -481,6 +491,19 @@
       "step": 1,
       "left": 1,
       "due_date": "2026-12-25",
+      "last_date": "2026-12-25",
+      "last_ease": 3
+    },
+    "1770073685226": {
+      "ivl": 1,
+      "factor": 2550,
+      "reps": 11,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-26",
       "last_date": "2026-12-25",
       "last_ease": 3,
       "prev": null
