@@ -242,16 +242,6 @@
       "step_key": "learn:1"
     },
     {
-      "card_id": 1781443846339,
-      "ease": 2,
-      "data": "2026-12-25",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "📍 Pancreatite Crônica › Dor Intratável › Conduta Cirúrgica CONDUTA Na pancreatite crônica com dor refratária e ducto de",
-      "ts": 1798259880862,
-      "step_key": "learn:0"
-    },
-    {
       "card_id": 1781443846347,
       "ease": 4,
       "data": "2026-12-25",
@@ -269,6 +259,16 @@
       "eh_novo": false,
       "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Coleção da pancreatite aguda edematosa que ultrapassa 4 semanas e f",
       "ts": 1798259887552,
+      "step_key": "learn:0"
+    },
+    {
+      "card_id": 1781443846339,
+      "ease": 2,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Na pancreatite crônica com dor refratária e ducto de Wirsung dilatado > 7 mm , qual é a cirurgia de escolha?",
+      "ts": 1798261460258,
       "step_key": "learn:0"
     }
   ],
@@ -406,7 +406,7 @@
     "1781443846339": {
       "ivl": 0,
       "factor": 2500,
-      "reps": 3,
+      "reps": 4,
       "lapses": 0,
       "queue": 1,
       "type": 1,
@@ -414,7 +414,20 @@
       "left": 2,
       "due_date": "2026-12-25",
       "last_date": "2026-12-25",
-      "last_ease": 2
+      "last_ease": 2,
+      "prev": {
+        "ivl": 0,
+        "factor": 2500,
+        "reps": 3,
+        "lapses": 0,
+        "queue": 1,
+        "type": 1,
+        "step": 0,
+        "left": 2,
+        "due_date": "2026-12-25",
+        "last_date": "2026-12-25",
+        "last_ease": 2
+      }
     },
     "1781443846342": {
       "ivl": 4,
@@ -453,20 +466,7 @@
       "left": 0,
       "due_date": "2026-12-29",
       "last_date": "2026-12-25",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 0,
-        "factor": 2500,
-        "reps": 2,
-        "lapses": 0,
-        "queue": 1,
-        "type": 1,
-        "step": 0,
-        "left": 2,
-        "due_date": "2026-12-25",
-        "last_date": "2026-12-25",
-        "last_ease": 2
-      }
+      "last_ease": 4
     },
     "1781443846340": {
       "ivl": 0,
