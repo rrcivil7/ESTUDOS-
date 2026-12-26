@@ -1028,13 +1028,13 @@ def generate_v4_cards(
     parsed, raw_resp = router.generate_json(
         user_prompt,
         fast=False,
-        prefer_openrouter=True,
+        prefer_openrouter=False,
         validator=_validate_batch,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
-        gemini_budget_s=22.0,
+        gemini_budget_s=34.0,
         openrouter_max_tokens=8192,
         max_output_tokens=12288,
         task_profile="deep_card",
@@ -1113,11 +1113,12 @@ def generate_v4_from_question_image(
     parsed, resp = router.generate_json(
         [_make_part(image_bytes, mime), prompt],
         validator=_validator,
-        prefer_openrouter=True,
+        prefer_openrouter=False,
         task_profile="deep_card",
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
+        gemini_budget_s=34.0,
         openrouter_max_tokens=q_max_tokens,
         max_output_tokens=q_max_tokens,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
@@ -1135,11 +1136,12 @@ def generate_v4_from_question_image(
             parsed_r, resp_r = router.generate_json(
                 [_make_part(image_bytes, mime), retry_prompt],
                 validator=_validator,
-                prefer_openrouter=True,
+                prefer_openrouter=False,
                 task_profile="deep_card",
                 keys=keys,
                 extra_keys=extra_keys,
                 timeout_s=max(float(timeout_s or 0.0), 32.0),
+                gemini_budget_s=38.0,
                 openrouter_max_tokens=16384,
                 max_output_tokens=16384,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
@@ -1341,7 +1343,13 @@ def optimize_v4_card(
     elif extra:
         pedido_parts.append("Pedido do aluno:\n" + extra)
     else:
-        pedido_parts.append("Melhore este flashcard seguindo o padrão Flashcard V4.")
+        pedido_parts.append(
+            "Melhore este flashcard seguindo rigorosamente o padrão Flashcard V4 de revisão ativa (active recall) e alta didática:\n"
+            "- Preserve TODOS os dados clínicos relevantes do card original (critérios, parâmetros, valores de corte, marcos anatômicos/endoscópicos, tabelas úteis e exceções) — NUNCA empobreça ou resuma demais o conteúdo clínico.\n"
+            "- Organize com clareza didática real (resposta direta e limpa no topo → tabela/fluxograma/mecanismo que faça entender o porquê → pegadinha ou conduta objetiva se agregar).\n"
+            "- Use <b>negrito</b> limpo nos termos-chave; PROIBIDO encher o texto de marcações coloridas (<span style=\"background:...\">) jogadas sobre várias frases.\n"
+            "- Só inclua mnemônico se for clássico ou 100% coerente com os termos exatos do card (nunca invente sigla forçada)."
+        )
 
     pedido_parts.append(
         'Além de "frente", "verso" e "tags", inclua opcionalmente o campo "nota_ia" no JSON '
@@ -1382,13 +1390,13 @@ def optimize_v4_card(
     parsed, raw_resp = router.generate_json(
         vision_contents,
         fast=False,
-        prefer_openrouter=True,
+        prefer_openrouter=False,
         validator=_validate_single,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
-        gemini_budget_s=24.0,
+        gemini_budget_s=34.0,
         openrouter_max_tokens=8192,
         max_output_tokens=8192,
         task_profile="deep_card",
@@ -1411,13 +1419,13 @@ def optimize_v4_card(
             parsed_r, resp_r = router.generate_json(
                 retry_contents,
                 fast=False,
-                prefer_openrouter=True,
+                prefer_openrouter=False,
                 validator=_validate_single,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
                 keys=keys,
                 extra_keys=extra_keys,
                 timeout_s=max(eff_timeout, 32.0),
-                gemini_budget_s=28.0,
+                gemini_budget_s=38.0,
                 openrouter_max_tokens=12288,
                 max_output_tokens=12288,
                 task_profile="deep_card",
@@ -1593,13 +1601,13 @@ def chat_v4_card(
     parsed, raw_resp = router.generate_json(
         vision_contents,
         fast=False,
-        prefer_openrouter=True,
+        prefer_openrouter=False,
         validator=_validate_chat,
         system_instruction=CARD_CHAT_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
-        gemini_budget_s=24.0,
+        gemini_budget_s=32.0,
         openrouter_max_tokens=max_toks,
         max_output_tokens=max_toks,
         task_profile="clinical_card",
@@ -1743,13 +1751,13 @@ def plan_v4_card_split(
     parsed, raw_resp = router.generate_json(
         prompt,
         fast=False,
-        prefer_openrouter=True,
+        prefer_openrouter=False,
         validator=_validate_plan,
         system_instruction=SPLIT_PLAN_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=max(float(timeout_s or 0.0), 22.0),
-        gemini_budget_s=22.0,
+        gemini_budget_s=28.0,
         openrouter_max_tokens=2200,
         max_output_tokens=2200,
         task_profile="atomic_split",
@@ -1970,13 +1978,13 @@ def generate_v4_split_cards(
         parsed, raw_resp = router.generate_json(
             contents,
             fast=False,
-            prefer_openrouter=True,
+            prefer_openrouter=False,
             validator=_validate_single,
             system_instruction=V4_DIRECT_HTML_SYSTEM,
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=eff_timeout,
-            gemini_budget_s=24.0,
+            gemini_budget_s=32.0,
             openrouter_max_tokens=4096,
             max_output_tokens=4096,
             task_profile="clinical_card",
@@ -2004,13 +2012,13 @@ def generate_v4_split_cards(
                 parsed_r, resp_r = router.generate_json(
                     retry_contents,
                     fast=False,
-                    prefer_openrouter=True,
+                    prefer_openrouter=False,
                     validator=_validate_single,
                     system_instruction=V4_DIRECT_HTML_SYSTEM,
                     keys=keys,
                     extra_keys=extra_keys,
                     timeout_s=max(eff_timeout, 32.0),
-                    gemini_budget_s=28.0,
+                    gemini_budget_s=36.0,
                     openrouter_max_tokens=6144,
                     max_output_tokens=6144,
                     task_profile="clinical_card",

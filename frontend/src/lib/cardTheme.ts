@@ -111,7 +111,7 @@ function classifyTone({ r, g, b }: Pick<RgbColor, "r" | "g" | "b">): ColorTone {
   if (max - min <= 9) return "neutral";
 
   if (r > g + 9 && r >= b + 9 && g - b <= 10) return "red";
-  if (r >= b + 12 && g >= b + 10 && r - g <= 55) return "amber";
+  if (r >= b + 12 && g >= b + 10 && r - g <= 115) return "amber";
   if (g >= r + 10 && g >= b + 4) return "green";
   if (b >= g + 10 && r >= g && r - g >= 2 && b - r <= 35) return "purple";
   if (b >= r + 10 && b >= g) return "blue";
