@@ -891,15 +891,27 @@ export function computeAreaSummaries(
         doneReviewInAgenda += 1;
       }
     }
-    const doneExtraCount = Math.max(0, doneSet.size - doneInAgenda);
-    let doneReviewToday = doneReviewInAgenda + doneExtraCount;
+    const doneInAgendaKeySet = new Set(doneInAgendaItems.map((item) => item.key));
+    let localOutsideLearning = 0;
+    let localOutsideNonLearning = 0;
+    for (const key of doneSet) {
+      if (doneInAgendaKeySet.has(key)) continue;
+      if (learningDoneSet.has(key)) localOutsideLearning += 1;
+      else localOutsideNonLearning += 1;
+    }
+
+    let doneReviewToday = doneReviewInAgenda + localOutsideNonLearning;
     if (srvDone) {
       const srvNew = Math.max(0, Number(srvDone.new || 0));
       const srvLearn = Math.max(0, Number(srvDone.learning || 0));
       const srvRev = Math.max(0, Number(srvDone.review || 0));
       doneNewToday += srvNew;
-      doneLearningToday += srvLearn;
-      doneReviewToday = doneReviewInAgenda + srvRev;
+      doneLearningToday += Math.max(srvLearn, localOutsideLearning);
+      // Preserva revisões locais já feitas hoje antes de um sync (que saíram da agenda e do srs_state)
+      // sem duplicar com o que o servidor ainda contabiliza em srvDone.
+      doneReviewToday = doneReviewInAgenda + Math.max(srvRev, Math.max(0, localOutsideNonLearning - srvNew));
+    } else {
+      doneLearningToday += localOutsideLearning;
     }
 
     let pendingLearningTotal = 0;

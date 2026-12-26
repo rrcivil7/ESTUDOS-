@@ -673,4 +673,77 @@ describe("ankiReview — áreas, limites diários e fila", () => {
       totalRemaining: 15,
     });
   });
+
+  it("ao recarregar após sync no PC com serverDoneByDeck parcial, preserva revisões feitas antes do sync sem reabrir a meta diária", () => {
+    // 30 revisões disponíveis na agenda fresca pós-sync + 5 novos
+    const cards: AgendaCard[] = [
+      ...Array.from({ length: 30 }, (_, i) => ({
+        card_id: 5000 + i,
+        deck: "Cirurgia (MEDCURSO)",
+        frente: `Rev pós-sync ${i + 1}`,
+        verso: "V",
+        type: 2,
+        queue: 2,
+        due: i + 1,
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        card_id: 6000 + i,
+        deck: "Cirurgia (MEDCURSO)",
+        frente: `Novo ${i + 1}`,
+        verso: "V",
+        type: 0,
+        queue: 0,
+      })),
+    ];
+
+    const routine: AnkiRoutineConfig = {
+      ...createDefaultRoutineConfig(),
+      by_deck: {
+        "Cirurgia (MEDCURSO)": { new_limit: 5, review_limit: 25 },
+      },
+    };
+
+    // Antes do sync: 21 revisões feitas hoje (já saíram da agenda nova e do srs_state)
+    // Depois do sync: +2 revisões e +9 erros/aprendizagem feitos hoje (também saíram da agenda)
+    const doneKeys = [
+      ...Array.from({ length: 21 }, (_, i) => `cid:${1000 + i}`),
+      "cid:2001",
+      "cid:2002",
+      ...Array.from({ length: 9 }, (_, i) => `cid:${3000 + i}`),
+    ];
+    const learningDoneKeys = Array.from({ length: 9 }, (_, i) => `cid:${3000 + i}`);
+
+    const [summary] = computeAreaSummaries(
+      cards,
+      routine,
+      { "Cirurgia (MEDCURSO)": doneKeys },
+      {},
+      {
+        learningDoneKeys,
+        serverDoneByDeck: {
+          "Cirurgia (MEDCURSO)": { new: 0, review: 2, learning: 9, total: 11 },
+        },
+        studyDayKey: "2026-12-25",
+      }
+    );
+
+    assert.equal(summary.doneToday, 32);
+    assert.equal(summary.doneLearningToday, 9);
+    assert.equal(summary.doneReviewToday, 23);
+    assert.equal(summary.pendingReviewInGoal, 2); // 25 - 23 = 2 (e NÃO 23!)
+
+    const q = buildReviewQueue(cards, routine, { "Cirurgia (MEDCURSO)": doneKeys }, "Cirurgia (MEDCURSO)", {}, {
+      learningDoneKeys,
+      serverDoneByDeck: {
+        "Cirurgia (MEDCURSO)": { new: 0, review: 2, learning: 9, total: 11 },
+      },
+      studyDayKey: "2026-12-25",
+    });
+    assert.deepEqual(computeSessionTypeCounts(q, []), {
+      learningRemaining: 0,
+      newRemaining: 5,
+      reviewRemaining: 2,
+      totalRemaining: 7,
+    });
+  });
 });
