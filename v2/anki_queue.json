@@ -960,6 +960,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Qual é a definição exata da úlcera gástrica Tipo V na classificação de Johnson quanto à etiologia e localização?"
+    },
+    {
+      "card_id": 1781443846311,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "A partir de quantos pontos nos Critérios de Ranson a Pancreatite Aguda é classificada como grave e qual a principal limi"
     }
   ],
   "edicoes_pendentes": [
@@ -2886,6 +2894,18 @@
       "type": 2,
       "step": 0,
       "due_date": "2027-10-02",
+      "last_date": "2026-12-25",
+      "last_ease": 3
+    },
+    "1781443846311": {
+      "ivl": 64,
+      "factor": 2450,
+      "reps": 9,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-02-27",
       "last_date": "2026-12-25",
       "last_ease": 3,
       "prev": null
