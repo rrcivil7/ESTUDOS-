@@ -1347,9 +1347,9 @@ def optimize_v4_card(
         )
     else:
         pedido_parts.append(
-            "Melhore este flashcard seguindo rigorosamente o padrão Flashcard V4 de revisão ativa (active recall), SÍNTESE e OBJETIVIDADE:\n"
-            "- Foque ESTRITAMENTE no alvo da pergunta do card: preserve critérios, doses, valores de corte e marcos que respondem diretamente à pergunta, mas CORTE tabelas gigantes de outros temas/doenças, blocos redundantes e gordura verbal.\n"
-            "- Alvo de leitura em 3–5 segundos: prefira 2 módulos limpos e complementares (resposta direta no topo + lógica/pegadinha ou tabela compacta) em vez de 3–4 blocos longos repetindo a mesma ideia.\n"
+            "Melhore este flashcard seguindo o padrão Flashcard V4 de revisão ativa com equilíbrio entre OBJETIVIDADE e DIDÁTICA ESCLARECEDORA:\n"
+            "- Foque ESTRITAMENTE no alvo da pergunta do card: corte tabelas gigantes de outros subtemas/doenças e redundâncias, mas preserve todos os dados clínicos essenciais à pergunta.\n"
+            "- Mantenha uma explicação realmente didática e agradável de ler (especialmente no bloco '💡 A LÓGICA' / mecanismo): explique o porquê e o como em 2 a 3 frases curtas e fluidas, sem reduzir o card a um telegrama seco de palavras soltas.\n"
             "- Use <b>negrito</b> limpo nos termos-chave; PROIBIDO espalhar marcações coloridas (<span style=\"background:...\">) sobre várias frases.\n"
             "- Só inclua mnemônico se for clássico ou 100% coerente com os termos exatos do card."
         )
