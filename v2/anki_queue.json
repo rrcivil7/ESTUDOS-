@@ -27,6 +27,15 @@
       "tipo": "collection_edit",
       "updated_at": 1798313677,
       "ts": 1798313677047
+    },
+    {
+      "note_id": 1770759789985,
+      "card_id": 1770759789986,
+      "frente": "<div style=\"text-align:left;background:rgba(128,128,128,0.10);border-left:3px solid #78909c;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:15px;\"><b>Caso:</b> Vítima de <b>FAF em flanco ou dorso</b>, <b>hemodinamicamente estável</b>.</div><div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#43a047;background:rgba(67,160,71,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">CONDUTA</span><div style=\"font-size:17px;\">Qual a conduta ideal?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">TC de abdome e pelve com triplo contraste</div><div style=\"font-size:13.5px;\">Contraste <b>oral + retal + venoso</b>, já que o trajeto pode lesar estruturas retroperitoneais ocultas.</div></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Flanco e dorso:</b> a parede muscular é espessa e o exame clínico engana — a lesão pode ficar escondida no retroperitônio (cólon retroperitoneal, duodeno, trato urinário), e é justamente o triplo contraste que revela essas lesões ocultas.<br>▸ <b>Abdome anterior:</b> aqui a chance de lesão visceral com indicação cirúrgica passa de 90%, então a regra clássica de prova é a <b>laparotomia exploradora imediata</b>.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"font-weight:bold;margin-bottom:4px;\">⚡ Instabilidade muda tudo:</div><div style=\"margin-bottom:8px;\">Se houver <b>instabilidade, choque refratário, peritonite ou evisceração</b> — em qualquer topografia — esqueça a TC: o paciente vai direto para <b>laparotomia exploradora</b>.</div><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> nunca faça <b>exploração local/digital</b> da ferida em FAF de flanco ou dorso — a espessura muscular impede avaliação confiável e há risco de sangramento.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Cirurgia do Trauma / Trauma Abdominal Penetrante</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798326981,
+      "ts": 1798326981978
     }
   ],
   "novos_pendentes": [],
