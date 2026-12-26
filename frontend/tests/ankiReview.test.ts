@@ -283,8 +283,8 @@ describe("ankiReview — áreas, limites diários e fila", () => {
     });
     assert.deepEqual(withReal, ["<10min", "2 d", "1,4 meses", "1,2 ano"]);
 
-    // Prioridade 2: card novo
-    assert.deepEqual(computeAnkiIntervals({ type: 0 }), ["< 1 min", "6 min", "1 d", "4 d"]);
+    // Prioridade 2: card novo (etapas padrão [1, 10] -> Bom avança para 10 min, Fácil gradua 4 d)
+    assert.deepEqual(computeAnkiIntervals({ type: 0 }), ["< 1 min", "6 min", "10 min", "4 d"]);
 
     // Prioridade 2: card em revisão (interval=10, ease=2.5)
     // Errei < 10 min | Difícil max(11, 12)=12 d | Bom max(11, 25)=25 d | Fácil max(26, 33)=33 d (1,1 mês)
@@ -295,6 +295,17 @@ describe("ankiReview — áreas, limites diários e fila", () => {
       "1,1 mês",
     ]);
 
+    // Revisão atrasada (overdue_days=80, ivl=1, factor=2500 -> Bom ~102d = 3,4 meses, Fácil ~263d = 8,8 meses)
+    assert.deepEqual(computeAnkiIntervals({ type: 2, ivl: 1, factor: 2500, overdue_days: 80 }), [
+      "< 10 min",
+      "2 d",
+      "3,4 meses",
+      "8,8 meses",
+    ]);
+
+    // Parsing de label PT-BR do Anki com 'a' (anos)
+    assert.equal(estimateAnswerIntervalDays({ type: 2, next_reviews: ["<10min", "8,5meses", "1,7a", "2,2a"] }, 3), 621);
+
     // Fator em permilagem (2500 -> 2.5) com intervalo longo (anos)
     assert.deepEqual(computeAnkiIntervals({ type: 2, ivl: 200, factor: 2500 }), [
       "< 10 min",
@@ -304,14 +315,14 @@ describe("ankiReview — áreas, limites diários e fila", () => {
     ]);
   });
 
-  it("computeAnkiIntervals respeita deckConfig real (novos, aprendizagem/left, revisão ivl=30d/factor=2500 e lapse.mult)", () => {
-    // Card novo com passos customizados [5, 15] e graduacao 2d / facil 5d
+  it("computeAnkiIntervals respeita deckConfig real (novos, aprendizagem/left, reaprendizagem type=3/queue=1, revisão ivl=30d/factor=2500 e lapse.mult)", () => {
+    // Card novo com passos customizados [5, 15] e graduacao 2d / facil 5d -> Bom vai para 15 min
     assert.deepEqual(
       computeAnkiIntervals(
         { type: 0 },
         { delays: [5, 15], graduating_ivl: 2, easy_ivl: 5 }
       ),
-      ["< 5 min", "10 min", "2 d", "5 d"]
+      ["< 5 min", "10 min", "15 min", "5 d"]
     );
 
     // Card em aprendizagem (type=1) no passo 0 de [1, 10] (left=2002): Bom avanca para 10 min
@@ -332,7 +343,13 @@ describe("ankiReview — áreas, limites diários e fila", () => {
       ["< 1 min", "10 min", "1 d", "4 d"]
     );
 
-    // Card em reaprendizagem (type=3, ivl=6) com lapse_delays=[15], left=1001
+    // Card em reaprendizagem nativa do Anki (type=3, queue=1, ivl=1, left=1) -> 10m / 15m / 1d / 2d
+    assert.deepEqual(
+      computeAnkiIntervals({ type: 3, queue: 1, ivl: 1, left: 1 }),
+      ["< 10 min", "15 min", "1 d", "2 d"]
+    );
+
+    // Card em reaprendizagem (type=3, ivl=6) com lapse_delays=[15], left=1001 -> Fácil = 6+1 = 7 d
     assert.deepEqual(
       computeAnkiIntervals(
         { type: 3, ivl: 6, left: 1001 },
@@ -454,21 +471,21 @@ describe("ankiReview — áreas, limites diários e fila", () => {
     assert.equal(removeOfflineCardSaves([pendingSaves[0].id], storage).length, 0);
   });
 
-  it("getAnkiStudyDayKey mantém dia anterior às 02:59:59 e vira às 03:00:00 (incluindo virada de mês e ano)", () => {
+  it("getAnkiStudyDayKey mantém dia anterior às 03:59:59 e vira às 04:00:00 (incluindo virada de mês e ano)", () => {
     // Dia comum
-    assert.equal(getAnkiStudyDayKey(new Date(2026, 11, 16, 2, 59, 59)), "2026-12-15");
-    assert.equal(getAnkiStudyDayKey(new Date(2026, 11, 16, 3, 0, 0)), "2026-12-16");
+    assert.equal(getAnkiStudyDayKey(new Date(2026, 11, 16, 3, 59, 59)), "2026-12-15");
+    assert.equal(getAnkiStudyDayKey(new Date(2026, 11, 16, 4, 0, 0)), "2026-12-16");
 
     // Virada de mês (fevereiro -> março, ano não-bissexto)
-    assert.equal(getAnkiStudyDayKey(new Date(2026, 2, 1, 2, 59, 59)), "2026-02-28");
-    assert.equal(getAnkiStudyDayKey(new Date(2026, 2, 1, 3, 0, 0)), "2026-03-01");
+    assert.equal(getAnkiStudyDayKey(new Date(2026, 2, 1, 3, 59, 59)), "2026-02-28");
+    assert.equal(getAnkiStudyDayKey(new Date(2026, 2, 1, 4, 0, 0)), "2026-03-01");
 
     // Virada de ano (31/12 -> 01/01)
-    assert.equal(getAnkiStudyDayKey(new Date(2027, 0, 1, 2, 59, 59)), "2026-12-31");
-    assert.equal(getAnkiStudyDayKey(new Date(2027, 0, 1, 3, 0, 0)), "2027-01-01");
+    assert.equal(getAnkiStudyDayKey(new Date(2027, 0, 1, 3, 59, 59)), "2026-12-31");
+    assert.equal(getAnkiStudyDayKey(new Date(2027, 0, 1, 4, 0, 0)), "2027-01-01");
   });
 
-  it("ao virar o studyDayKey às 03:00, reinicia cotas diárias de Novos e Revisões sem perder outbox e preserva agendamento futuro", () => {
+  it("ao virar o studyDayKey às 04:00, reinicia cotas diárias de Novos e Revisões sem perder outbox e preserva agendamento futuro", () => {
     const storage = new MemoryStorage();
     const cards: AgendaCard[] = [
       // Card 1: revisão respondida com Bom -> intervalo > 1d (deve ficar fora no dia seguinte sem descontar cota)
@@ -485,7 +502,7 @@ describe("ankiReview — áreas, limites diários e fila", () => {
       by_deck: { "Clínica Médica": { new_limit: 5, review_limit: 10 } },
     };
 
-    const day1 = new Date(2026, 11, 16, 2, 50, 0); // 2026-12-15
+    const day1 = new Date(2026, 11, 16, 3, 50, 0); // 2026-12-15
     const r1 = syncStudyDayRollover(day1, storage);
     assert.equal(r1.studyDayKey, "2026-12-15");
 
@@ -530,8 +547,8 @@ describe("ankiReview — áreas, limites diários e fila", () => {
     assert.equal(sumDay1.doneReviewToday, 1);
     assert.equal(sumDay1.doneToday, 2);
 
-    // Virada às 03:00:00 para 2026-12-16 sem puxar nova agenda
-    const day2 = new Date(2026, 11, 16, 3, 0, 0);
+    // Virada às 04:00:00 para 2026-12-16 sem puxar nova agenda
+    const day2 = new Date(2026, 11, 16, 4, 0, 0);
     const r2 = syncStudyDayRollover(day2, storage);
     assert.equal(r2.changed, true);
     assert.equal(r2.studyDayKey, "2026-12-16");

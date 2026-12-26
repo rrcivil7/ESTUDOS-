@@ -66,6 +66,9 @@ export interface AnkiDeckConfig {
   interval_modifier?: number;
   lapse_mult?: number;
   lapse_min_int?: number;
+  max_interval?: number;
+  leech_threshold?: number;
+  easy_days?: number[];
 }
 
 export interface V4Card {
@@ -114,6 +117,7 @@ export interface AgendaCard {
   ease?: number;
   factor?: number;
   due?: number;
+  overdue_days?: number;
   reps?: number;
   lapses?: number;
   left?: number;
@@ -134,6 +138,22 @@ export interface AnkiQueueEditItem {
   updated_at?: number;
 }
 
+export interface AnkiSrsStateEntry {
+  ivl: number;
+  factor: number;
+  reps: number;
+  lapses: number;
+  queue: number;
+  type: number;
+  step?: number;
+  left?: number;
+  due_date: string;
+  last_date: string;
+  last_ease: number;
+  leech?: boolean;
+  no_meta?: boolean;
+}
+
 export interface AnkiQueue {
   schema_version: number;
   respostas_pendentes: Array<{
@@ -143,6 +163,8 @@ export interface AnkiQueue {
     deck?: string;
     eh_novo?: boolean;
     frente?: string;
+    step_key?: string;
+    ts?: number;
   }>;
   edicoes_pendentes: AnkiQueueEditItem[];
   novos_pendentes: Array<{
@@ -153,6 +175,7 @@ export interface AnkiQueue {
     origem?: string;
     fingerprint?: string;
   }>;
+  srs_state?: Record<string, AnkiSrsStateEntry>;
 }
 
 export type CollectionSortBy = "default" | "ivl" | "due" | "lapses" | "front_len" | "back_len" | "total_len";

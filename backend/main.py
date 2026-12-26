@@ -652,8 +652,12 @@ def get_anki_queue(refresh: bool = False) -> dict[str, Any]:
 
 
 from backend.core.srs_engine import (
-    apply_sm2_answer, build_next_reviews_labels,
+    apply_sm2_answer,
     build_effective_agenda,
+    build_next_reviews_labels,
+    compute_agenda_anchor_due,
+    compute_answer_step_key,
+    compute_overdue_days,
     current_study_day,
     dedup_pending_answers,
     seed_unmigrated_srs,
@@ -694,7 +698,9 @@ def enqueue_anki_answer(body: AnkiAnswerIn) -> dict[str, Any]:
     entry = body.model_dump()
     review_day = str(entry.get("data") or "").strip() or current_study_day()
     entry["data"] = review_day
+    entry["ts"] = int(time.time() * 1000)
 
+    agenda_snapshot = repo.load_agenda(force_refresh=False) or {}
     q_preview = repo.load_anki_queue(force_refresh=False)
     srs_preview = q_preview.get("srs_state") if isinstance(q_preview.get("srs_state"), dict) else {}
     has_unmigrated = any(
@@ -713,19 +719,29 @@ def enqueue_anki_answer(body: AnkiAnswerIn) -> dict[str, Any]:
                 srs_state[k_old] = {kk: vv for kk, vv in v_old.items() if kk != "prev"}
         existing_respostas = list(q.get("respostas_pendentes") or [])
         if existing_respostas:
-            srs_state = seed_unmigrated_srs(srs_state, existing_respostas, cards_map, fallback_day=review_day)
+            srs_state = seed_unmigrated_srs(
+                srs_state,
+                existing_respostas,
+                cards_map,
+                fallback_day=review_day,
+                agenda=agenda_snapshot,
+            )
 
         cid_key = str(body.card_id)
         prev_st = srs_state.get(cid_key)
+        entry_copy = dict(entry)
+        entry_copy["step_key"] = compute_answer_step_key(card_meta, prev_st)
+        ov_days = compute_overdue_days(card_meta, prev_st, agenda_snapshot, review_day)
         srs_state[cid_key] = apply_sm2_answer(
             card_meta,
             prev_st,
             ease=body.ease,
             review_day=review_day,
             keep_prev=True,
+            overdue_days=ov_days,
         )
         q["srs_state"] = srs_state
-        existing_respostas.append(entry)
+        existing_respostas.append(entry_copy)
         q["respostas_pendentes"] = dedup_pending_answers(existing_respostas)
         return True
 
@@ -736,7 +752,7 @@ def enqueue_anki_answer(body: AnkiAnswerIn) -> dict[str, Any]:
         srs_out = {k: v for k, v in st_saved.items() if k != "prev"}
         merged_for_labels = dict(card_meta) if isinstance(card_meta, dict) else {}
         merged_for_labels.update(srs_out)
-        srs_out["next_reviews"] = build_next_reviews_labels(merged_for_labels)
+        srs_out["next_reviews"] = build_next_reviews_labels(merged_for_labels, review_day=review_day)
     return {
         "ok": True,
         "total_respostas": len(q["respostas_pendentes"]),
@@ -865,6 +881,7 @@ def get_anki_agenda(refresh: bool = False) -> dict[str, Any]:
 
 @app.post("/api/anki/agenda", dependencies=[Depends(require_auth)])
 def save_anki_agenda(body: AnkiAgendaIn) -> dict[str, Any]:
+    repo = get_repo()
     payload = body.model_dump()
     if not payload["agenda_data"]:
         payload["agenda_data"] = current_study_day()
@@ -884,8 +901,44 @@ def save_anki_agenda(body: AnkiAgendaIn) -> dict[str, Any]:
         }
         clean_cards.append(entry)
     payload["cards"] = clean_cards
-    get_repo().save_agenda(payload)
-    return {"ok": True, "count": len(clean_cards), "agenda_data": payload["agenda_data"]}
+    if payload.get("anchor_due") is None:
+        derived_anchor = compute_agenda_anchor_due(payload)
+        if derived_anchor is not None:
+            payload["anchor_due"] = derived_anchor
+    repo.save_agenda(payload)
+
+    # Limpa entradas antigas de srs_state que já foram sincronizadas (sem resposta pendente)
+    # para que a nova agenda puxada do Anki Desktop prevaleça sem conflito de reps.
+    pruned_srs = 0
+
+    def _prune_synced_srs(q: dict[str, Any]) -> bool:
+        nonlocal pruned_srs
+        srs_map = q.get("srs_state")
+        if not isinstance(srs_map, dict) or not srs_map:
+            return False
+        pending_cids = {
+            str(int(r["card_id"]))
+            for r in (q.get("respostas_pendentes") or [])
+            if isinstance(r, dict) and r.get("card_id")
+        }
+        next_srs = {k: v for k, v in srs_map.items() if str(k) in pending_cids}
+        pruned_srs = len(srs_map) - len(next_srs)
+        if pruned_srs <= 0:
+            return False
+        q["srs_state"] = next_srs
+        return True
+
+    try:
+        repo.mutate_anki_queue(_prune_synced_srs)
+    except Exception:
+        pass
+
+    return {
+        "ok": True,
+        "count": len(clean_cards),
+        "agenda_data": payload["agenda_data"],
+        "pruned_srs": pruned_srs,
+    }
 
 
 def _merge_card_content(orig: dict[str, Any], incoming: dict[str, Any], *, default_origem: str = "") -> dict[str, Any]:

@@ -253,10 +253,20 @@ def _extract_deck_config(dconf_entry: dict[str, Any] | None) -> dict[str, Any]:
     hard_factor = float(rev_cfg.get("hardFactor") if rev_cfg.get("hardFactor") is not None else 1.2)
     easy_bonus = float(rev_cfg.get("ease4") if rev_cfg.get("ease4") is not None else 1.3)
     interval_modifier = float(rev_cfg.get("ivlFct") if rev_cfg.get("ivlFct") is not None else 1.0)
+    max_interval = max(1, int(rev_cfg.get("maxIvl") if rev_cfg.get("maxIvl") is not None else 36500))
     lapse_mult = float(lapse_cfg.get("mult") if lapse_cfg.get("mult") is not None else 0.0)
     lapse_min_int = max(1, int(lapse_cfg.get("minInt") if lapse_cfg.get("minInt") is not None else 1))
+    leech_threshold = max(1, int(lapse_cfg.get("leechFails") if lapse_cfg.get("leechFails") is not None else 8))
 
-    return {
+    raw_easy_days = entry.get("easyDaysPercentages")
+    easy_days = None
+    if isinstance(raw_easy_days, list) and len(raw_easy_days) == 7:
+        try:
+            easy_days = [round(max(0.0, min(1.0, float(x))), 3) for x in raw_easy_days]
+        except (TypeError, ValueError):
+            easy_days = None
+
+    out: dict[str, Any] = {
         "delays": delays,
         "lapse_delays": lapse_delays,
         "graduating_ivl": graduating_ivl,
@@ -266,7 +276,12 @@ def _extract_deck_config(dconf_entry: dict[str, Any] | None) -> dict[str, Any]:
         "interval_modifier": round(max(0.1, interval_modifier), 4),
         "lapse_mult": round(max(0.0, lapse_mult), 4),
         "lapse_min_int": lapse_min_int,
+        "max_interval": max_interval,
+        "leech_threshold": leech_threshold,
     }
+    if easy_days is not None:
+        out["easy_days"] = easy_days
+    return out
 
 
 def parse_apkg_bytes(apkg_bytes: bytes) -> list[dict[str, Any]]:

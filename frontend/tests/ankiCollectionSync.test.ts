@@ -479,4 +479,91 @@ describe("ankiReview + UI — consistência imediata na fila e confirmação em 
       "ivl 45d · ease 250% · lapses 3"
     );
   });
+
+  it("syncQueueWithAnki reconcilia respostas multi-dia com vencimento exato (setDueDate + setEaseFactors + ivl), faz pré/pós-sync e detecta Cloze", async () => {
+    const calls: Array<{ action: string; params: Record<string, unknown> }> = [];
+    const mockCall: AnkiCallFn = async <T>(_url: string, action: string, params: Record<string, unknown> = {}) => {
+      calls.push({ action, params });
+      if (action === "version") return 6 as unknown as T;
+      if (action === "sync") return null as unknown as T;
+      if (action === "answerCards") {
+        const answers = (params.answers as Array<{ cardId: number; ease: number }>) || [];
+        return answers.map(() => true) as unknown as T;
+      }
+      if (action === "setDueDate") return true as unknown as T;
+      if (action === "setEaseFactors") return [true] as unknown as T;
+      if (action === "setSpecificValueOfCard") return [true] as unknown as T;
+      if (action === "modelNames") return ["Básico", "Omissão de Palavras"] as unknown as T;
+      if (action === "modelFieldNames") {
+        if (params.modelName === "Omissão de Palavras") return ["Texto", "Verso Extra"] as unknown as T;
+        return ["Frente", "Verso"] as unknown as T;
+      }
+      if (action === "createDeck") return 1 as unknown as T;
+      if (action === "addNotes") return [55501, 55502] as unknown as T;
+      throw new Error(`Unexpected action ${action}`);
+    };
+
+    const queue: AnkiQueue = {
+      schema_version: 2,
+      respostas_pendentes: [
+        // Card 2001: respondido hoje (2 cliques de aprendizagem 1m -> 10m -> 1d) -> vai nativo em answerCards
+        { card_id: 2001, ease: 3, data: "2026-12-26", step_key: "new:0" },
+        { card_id: 2001, ease: 3, data: "2026-12-26", step_key: "learn:1" },
+        // Card 2002: respondido em vários dias anteriores (20/12 e 24/12), vence em 2027-01-05 (10 dias a partir de 26/12)
+        { card_id: 2002, ease: 1, data: "2026-12-20" },
+        { card_id: 2002, ease: 4, data: "2026-12-24" },
+      ],
+      edicoes_pendentes: [],
+      novos_pendentes: [
+        { frente: "Pergunta básica", verso: "Resposta", deck: "GO", fingerprint: "fp1" },
+        { frente: "Tratamento de escolha: {{c1::Sulfato de Magnésio}}", verso: "Nota extra", deck: "GO", fingerprint: "fp2" },
+      ],
+      srs_state: {
+        "2002": {
+          ivl: 12,
+          factor: 2450,
+          reps: 6,
+          lapses: 1,
+          queue: 2,
+          type: 2,
+          due_date: "2027-01-05",
+          last_date: "2026-12-24",
+          last_ease: 4,
+        },
+      },
+    };
+
+    const res = await syncQueueWithAnki("http://127.0.0.1:8765", queue, "GO", {
+      call: mockCall,
+      todayStudyDay: "2026-12-26",
+    });
+
+    assert.equal(res.errors, 0);
+    // Pré-sync e pós-sync executados
+    assert.equal(calls.filter((c) => c.action === "sync").length, 2);
+    // Todas as 4 respostas originais confirmadas no ackPayload
+    assert.equal(res.ackPayload.applied_answers.length, 4);
+    // Card 2001 recebeu 2 answerCards nativos (1m->10m->1d)
+    const answerCalls = calls.filter((c) => c.action === "answerCards");
+    assert.equal(answerCalls.length, 2);
+    assert.deepEqual(answerCalls[0].params.answers, [
+      { cardId: 2001, ease: 3 },
+      { cardId: 2001, ease: 3 },
+    ]);
+    // Card 2002 recebeu 1 answerCards representativo + setDueDate("10") + setEaseFactors([2450]) + ivl=12
+    assert.deepEqual(answerCalls[1].params.answers, [{ cardId: 2002, ease: 4 }]);
+    const dueCall = calls.find((c) => c.action === "setDueDate");
+    assert.deepEqual(dueCall?.params, { cards: [2002], days: "10" });
+    const easeCall = calls.find((c) => c.action === "setEaseFactors");
+    assert.deepEqual(easeCall?.params, { cards: [2002], easeFactors: [2450] });
+    const ivlCall = calls.find((c) => c.action === "setSpecificValueOfCard");
+    assert.deepEqual(ivlCall?.params, { card: 2002, keys: ["ivl"], newValues: [12], warning_check: true });
+
+    // Cloze auto-detectado no segundo card novo
+    const addCall = calls.find((c) => c.action === "addNotes");
+    const addedNotes = (addCall?.params.notes as Array<{ modelName: string; fields: Record<string, string> }>) || [];
+    assert.equal(addedNotes[0].modelName, "Básico");
+    assert.equal(addedNotes[1].modelName, "Omissão de Palavras");
+    assert.equal(addedNotes[1].fields.Texto, "Tratamento de escolha: {{c1::Sulfato de Magnésio}}");
+  });
 });

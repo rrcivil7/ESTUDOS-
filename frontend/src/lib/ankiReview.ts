@@ -119,7 +119,22 @@ export function formatIntervalDays(days: number): string {
   return `${formatPtDecimal(y)} ${rounded >= 2 ? "anos" : "ano"}`;
 }
 
-export const DEFAULT_ANKI_DECK_CONFIG: Required<AnkiDeckConfig> = {
+export interface ResolvedAnkiDeckConfig {
+  delays: number[];
+  lapse_delays: number[];
+  graduating_ivl: number;
+  easy_ivl: number;
+  hard_factor: number;
+  easy_bonus: number;
+  interval_modifier: number;
+  lapse_mult: number;
+  lapse_min_int: number;
+  max_interval: number;
+  leech_threshold: number;
+  easy_days?: number[];
+}
+
+export const DEFAULT_ANKI_DECK_CONFIG: ResolvedAnkiDeckConfig = {
   delays: [1, 10],
   lapse_delays: [10],
   graduating_ivl: 1,
@@ -129,12 +144,14 @@ export const DEFAULT_ANKI_DECK_CONFIG: Required<AnkiDeckConfig> = {
   interval_modifier: 1.0,
   lapse_mult: 0.0,
   lapse_min_int: 1,
+  max_interval: 36500,
+  leech_threshold: 8,
 };
 
 function resolveDeckConfig(
   card?: Partial<AgendaCard> | null,
   deckConfig?: AnkiDeckConfig | null
-): Required<AnkiDeckConfig> {
+): ResolvedAnkiDeckConfig {
   const fromCard = card?.deck_config || {};
   const merged = { ...DEFAULT_ANKI_DECK_CONFIG, ...fromCard, ...(deckConfig || {}) };
   const delays =
@@ -145,6 +162,11 @@ function resolveDeckConfig(
     Array.isArray(merged.lapse_delays) && merged.lapse_delays.length > 0
       ? merged.lapse_delays.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0)
       : DEFAULT_ANKI_DECK_CONFIG.lapse_delays;
+  const rawEasyDays = merged.easy_days;
+  const easyDays =
+    Array.isArray(rawEasyDays) && rawEasyDays.length === 7 && rawEasyDays.every((x) => Number.isFinite(Number(x)))
+      ? rawEasyDays.map((x) => Math.max(0, Math.min(1, Number(x))))
+      : undefined;
   return {
     delays: delays.length ? delays : DEFAULT_ANKI_DECK_CONFIG.delays,
     lapse_delays: lapseDelays.length ? lapseDelays : DEFAULT_ANKI_DECK_CONFIG.lapse_delays,
@@ -155,7 +177,17 @@ function resolveDeckConfig(
     interval_modifier: Math.max(0.1, Number(merged.interval_modifier) || 1.0),
     lapse_mult: Math.max(0.0, Number(merged.lapse_mult ?? 0.0) || 0.0),
     lapse_min_int: Math.max(1, Math.round(Number(merged.lapse_min_int) || 1)),
+    max_interval: Math.max(1, Math.round(Number(merged.max_interval) || 36500)),
+    leech_threshold: Math.max(1, Math.round(Number(merged.leech_threshold) || 8)),
+    ...(easyDays ? { easy_days: easyDays } : {}),
   };
+}
+
+function isRelearningCardState(card?: Partial<AgendaCard> | null): boolean {
+  if (!card) return false;
+  if (card.type === 3) return true;
+  if (card.queue === 3 && card.type !== 1) return true;
+  return false;
 }
 
 function formatStepMinutes(minutes: number, withLessThan = false): string {
@@ -249,37 +281,45 @@ export function computeAnkiIntervals(
   deckConfig?: AnkiDeckConfig | null
 ): [string, string, string, string] {
   const cfg = resolveDeckConfig(card, deckConfig);
+  const isRelearn = isRelearningCardState(card);
   const isNew =
     !card ||
-    card.queue === 0 ||
-    (card.queue !== 1 &&
-      card.queue !== 2 &&
-      card.queue !== 3 &&
-      (card.type === 0 || (card.type === undefined && card.interval === undefined && card.ivl === undefined)));
+    (!isRelearn &&
+      card.type !== 1 &&
+      (card.queue === 0 ||
+        (card.queue !== 1 &&
+          card.queue !== 2 &&
+          card.queue !== 3 &&
+          (card.type === 0 || (card.type === undefined && card.interval === undefined && card.ivl === undefined)))));
 
   let fallback: [string, string, string, string];
   if (isNew) {
     const d0 = cfg.delays[0] ?? 1;
     const d1 = cfg.delays[1];
     const hardMins = d1 !== undefined ? Math.round((d0 + d1) / 2) : Math.round(d0 * 1.5);
-    const easyDays = Math.max(cfg.graduating_ivl + 1, cfg.easy_ivl);
+    const goodLabel = d1 !== undefined ? formatStepMinutes(d1, false) : formatIntervalDays(cfg.graduating_ivl);
+    const easyDays = Math.min(cfg.max_interval, Math.max(cfg.graduating_ivl + 1, cfg.easy_ivl));
     fallback = [
       formatStepMinutes(d0, true),
       formatStepMinutes(hardMins, false),
-      formatIntervalDays(cfg.graduating_ivl),
+      goodLabel,
       formatIntervalDays(easyDays),
     ];
-  } else if (card?.queue === 1 || card?.queue === 3 || card?.type === 1 || card?.type === 3) {
-    const isRelearn = card.queue === 3 || card.type === 3;
+  } else if (isRelearn || card?.queue === 1 || card?.queue === 3 || card?.type === 1) {
     const steps = isRelearn ? cfg.lapse_delays : cfg.delays;
-    const rawLeft = Number(card.left ?? 0);
-    const remToday =
-      Number.isFinite(rawLeft) && rawLeft > 0
-        ? rawLeft >= 1000
-          ? rawLeft % 1000 || Math.floor(rawLeft / 1000)
-          : rawLeft
-        : steps.length;
-    const curIdx = Math.max(0, Math.min(steps.length - 1, steps.length - remToday));
+    let curIdx = 0;
+    if (typeof card?.step === "number" && Number.isFinite(card.step)) {
+      curIdx = Math.max(0, Math.min(steps.length - 1, Math.round(card.step)));
+    } else {
+      const rawLeft = Number(card?.left ?? 0);
+      const remToday =
+        Number.isFinite(rawLeft) && rawLeft > 0
+          ? rawLeft >= 1000
+            ? rawLeft % 1000 || Math.floor(rawLeft / 1000)
+            : rawLeft
+          : steps.length;
+      curIdx = Math.max(0, Math.min(steps.length - 1, steps.length - remToday));
+    }
 
     const againLabel = formatStepMinutes(steps[0] ?? (isRelearn ? 10 : 1), true);
     const hardMins =
@@ -290,11 +330,11 @@ export function computeAnkiIntervals(
         : steps[curIdx];
     const hardLabel = formatStepMinutes(hardMins, false);
 
-    const rawIvl = Number(card.ivl ?? card.interval ?? 0);
+    const rawIvl = Number(card?.ivl ?? card?.interval ?? 0);
     const gradDays = isRelearn
       ? rawIvl > 0
         ? Math.max(cfg.lapse_min_int, Math.round(rawIvl))
-        : Math.max(cfg.lapse_min_int, cfg.graduating_ivl)
+        : cfg.lapse_min_int
       : cfg.graduating_ivl;
 
     const goodLabel =
@@ -302,7 +342,10 @@ export function computeAnkiIntervals(
         ? formatStepMinutes(steps[curIdx + 1], false)
         : formatIntervalDays(gradDays);
 
-    const easyDays = isRelearn ? Math.max(gradDays + 1, Math.round(gradDays * cfg.easy_bonus * cfg.interval_modifier)) : Math.max(gradDays + 1, cfg.easy_ivl);
+    // Regra exata do Anki SM-2 v3: em reaprendizagem, Fácil = intervalo de graduação + 1 dia
+    const easyDays = isRelearn
+      ? Math.min(cfg.max_interval, gradDays + 1)
+      : Math.min(cfg.max_interval, Math.max(gradDays + 1, cfg.easy_ivl));
     fallback = [againLabel, hardLabel, goodLabel, formatIntervalDays(easyDays)];
   } else {
     const rawIvl = Number(card?.ivl ?? card?.interval ?? 1);
@@ -310,7 +353,8 @@ export function computeAnkiIntervals(
     const rawEase = Number(card?.factor ?? card?.ease ?? 2500);
     const normalizedEase =
       Number.isFinite(rawEase) && rawEase > 0 ? (rawEase > 10 ? rawEase / 1000 : rawEase) : 2.5;
-    const ease = Math.max(1.3, Math.min(4.0, normalizedEase));
+    const ease = Math.max(1.3, Math.min(5.0, normalizedEase));
+    const overdue = Math.max(0, Number(card?.overdue_days ?? 0) || 0);
 
     const lapseStepLabel = formatStepMinutes(cfg.lapse_delays[0] ?? 10, true);
     const againLabel =
@@ -318,9 +362,18 @@ export function computeAnkiIntervals(
         ? `${formatIntervalDays(Math.max(cfg.lapse_min_int, Math.round(interval * cfg.lapse_mult * cfg.interval_modifier)))} · ${lapseStepLabel}`
         : lapseStepLabel;
 
-    const hardDays = Math.max(interval + 1, Math.round(interval * cfg.hard_factor * cfg.interval_modifier));
-    const goodDays = Math.max(hardDays + 1, Math.round(interval * ease * cfg.interval_modifier));
-    const easyDays = Math.max(goodDays + 1, Math.round(interval * ease * cfg.easy_bonus * cfg.interval_modifier));
+    const hardDays = Math.min(
+      cfg.max_interval,
+      Math.max(interval + 1, Math.round(interval * cfg.hard_factor * cfg.interval_modifier))
+    );
+    const goodDays = Math.min(
+      cfg.max_interval,
+      Math.max(hardDays + 1, Math.round((interval + overdue / 2) * ease * cfg.interval_modifier))
+    );
+    const easyDays = Math.min(
+      cfg.max_interval,
+      Math.max(goodDays + 1, Math.round((interval + overdue) * ease * cfg.easy_bonus * cfg.interval_modifier))
+    );
 
     fallback = [
       againLabel,
@@ -587,9 +640,9 @@ export interface ReviewQueueItem {
   reviewKey: string;
 }
 
-export function getAnkiStudyDayKey(now: Date = new Date(), rolloverHour: number = 3): string {
+export function getAnkiStudyDayKey(now: Date = new Date(), rolloverHour: number = 4): string {
   const base = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
-  const hours = Number.isFinite(rolloverHour) ? rolloverHour : 3;
+  const hours = Number.isFinite(rolloverHour) ? rolloverHour : 4;
   const wholeHours = Math.trunc(hours);
   const remMinutes = Math.round((hours - wholeHours) * 60);
   const shifted = new Date(base.getTime());
@@ -611,6 +664,15 @@ export function addDaysToStudyDayKey(dayKey: string, days: number): string {
   return `${y}-${mo}-${d}`;
 }
 
+export function diffDaysBetweenStudyDayKeys(startDayKey: string, endDayKey: string): number {
+  const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(startDayKey || "").trim());
+  const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(endDayKey || "").trim());
+  if (!m1 || !m2) return 0;
+  const t1 = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]));
+  const t2 = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+  return Math.round((t2 - t1) / 86_400_000);
+}
+
 export function estimateAnswerIntervalDays(
   card?: Partial<AgendaCard> | null,
   ease: number = 3,
@@ -621,15 +683,15 @@ export function estimateAnswerIntervalDays(
   const providedRaw = Array.isArray(card?.next_reviews) ? card!.next_reviews[ease - 1] : undefined;
   const provided = formatNextReviewLabel(providedRaw);
   if (provided) {
-    if (/(min|\bh\b)/i.test(provided) && !/\bd\b/i.test(provided)) {
+    if (/(min|\bh\b|\d\s*h\b)/i.test(provided) && !/\bd\b|dia/i.test(provided)) {
       return 0;
     }
-    const m = /([\d.,]+)\s*(anos?|m[eê]s(?:es)?|dias?|d\b)/i.exec(provided);
+    const m = /([\d.,]+)\s*(anos?|a\b|m[eê]s(?:es)?|dias?|d\b)/i.exec(provided);
     if (m) {
       const num = Number(m[1].replace(",", "."));
       if (Number.isFinite(num) && num > 0) {
         const unit = m[2].toLowerCase();
-        if (unit.startsWith("ano")) return Math.max(1, Math.round(num * 365));
+        if (unit === "a" || unit.startsWith("ano")) return Math.max(1, Math.round(num * 365));
         if (unit.startsWith("m")) return Math.max(1, Math.round(num * 30));
         return Math.max(1, Math.round(num));
       }
@@ -637,40 +699,76 @@ export function estimateAnswerIntervalDays(
   }
 
   const cfg = resolveDeckConfig(card, deckConfig);
+  const isRelearn = isRelearningCardState(card);
   const isNew =
     !card ||
-    card.type === 0 ||
-    (card.type === undefined && card.interval === undefined && card.ivl === undefined);
+    (!isRelearn &&
+      card.type !== 1 &&
+      (card.queue === 0 ||
+        (card.queue !== 1 &&
+          card.queue !== 2 &&
+          card.queue !== 3 &&
+          (card.type === 0 || (card.type === undefined && card.interval === undefined && card.ivl === undefined)))));
 
   if (isNew) {
-    if (ease === 2) return 0;
-    if (ease === 3) return cfg.graduating_ivl;
-    return Math.max(cfg.graduating_ivl + 1, cfg.easy_ivl);
+    const d0 = cfg.delays[0] ?? 1;
+    const d1 = cfg.delays[1];
+    if (ease === 2) {
+      const hardMins = d1 !== undefined ? Math.round((d0 + d1) / 2) : Math.round(d0 * 1.5);
+      return hardMins >= 1440 ? Math.max(1, Math.round(hardMins / 1440)) : 0;
+    }
+    if (ease === 3) {
+      if (d1 !== undefined) {
+        return d1 >= 1440 ? Math.max(1, Math.round(d1 / 1440)) : 0;
+      }
+      return cfg.graduating_ivl;
+    }
+    return Math.min(cfg.max_interval, Math.max(cfg.graduating_ivl + 1, cfg.easy_ivl));
   }
 
-  if (card?.type === 1 || card?.type === 3) {
-    if (ease === 2) return 0;
-    const isRelearn = card.type === 3;
+  if (isRelearn || card?.type === 1 || card?.queue === 1 || card?.queue === 3) {
     const steps = isRelearn ? cfg.lapse_delays : cfg.delays;
-    const rawLeft = Number(card.left ?? 0);
-    const remToday =
-      Number.isFinite(rawLeft) && rawLeft > 0
-        ? rawLeft >= 1000
-          ? rawLeft % 1000 || Math.floor(rawLeft / 1000)
-          : rawLeft
-        : steps.length;
-    const curIdx = Math.max(0, Math.min(steps.length - 1, steps.length - remToday));
-    const rawIvl = Number(card.ivl ?? card.interval ?? 0);
+    let curIdx = 0;
+    if (typeof card?.step === "number" && Number.isFinite(card.step)) {
+      curIdx = Math.max(0, Math.min(steps.length - 1, Math.round(card.step)));
+    } else {
+      const rawLeft = Number(card?.left ?? 0);
+      const remToday =
+        Number.isFinite(rawLeft) && rawLeft > 0
+          ? rawLeft >= 1000
+            ? rawLeft % 1000 || Math.floor(rawLeft / 1000)
+            : rawLeft
+          : steps.length;
+      curIdx = Math.max(0, Math.min(steps.length - 1, steps.length - remToday));
+    }
+
+    if (ease === 2) {
+      const hardMins =
+        curIdx === 0 && steps.length >= 2
+          ? Math.round((steps[0] + steps[1]) / 2)
+          : steps.length === 1
+          ? Math.round(steps[0] * 1.5)
+          : steps[curIdx];
+      return hardMins >= 1440 ? Math.max(1, Math.round(hardMins / 1440)) : 0;
+    }
+
+    const rawIvl = Number(card?.ivl ?? card?.interval ?? 0);
     const gradDays = isRelearn
       ? rawIvl > 0
         ? Math.max(cfg.lapse_min_int, Math.round(rawIvl))
-        : Math.max(cfg.lapse_min_int, cfg.graduating_ivl)
+        : cfg.lapse_min_int
       : cfg.graduating_ivl;
 
     if (ease === 3) {
-      return curIdx + 1 < steps.length ? 0 : gradDays;
+      if (curIdx + 1 < steps.length) {
+        const nextMin = steps[curIdx + 1];
+        return nextMin >= 1440 ? Math.max(1, Math.round(nextMin / 1440)) : 0;
+      }
+      return gradDays;
     }
-    return Math.max(gradDays + 1, cfg.easy_ivl);
+    return isRelearn
+      ? Math.min(cfg.max_interval, gradDays + 1)
+      : Math.min(cfg.max_interval, Math.max(gradDays + 1, cfg.easy_ivl));
   }
 
   const rawIvl = Number(card?.ivl ?? card?.interval ?? 1);
@@ -678,13 +776,23 @@ export function estimateAnswerIntervalDays(
   const rawEase = Number(card?.factor ?? card?.ease ?? 2500);
   const normalizedEase =
     Number.isFinite(rawEase) && rawEase > 0 ? (rawEase > 10 ? rawEase / 1000 : rawEase) : 2.5;
-  const easeFactor = Math.max(1.3, Math.min(4.0, normalizedEase));
+  const easeFactor = Math.max(1.3, Math.min(5.0, normalizedEase));
+  const overdue = Math.max(0, Number(card?.overdue_days ?? 0) || 0);
 
-  const hardDays = Math.max(interval + 1, Math.round(interval * cfg.hard_factor * cfg.interval_modifier));
+  const hardDays = Math.min(
+    cfg.max_interval,
+    Math.max(interval + 1, Math.round(interval * cfg.hard_factor * cfg.interval_modifier))
+  );
   if (ease === 2) return hardDays;
-  const goodDays = Math.max(hardDays + 1, Math.round(interval * easeFactor * cfg.interval_modifier));
+  const goodDays = Math.min(
+    cfg.max_interval,
+    Math.max(hardDays + 1, Math.round((interval + overdue / 2) * easeFactor * cfg.interval_modifier))
+  );
   if (ease === 3) return goodDays;
-  return Math.max(goodDays + 1, Math.round(interval * easeFactor * cfg.easy_bonus * cfg.interval_modifier));
+  return Math.min(
+    cfg.max_interval,
+    Math.max(goodDays + 1, Math.round((interval + overdue) * easeFactor * cfg.easy_bonus * cfg.interval_modifier))
+  );
 }
 
 export function isCardDeferredForStudyDay(
@@ -1853,17 +1961,17 @@ export function applyLocalSrsTransition(
   deckConfig?: AnkiDeckConfig | null
 ): AgendaCard {
   const cfg = resolveDeckConfig(card, deckConfig);
-  const rawQueue = typeof card.queue === "number" ? card.queue : undefined;
-  const inferredQueue =
-    rawQueue !== undefined
-      ? rawQueue
-      : card.type === 0 || (card.type === undefined && card.interval === undefined && card.ivl === undefined)
-      ? 0
-      : card.type === 1
-      ? 1
-      : card.type === 3
-      ? 3
-      : 2;
+  const isRelearn = isRelearningCardState(card);
+  const isNew =
+    !isRelearn &&
+    card.type !== 1 &&
+    (card.queue === 0 ||
+      (card.queue !== 1 &&
+        card.queue !== 2 &&
+        card.queue !== 3 &&
+        (card.type === 0 || (card.type === undefined && card.interval === undefined && card.ivl === undefined))));
+  const isLearn = !isRelearn && !isNew && (card.type === 1 || card.queue === 1 || card.queue === 3);
+  const isReview = !isRelearn && !isNew && !isLearn;
 
   const rawIvl = Number(card.ivl ?? card.interval ?? 0);
   const ivl = Number.isFinite(rawIvl) && rawIvl > 0 ? Math.round(rawIvl) : 0;
@@ -1874,28 +1982,45 @@ export function applyLocalSrsTransition(
       : 2500;
   const reps = Math.max(0, Number(card.reps ?? 0) || 0);
   const lapses = Math.max(0, Number(card.lapses ?? 0) || 0);
-  const step = Math.max(0, Number(card.step ?? 0) || 0);
+  const activeSteps = isRelearn ? cfg.lapse_delays : cfg.delays;
+  let step = 0;
+  if (typeof card.step === "number" && Number.isFinite(card.step)) {
+    step = Math.max(0, Math.min(activeSteps.length - 1, Math.round(card.step)));
+  } else if (!isNew && !isReview) {
+    const rawLeft = Number(card.left ?? 0);
+    const remToday =
+      Number.isFinite(rawLeft) && rawLeft > 0
+        ? rawLeft >= 1000
+          ? rawLeft % 1000 || Math.floor(rawLeft / 1000)
+          : rawLeft
+        : activeSteps.length;
+    step = Math.max(0, Math.min(activeSteps.length - 1, activeSteps.length - remToday));
+  }
+
   const clampedEase = Math.max(1, Math.min(4, Math.round(ease)));
   const estDays = clampedEase <= 1 ? 0 : estimateAnswerIntervalDays(card, clampedEase, deckConfig);
 
   let newIvl = ivl;
   let newFactor = factor;
   let newLapses = lapses;
-  let newQueue = inferredQueue;
-  let newType = card.type ?? (inferredQueue === 0 ? 0 : inferredQueue === 1 ? 1 : 2);
+  let newQueue = isReview ? 2 : isNew ? 0 : 1;
+  let newType = isReview ? 2 : isRelearn ? 3 : isNew ? 0 : 1;
   let newStep = 0;
 
   if (clampedEase === 1) {
-    if (inferredQueue === 2) {
-      newIvl = ivl > 0 ? Math.max(cfg.lapse_min_int, Math.round(ivl * cfg.lapse_mult)) : cfg.lapse_min_int;
+    if (isReview) {
+      newIvl =
+        ivl > 0
+          ? Math.min(cfg.max_interval, Math.max(cfg.lapse_min_int, Math.round(ivl * cfg.lapse_mult * cfg.interval_modifier)))
+          : cfg.lapse_min_int;
       newFactor = Math.max(1300, factor - 200);
       newLapses = lapses + 1;
-      newQueue = 3;
-      newType = 2;
-    } else if (inferredQueue === 3) {
+      newQueue = 1;
+      newType = 3;
+    } else if (isRelearn) {
       newIvl = Math.max(cfg.lapse_min_int, ivl);
-      newQueue = 3;
-      newType = 2;
+      newQueue = 1;
+      newType = 3;
     } else {
       newIvl = 0;
       newQueue = 1;
@@ -1903,31 +2028,31 @@ export function applyLocalSrsTransition(
     }
     newStep = 0;
   } else if (estDays <= 0) {
-    if (inferredQueue === 3) {
+    if (isRelearn) {
       newIvl = Math.max(cfg.lapse_min_int, ivl);
-      newQueue = 3;
-      newType = 2;
-      newStep = 0;
+      newQueue = 1;
+      newType = 3;
+      newStep = clampedEase === 3 ? Math.min(cfg.lapse_delays.length - 1, step + 1) : step;
     } else {
       newIvl = 0;
       newQueue = 1;
       newType = 1;
-      newStep = clampedEase === 3 && step === 0 ? 1 : step;
+      newStep = clampedEase === 3 ? Math.min(cfg.delays.length - 1, step + 1) : step;
     }
   } else {
-    newIvl = Math.max(1, estDays);
+    newIvl = Math.min(cfg.max_interval, Math.max(1, estDays));
     const delta = clampedEase === 2 ? -150 : clampedEase === 4 ? 150 : 0;
-    newFactor = inferredQueue === 2 ? Math.max(1300, Math.min(4000, factor + delta)) : factor;
+    newFactor = isReview ? Math.max(1300, Math.min(5000, factor + delta)) : factor;
     newQueue = 2;
     newType = 2;
     newStep = 0;
   }
 
   const nextLeft =
-    newQueue === 1
+    newType === 1
       ? Math.max(1, cfg.delays.length - newStep)
-      : newQueue === 3
-      ? Math.max(1, cfg.lapse_delays.length)
+      : newType === 3
+      ? Math.max(1, cfg.lapse_delays.length - newStep)
       : 0;
 
   const baseUpdated: AgendaCard = {
@@ -1942,6 +2067,7 @@ export function applyLocalSrsTransition(
     type: newType,
     step: newStep,
     left: nextLeft,
+    overdue_days: 0,
     next_reviews: undefined,
   };
   return {

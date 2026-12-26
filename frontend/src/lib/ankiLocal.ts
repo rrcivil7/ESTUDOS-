@@ -1,10 +1,12 @@
-import type { AgendaCard, AnkiQueue, AnkiQueueEditItem, V4Card } from "./types";
+import { diffDaysBetweenStudyDayKeys, getAnkiStudyDayKey } from "./ankiReview.ts";
+import type { AgendaCard, AnkiDeckConfig, AnkiQueue, AnkiQueueEditItem, V4Card } from "./types.ts";
 
 const SAFE_ACTIONS = new Set([
   "version",
   "deckNames",
   "createDeck",
   "changeDeck",
+  "getDeckConfig",
   "modelNames",
   "modelFieldNames",
   "addNotes",
@@ -18,6 +20,9 @@ const SAFE_ACTIONS = new Set([
   "unsuspend",
   "areSuspended",
   "answerCards",
+  "setDueDate",
+  "setEaseFactors",
+  "setSpecificValueOfCard",
   "sync",
   "retrieveMediaFile",
 ]);
@@ -180,6 +185,98 @@ async function resolveBasicModel(url: string, call: AnkiCallFn = ankiCall): Prom
   return { modelName, front: pt ? "Frente" : "Front", back: pt ? "Verso" : "Back" };
 }
 
+async function resolveClozeModel(
+  url: string,
+  call: AnkiCallFn = ankiCall
+): Promise<{ modelName: string; front: string; back: string } | null> {
+  const models = await call<string[]>(url, "modelNames");
+  const modelName =
+    models.find((m) => /^omiss[aã]o de palavras$/i.test(m)) ||
+    models.find((m) => /^cloze$/i.test(m)) ||
+    models.find((m) => /omiss[aã]o|cloze/i.test(m));
+  if (!modelName) return null;
+  let fields: string[] = [];
+  try {
+    fields = await call<string[]>(url, "modelFieldNames", { modelName });
+  } catch {
+    // fallback abaixo
+  }
+  if (fields.length >= 2) return { modelName, front: fields[0], back: fields[1] };
+  const pt = /omiss[aã]o/i.test(modelName);
+  return { modelName, front: pt ? "Texto" : "Text", back: pt ? "Verso Extra" : "Back Extra" };
+}
+
+function isClozeCardText(frente?: string): boolean {
+  return /\{\{c[1-9]\d*::/i.test(String(frente || ""));
+}
+
+export function extractDeckConfigFromAnkiConnect(raw: unknown): AnkiDeckConfig | null {
+  if (!raw || typeof raw !== "object") return null;
+  const entry = raw as Record<string, unknown>;
+  const newCfg = (entry.new && typeof entry.new === "object" ? entry.new : {}) as Record<string, unknown>;
+  const revCfg = (entry.rev && typeof entry.rev === "object" ? entry.rev : {}) as Record<string, unknown>;
+  const lapseCfg = (entry.lapse && typeof entry.lapse === "object" ? entry.lapse : {}) as Record<string, unknown>;
+
+  const rawDelays = Array.isArray(newCfg.delays) ? newCfg.delays : [];
+  const delays = rawDelays.map(Number).filter((x) => Number.isFinite(x) && x > 0);
+
+  const rawInts = Array.isArray(newCfg.ints) ? newCfg.ints : [];
+  const ints = rawInts.map((x) => Math.round(Number(x))).filter((x) => Number.isFinite(x) && x > 0);
+  const graduating_ivl = ints.length >= 1 ? Math.max(1, ints[0]) : 1;
+  const easy_ivl = ints.length >= 2 ? Math.max(graduating_ivl + 1, ints[1]) : 4;
+
+  const rawLapseDelays = Array.isArray(lapseCfg.delays) ? lapseCfg.delays : [];
+  const lapse_delays = rawLapseDelays.map(Number).filter((x) => Number.isFinite(x) && x > 0);
+
+  const hard_factor = Number.isFinite(Number(revCfg.hardFactor)) ? Math.max(0.5, Number(revCfg.hardFactor)) : 1.2;
+  const easy_bonus = Number.isFinite(Number(revCfg.ease4)) ? Math.max(1.0, Number(revCfg.ease4)) : 1.3;
+  const interval_modifier = Number.isFinite(Number(revCfg.ivlFct)) ? Math.max(0.1, Number(revCfg.ivlFct)) : 1.0;
+  const max_interval = Number.isFinite(Number(revCfg.maxIvl)) ? Math.max(1, Math.round(Number(revCfg.maxIvl))) : 36500;
+  const lapse_mult = Number.isFinite(Number(lapseCfg.mult)) ? Math.max(0.0, Number(lapseCfg.mult)) : 0.0;
+  const lapse_min_int = Number.isFinite(Number(lapseCfg.minInt)) ? Math.max(1, Math.round(Number(lapseCfg.minInt))) : 1;
+  const leech_threshold = Number.isFinite(Number(lapseCfg.leechFails)) ? Math.max(1, Math.round(Number(lapseCfg.leechFails))) : 8;
+
+  const rawEasyDays = entry.easyDaysPercentages;
+  const easy_days =
+    Array.isArray(rawEasyDays) && rawEasyDays.length === 7 && rawEasyDays.every((x) => Number.isFinite(Number(x)))
+      ? rawEasyDays.map((x) => Math.round(Math.max(0, Math.min(1, Number(x))) * 1000) / 1000)
+      : undefined;
+
+  return {
+    delays: delays.length ? delays : [1, 10],
+    lapse_delays: lapse_delays.length ? lapse_delays : [10],
+    graduating_ivl,
+    easy_ivl,
+    hard_factor: Math.round(hard_factor * 10000) / 10000,
+    easy_bonus: Math.round(easy_bonus * 10000) / 10000,
+    interval_modifier: Math.round(interval_modifier * 10000) / 10000,
+    lapse_mult: Math.round(lapse_mult * 10000) / 10000,
+    lapse_min_int,
+    max_interval,
+    leech_threshold,
+    ...(easy_days ? { easy_days } : {}),
+  };
+}
+
+async function fetchDeckConfigsMap(
+  url: string,
+  deckNames: string[],
+  call: AnkiCallFn = ankiCall
+): Promise<Map<string, AnkiDeckConfig>> {
+  const map = new Map<string, AnkiDeckConfig>();
+  const unique = Array.from(new Set(deckNames.map((d) => String(d || "").trim()).filter(Boolean)));
+  for (const deck of unique) {
+    try {
+      const raw = await call<Record<string, unknown>>(url, "getDeckConfig", { deck });
+      const parsed = extractDeckConfigFromAnkiConnect(raw);
+      if (parsed) map.set(deck, parsed);
+    } catch {
+      // getDeckConfig opcional se AnkiConnect antigo ou mock não suportar
+    }
+  }
+  return map;
+}
+
 export async function checkAnkiLocal(url: string): Promise<{ online: boolean; label: string }> {
   try {
     const v = await ankiCall<number>(url, "version");
@@ -196,14 +293,19 @@ export async function getAnkiDecks(url: string): Promise<string[]> {
 export async function sendCardsToAnki(url: string, cards: V4Card[], deckName: string): Promise<{ added: number; skipped: number; synced: boolean }> {
   const cleanDeck = normalizeDeckPath(deckName) || "Residência Médica";
   await ankiCall(url, "createDeck", { deck: cleanDeck });
-  const meta = await resolveBasicModel(url);
-  const notes = cards.map((c) => ({
-    deckName: cleanDeck,
-    modelName: meta.modelName,
-    fields: { [meta.front]: c.frente, [meta.back]: c.verso },
-    options: { allowDuplicate: false, duplicateScope: "deck" },
-    tags: normalizeTagList(c.tags),
-  }));
+  const basicMeta = await resolveBasicModel(url);
+  const hasCloze = cards.some((c) => isClozeCardText(c.frente));
+  const clozeMeta = hasCloze ? await resolveClozeModel(url) : null;
+  const notes = cards.map((c) => {
+    const meta = isClozeCardText(c.frente) && clozeMeta ? clozeMeta : basicMeta;
+    return {
+      deckName: cleanDeck,
+      modelName: meta.modelName,
+      fields: { [meta.front]: c.frente, [meta.back]: c.verso },
+      options: { allowDuplicate: false, duplicateScope: "deck" },
+      tags: normalizeTagList(c.tags),
+    };
+  });
   const ids = (await ankiCall<Array<number | null>>(url, "addNotes", { notes })) || [];
   const added = ids.filter(Boolean).length;
   let synced = false;
@@ -355,7 +457,11 @@ async function fetchNotesInfoBatched(
   return map;
 }
 
-function toAgendaCard(ci: AnkiCardInfo, noteInfo?: AnkiNoteInfo): AgendaCard {
+function toAgendaCard(
+  ci: AnkiCardInfo,
+  noteInfo?: AnkiNoteInfo,
+  deckConfig?: AnkiDeckConfig
+): AgendaCard {
   const fieldSource = ci.fields && Object.keys(ci.fields).length ? ci.fields : noteInfo?.fields;
   const { frontField, backField } = resolveNoteFieldMapping(fieldSource);
   const frente = frontField && fieldSource?.[frontField]?.value ? fieldSource[frontField].value || "" : "";
@@ -377,15 +483,28 @@ function toAgendaCard(ci: AnkiCardInfo, noteInfo?: AnkiNoteInfo): AgendaCard {
     ...(typeof ci.lapses === "number" ? { lapses: ci.lapses } : {}),
     ...(typeof ci.left === "number" ? { left: ci.left } : {}),
     ...(Array.isArray(ci.nextReviews) ? { next_reviews: ci.nextReviews } : {}),
+    ...(deckConfig ? { deck_config: deckConfig } : {}),
   };
+}
+
+function computeAnchorDueFromInfos(infos: AnkiCardInfo[]): number | undefined {
+  let maxDue: number | undefined;
+  for (const ci of infos) {
+    if (ci.queue === 2 && typeof ci.due === "number" && Number.isFinite(ci.due) && ci.due >= 0) {
+      if (maxDue === undefined || ci.due > maxDue) {
+        maxDue = ci.due;
+      }
+    }
+  }
+  return maxDue;
 }
 
 export async function pullDueTodayFromAnki(
   url: string,
   deckName = "ALL",
   limit = GLOBAL_DEFAULT_LIMIT
-): Promise<{ agenda_data: string; agenda_idx: number; cards: AgendaCard[] }> {
-  const today = new Date().toISOString().slice(0, 10);
+): Promise<{ agenda_data: string; agenda_idx: number; anchor_due?: number; cards: AgendaCard[] }> {
+  const today = getAnkiStudyDayKey();
   const globalLimit = Math.max(1, limit || GLOBAL_DEFAULT_LIMIT);
 
   if (deckName !== "ALL") {
@@ -407,7 +526,19 @@ export async function pullDueTodayFromAnki(
     } catch {
       // tags opcionais se notesInfo falhar
     }
-    return { agenda_data: today, agenda_idx: 0, cards: sliced.map((ci) => toAgendaCard(ci, notesMap.get(Number(ci.note)))) };
+    const deckConfigs = await fetchDeckConfigsMap(
+      url,
+      sliced.map((c) => c.deckName || "")
+    );
+    const anchorDue = computeAnchorDueFromInfos(sliced);
+    return {
+      agenda_data: today,
+      agenda_idx: 0,
+      ...(anchorDue !== undefined ? { anchor_due: anchorDue } : {}),
+      cards: sliced.map((ci) =>
+        toAgendaCard(ci, notesMap.get(Number(ci.note)), deckConfigs.get((ci.deckName || "").trim()))
+      ),
+    };
   }
 
   let areas: string[] = [];
@@ -504,11 +635,19 @@ export async function pullDueTodayFromAnki(
   } catch {
     // tags opcionais se notesInfo falhar
   }
+  const deckConfigs = await fetchDeckConfigsMap(
+    url,
+    selected.map((c) => c.deckName || "")
+  );
+  const anchorDue = computeAnchorDueFromInfos(selected);
 
   return {
     agenda_data: today,
     agenda_idx: 0,
-    cards: selected.map((ci) => toAgendaCard(ci, notesMap.get(Number(ci.note)))),
+    ...(anchorDue !== undefined ? { anchor_due: anchorDue } : {}),
+    cards: selected.map((ci) =>
+      toAgendaCard(ci, notesMap.get(Number(ci.note)), deckConfigs.get((ci.deckName || "").trim()))
+    ),
   };
 }
 
@@ -537,6 +676,11 @@ export async function pullCollectionFromAnki(
     call,
     COLLECTION_INFO_BATCH_SIZE
   );
+  const deckConfigs = await fetchDeckConfigsMap(
+    url,
+    cardInfos.map((c) => c.deckName || ""),
+    call
+  );
 
   const seenCardIds = new Set<number>();
   const cards: V4Card[] = [];
@@ -546,7 +690,7 @@ export async function pullCollectionFromAnki(
       if (seenCardIds.has(cid)) continue;
       seenCardIds.add(cid);
     }
-    const base = toAgendaCard(ci, notesMap.get(Number(ci.note)));
+    const base = toAgendaCard(ci, notesMap.get(Number(ci.note)), deckConfigs.get((ci.deckName || "").trim()));
     if (isPlaceholderAnkiCard(base)) continue;
     cards.push({
       ...base,
@@ -629,9 +773,10 @@ export async function syncQueueWithAnki(
   url: string,
   queue: AnkiQueue,
   defaultDeck: string,
-  options?: { call?: AnkiCallFn }
+  options?: { call?: AnkiCallFn; todayStudyDay?: string }
 ): Promise<SyncQueueResult> {
   const call = options?.call || ankiCall;
+  const todayStudyDay = options?.todayStudyDay || getAnkiStudyDayKey();
   const logs: string[] = [];
   const failures: SyncFailureDetail[] = [];
   let errors = 0;
@@ -644,53 +789,166 @@ export async function syncQueueWithAnki(
   const ver = await call<number>(url, "version");
   logs.push(`Conectado ao AnkiConnect v${ver}.`);
 
+  // Pre-sync com AnkiWeb antes de mutar o Anki Desktop para puxar alterações feitas no AnkiDroid
+  try {
+    await call(url, "sync");
+    logs.push("Pré-sync AnkiWeb concluído (estado mais recente carregado).");
+  } catch (e) {
+    logs.push(`Aviso: pré-sync AnkiWeb ignorado (${(e as Error).message}).`);
+  }
+
   const respostas = (queue.respostas_pendentes || []).filter((r) => r && r.card_id);
   if (respostas.length) {
-    try {
-      const ansResult = await call<boolean[] | boolean | null>(url, "answerCards", {
-        answers: respostas.map((r) => ({ cardId: Number(r.card_id), ease: Number(r.ease || 3) })),
-      });
-      if (Array.isArray(ansResult)) {
-        respostas.forEach((r, idx) => {
-          if (ansResult[idx] === true) {
-            applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
-          } else {
-            errors++;
+    const srsMap = queue.srs_state || {};
+    const groupedByCard = new Map<number, typeof respostas>();
+    for (const r of respostas) {
+      const cid = Number(r.card_id);
+      const list = groupedByCard.get(cid) || [];
+      list.push(r);
+      groupedByCard.set(cid, list);
+    }
+
+    const nativeBatch: typeof respostas = [];
+    const multiDayGroups: Array<{
+      cardId: number;
+      entries: typeof respostas;
+      srs: NonNullable<AnkiQueue["srs_state"]>[string];
+    }> = [];
+
+    for (const [cardId, entries] of groupedByCard.entries()) {
+      const srs = srsMap[String(cardId)];
+      const hasPastDay = entries.some((e) => Boolean(e.data && e.data < todayStudyDay));
+      const isGraduatedReview =
+        Boolean(srs) &&
+        srs.queue === 2 &&
+        typeof srs.ivl === "number" &&
+        srs.ivl >= 1 &&
+        typeof srs.due_date === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(srs.due_date);
+
+      if (hasPastDay && isGraduatedReview) {
+        multiDayGroups.push({ cardId, entries, srs });
+      } else {
+        nativeBatch.push(...entries);
+      }
+    }
+
+    if (nativeBatch.length) {
+      try {
+        const ansResult = await call<boolean[] | boolean | null>(url, "answerCards", {
+          answers: nativeBatch.map((r) => ({ cardId: Number(r.card_id), ease: Number(r.ease || 3) })),
+        });
+        if (Array.isArray(ansResult)) {
+          nativeBatch.forEach((r, idx) => {
+            if (ansResult[idx] === true) {
+              applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
+            } else {
+              errors++;
+              failures.push({
+                scope: "answer",
+                label: `Card #${r.card_id}`,
+                card_id: Number(r.card_id),
+                reason: "AnkiConnect não confirmou a resposta do card.",
+              });
+            }
+          });
+        } else if (ansResult === true) {
+          for (const r of nativeBatch) applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
+        } else {
+          errors += nativeBatch.length;
+          for (const r of nativeBatch) {
             failures.push({
               scope: "answer",
               label: `Card #${r.card_id}`,
               card_id: Number(r.card_id),
-              reason: "AnkiConnect não confirmou a resposta do card.",
+              reason: "AnkiConnect recusou o lote de respostas.",
             });
           }
-        });
-      } else if (ansResult === true) {
-        for (const r of respostas) applied_answers.push({ card_id: Number(r.card_id), ease: Number(r.ease || 3) });
-      } else {
-        errors += respostas.length;
-        for (const r of respostas) {
+        }
+      } catch (e) {
+        errors += nativeBatch.length;
+        const msg = (e as Error).message;
+        for (const r of nativeBatch) {
           failures.push({
             scope: "answer",
             label: `Card #${r.card_id}`,
             card_id: Number(r.card_id),
-            reason: "AnkiConnect recusou o lote de respostas.",
+            reason: msg,
           });
         }
+        logs.push(`Falha ao aplicar respostas do dia (mantidas na fila): ${msg}`);
       }
-      logs.push(`Respostas confirmadas: ${applied_answers.length}/${respostas.length}.`);
-    } catch (e) {
-      errors += respostas.length;
-      const msg = (e as Error).message;
-      for (const r of respostas) {
+    }
+
+    let reconciledCards = 0;
+    for (const grp of multiDayGroups) {
+      const { cardId, entries, srs } = grp;
+      try {
+        const repEase = Math.max(1, Math.min(4, Number(srs.last_ease || entries[entries.length - 1]?.ease || 3)));
+        const ansResult = await call<boolean[] | boolean | null>(url, "answerCards", {
+          answers: [{ cardId, ease: repEase }],
+        });
+        const answeredOk = Array.isArray(ansResult) ? ansResult[0] === true : ansResult === true;
+        if (!answeredOk) {
+          errors += entries.length;
+          failures.push({
+            scope: "answer",
+            label: `Card #${cardId}`,
+            card_id: cardId,
+            reason: "AnkiConnect não confirmou a resposta representativa multi-dia.",
+          });
+          continue;
+        }
+
+        // Reconcilia data de vencimento exata (sem deslocar pelos dias offline) e facilidade SM-2
+        const daysFromToday = Math.max(0, diffDaysBetweenStudyDayKeys(todayStudyDay, srs.due_date));
+        const targetIvl = Math.max(1, Math.round(srs.ivl));
+        const targetFactor = Math.max(1300, Math.min(5000, Math.round(srs.factor || 2500)));
+        const dueSpec = daysFromToday === targetIvl ? `${daysFromToday}!` : String(daysFromToday);
+
+        try {
+          await call(url, "setDueDate", { cards: [cardId], days: dueSpec });
+        } catch {
+          // fallback para AnkiConnect mais antigo sem setDueDate
+        }
+        try {
+          await call(url, "setEaseFactors", { cards: [cardId], easeFactors: [targetFactor] });
+        } catch {
+          // fallback opcional
+        }
+        if (daysFromToday !== targetIvl) {
+          try {
+            await call(url, "setSpecificValueOfCard", {
+              card: cardId,
+              keys: ["ivl"],
+              newValues: [targetIvl],
+              warning_check: true,
+            });
+          } catch {
+            // alguns builds do AnkiConnect restringem escrita direta de ivl
+          }
+        }
+
+        for (const e of entries) {
+          applied_answers.push({ card_id: cardId, ease: Number(e.ease || 3) });
+        }
+        reconciledCards++;
+      } catch (e) {
+        errors += entries.length;
+        const msg = (e as Error).message;
         failures.push({
           scope: "answer",
-          label: `Card #${r.card_id}`,
-          card_id: Number(r.card_id),
+          label: `Card #${cardId}`,
+          card_id: cardId,
           reason: msg,
         });
       }
-      logs.push(`Falha ao aplicar respostas (mantidas na fila): ${msg}`);
     }
+
+    logs.push(
+      `Respostas confirmadas: ${applied_answers.length}/${respostas.length}` +
+        (reconciledCards > 0 ? ` (${reconciledCards} card(s) multi-dia reconciliados com vencimento exato).` : ".")
+    );
   }
 
   const edicoes = (queue.edicoes_pendentes || []).filter((e): e is AnkiQueueEditItem => Boolean(e && (e.note_id || e.card_id)));
@@ -910,16 +1168,21 @@ export async function syncQueueWithAnki(
   const novos = (queue.novos_pendentes || []).filter((c) => c && c.frente);
   if (novos.length) {
     try {
-      const meta = await resolveBasicModel(url, call);
+      const basicMeta = await resolveBasicModel(url, call);
+      const hasCloze = novos.some((c) => isClozeCardText(c.frente));
+      const clozeMeta = hasCloze ? await resolveClozeModel(url, call) : null;
       const decks = Array.from(new Set(novos.map((c) => normalizeDeckPath(c.deck || defaultDeck) || defaultDeck)));
       for (const d of decks) await call(url, "createDeck", { deck: d });
-      const notes = novos.map((c) => ({
-        deckName: normalizeDeckPath(c.deck || defaultDeck) || defaultDeck,
-        modelName: meta.modelName,
-        fields: { [meta.front]: c.frente, [meta.back]: c.verso || "" },
-        options: { allowDuplicate: false, duplicateScope: "deck" },
-        tags: normalizeTagList(c.tags),
-      }));
+      const notes = novos.map((c) => {
+        const meta = isClozeCardText(c.frente) && clozeMeta ? clozeMeta : basicMeta;
+        return {
+          deckName: normalizeDeckPath(c.deck || defaultDeck) || defaultDeck,
+          modelName: meta.modelName,
+          fields: { [meta.front]: c.frente, [meta.back]: c.verso || "" },
+          options: { allowDuplicate: false, duplicateScope: "deck" },
+          tags: normalizeTagList(c.tags),
+        };
+      });
       const ids = (await call<Array<number | null>>(url, "addNotes", { notes })) || [];
       ids.forEach((id, i) => {
         const fp = novos[i]?.fingerprint;

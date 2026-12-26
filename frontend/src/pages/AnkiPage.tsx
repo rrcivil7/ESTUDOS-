@@ -41,8 +41,10 @@ import {
   getAnkiDecks,
   normalizeDeckPath,
   normalizeTagList,
+  pullCollectionFromAnki,
   pullDueTodayFromAnki,
   sendCardsToAnki,
+  sendCollectionInChunks,
   syncQueueWithAnki,
   type SyncFailureDetail,
 } from "../lib/ankiLocal";
@@ -403,7 +405,7 @@ export function AnkiPage({
     setStreak(0);
   }, []);
 
-  // Detecta virada do dia de estudo às 03:00 (load, retorno de segundo plano e timer leve de 60s)
+  // Detecta virada do dia de estudo às 04:00 (load, retorno de segundo plano e timer leve de 60s)
   useEffect(() => {
     checkStudyDayRollover();
     const onVisibility = () => {
@@ -1785,6 +1787,95 @@ export function AnkiPage({
         setOkMsg(`Agenda enviada para a nuvem: ${saved.count} card(s) devido(s).`);
       } catch (e) {
         setError(formatAnkiConnectError(e, "Erro ao puxar agenda"));
+      }
+    });
+  }
+
+  async function handleFullOneClickSync() {
+    await runGuarded(async () => {
+      clearFeedback();
+      setSyncReport(null);
+      const nextLogs: string[] = ["1/3 · Iniciando sincronização completa (Fila + Agenda + Acervo)..."];
+      setSyncLogs([...nextLogs]);
+      try {
+        if (loadOfflineOutbox().length > 0 || loadOfflineCardSaves().length > 0) {
+          await flushOfflineOutbox();
+        }
+        const freshQueue = await api.getQueue(true);
+        const hasPending =
+          (freshQueue.respostas_pendentes?.length || 0) +
+            (freshQueue.edicoes_pendentes?.length || 0) +
+            (freshQueue.novos_pendentes?.length || 0) >
+          0;
+        let syncErrors = 0;
+        if (hasPending) {
+          const res = await syncQueueWithAnki(ankiUrl, freshQueue, syncDeck);
+          nextLogs.push(...res.logs);
+          syncErrors = res.errors;
+          const { applied_answers, applied_note_ids, applied_edit_card_ids, applied_new_fingerprints } = res.ackPayload;
+          if (
+            applied_answers.length ||
+            applied_note_ids.length ||
+            applied_edit_card_ids.length ||
+            applied_new_fingerprints.length
+          ) {
+            const ack = await api.ackQueue(res.ackPayload);
+            setQueue(ack.queue);
+            onQueueChange();
+            nextLogs.push(
+              `Fila confirmada: removidos ${ack.removed.respostas} resp., ${ack.removed.edicoes} ed., ${ack.removed.novos} novos.`
+            );
+          }
+          setSyncReport({
+            summaryLine: res.summaryLine,
+            confirmedCount: res.confirmedCount,
+            failedCount: res.failedCount,
+            failures: res.failures,
+          });
+        } else {
+          nextLogs.push("Fila pendente vazia — pulando envio de fila.");
+        }
+
+        nextLogs.push("2/3 · Puxando agenda atualizada + configurações dos baralhos do Anki Desktop...");
+        setSyncLogs([...nextLogs]);
+        const ag = await pullDueTodayFromAnki(ankiUrl, pullDeck, 1500);
+        const saved = await api.saveAgenda(ag);
+        setAgendaCards(ag.cards);
+        setAgendaData(saved.agenda_data);
+        setAgendaLoaded(true);
+        setAgendaOffline(false);
+        saveCachedAgenda({ agenda_data: saved.agenda_data, agenda_idx: 0, cards: ag.cards });
+        setSkippedKeys([]);
+        setLapsedState(clearSessionLapsedKeys(studyDayKeyRef.current));
+        setRevealed(false);
+        nextLogs.push(`Agenda atualizada: ${saved.count} card(s) (${saved.agenda_data}).`);
+
+        nextLogs.push("3/3 · Atualizando coleção completa na nuvem (para virada automática de dias)...");
+        setSyncLogs([...nextLogs]);
+        const allCards = await pullCollectionFromAnki(ankiUrl, 50000);
+        if (allCards.length > 0) {
+          const colRes = await sendCollectionInChunks(allCards, (chunk) => api.syncCollectionSnapshot(chunk), {
+            onProgress: ({ label }) => {
+              setSyncLogs([...nextLogs, label]);
+            },
+          });
+          setAcervoSummary(null);
+          nextLogs.push(`Coleção completa sincronizada: ${colRes.count} cards (${colRes.totalChunks} lote(s)).`);
+        } else {
+          nextLogs.push("Aviso: nenhum card retornado pelo Anki Desktop na leitura da coleção.");
+        }
+
+        setSyncLogs([...nextLogs]);
+        if (syncErrors > 0) {
+          setError(`Sincronização concluída com ${syncErrors} pendência(s) mantida(s) na fila — veja detalhes abaixo.`);
+        } else {
+          setOkMsg(
+            `Sincronização completa concluída! Agenda (${saved.count} cards) e coleção (${allCards.length} cards) prontas para estudo autônomo.`
+          );
+        }
+      } catch (e) {
+        setSyncLogs([...nextLogs, `Erro: ${(e as Error).message}`]);
+        setError(formatAnkiConnectError(e, "Falha na sincronização completa"));
       }
     });
   }
@@ -3839,12 +3930,21 @@ export function AnkiPage({
           </div>
 
           <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-            <div className="text-sm font-bold">1. Sincronizar Fila Mobile → Anki Desktop (1 clique)</div>
+            <div className="text-sm font-bold">1. Sincronização Completa ↔ Anki Desktop (1 clique)</div>
             <p className="mt-1 mb-3 text-xs text-slate-600 dark:text-[#9BA3B0]">
-              Aplica respostas, atualiza notas preservando SM-2/FSRS e remove do servidor apenas os itens confirmados pelo Anki.
+              Faz pré-sync no AnkiWeb, aplica respostas (com reconciliação de vencimento exato para dias anteriores), atualiza notas/Cloze preservando SM-2 e pode atualizar agenda + coleção completa para estudo autônomo por semanas.
             </p>
             <div className="flex flex-wrap gap-2">
               <input className={`min-w-[200px] flex-1 rounded-xl border px-3 py-2 text-xs ${inputSurface}`} value={syncDeck} onChange={(e) => setSyncDeck(e.target.value)} />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleFullOneClickSync}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {busy ? "Sincronizando..." : "Sync completo (Fila + Agenda + Coleção)"}
+              </button>
               <button
                 type="button"
                 disabled={busy || !queue || queue.respostas_pendentes.length + queue.edicoes_pendentes.length + queue.novos_pendentes.length === 0}
@@ -3852,7 +3952,7 @@ export function AnkiPage({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-40"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                {busy ? "Sincronizando..." : "Sincronizar fila agora"}
+                {busy ? "Sincronizando..." : "Só enviar fila"}
               </button>
             </div>
             {syncReport && (

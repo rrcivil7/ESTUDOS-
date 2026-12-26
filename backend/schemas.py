@@ -57,6 +57,7 @@ class AnkiQueueAckIn(BaseModel):
 class AnkiAgendaIn(BaseModel):
     agenda_data: str = ""
     agenda_idx: int = 0
+    anchor_due: int | None = None
     cards: list[dict[str, Any]] = Field(default_factory=list)
 
 

@@ -36,8 +36,8 @@ export interface MedicalImageItem {
   height: number;
 }
 
-import { recordTokenUsage } from "./tokenUsageStore";
-import { getStoredSession, getValidAccessToken } from "./supabaseAuth";
+import { recordTokenUsage } from "./tokenUsageStore.ts";
+import { getStoredSession, getValidAccessToken } from "./supabaseAuth.ts";
 import type { UserVault, UserVaultKeyItem, UserVaultUpdate } from "./types";
 export type { UserVault, UserVaultKeyItem, UserVaultUpdate };
 import type {
@@ -460,8 +460,8 @@ export const api = {
   }) => req<{ removed: Record<string, number>; remaining: Record<string, number>; queue: AnkiQueue }>("/api/anki/queue/ack", { method: "POST", body: JSON.stringify(payload) }),
 
   getAgenda: (refresh = false) => req<{ agenda_data: string; agenda_idx: number; cards: AgendaCard[] }>(`/api/anki/agenda?refresh=${refresh}`),
-  saveAgenda: (payload: { agenda_data: string; agenda_idx: number; cards: AgendaCard[] }) =>
-    req<{ ok: boolean; count: number; agenda_data: string }>("/api/anki/agenda", { method: "POST", body: JSON.stringify(payload) }),
+  saveAgenda: (payload: { agenda_data: string; agenda_idx: number; anchor_due?: number; cards: AgendaCard[] }) =>
+    req<{ ok: boolean; count: number; agenda_data: string; pruned_srs?: number }>("/api/anki/agenda", { method: "POST", body: JSON.stringify(payload) }),
   saveAgendaCard: (payload: {
     index?: number;
     card_id?: number;

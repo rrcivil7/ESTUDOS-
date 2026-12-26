@@ -781,14 +781,24 @@ class StudyRepository:
             base["agenda_data"] = str(raw.get("agenda_data", ""))
             base["agenda_idx"] = int(raw.get("agenda_idx", 0) or 0)
             base["cards"] = cards if isinstance(cards, list) else []
+            if raw.get("anchor_due") is not None:
+                try:
+                    base["anchor_due"] = int(raw["anchor_due"])
+                except (TypeError, ValueError):
+                    pass
         return base
 
     def save_agenda(self, agenda: dict[str, Any], *, raise_on_conflict: bool = False) -> bool:
-        clean = {
+        clean: dict[str, Any] = {
             "agenda_data": str(agenda.get("agenda_data", "")),
             "agenda_idx": int(agenda.get("agenda_idx", 0) or 0),
             "cards": list(agenda.get("cards", agenda.get("agenda_hoje", []))),
         }
+        if agenda.get("anchor_due") is not None:
+            try:
+                clean["anchor_due"] = int(agenda["anchor_due"])
+            except (TypeError, ValueError):
+                pass
         with self._write_lock:
             try:
                 return self.backend.write_json(
