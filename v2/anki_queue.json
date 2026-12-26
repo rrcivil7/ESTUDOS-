@@ -1,6 +1,17 @@
 {
   "schema_version": 2,
-  "respostas_pendentes": [],
+  "respostas_pendentes": [
+    {
+      "card_id": 1770759789930,
+      "ease": 4,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Quais os 3 principais critérios para o tratamento conservador da lesão esplênica e até qual grau AAST ele é indi",
+      "ts": 1798326251983,
+      "step_key": "relearn:0"
+    }
+  ],
   "edicoes_pendentes": [
     {
       "note_id": 1784648016950,
@@ -18,5 +29,21 @@
       "ts": 1798313677047
     }
   ],
-  "novos_pendentes": []
+  "novos_pendentes": [],
+  "srs_state": {
+    "1770759789930": {
+      "ivl": 2,
+      "factor": 1300,
+      "reps": 20,
+      "lapses": 3,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-28",
+      "last_date": "2026-12-26",
+      "last_ease": 4,
+      "prev": null
+    }
+  }
 }
