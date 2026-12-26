@@ -348,6 +348,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798261455,
       "ts": 1798261455730
+    },
+    {
+      "note_id": 1770073685222,
+      "card_id": 1770073685222,
+      "frente": "<div style='text-align:center;'><span style='display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;'>CONDUTA</span><div style='font-size:17px;'>Qual é o esquema de <b>corticoterapia de indução (1ª linha)</b> na criança com <b>Síndrome Nefrótica Idiopática</b>?</div></div>",
+      "verso": "<div style='background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;'><div style='font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:6px;'>Prednisona ou Prednisolona VO</div><ul style='display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;'><li><b>1ª fase, diária por 4 a 6 semanas:</b><br><b>60 mg/m²/dia</b> ou <b>2 mg/kg/dia</b> (máx. <b>60 mg/dia</b>)</li><li><b>2ª fase, dias alternados por 4 a 6 semanas:</b><br><b>40 mg/m²</b> ou <b>1,5 mg/kg</b> por dose (máx. <b>40 mg</b>)</li></ul><div style='font-size:13px; margin-top:6px;'>🎯 Total habitual de <b>8 a 12 semanas</b>, com possível redução gradual ao final</div></div><div style='font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;'>💡 A LÓGICA</div><div style='background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px; line-height:1.5;'>Entre <b>1 e 10 anos</b>, a principal causa é a <b>Doença por Lesões Mínimas</b>, que costuma responder muito bem ao corticoide. Por isso, no quadro típico, <b>trata-se sem biópsia inicial</b>. A fase em dias alternados ajuda a <b>sustentar a remissão</b> com menos efeitos adversos, como prejuízo do crescimento e supressão adrenal.</div><div style='margin-top:8px; font-size:11px; opacity:0.6; text-align:center;'>Nefrologia Pediátrica / Síndrome Nefrótica</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798262175,
+      "ts": 1798262175099
     }
   ],
   "novos_pendentes": [],
