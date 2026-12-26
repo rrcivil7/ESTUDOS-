@@ -396,6 +396,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798294961,
       "ts": 1798294961116
+    },
+    {
+      "note_id": 1770759789929,
+      "card_id": 1770759789930,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#1e88e5;background:rgba(30,136,229,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">CONDUTA</span><div style=\"font-size:17px;\">Quais os <b>3 principais critérios</b> para o <b>tratamento conservador</b> da lesão esplênica e até qual <b>grau AAST</b> ele é indicado?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Paciente estável → preserva o baço (até Grau IV)</div><ol style=\"display:inline-block;text-align:left;margin:0;padding-left:18px;font-size:14px;line-height:1.5;\"><li><b>Hemodinamicamente estável</b> — o critério que mais pesa</li><li><b>Sem peritonite</b> ao exame</li><li><b>Sem outra lesão que exija cirurgia</b></li></ol></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Quem manda é a hemodinâmica</b>, não o tamanho da lesão no grau anatômico: paciente estável tem direito ao tratamento conservador.<br>▸ <b>Na prática:</b> graus I a III seguem só com observação, e no grau IV o conservador ainda vale, agora com apoio da <b>angioembolização</b>.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\">⚡ <b>Onde a prova pega:</b> no <b>Grau V</b> (baço pulverizado ou avulsão hilar total) não há o que discutir — vai direto para a <b>cirurgia</b>. Já o Grau IV ainda dá margem para o conservador com angioembolização.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Trauma / Abdome — Baço (AAST)</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798295146,
+      "ts": 1798295146405
     }
   ],
   "novos_pendentes": [],
