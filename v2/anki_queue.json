@@ -270,6 +270,16 @@
       "frente": "📍 Pancreatite Aguda › Complicações › Pseudocisto pancreático CONDUTA Pseudocisto pancreático volumoso e sintomático, > ",
       "ts": 1798261681745,
       "step_key": "learn:0"
+    },
+    {
+      "card_id": 1782057880301,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Quais anticorpos definem cada tipo de Hepatite Autoimune ? HAI Tipo 1 vs HAI Tipo 2",
+      "ts": 1798262070250,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -466,20 +476,7 @@
       "left": 2,
       "due_date": "2026-12-25",
       "last_date": "2026-12-25",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 0,
-        "factor": 2500,
-        "reps": 2,
-        "lapses": 0,
-        "queue": 1,
-        "type": 1,
-        "step": 0,
-        "left": 2,
-        "due_date": "2026-12-25",
-        "last_date": "2026-12-25",
-        "last_ease": 1
-      }
+      "last_ease": 1
     },
     "1781443846338": {
       "ivl": 4,
@@ -610,6 +607,20 @@
       "due_date": "2026-12-29",
       "last_date": "2026-12-25",
       "last_ease": 4
+    },
+    "1782057880301": {
+      "ivl": 1,
+      "factor": 2150,
+      "reps": 8,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-26",
+      "last_date": "2026-12-25",
+      "last_ease": 3,
+      "prev": null
     }
   }
 }
