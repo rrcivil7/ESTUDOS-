@@ -182,7 +182,17 @@
       "step_key": "review"
     }
   ],
-  "edicoes_pendentes": [],
+  "edicoes_pendentes": [
+    {
+      "note_id": 1775095180876,
+      "card_id": 1775095180876,
+      "frente": "<div style=\"text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;\"><b>Caso:</b> Menina de <b>3 anos</b> com artrite no joelho direito e no tornozelo esquerdo há <b>3 meses</b>.<br>VHS e PCR normais, fator reumatoide negativo e <b>FAN positivo em título alto</b>.</div><div style=\"text-align:center; font-size:17px;\">Qual exame é <b>imprescindível para o seguimento seguro</b>?</div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5;\">Biomicroscopia com lâmpada de fenda</div><div style=\"font-size:14px;\">Rastreio de <b>uveíte anterior crônica</b> pelo oftalmologista.</div></div><div style=\"background:rgba(128,128,128,0.10); border-radius:6px; padding:8px 10px; margin-bottom:10px; font-size:14px;\"><div style=\"text-align:center; font-weight:bold; padding-bottom:5px; border-bottom:1px solid rgba(128,128,128,0.25);\">Por que rastrear?</div><ul style=\"margin:5px 0 0; padding-left:18px; line-height:1.5;\"><li><b>AIJ oligoarticular:</b> artrite por ≥ 6 semanas e ≤ 4 articulações nos primeiros 6 meses.</li><li><b>Maior risco de uveíte:</b> início precoce e FAN positivo.</li><li><b>Inflamação insidiosa:</b> olho branco e indolor não exclui uveíte.</li></ul></div><div style=\"background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:8px 10px; font-size:14px;\"><div style=\"text-align:center; font-weight:bold; color:#e53935; margin-bottom:5px;\">Rastrear mesmo sem sintomas</div><div style=\"text-align:center;\">Detecção precoce ajuda a evitar <b>sinéquias, ceratopatia em faixa e cegueira</b>.</div><div style=\"text-align:center; margin-top:6px;\">Nesta paciente de alto risco, rastrear <b>a cada 3 meses</b>, conforme seguimento oftalmológico.</div></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Reumatologia Pediátrica / Artrite Idiopática Juvenil</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798259006,
+      "ts": 1798259006642
+    }
+  ],
   "novos_pendentes": [],
   "srs_state": {
     "1773873221732": {
