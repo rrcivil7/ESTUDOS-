@@ -50,13 +50,14 @@ FAST_MODEL_CASCADE: list[str] = [
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "openai/gpt-6.1-terra"
-DEFAULT_OPENROUTER_FALLBACK_MODEL = "mistralai/mistral-large-4-0"
+DEFAULT_OPENROUTER_MODEL = "minimax/minimax-m4"
+DEFAULT_OPENROUTER_FALLBACK_MODEL = "openai/gpt-6.1-terra"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
 
-# Perfis segmentados: Gemini GRÁTIS (4 chaves diretas) sempre primeiro; OpenRouter apenas como fallback
-# (ZERO modelos Google pagos no OpenRouter; fallback de alta qualidade didática com reasoning equilibrado).
+# Perfis segmentados:
+# - Anki usa OpenRouter direto (~5s/card, ZERO Google pago no OpenRouter): MiniMax M4 -> GPT-6.1 Terra -> Claude Sonnet 5.6
+# - Notion mantém Gemini grátis (4 chaves) primeiro.
 TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
         "temperature": 0.0,
@@ -73,8 +74,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "LOW",
         "openrouter_models": [
-            "deepseek/deepseek-v4-pro",
-            "mistralai/mistral-large-4-0",
+            "moonshotai/kimi-k3.2-flash",
+            "minimax/minimax-m4",
             "openai/gpt-6.1-terra",
         ],
         "reasoning_effort": "low",
@@ -84,55 +85,55 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
+            "minimax/minimax-m4",
             "openai/gpt-6.1-terra",
-            "mistralai/mistral-large-4-0",
-            "anthropic/claude-sonnet-5.5",
+            "anthropic/claude-sonnet-5.6",
         ],
         "reasoning_effort": "low",
     },
     "deep_card": {
-        "temperature": 0.3,
+        "temperature": 0.25,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
+            "minimax/minimax-m4",
             "openai/gpt-6.1-terra",
-            "anthropic/claude-sonnet-5.5",
-            "mistralai/mistral-large-4-0",
+            "anthropic/claude-sonnet-5.6",
         ],
         "reasoning_effort": "low",
     },
     "clinical_card": {
-        "temperature": 0.3,
+        "temperature": 0.25,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
+            "minimax/minimax-m4",
             "openai/gpt-6.1-terra",
-            "anthropic/claude-sonnet-5.5",
-            "mistralai/mistral-large-4-0",
+            "anthropic/claude-sonnet-5.6",
         ],
         "reasoning_effort": "low",
     },
     "atomic_split": {
-        "temperature": 0.3,
+        "temperature": 0.25,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
+            "minimax/minimax-m4",
             "openai/gpt-6.1-terra",
-            "anthropic/claude-sonnet-5.5",
-            "mistralai/mistral-large-4-0",
+            "anthropic/claude-sonnet-5.6",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "deep_audit": {
         "temperature": 0.1,
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
+            "minimax/minimax-m4",
             "openai/gpt-6.1-terra",
-            "mistralai/mistral-large-4-0",
             "deepseek/deepseek-v4-pro",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
 }
 
@@ -735,6 +736,8 @@ def _estimate_openrouter_cost_usd(
         in_rate, cache_rate, out_rate = 0.075, 0.007, 0.30
     elif "minimax-m4" in m:
         in_rate, cache_rate, out_rate = 0.80, 0.05, 3.10
+    elif "kimi-k3.2-flash" in m:
+        in_rate, cache_rate, out_rate = 0.30, 0.03, 1.20
     elif "inkling-2-small" in m:
         in_rate, cache_rate, out_rate = 0.15, 0.03, 0.50
     elif "deepseek-v4-pro" in m:
