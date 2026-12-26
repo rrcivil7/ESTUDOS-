@@ -952,6 +952,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "Quais são os 3 locais anatômicos de estreitamento (constrições) normais do esôfago?"
+    },
+    {
+      "card_id": 1779838312449,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é a definição exata da úlcera gástrica Tipo V na classificação de Johnson quanto à etiologia e localização?"
     }
   ],
   "edicoes_pendentes": [
@@ -2867,7 +2875,19 @@
       "step": 0,
       "due_date": "2026-12-25",
       "last_date": "2026-12-25",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1779838312449": {
+      "ivl": 281,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-10-02",
+      "last_date": "2026-12-25",
+      "last_ease": 3,
       "prev": null
     }
   }
