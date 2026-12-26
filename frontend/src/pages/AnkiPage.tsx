@@ -108,6 +108,7 @@ import type {
   AnkiReviewOrder,
   AnkiRoutineConfig,
   PerguntaPendente,
+  SyncConflictStrategy,
   V4Card,
 } from "../lib/types";
 
@@ -117,6 +118,7 @@ type ReviewView = "decks" | "session";
 
 const DECK_ORDER_KEY = "estudos_v2_anki_deck_order";
 const STUDY_MODE_KEY = "estudos_v2_anki_study_mode";
+const SYNC_CONFLICT_STRATEGY_KEY = "estudos_v2_anki_conflict_strategy";
 
 const CONTEXTUALIZAR_INSTRUCTION =
   "Contextualize este card no padrão Flashcard V4 para quem está revisando o tema do zero: " +
@@ -353,6 +355,15 @@ export function AnkiPage({
   // Sync
   const [queue, setQueue] = useState<AnkiQueue | null>(null);
   const [syncDeck, setSyncDeck] = useState("Residência Médica");
+  const [conflictStrategy, setConflictStrategy] = useState<SyncConflictStrategy>(() => {
+    try {
+      const raw = localStorage.getItem(SYNC_CONFLICT_STRATEGY_KEY);
+      if (raw === "last_write_wins" || raw === "site_wins" || raw === "anki_wins") return raw;
+    } catch {
+      // ignore storage errors
+    }
+    return "last_write_wins";
+  });
   const [localDecks, setLocalDecks] = useState<string[]>([]);
   const [pullDeck, setPullDeck] = useState("ALL");
   const [syncLogs, setSyncLogs] = useState<string[]>([]);
@@ -1735,7 +1746,7 @@ export function AnkiPage({
           await flushOfflineOutbox();
         }
         const freshQueue = await api.getQueue(true);
-        const res = await syncQueueWithAnki(ankiUrl, freshQueue, syncDeck);
+        const res = await syncQueueWithAnki(ankiUrl, freshQueue, syncDeck, { conflictStrategy });
         const nextLogs = [...res.logs];
         const { applied_answers, applied_note_ids, applied_edit_card_ids, applied_new_fingerprints } = res.ackPayload;
         if (
@@ -1809,7 +1820,7 @@ export function AnkiPage({
           0;
         let syncErrors = 0;
         if (hasPending) {
-          const res = await syncQueueWithAnki(ankiUrl, freshQueue, syncDeck);
+          const res = await syncQueueWithAnki(ankiUrl, freshQueue, syncDeck, { conflictStrategy });
           nextLogs.push(...res.logs);
           syncErrors = res.errors;
           const { applied_answers, applied_note_ids, applied_edit_card_ids, applied_new_fingerprints } = res.ackPayload;
@@ -3932,8 +3943,35 @@ export function AnkiPage({
           <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
             <div className="text-sm font-bold">1. Sincronização Completa ↔ Anki Desktop (1 clique)</div>
             <p className="mt-1 mb-3 text-xs text-slate-600 dark:text-[#9BA3B0]">
-              Faz pré-sync no AnkiWeb, aplica respostas (com reconciliação de vencimento exato para dias anteriores), atualiza notas/Cloze preservando SM-2 e pode atualizar agenda + coleção completa para estudo autônomo por semanas.
+              Faz pré-sync no AnkiWeb, resolve automaticamente conflitos entre Site e AnkiDroid comparando o horário real da última ação (sem duplicar revisões), aplica vencimentos exatos e atualiza agenda + coleção completa.
             </p>
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0E1117]/60">
+              <span className="font-semibold text-slate-700 dark:text-[#C9D1D9]">Conflito Site × AnkiDroid:</span>
+              <select
+                aria-label="Política de resolução de conflitos"
+                className={`min-w-[240px] flex-1 rounded-lg border px-2.5 py-1.5 text-xs ${inputSurface}`}
+                value={conflictStrategy}
+                onChange={(e) => {
+                  const val = e.target.value as SyncConflictStrategy;
+                  setConflictStrategy(val);
+                  try {
+                    localStorage.setItem(SYNC_CONFLICT_STRATEGY_KEY, val);
+                  } catch {
+                    // ignore
+                  }
+                }}
+              >
+                <option value="last_write_wins" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
+                  Ação mais recente vence (Recomendado — sem duplicar)
+                </option>
+                <option value="site_wins" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
+                  Sempre priorizar alterações do Site
+                </option>
+                <option value="anki_wins" className="bg-white text-slate-900 dark:bg-[#161B22] dark:text-[#F0F6FC]">
+                  Sempre priorizar revisões/edições do AnkiDroid/PC
+                </option>
+              </select>
+            </div>
             <div className="flex flex-wrap gap-2">
               <input className={`min-w-[200px] flex-1 rounded-xl border px-3 py-2 text-xs ${inputSurface}`} value={syncDeck} onChange={(e) => setSyncDeck(e.target.value)} />
               <button

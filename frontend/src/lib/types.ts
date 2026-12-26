@@ -126,6 +126,8 @@ export interface AgendaCard {
   due_date?: string;
 }
 
+export type SyncConflictStrategy = "last_write_wins" | "site_wins" | "anki_wins";
+
 export interface AnkiQueueEditItem {
   note_id?: number;
   card_id?: number;
@@ -136,6 +138,7 @@ export interface AnkiQueueEditItem {
   suspended?: boolean;
   tipo?: string;
   updated_at?: number;
+  ts?: number;
 }
 
 export interface AnkiSrsStateEntry {

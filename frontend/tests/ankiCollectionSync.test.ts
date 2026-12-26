@@ -566,4 +566,103 @@ describe("ankiReview + UI — consistência imediata na fila e confirmação em 
     assert.equal(addedNotes[1].modelName, "Omissão de Palavras");
     assert.equal(addedNotes[1].fields.Texto, "Tratamento de escolha: {{c1::Sulfato de Magnésio}}");
   });
+
+  it("syncQueueWithAnki resolve conflitos Site x AnkiDroid pela ação mais recente (sem duplicar revisões nem sobrescrever edições mais novas)", async () => {
+    const calls: Array<{ action: string; params: Record<string, unknown> }> = [];
+    const tsDec22 = Date.parse("2026-12-22T12:00:00Z");
+    const tsDec23 = Date.parse("2026-12-23T15:00:00Z");
+    const tsDec24 = Date.parse("2026-12-24T15:00:00Z");
+    const tsDec25Morning = Date.parse("2026-12-25T10:00:00Z");
+    const tsDec25Evening = Date.parse("2026-12-25T18:00:00Z");
+
+    const mockCall: AnkiCallFn = async <T>(_url: string, action: string, params: Record<string, unknown> = {}) => {
+      calls.push({ action, params });
+      if (action === "version") return 6 as unknown as T;
+      if (action === "sync") return null as unknown as T;
+      if (action === "getReviewsOfCards") {
+        return {
+          // 3001: AnkiDroid revisou DEPOIS do site (24/12 > 22/12) -> AnkiDroid vence
+          "3001": [{ id: tsDec24, ease: 3, ivl: 8, factor: 2500 }],
+          // 3002: AnkiDroid revisou no MESMO dia mais cedo (25/12 10h < 25/12 18h) -> Site vence e reconcilia SEM answerCards duplicado
+          "3002": [{ id: tsDec25Morning, ease: 3, ivl: 4, factor: 2500 }],
+          // 3003: entrada legada sem ts (21/12) vs AnkiDroid em 23/12 -> AnkiDroid vence
+          "3003": [{ id: tsDec23, ease: 2, ivl: 2, factor: 2350 }],
+          // 3004: AnkiDroid revisou em 23/12 e Site revisou novamente em 25/12 -> Site aplica 1 resposta + reconcilia vencimento exato
+          "3004": [{ id: tsDec23, ease: 3, ivl: 5, factor: 2500 }],
+        } as unknown as T;
+      }
+      if (action === "answerCards") {
+        const answers = (params.answers as Array<{ cardId: number }>) || [];
+        return answers.map(() => true) as unknown as T;
+      }
+      if (action === "setDueDate") return true as unknown as T;
+      if (action === "setEaseFactors") return [true] as unknown as T;
+      if (action === "setSpecificValueOfCard") return [true] as unknown as T;
+      if (action === "notesInfo") {
+        return [
+          {
+            noteId: 9001,
+            mod: Math.floor(tsDec24 / 1000), // editado no AnkiDroid em 24/12 (> 22/12 do site)
+            tags: ["AnkiDroidTag"],
+            fields: {
+              Frente: { value: "Versão mais recente do AnkiDroid", order: 0 },
+              Verso: { value: "Verso AnkiDroid", order: 1 },
+            },
+          },
+        ] as unknown as T;
+      }
+      throw new Error(`Unexpected action ${action}`);
+    };
+
+    const queue: AnkiQueue = {
+      schema_version: 2,
+      respostas_pendentes: [
+        { card_id: 3001, ease: 1, data: "2026-12-22", ts: tsDec22 },
+        { card_id: 3002, ease: 4, data: "2026-12-25", ts: tsDec25Evening },
+        { card_id: 3003, ease: 3, data: "2026-12-21" },
+        { card_id: 3004, ease: 3, data: "2026-12-25", ts: tsDec25Evening },
+      ],
+      edicoes_pendentes: [
+        {
+          note_id: 9001,
+          frente: "Versão antiga do site",
+          verso: "Verso antigo do site",
+          tags: ["SiteTag"],
+          ts: tsDec22,
+        },
+      ],
+      novos_pendentes: [],
+      srs_state: {
+        "3001": { ivl: 1, factor: 2300, reps: 4, lapses: 1, queue: 2, type: 2, due_date: "2026-12-23", last_date: "2026-12-22", last_ease: 1 },
+        "3002": { ivl: 10, factor: 2650, reps: 5, lapses: 0, queue: 2, type: 2, due_date: "2027-01-04", last_date: "2026-12-25", last_ease: 4 },
+        "3003": { ivl: 6, factor: 2500, reps: 3, lapses: 0, queue: 2, type: 2, due_date: "2026-12-27", last_date: "2026-12-21", last_ease: 3 },
+        "3004": { ivl: 13, factor: 2500, reps: 6, lapses: 0, queue: 2, type: 2, due_date: "2027-01-07", last_date: "2026-12-25", last_ease: 3 },
+      },
+    };
+
+    const res = await syncQueueWithAnki("http://127.0.0.1:8765", queue, "GO", {
+      call: mockCall,
+      todayStudyDay: "2026-12-26",
+      conflictStrategy: "last_write_wins",
+    });
+
+    assert.equal(res.errors, 0);
+    // 4 conflitos diretos resolvidos: 3001 (AnkiDroid venceu), 3002 (mesmo dia: Site venceu sem duplicar), 3003 (legado), 9001 (edição AnkiDroid venceu)
+    assert.equal(res.conflictsResolved, 4);
+    // Apenas o 3004 (revisão em dia diferente) chamou answerCards; 3001, 3002 e 3003 NÃO duplicaram revisão
+    const answerCalls = calls.filter((c) => c.action === "answerCards");
+    assert.equal(answerCalls.length, 1);
+    assert.deepEqual(answerCalls[0].params.answers, [{ cardId: 3004, ease: 3 }]);
+    // Nenhuma edição antiga sobrescreveu a nota 9001 mais recente do AnkiDroid
+    assert.equal(calls.filter((c) => c.action === "updateNoteFields").length, 0);
+    assert.equal(calls.filter((c) => c.action === "addTags").length, 0);
+    // 3002 e 3004 tiveram vencimento/ease/ivl reconciliados com exatidão
+    const dueCalls = calls.filter((c) => c.action === "setDueDate");
+    assert.equal(dueCalls.length, 2);
+    assert.deepEqual(dueCalls[0].params, { cards: [3002], days: "9" });
+    assert.deepEqual(dueCalls[1].params, { cards: [3004], days: "12" });
+    // Todas as entradas foram limpas da fila via ackPayload
+    assert.equal(res.ackPayload.applied_answers.length, 4);
+    assert.deepEqual(res.ackPayload.applied_note_ids, [9001]);
+  });
 });

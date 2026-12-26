@@ -1,5 +1,5 @@
 import { diffDaysBetweenStudyDayKeys, getAnkiStudyDayKey } from "./ankiReview.ts";
-import type { AgendaCard, AnkiDeckConfig, AnkiQueue, AnkiQueueEditItem, V4Card } from "./types.ts";
+import type { AgendaCard, AnkiDeckConfig, AnkiQueue, AnkiQueueEditItem, SyncConflictStrategy, V4Card } from "./types.ts";
 
 const SAFE_ACTIONS = new Set([
   "version",
@@ -12,7 +12,9 @@ const SAFE_ACTIONS = new Set([
   "addNotes",
   "findCards",
   "cardsInfo",
+  "cardsModTime",
   "notesInfo",
+  "getReviewsOfCards",
   "updateNoteFields",
   "addTags",
   "removeTags",
@@ -338,6 +340,7 @@ export type AnkiCardInfo = {
 export type AnkiNoteInfo = {
   noteId: number;
   modelName?: string;
+  mod?: number;
   tags?: string[];
   cards?: number[];
   fields?: Record<string, { value: string; order?: number }>;
@@ -765,21 +768,41 @@ export interface SyncQueueResult {
   errors: number;
   confirmedCount: number;
   failedCount: number;
+  conflictsResolved: number;
   summaryLine: string;
   failures: SyncFailureDetail[];
 }
+
+type AnkiRevlogEntry = {
+  id?: number;
+  usn?: number;
+  ease?: number;
+  ivl?: number;
+  lastIvl?: number;
+  factor?: number;
+  time?: number;
+  type?: number;
+};
+
+const CONFLICT_SKEW_MS = 2000;
 
 export async function syncQueueWithAnki(
   url: string,
   queue: AnkiQueue,
   defaultDeck: string,
-  options?: { call?: AnkiCallFn; todayStudyDay?: string }
+  options?: {
+    call?: AnkiCallFn;
+    todayStudyDay?: string;
+    conflictStrategy?: SyncConflictStrategy;
+  }
 ): Promise<SyncQueueResult> {
   const call = options?.call || ankiCall;
   const todayStudyDay = options?.todayStudyDay || getAnkiStudyDayKey();
+  const conflictStrategy: SyncConflictStrategy = options?.conflictStrategy || "last_write_wins";
   const logs: string[] = [];
   const failures: SyncFailureDetail[] = [];
   let errors = 0;
+  let conflictsResolved = 0;
 
   const applied_answers: Array<{ card_id: number; ease: number }> = [];
   const applied_note_ids: number[] = [];
@@ -808,15 +831,76 @@ export async function syncQueueWithAnki(
       groupedByCard.set(cid, list);
     }
 
+    // Consulta histórico real de revisões (revlog.id em ms) para evitar conflito com AnkiDroid/Desktop
+    const latestAnkiReviewTsByCard = new Map<number, number>();
+    if (conflictStrategy !== "site_wins" && groupedByCard.size > 0) {
+      try {
+        const cardIds = Array.from(groupedByCard.keys());
+        const revMap = (await call<Record<string, AnkiRevlogEntry[]>>(url, "getReviewsOfCards", { cards: cardIds })) || {};
+        for (const cid of cardIds) {
+          const list = revMap[String(cid)];
+          if (!Array.isArray(list) || !list.length) continue;
+          let maxTs = 0;
+          for (const rev of list) {
+            const ts = Number(rev?.id || 0);
+            if (ts > maxTs) maxTs = ts;
+          }
+          if (maxTs > 0) latestAnkiReviewTsByCard.set(cid, maxTs);
+        }
+      } catch {
+        // Fallback gracioso em builds antigos do AnkiConnect sem getReviewsOfCards
+      }
+    }
+
     const nativeBatch: typeof respostas = [];
     const multiDayGroups: Array<{
       cardId: number;
       entries: typeof respostas;
       srs: NonNullable<AnkiQueue["srs_state"]>[string];
+      ankiAlreadyReviewed: boolean;
     }> = [];
+    let skippedByAnkiConflict = 0;
 
     for (const [cardId, entries] of groupedByCard.entries()) {
       const srs = srsMap[String(cardId)];
+      const ankiLatestTs = latestAnkiReviewTsByCard.get(cardId) || 0;
+      const siteTsValues = entries.map((e) => Number(e.ts || 0)).filter((v) => v > 0);
+      const siteLatestTs = siteTsValues.length ? Math.max(...siteTsValues) : 0;
+      const siteDays = entries.map((e) => String(e.data || "").trim()).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+      const siteEarliestDay = siteDays.length ? siteDays.reduce((a, b) => (a < b ? a : b)) : todayStudyDay;
+      const siteLatestDay = siteDays.length ? siteDays.reduce((a, b) => (a > b ? a : b)) : todayStudyDay;
+      const ankiLatestDay = ankiLatestTs > 0 ? getAnkiStudyDayKey(new Date(ankiLatestTs)) : "";
+
+      let ankiWinsConflict = false;
+      if (ankiLatestTs > 0 && conflictStrategy !== "site_wins") {
+        if (conflictStrategy === "anki_wins") {
+          // AnkiDroid/Desktop revisou no mesmo dia ou depois do início das respostas pendentes do site
+          ankiWinsConflict = Boolean(ankiLatestDay && ankiLatestDay >= siteEarliestDay);
+        } else {
+          // last_write_wins: vence quem tiver o horário mais recente
+          if (siteLatestTs > 0) {
+            ankiWinsConflict = ankiLatestTs > siteLatestTs + CONFLICT_SKEW_MS;
+          } else if (ankiLatestDay) {
+            // Entradas legadas sem ts em ms: AnkiDroid vence se revisou em dia de estudo posterior
+            ankiWinsConflict = ankiLatestDay > siteLatestDay;
+          }
+        }
+      }
+
+      if (ankiWinsConflict) {
+        // Preserva o estado mais recente do AnkiDroid/Desktop e limpa a resposta antiga da fila
+        for (const e of entries) {
+          applied_answers.push({ card_id: cardId, ease: Number(e.ease || 3) });
+        }
+        skippedByAnkiConflict++;
+        conflictsResolved++;
+        continue;
+      }
+
+      // Detecta se o AnkiDroid também revisou esse card no período (mas o site é mais recente)
+      const ankiAlreadyReviewed =
+        ankiLatestTs > 0 && Boolean(ankiLatestDay && ankiLatestDay >= siteEarliestDay);
+
       const hasPastDay = entries.some((e) => Boolean(e.data && e.data < todayStudyDay));
       const isGraduatedReview =
         Boolean(srs) &&
@@ -826,11 +910,17 @@ export async function syncQueueWithAnki(
         typeof srs.due_date === "string" &&
         /^\d{4}-\d{2}-\d{2}$/.test(srs.due_date);
 
-      if (hasPastDay && isGraduatedReview) {
-        multiDayGroups.push({ cardId, entries, srs });
+      if ((hasPastDay || ankiAlreadyReviewed) && isGraduatedReview) {
+        multiDayGroups.push({ cardId, entries, srs, ankiAlreadyReviewed });
       } else {
         nativeBatch.push(...entries);
       }
+    }
+
+    if (skippedByAnkiConflict > 0) {
+      logs.push(
+        `Conflitos de revisão resolvidos (${conflictStrategy === "anki_wins" ? "AnkiDroid priorizado" : "ação mais recente venceu"}): ${skippedByAnkiConflict} card(s) preservados do AnkiDroid sem duplicar revisão.`
+      );
     }
 
     if (nativeBatch.length) {
@@ -882,25 +972,27 @@ export async function syncQueueWithAnki(
 
     let reconciledCards = 0;
     for (const grp of multiDayGroups) {
-      const { cardId, entries, srs } = grp;
+      const { cardId, entries, srs, ankiAlreadyReviewed } = grp;
       try {
-        const repEase = Math.max(1, Math.min(4, Number(srs.last_ease || entries[entries.length - 1]?.ease || 3)));
-        const ansResult = await call<boolean[] | boolean | null>(url, "answerCards", {
-          answers: [{ cardId, ease: repEase }],
-        });
-        const answeredOk = Array.isArray(ansResult) ? ansResult[0] === true : ansResult === true;
-        if (!answeredOk) {
-          errors += entries.length;
-          failures.push({
-            scope: "answer",
-            label: `Card #${cardId}`,
-            card_id: cardId,
-            reason: "AnkiConnect não confirmou a resposta representativa multi-dia.",
+        if (!ankiAlreadyReviewed) {
+          const repEase = Math.max(1, Math.min(4, Number(srs.last_ease || entries[entries.length - 1]?.ease || 3)));
+          const ansResult = await call<boolean[] | boolean | null>(url, "answerCards", {
+            answers: [{ cardId, ease: repEase }],
           });
-          continue;
+          const answeredOk = Array.isArray(ansResult) ? ansResult[0] === true : ansResult === true;
+          if (!answeredOk) {
+            errors += entries.length;
+            failures.push({
+              scope: "answer",
+              label: `Card #${cardId}`,
+              card_id: cardId,
+              reason: "AnkiConnect não confirmou a resposta representativa multi-dia.",
+            });
+            continue;
+          }
         }
 
-        // Reconcilia data de vencimento exata (sem deslocar pelos dias offline) e facilidade SM-2
+        // Reconcilia data de vencimento exata (sem deslocar pelos dias offline nem duplicar revisão)
         const daysFromToday = Math.max(0, diffDaysBetweenStudyDayKeys(todayStudyDay, srs.due_date));
         const targetIvl = Math.max(1, Math.round(srs.ivl));
         const targetFactor = Math.max(1300, Math.min(5000, Math.round(srs.factor || 2500)));
@@ -932,6 +1024,7 @@ export async function syncQueueWithAnki(
         for (const e of entries) {
           applied_answers.push({ card_id: cardId, ease: Number(e.ease || 3) });
         }
+        if (ankiAlreadyReviewed) conflictsResolved++;
         reconciledCards++;
       } catch (e) {
         errors += entries.length;
@@ -947,7 +1040,7 @@ export async function syncQueueWithAnki(
 
     logs.push(
       `Respostas confirmadas: ${applied_answers.length}/${respostas.length}` +
-        (reconciledCards > 0 ? ` (${reconciledCards} card(s) multi-dia reconciliados com vencimento exato).` : ".")
+        (reconciledCards > 0 ? ` (${reconciledCards} card(s) reconciliados com vencimento exato).` : ".")
     );
   }
 
@@ -1021,8 +1114,27 @@ export async function syncQueueWithAnki(
           continue;
         }
 
-        // 4. Atualização de campos usando nomes reais do modelo da nota
-        const wantsFieldsUpdate = ed.frente !== undefined || ed.verso !== undefined;
+        // 4. Resolução de conflito de edição de nota (Ação mais recente vence via note.mod)
+        const editSiteMs = ed.ts ? Number(ed.ts) : ed.updated_at ? Number(ed.updated_at) * 1000 : 0;
+        const noteModMs = typeof noteInfo.mod === "number" && noteInfo.mod > 0 ? Number(noteInfo.mod) * 1000 : 0;
+        const ankiNoteWinsEdit =
+          conflictStrategy !== "site_wins" &&
+          noteModMs > 0 &&
+          editSiteMs > 0 &&
+          (conflictStrategy === "anki_wins"
+            ? noteModMs >= editSiteMs - CONFLICT_SKEW_MS
+            : noteModMs > editSiteMs + CONFLICT_SKEW_MS);
+
+        const wantsFieldsUpdate = (ed.frente !== undefined || ed.verso !== undefined) && !ankiNoteWinsEdit;
+        const wantsTagsUpdate = Array.isArray(ed.tags) && !ankiNoteWinsEdit;
+        if (ankiNoteWinsEdit && (ed.frente !== undefined || ed.verso !== undefined || Array.isArray(ed.tags))) {
+          conflictsResolved++;
+          logs.push(
+            `Conflito de edição resolvido (${labelBase}): versão mais recente do AnkiDroid/PC preservada.`
+          );
+        }
+
+        // Atualização de campos usando nomes reais do modelo da nota
         let resolvedFrontField: string | null = null;
         let resolvedBackField: string | null = null;
         if (wantsFieldsUpdate) {
@@ -1061,7 +1173,7 @@ export async function syncQueueWithAnki(
 
         // 6. Tags confiáveis via diff exato (removeTags + addTags)
         let desiredTagsNormalized: string[] | null = null;
-        if (Array.isArray(ed.tags)) {
+        if (wantsTagsUpdate && Array.isArray(ed.tags)) {
           const diff = computeTagDiff(noteInfo.tags || [], ed.tags);
           desiredTagsNormalized = diff.desiredNormalized;
           if (diff.toRemove.length > 0) {
@@ -1070,7 +1182,7 @@ export async function syncQueueWithAnki(
           if (diff.toAdd.length > 0) {
             await call(url, "addTags", { notes: [nid], tags: diff.toAdd.join(" ") });
           }
-        } else if (ed.tipo === "v4_recycle") {
+        } else if (!ankiNoteWinsEdit && ed.tipo === "v4_recycle") {
           try {
             await call(url, "addTags", { notes: [nid], tags: "Reciclado_V4" });
           } catch {
@@ -1222,7 +1334,8 @@ export async function syncQueueWithAnki(
 
   const confirmedCount = applied_answers.length + confirmedEdits + addedNewCount;
   const failedCount = errors;
-  const summaryLine = `Aplicados e confirmados: ${confirmedCount} | Falhas mantidas na fila: ${failedCount}`;
+  const conflictSuffix = conflictsResolved > 0 ? ` | Conflitos resolvidos: ${conflictsResolved}` : "";
+  const summaryLine = `Aplicados e confirmados: ${confirmedCount} | Falhas mantidas na fila: ${failedCount}${conflictSuffix}`;
   logs.push(summaryLine);
 
   return {
@@ -1236,6 +1349,7 @@ export async function syncQueueWithAnki(
     errors,
     confirmedCount,
     failedCount,
+    conflictsResolved,
     summaryLine,
     failures,
   };

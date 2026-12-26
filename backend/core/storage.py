@@ -229,7 +229,9 @@ def _prepare_edit_entry(raw: dict[str, Any]) -> dict[str, Any]:
 
     if raw.get("tipo"):
         entry["tipo"] = str(raw["tipo"])
-    entry["updated_at"] = int(time.time())
+    now_ms = int(time.time() * 1000)
+    entry["updated_at"] = now_ms // 1000
+    entry["ts"] = now_ms
     return entry
 
 
