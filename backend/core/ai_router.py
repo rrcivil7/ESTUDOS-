@@ -50,13 +50,13 @@ FAST_MODEL_CASCADE: list[str] = [
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "minimax/minimax-m4"
+DEFAULT_OPENROUTER_MODEL = "anthropic/claude-sonnet-5.6"
 DEFAULT_OPENROUTER_FALLBACK_MODEL = "openai/gpt-6.1-terra"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
 
 # Perfis segmentados:
-# - Anki usa OpenRouter direto (~5s/card, ZERO Google pago no OpenRouter): MiniMax M4 -> GPT-6.1 Terra -> Claude Sonnet 5.6
+# - Anki usa OpenRouter direto (ZERO Google pago): Claude Sonnet 5.6 (melhor escrita/HTML/didática) -> GPT-6.1 Terra -> Claude Sonnet 5.5
 # - Notion mantém Gemini grátis (4 chaves) primeiro.
 TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
@@ -74,9 +74,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "LOW",
         "openrouter_models": [
-            "moonshotai/kimi-k3.2-flash",
-            "minimax/minimax-m4",
             "openai/gpt-6.1-terra",
+            "anthropic/claude-sonnet-5.6",
         ],
         "reasoning_effort": "low",
     },
@@ -85,9 +84,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "minimax/minimax-m4",
-            "openai/gpt-6.1-terra",
             "anthropic/claude-sonnet-5.6",
+            "openai/gpt-6.1-terra",
+            "anthropic/claude-sonnet-5.5",
         ],
         "reasoning_effort": "low",
     },
@@ -96,9 +95,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "minimax/minimax-m4",
-            "openai/gpt-6.1-terra",
             "anthropic/claude-sonnet-5.6",
+            "openai/gpt-6.1-terra",
+            "anthropic/claude-sonnet-5.5",
         ],
         "reasoning_effort": "low",
     },
@@ -107,9 +106,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "minimax/minimax-m4",
-            "openai/gpt-6.1-terra",
             "anthropic/claude-sonnet-5.6",
+            "openai/gpt-6.1-terra",
+            "anthropic/claude-sonnet-5.5",
         ],
         "reasoning_effort": "low",
     },
@@ -118,9 +117,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "minimax/minimax-m4",
-            "openai/gpt-6.1-terra",
             "anthropic/claude-sonnet-5.6",
+            "openai/gpt-6.1-terra",
+            "anthropic/claude-sonnet-5.5",
         ],
         "reasoning_effort": "low",
     },
@@ -129,7 +128,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "minimax/minimax-m4",
+            "anthropic/claude-sonnet-5.6",
             "openai/gpt-6.1-terra",
             "deepseek/deepseek-v4-pro",
         ],
@@ -841,6 +840,12 @@ def _call_openrouter(
         payload["provider"] = {
             "quantizations": ["fp8", "bf16", "fp16"],
             "sort": "throughput",
+            "allow_fallbacks": True,
+        }
+    elif model.lower().startswith("anthropic/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+        # Roteamento sticky no provedor Anthropic maximiza cache de prompt (até 90% de desconto no system V4)
+        payload["provider"] = {
+            "order": ["Anthropic"],
             "allow_fallbacks": True,
         }
     elif model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
