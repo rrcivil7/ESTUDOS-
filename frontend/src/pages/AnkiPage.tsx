@@ -29,10 +29,9 @@ import {
   Trophy,
   Undo2,
   X,
-  ArrowUp,
-  ArrowDown,
 } from "lucide-react";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
+import { AnkiDeckHome } from "../components/AnkiDeckHome";
 import { CardAiChat } from "../components/CardAiChat";
 import { CardMediaField } from "../components/CardMediaField";
 import { FlashcardV4Compare, FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
@@ -1911,18 +1910,18 @@ export function AnkiPage({
     <div className="flex min-h-[calc(100dvh-4.5rem)] flex-col">
       {/* Navegação superior — ocultada durante a sessão ativa para tela de revisão ultrafina */}
       {!inActiveReviewSession && (
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
+        <div className="mx-auto mb-4 flex w-full max-w-2xl items-center justify-between gap-2">
+          <div className="flex items-center gap-0.5 rounded-2xl border border-slate-200/95 bg-white p-1 shadow-2xs dark:border-white/[0.12] dark:bg-[#161B22]">
             <button
               type="button"
               onClick={() => {
                 setSub("revisar");
                 setReviewView("decks");
               }}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition sm:px-3.5 ${
                 sub === "revisar"
-                  ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
+                  ? "bg-slate-950 text-white shadow-2xs dark:bg-sky-500 dark:text-slate-950"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
               }`}
             >
               Revisar
@@ -1930,10 +1929,10 @@ export function AnkiPage({
             <button
               type="button"
               onClick={() => setSub("criar")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition sm:px-3.5 ${
                 sub === "criar"
-                  ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
+                  ? "bg-slate-950 text-white shadow-2xs dark:bg-sky-500 dark:text-slate-950"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
               }`}
             >
               Criar V4
@@ -1941,10 +1940,10 @@ export function AnkiPage({
             <button
               type="button"
               onClick={() => setSub("colecao")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition sm:px-3.5 ${
                 sub === "colecao"
-                  ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
+                  ? "bg-slate-950 text-white shadow-2xs dark:bg-sky-500 dark:text-slate-950"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
               }`}
             >
               Coleção
@@ -1954,19 +1953,20 @@ export function AnkiPage({
               <button
                 type="button"
                 onClick={() => setMoreOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
                   sub === "reciclar" || sub === "sync"
-                    ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
-                    : "text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
+                    ? "bg-slate-950 text-white shadow-2xs dark:bg-sky-500 dark:text-slate-950"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
                 }`}
                 title="Mais ferramentas"
+                aria-label="Mais ferramentas"
               >
                 <MoreHorizontal className="h-3.5 w-3.5" />
                 {sub === "reciclar" ? <span>Reciclar</span> : sub === "sync" ? <span>Sincronizar</span> : null}
               </button>
 
               {moreOpen && (
-                <div className="absolute left-0 z-30 mt-1.5 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-800 shadow-xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]">
+                <div className="absolute right-0 z-30 mt-1.5 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-800 shadow-xl sm:left-0 sm:right-auto dark:border-white/[0.14] dark:bg-[#161B22] dark:text-[#F0F6FC]">
                   <button
                     type="button"
                     onClick={() => {
@@ -2000,11 +2000,20 @@ export function AnkiPage({
             </div>
           </div>
 
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#9BA3B0]">
-            <input type="checkbox" checked={cardDark} onChange={(e) => setCardDark(e.target.checked)} />
+          <button
+            type="button"
+            aria-pressed={cardDark}
+            onClick={() => setCardDark((v) => !v)}
+            title={cardDark ? "Desativar card escuro" : "Ativar card escuro"}
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition active:scale-[0.97] ${
+              cardDark
+                ? "border-slate-900 bg-slate-900 text-white dark:border-sky-400/50 dark:bg-sky-500/20 dark:text-sky-300"
+                : "border-slate-200/95 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:bg-[#1F2630]"
+            }`}
+          >
+            {cardDark ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
             <span className="hidden sm:inline">Card escuro</span>
-            <span className="sm:hidden">Escuro</span>
-          </label>
+          </button>
         </div>
       )}
 
@@ -2048,252 +2057,22 @@ export function AnkiPage({
 
       {/* === ABA REVISAR: TELA INICIAL DE ÁREAS (ESTILO APP NATIVO) === */}
       {sub === "revisar" && reviewView === "decks" && (
-        <div className="mx-auto w-full max-w-2xl space-y-4 pb-6">
-          {/* Cabeçalho de metas do dia + CTA principal */}
-          <div className="rounded-3xl border border-slate-200/90 bg-white p-5 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.12)] transition dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.6)]">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-lg font-bold tracking-tight text-slate-950 dark:text-[#F0F6FC]">Flashcards do Dia</h2>
-                  {agendaOffline && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                      <CloudOff className="h-3 w-3" />
-                      Cache local
-                    </span>
-                  )}
-                </div>
-                <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-[#9BA3B0]">
-                  {agendaCards.length > 0 ? (
-                    <>
-                      <strong className="text-slate-800 dark:text-[#F0F6FC]">{totalDoneToday}</strong> feitos hoje ·{" "}
-                      <strong className="text-sky-600 dark:text-sky-400">{totalPendingInGoals}</strong> na meta ·{" "}
-                      {totalPendingAgendaAll} disponíveis · {studyDayKey}
-                    </>
-                  ) : (
-                    "Sincronize seus baralhos do Anki Desktop para estudar no celular"
-                  )}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={agendaLoading}
-                  onClick={() => loadAgendaFromServer(true)}
-                  title="Atualizar agenda da nuvem"
-                  className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition ${subtleBtn}`}
-                >
-                  <RefreshCw className={`h-4 w-4 ${agendaLoading ? "animate-spin" : ""}`} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openLimitsModal(null)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
-                  <span>Rotina e Limites</span>
-                </button>
-              </div>
-            </div>
-
-            {agendaSlow && (
-              <div className="mt-3 rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-600 dark:bg-[#1F2630] dark:text-[#9BA3B0]">
-                Acordando servidor (cold start do Render)... os baralhos já aparecem.
-              </div>
-            )}
-
-            {agendaCards.length > 0 && (
-              <div className="mt-4">
-                <button
-                  type="button"
-                  disabled={totalPendingAgendaAll === 0 && totalPendingInGoals === 0}
-                  onClick={() => openAreaReview("ALL")}
-                  className="flex min-h-[50px] w-full items-center justify-between rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/20 transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span className="flex items-center gap-2">
-                    <Layers className="h-4 w-4" />
-                    <span>Estudar Todas as Áreas</span>
-                  </span>
-                  <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold tabular-nums">
-                    {totalPendingInGoals > 0 ? `${totalPendingInGoals} na meta` : totalPendingAgendaAll > 0 ? "Metas concluídas" : "0 pendentes"}
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Lista de Áreas / Baralhos */}
-          {agendaLoading && agendaCards.length === 0 ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((k) => (
-                <div
-                  key={k}
-                  className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white dark:border-[rgba(240,246,252,0.1)] dark:bg-[#161B22]"
-                />
-              ))}
-            </div>
-          ) : agendaCards.length === 0 ? (
-            <div className={`rounded-3xl border p-7 text-center ${cardSurface}`}>
-              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-500">
-                <Layers className="h-6 w-6" />
-              </div>
-              <h3 className="text-base font-bold">Nenhum card na agenda de hoje</h3>
-              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-slate-500 dark:text-[#9BA3B0]">
-                Abra <strong>••• → Sincronizar Anki</strong> no computador com o Anki Desktop aberto para puxar seus cards devidos em 1 clique.
-              </p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSub("sync")}
-                  className="rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
-                >
-                  Ir para Sincronizar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => loadAgendaFromServer(true)}
-                  className={`rounded-xl border px-4 py-2 text-xs font-medium transition active:scale-[0.98] ${subtleBtn}`}
-                >
-                  Recarregar agenda
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {areaSummaries.map((area, areaIdx) => {
-                const visual = getAreaVisualMeta(area.deck);
-                const hasBreakdown = area.newCount > 0 || area.reviewCount > 0 || area.learningCount > 0;
-                const revLimitLabel = area.reviewLimit === null ? "∞" : area.reviewLimit;
-                return (
-                  <div
-                    key={area.deck}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => openAreaReview(area.deck)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        openAreaReview(area.deck);
-                      }
-                    }}
-                    className="group relative flex cursor-pointer items-stretch overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition active:scale-[0.99] hover:border-indigo-300 hover:shadow-sm dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:hover:border-indigo-500/50"
-                  >
-                    <div className={`w-2 shrink-0 ${visual.accentBar}`} />
-
-                    <div className="flex flex-1 flex-col gap-2.5 p-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${visual.dotColor}`} />
-                            <h3 className="truncate text-sm font-bold tracking-tight text-slate-950 dark:text-[#F0F6FC]">
-                              {area.deck}
-                            </h3>
-                          </div>
-                          <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-[#9BA3B0]">
-                            {hasBreakdown
-                              ? `${area.reviewCount} rev${area.learningCount > 0 ? ` · ${area.learningCount} erros` : ""} · ${area.newCount} novos · ${area.totalAgenda} disponíveis`
-                              : `${area.totalAgenda} card(s) carregados`}
-                          </p>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <div className="flex items-center gap-0.5">
-                            <button
-                              type="button"
-                              disabled={areaIdx === 0}
-                              aria-label={`Mover ${area.deck} para cima`}
-                              title="Subir baralho"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                moveDeckOrder(area.deck, -1);
-                              }}
-                              className="inline-flex h-8 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition active:scale-[0.95] hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-35 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
-                            >
-                              <ArrowUp className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={areaIdx === areaSummaries.length - 1}
-                              aria-label={`Mover ${area.deck} para baixo`}
-                              title="Descer baralho"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                moveDeckOrder(area.deck, 1);
-                              }}
-                              className="inline-flex h-8 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition active:scale-[0.95] hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-35 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
-                            >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            aria-label={`Configurar limite de ${area.deck}`}
-                            title={`Configurar rotina (${area.newLimit} novos / ${revLimitLabel} rev)`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openLimitsModal(area.deck);
-                            }}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 transition active:scale-[0.95] hover:bg-slate-100 hover:text-slate-800 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0] dark:hover:bg-slate-700 dark:hover:text-[#F0F6FC]"
-                          >
-                            <SlidersHorizontal className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 group-hover:text-indigo-600 dark:text-[#9BA3B0] dark:group-hover:text-indigo-400">
-                            <ArrowRight className="h-4 w-4" />
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Badges separados de alto contraste: Novos (azul) + Erros (vermelho, sem limite) + Revisões (esmeralda) */}
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center rounded-full border border-blue-300 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-blue-700 dark:border-blue-500/45 dark:bg-blue-500/20 dark:text-blue-300">
-                            Novos: {area.doneNewToday} / {area.newLimit}
-                          </span>
-
-                          {(area.learningCount > 0 || area.doneLearningToday > 0) && (
-                            <span
-                              title="Erros e reaprendizagem entram sem teto diário e não consomem cota"
-                              className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-rose-700 dark:border-rose-500/45 dark:bg-rose-500/20 dark:text-rose-300"
-                            >
-                              Erros: {area.pendingLearningTotal} / ∞
-                            </span>
-                          )}
-
-                          <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-emerald-700 dark:border-emerald-500/45 dark:bg-emerald-500/20 dark:text-emerald-300">
-                            Rev: {area.doneReviewToday} / {revLimitLabel}
-                          </span>
-
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
-                              area.pendingTotal > 0
-                                ? visual.badgeBg + " " + visual.badgeText
-                                : "border-slate-200 bg-slate-100 text-slate-500 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#1F2630] dark:text-[#9BA3B0]"
-                            }`}
-                          >
-                            {area.pendingTotal} pendentes
-                          </span>
-                        </div>
-
-                        <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-[#9BA3B0]">
-                          {area.progressPct}%
-                        </span>
-                      </div>
-
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/[0.08]">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            area.goalReached ? "bg-emerald-500" : visual.accentBar
-                          }`}
-                          style={{ width: `${area.progressPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <AnkiDeckHome
+          areaSummaries={areaSummaries}
+          agendaCardsCount={agendaCards.length}
+          agendaLoading={agendaLoading}
+          agendaOffline={agendaOffline}
+          agendaSlow={agendaSlow}
+          studyDayKey={studyDayKey}
+          totalDoneToday={totalDoneToday}
+          totalPendingInGoals={totalPendingInGoals}
+          totalPendingAgendaAll={totalPendingAgendaAll}
+          onOpenAreaReview={openAreaReview}
+          onOpenLimitsModal={openLimitsModal}
+          onMoveDeckOrder={moveDeckOrder}
+          onReloadAgenda={() => loadAgendaFromServer(true)}
+          onGoToSync={() => setSub("sync")}
+        />
       )}
 
       {/* === ABA REVISAR: SESSÃO ATIVA VERTICAL MOBILE-FIRST === */}
