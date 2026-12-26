@@ -220,6 +220,16 @@
       "frente": "CONDUTA O que é o esquema de Pritchard , quando é indicado e qual a dose de ataque?",
       "ts": 1798259696948,
       "step_key": "learn:0"
+    },
+    {
+      "card_id": 1788710586964,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "GO (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "O que é o esquema de Zuspan , quando é indicado e como é feita a dose de ataque ?",
+      "ts": 1798259779680,
+      "step_key": "learn:1"
     }
   ],
   "edicoes_pendentes": [
@@ -501,17 +511,30 @@
       "last_ease": 3
     },
     "1788710586964": {
-      "ivl": 0,
+      "ivl": 4,
       "factor": 2500,
-      "reps": 2,
+      "reps": 3,
       "lapses": 0,
-      "queue": 1,
-      "type": 1,
-      "step": 1,
-      "left": 1,
-      "due_date": "2026-12-25",
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-29",
       "last_date": "2026-12-25",
-      "last_ease": 3
+      "last_ease": 4,
+      "prev": {
+        "ivl": 0,
+        "factor": 2500,
+        "reps": 2,
+        "lapses": 0,
+        "queue": 1,
+        "type": 1,
+        "step": 1,
+        "left": 1,
+        "due_date": "2026-12-25",
+        "last_date": "2026-12-25",
+        "last_ease": 3
+      }
     },
     "1770073685226": {
       "ivl": 1,
@@ -537,8 +560,7 @@
       "left": 0,
       "due_date": "2026-12-29",
       "last_date": "2026-12-25",
-      "last_ease": 4,
-      "prev": null
+      "last_ease": 4
     }
   }
 }
