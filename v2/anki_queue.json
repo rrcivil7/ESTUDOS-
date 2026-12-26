@@ -120,6 +120,16 @@
       "frente": "📍 Pancreatite Aguda › Complicações › Pseudocisto pancreático CONDUTA Pseudocisto pancreático volumoso e sintomático, > ",
       "ts": 1798258060205,
       "step_key": "learn:0"
+    },
+    {
+      "card_id": 1781443846338,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Paciente com Pancreatite Aguda leve sem dor, com fome e ruídos presentes, mas com Lipase ainda elevada . Qual cr",
+      "ts": 1798258069914,
+      "step_key": "learn:1"
     }
   ],
   "edicoes_pendentes": [],
@@ -279,7 +289,20 @@
       "left": 2,
       "due_date": "2026-12-25",
       "last_date": "2026-12-25",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1781443846338": {
+      "ivl": 4,
+      "factor": 2500,
+      "reps": 3,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-25",
+      "last_ease": 4,
       "prev": null
     }
   }
