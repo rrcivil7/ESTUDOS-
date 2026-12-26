@@ -976,6 +976,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "O que caracteriza a lesão esplênica de Grau V e qual é a conduta padrão?"
+    },
+    {
+      "card_id": 1773873221701,
+      "ease": 3,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual a base do tratamento sistêmico para o câncer de próstata avançado ou metastático ?"
     }
   ],
   "edicoes_pendentes": [
@@ -2927,7 +2935,19 @@
       "step": 0,
       "due_date": "2027-08-10",
       "last_date": "2026-12-25",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1773873221701": {
+      "ivl": 231,
+      "factor": 2750,
+      "reps": 13,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "due_date": "2027-08-13",
+      "last_date": "2026-12-25",
+      "last_ease": 3,
       "prev": null
     }
   }
