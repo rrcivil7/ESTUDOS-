@@ -240,6 +240,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798259274,
       "ts": 1798259274250
+    },
+    {
+      "note_id": 1788710586963,
+      "card_id": 1788710586964,
+      "frente": "<div style=\"text-align:center; font-size:17px;\">O que é o <b>esquema de Zuspan</b>, quando é indicado e como é feita a dose de <b>ataque</b>?</div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;\">Sulfato de magnésio IV</div><ul style=\"display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Indicação:</b> prevenção e tratamento de convulsões na pré-eclâmpsia grave e na eclâmpsia</li><li><b>Ataque:</b> 4 g IV lentamente em <b>10 a 20 minutos</b></li><li><b>Manutenção:</b> 1 a 2 g IV por hora, em infusão contínua</li></ul></div><table style=\"width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;\"><tr style=\"background:rgba(30,136,229,0.18);\"><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Parâmetro</th><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Pritchard</th><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Zuspan</th></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Contexto</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Sem bomba de infusão</td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Com bomba de infusão contínua</td></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Ataque</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">4 g IV + 10 g IM</td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">4 g IV lento</td></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Manutenção</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">5 g IM a cada 4 h</td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">1 a 2 g IV por hora</td></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Prós e contras</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Uso sem bomba<br>Aplicação IM dolorosa</td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Sem dor IM<br>Risco de erro na infusão IV</td></tr></table><div style=\"background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:8px 10px; font-size:13px;\"><b>Segurança:</b> monitorar frequência respiratória, reflexos patelares e diurese durante a administração.</div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Obstetrícia / Pré-eclâmpsia e eclâmpsia</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798259773,
+      "ts": 1798259773331
     }
   ],
   "novos_pendentes": [],
