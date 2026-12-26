@@ -299,6 +299,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798259773,
       "ts": 1798259773331
+    },
+    {
+      "note_id": 1781443846339,
+      "card_id": 1781443846339,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; background:rgba(67,160,71,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">CONDUTA</span><div style=\"font-size:17px;\">Na pancreatite crônica com dor refratária e <b>ducto de Wirsung dilatado > 7 mm</b>, qual é a cirurgia de escolha?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;\">Cirurgia de Puestow</div><div style=\"font-size:14px; line-height:1.5;\">Pancreatojejunostomia longitudinal látero-lateral em Y de Roux, também chamada <b>Partington-Rochelle</b>.</div></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:13.5px; line-height:1.5;\">A obstrução do ducto aumenta a pressão intraductal e causa dor. A abertura longitudinal com drenagem jejunal descomprime o Wirsung sem ressecar o pâncreas.</div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;\">🚨 QUANDO A RESPOSTA MUDA</div><div style=\"background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:9px 10px; margin-bottom:10px; text-align:left; font-size:13px; line-height:1.5;\"><ul style=\"margin:0; padding-left:18px;\"><li><b>Sem massa na cabeça:</b> Puestow é a escolha para drenar o ducto dilatado.</li><li><b>Com massa inflamatória na cabeça:</b> a técnica de Frey associa escavação da cabeça à pancreatojejunostomia.</li></ul></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Cirurgia do Aparelho Digestivo / Pâncreas</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798261455,
+      "ts": 1798261455730
     }
   ],
   "novos_pendentes": [],
