@@ -50,13 +50,13 @@ FAST_MODEL_CASCADE: list[str] = [
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "anthropic/claude-sonnet-5.6"
+DEFAULT_OPENROUTER_MODEL = "z-ai/glm-5.4"
 DEFAULT_OPENROUTER_FALLBACK_MODEL = "openai/gpt-6.1-terra"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
 
 # Perfis segmentados:
-# - Anki usa OpenRouter direto (ZERO Google pago): Claude Sonnet 5.6 (melhor escrita/HTML/didática) -> GPT-6.1 Terra -> Claude Sonnet 5.5
+# - Anki usa OpenRouter direto (ZERO Google pago, ~R$ 0,03/card, multimodal): GLM-5.4 -> GPT-6.1 Terra -> Qwen4-Max
 # - Notion mantém Gemini grátis (4 chaves) primeiro.
 TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
@@ -74,8 +74,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "LOW",
         "openrouter_models": [
+            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
-            "anthropic/claude-sonnet-5.6",
+            "deepseek/deepseek-v4-pro",
         ],
         "reasoning_effort": "low",
     },
@@ -84,9 +85,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
-            "anthropic/claude-sonnet-5.5",
+            "qwen/qwen4-max",
         ],
         "reasoning_effort": "low",
     },
@@ -95,9 +96,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
-            "anthropic/claude-sonnet-5.5",
+            "qwen/qwen4-max",
         ],
         "reasoning_effort": "low",
     },
@@ -106,9 +107,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
-            "anthropic/claude-sonnet-5.5",
+            "qwen/qwen4-max",
         ],
         "reasoning_effort": "low",
     },
@@ -117,9 +118,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
-            "anthropic/claude-sonnet-5.5",
+            "qwen/qwen4-max",
         ],
         "reasoning_effort": "low",
     },
@@ -128,7 +129,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "fast": False,
         "thinking_level": "MEDIUM",
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
             "deepseek/deepseek-v4-pro",
         ],
@@ -727,6 +728,10 @@ def _estimate_openrouter_cost_usd(
         in_rate, cache_rate, out_rate = 0.10, 0.01, 0.50
     elif "gpt-6.1-terra" in m:
         in_rate, cache_rate, out_rate = 1.00, 0.05, 5.00
+    elif "glm-5.4" in m:
+        in_rate, cache_rate, out_rate = 1.40, 0.14, 4.40
+    elif "qwen4-max" in m:
+        in_rate, cache_rate, out_rate = 1.425, 0.14, 4.275
     elif "mistral-large-4" in m:
         in_rate, cache_rate, out_rate = 0.70, 0.07, 2.10
     elif "sonnet" in m:

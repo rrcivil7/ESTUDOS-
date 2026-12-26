@@ -1347,22 +1347,29 @@ def optimize_v4_card(
         )
     else:
         pedido_parts.append(
-            "Melhore este flashcard seguindo o padrão Flashcard V4 de revisão ativa com equilíbrio entre OBJETIVIDADE e DIDÁTICA ESCLARECEDORA:\n"
-            "- Foque ESTRITAMENTE no alvo da pergunta do card: corte tabelas gigantes de outros subtemas/doenças e redundâncias, mas preserve todos os dados clínicos essenciais à pergunta.\n"
-            "- Mantenha uma explicação realmente didática e agradável de ler (especialmente no bloco '💡 A LÓGICA' / mecanismo): explique o porquê e o como em 2 a 3 frases curtas e fluidas, sem reduzir o card a um telegrama seco de palavras soltas.\n"
-            "- Use <b>negrito</b> limpo nos termos-chave; PROIBIDO espalhar marcações coloridas (<span style=\"background:...\">) sobre várias frases.\n"
-            "- Só inclua mnemônico se for clássico ou 100% coerente com os termos exatos do card."
+            "Melhore este flashcard no padrão Flashcard V4 (revisão ativa, escrita inteligente para celular):\n"
+            "- Foque ESTRITAMENTE na pergunta: corte tabelas paralelas de outras doenças/subtemas e redundâncias.\n"
+            "- Fatore listas repetitivas (ex.: 'Excluir:' seguido de lista numerada 1, 2, 3 — nunca repita o mesmo verbo em cada bullet) e separe diferenciais importantes em faixa própria.\n"
+            "- No bloco '💡 A LÓGICA', explique o porquê em 2–3 subtópicos curtos com rótulo em negrito (zero paredão de texto).\n"
+            "- Use <b>negrito</b> limpo nos termos-chave; só inclua mnemônico se for clássico/coerente."
         )
 
     pedido_parts.append(
         'Além de "frente", "verso" e "tags", inclua opcionalmente o campo "nota_ia" no JSON '
-        "(1 a 3 frases curtas explicando o raciocínio da melhoria aplicada ou alertando sobre algum detalhe clínico relevante)."
+        "(1 a 2 frases curtas sobre a melhoria aplicada)."
     )
+
+    def _strip_inline_styles_for_ai(html_str: str) -> str:
+        cleaned = re.sub(r'\s+(?:style|class)\s*=\s*(?:"[^"]*"|\'[^\']*\')', "", str(html_str or ""), flags=re.IGNORECASE)
+        return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+    front_for_ai = _strip_inline_styles_for_ai(clean_front_raw) if clean_front_raw else "(apenas imagem)"
+    back_for_ai = _strip_inline_styles_for_ai(verso_raw)
 
     user_prompt = (
         "\n\n".join(pedido_parts)
-        + f"\n\nFrente atual:\n{clean_front_raw or '(apenas imagem)'}"
-        + f"\n\nVerso atual:\n{verso_raw}"
+        + f"\n\nFrente atual:\n{front_for_ai}"
+        + f"\n\nVerso atual:\n{back_for_ai}"
         + f"\n\nTags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
     )
 
