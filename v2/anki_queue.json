@@ -944,6 +944,14 @@
       "deck": "Cirurgia (MEDCURSO)",
       "eh_novo": false,
       "frente": "CONDUTA Caso: Paciente com HPB apresenta apenas sintomas irritativos (noctúria, urgência) e USG com resíduo pós-micciona"
+    },
+    {
+      "card_id": 1779458924386,
+      "ease": 1,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são os 3 locais anatômicos de estreitamento (constrições) normais do esôfago?"
     }
   ],
   "edicoes_pendentes": [
@@ -2847,7 +2855,19 @@
       "step": 0,
       "due_date": "2027-07-03",
       "last_date": "2026-12-25",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1779458924386": {
+      "ivl": 1,
+      "factor": 2100,
+      "reps": 15,
+      "lapses": 2,
+      "queue": 3,
+      "type": 2,
+      "step": 0,
+      "due_date": "2026-12-25",
+      "last_date": "2026-12-25",
+      "last_ease": 1,
       "prev": null
     }
   }
