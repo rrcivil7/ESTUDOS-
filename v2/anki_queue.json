@@ -20,6 +20,16 @@
       "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda edematosa, qual a complicação local precoce ( ",
       "ts": 1798257423995,
       "step_key": "learn:0"
+    },
+    {
+      "card_id": 1781443846341,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Colangite Aguda Caso: Paciente internado por pancreatite aguda biliar apresenta piora súbita no 2",
+      "ts": 1798257426341,
+      "step_key": "learn:0"
     }
   ],
   "edicoes_pendentes": [],
@@ -39,6 +49,19 @@
       "last_ease": 3
     },
     "1781443846343": {
+      "ivl": 4,
+      "factor": 2500,
+      "reps": 2,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-25",
+      "last_ease": 4
+    },
+    "1781443846341": {
       "ivl": 4,
       "factor": 2500,
       "reps": 2,
