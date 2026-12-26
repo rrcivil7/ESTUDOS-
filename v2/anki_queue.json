@@ -300,6 +300,16 @@
       "frente": "Quais são as 2 contraindicações absolutas ao Entecavir (ETV) no tratamento da Hepatite B Crônica ?",
       "ts": 1798262080197,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1778510347304,
+      "ease": 4,
+      "data": "2026-12-25",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNOSTICO E CONDUTA O que define clinicamente a HIT tipo 2 e qual a estrategia medicamentosa?",
+      "ts": 1798262082876,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -659,6 +669,19 @@
       "factor": 1700,
       "reps": 16,
       "lapses": 4,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-27",
+      "last_date": "2026-12-25",
+      "last_ease": 4
+    },
+    "1778510347304": {
+      "ivl": 2,
+      "factor": 2450,
+      "reps": 11,
+      "lapses": 1,
       "queue": 2,
       "type": 2,
       "step": 0,
