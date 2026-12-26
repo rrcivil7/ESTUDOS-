@@ -201,6 +201,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798259006,
       "ts": 1798259006642
+    },
+    {
+      "note_id": 1770073685226,
+      "card_id": 1770073685226,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">DIAGNÓSTICO E CONDUTA</span><div style=\"font-size:17px;\">Criança com <b>síndrome nefrótica</b> apresenta <b>febre e dor abdominal difusa de início súbito</b>.<br>Qual é a principal suspeita e a conduta medicamentosa inicial?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5;\">Peritonite bacteriana espontânea</div><div style=\"font-size:14px;\">Iniciar <b>antibioticoterapia empírica imediata</b>, como ceftriaxona.</div></div><div style=\"background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; font-size:14px;\"><div style=\"text-align:center; font-weight:bold; margin-bottom:5px;\">🔬 POR QUE A CRIANÇA É SUSCETÍVEL?</div><div style=\"text-align:center;\">Proteinúria maciça → perda urinária de <b>IgG e fator B do complemento</b> → menor opsonização → infecção por bactérias encapsuladas</div><div style=\"margin-top:7px;\">A <b>ascite</b> favorece a proliferação bacteriana.</div></div><div style=\"background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; font-size:14px;\"><div style=\"text-align:center; font-weight:bold; margin-bottom:5px;\">📌 AGENTE E CONDUTA</div><ul style=\"margin:0; padding-left:18px; line-height:1.5;\"><li><b>Pneumococo:</b> agente clássico e importante na criança nefrótica.</li><li><b>Contraste:</b> no adulto cirrótico, predominam bacilos Gram-negativos entéricos.</li><li><b>Ceftriaxona:</b> cobertura empírica para pneumococo e Gram-negativos, sem aguardar resultados.</li><li><b>Penicilina cristalina:</b> opção direcionada se pneumococo sensível for identificado.</li><li><b>Investigação:</b> colher culturas e considerar paracentese se houver ascite, sem atrasar o antibiótico.</li></ul><div style=\"margin-top:6px;\">O tratamento precoce reduz o risco de evolução para <b>sepse</b>.</div></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Pediatria / Síndrome nefrótica</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798259274,
+      "ts": 1798259274250
     }
   ],
   "novos_pendentes": [],
