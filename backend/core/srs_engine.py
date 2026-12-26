@@ -734,14 +734,33 @@ def build_effective_agenda(
     if _is_iso_date(base_agenda_data) and anchor_due is not None:
         today_due = anchor_due + max(0, days_between(base_agenda_data, day))
 
+    def _is_card_suspended_effective(card_obj: dict[str, Any]) -> bool:
+        if "suspended" in card_obj and card_obj["suspended"] is not None:
+            return bool(card_obj["suspended"])
+        return _to_int(card_obj.get("queue"), 0) == -1
+
+    def _effective_queue_for_rollover(card_obj: dict[str, Any]) -> int:
+        q_val = _to_int(card_obj.get("queue"), 0)
+        if q_val != -1:
+            return q_val
+        t_val = _to_int(card_obj.get("type"), -1)
+        if t_val == 0:
+            return 0
+        if t_val in (1, 3):
+            return 1
+        if t_val == 2:
+            return 2
+        raw_ivl = card_obj.get("ivl") if card_obj.get("ivl") is not None else card_obj.get("interval")
+        return 2 if _to_int(raw_ivl, 0) > 0 else 0
+
     # Rollover automático a partir dos cards reais (com card_id) do acervo
     if _is_iso_date(base_agenda_data) and base_agenda_data < day and anchor_due is not None and acervo_by_id:
         cutoff_due = anchor_due + days_between(base_agenda_data, day)
         new_candidates_by_deck: dict[str, list[dict[str, Any]]] = {}
         for cid, c in acervo_by_id.items():
-            if cid in seen_ids or c.get("suspended") or _to_int(c.get("queue"), 0) == -1:
+            if cid in seen_ids or _is_card_suspended_effective(c):
                 continue
-            c_queue = _to_int(c.get("queue"), 0)
+            c_queue = _effective_queue_for_rollover(c)
             if c_queue == 2 and c.get("due") is not None:
                 due_val = _to_int(c.get("due"), -1)
                 if anchor_due < due_val <= cutoff_due:
@@ -758,7 +777,7 @@ def build_effective_agenda(
             cid_c = _to_int(c.get("card_id"), 0)
             if cid_c > 0 and str(cid_c) in effective_srs:
                 continue
-            if _to_int(c.get("type"), 0) == 0 and _to_int(c.get("queue"), 0) == 0:
+            if _to_int(c.get("type"), 0) == 0 and _effective_queue_for_rollover(c) == 0:
                 dk = str(c.get("deck") or "").strip() or "Sem baralho"
                 existing_new_by_deck[dk] = existing_new_by_deck.get(dk, 0) + 1
         for dk, pool in new_candidates_by_deck.items():
@@ -786,7 +805,7 @@ def build_effective_agenda(
             if cid <= 0 or cid in seen_ids:
                 continue
             c = acervo_by_id.get(cid)
-            if c is None or c.get("suspended") or _to_int(c.get("queue"), 0) == -1:
+            if c is None or _is_card_suspended_effective(c):
                 continue
             candidates.append(c)
             seen_ids.add(cid)

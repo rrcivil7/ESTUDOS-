@@ -119,6 +119,15 @@ class AnkiCollectionSnapshotIn(BaseModel):
     replace: bool = False
 
 
+class AnkiCollectionAiSearchIn(BaseModel):
+    query: str
+    deck: str = ""
+    tag: str = ""
+    status: str = "all"
+    limit: int = Field(default=40, ge=1, le=100)
+    mode: str = "fast"
+
+
 class AnkiGenerateIn(BaseModel):
     source_text: str
     qtd: int = Field(ge=1, le=20, default=6)

@@ -65,6 +65,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "LOW",
         "openrouter_models": [
             "deepseek/deepseek-v4.1-flash-1214",
+            "openai/gpt-6-luna",
             "minimax/minimax-m3.1-flash",
         ],
         "reasoning_effort": None,
@@ -134,6 +135,17 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
             "deepseek/deepseek-v4-pro",
         ],
         "reasoning_effort": "low",
+    },
+    "collection_deep_scan": {
+        "temperature": 0.0,
+        "fast": True,
+        "thinking_level": "LOW",
+        "openrouter_models": [
+            "openai/gpt-6-luna",
+            "deepseek/deepseek-v4.1-flash-1017",
+            "meta/muse-ember-1.1",
+        ],
+        "reasoning_effort": None,
     },
 }
 
@@ -746,8 +758,12 @@ def _estimate_openrouter_cost_usd(
         in_rate, cache_rate, out_rate = 0.15, 0.03, 0.50
     elif "deepseek-v4-pro" in m:
         in_rate, cache_rate, out_rate = 0.89, 0.20, 1.507
+    elif "deepseek-v4.1-flash-1017" in m:
+        in_rate, cache_rate, out_rate = 0.045, 0.0025, 0.250
     elif "deepseek-v4.1-flash" in m:
         in_rate, cache_rate, out_rate = 0.020, 0.018, 0.100
+    elif "muse-ember-1.1" in m:
+        in_rate, cache_rate, out_rate = 0.070, 0.0020, 0.350
     elif "qwen3.8-flash" in m:
         in_rate, cache_rate, out_rate = 0.15, 0.016, 0.47
     else:
@@ -1563,8 +1579,12 @@ class AIRouter:
                             f"Teto de {gemini_budget_s:.0f}s da fase Gemini esgotado.",
                             attempts=attempts,
                         )
-                    per_attempt_cap = max(12.0, float(gemini_budget_s or timeout_s) * 0.55) if len(models) > 1 else timeout_s
-                    attempt_timeout = max(10.0, min(timeout_s, remaining, per_attempt_cap))
+                    per_attempt_cap = max(
+                        min(12.0, float(gemini_budget_s or timeout_s)),
+                        float(gemini_budget_s or timeout_s) * 0.65,
+                    ) if len(models) > 1 else timeout_s
+                    min_floor = min(10.0, max(3.0, float(gemini_budget_s or timeout_s)))
+                    attempt_timeout = max(min_floor, min(timeout_s, remaining, per_attempt_cap))
                 client = self._get_client(raw_key, attempt_timeout)
                 kind: ErrorKind = "model_outage"
                 safe_msg = ""

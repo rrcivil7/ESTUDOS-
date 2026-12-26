@@ -1697,14 +1697,21 @@ export function enqueueOfflineAnswer(
   storage: StorageLike | null = getDefaultStorage()
 ): OfflineAnswerItem[] {
   const cur = loadOfflineOutbox(storage);
-  // Evita duplicar exatamente o mesmo card_id se ainda estiver pendente na fila offline
-  const filtered = cur.filter((x) => x.card_id !== item.card_id);
+  // Preserva um lapso anterior (ease === 1) seguido de acerto (ease > 1) no mesmo card offline,
+  // evitando apagar o erro ao sincronizar — enquanto colapsa cliques repetidos da mesma categoria.
+  const isPass = item.ease > 1;
+  const filtered = cur.filter((x) => {
+    if (x.card_id !== item.card_id) return true;
+    if (isPass && x.ease === 1) return true;
+    return false;
+  });
+  const now = Date.now();
   const next: OfflineAnswerItem[] = [
     ...filtered,
     {
       ...item,
-      id: `${item.card_id}:${Date.now()}`,
-      created_at: Date.now(),
+      id: `${item.card_id}:${now}:${Math.random().toString(36).slice(2, 6)}`,
+      created_at: now,
     },
   ];
   if (storage) {
@@ -1756,7 +1763,13 @@ export function removeOfflineAnswerByCardId(
   storage: StorageLike | null = getDefaultStorage()
 ): { removed: OfflineAnswerItem | null; remaining: OfflineAnswerItem[] } {
   const cur = loadOfflineOutbox(storage);
-  const target = cur.find((x) => x.card_id === cardId) || null;
+  let target: OfflineAnswerItem | null = null;
+  for (let i = cur.length - 1; i >= 0; i--) {
+    if (cur[i].card_id === cardId) {
+      target = cur[i];
+      break;
+    }
+  }
   if (!target) {
     return { removed: null, remaining: cur };
   }

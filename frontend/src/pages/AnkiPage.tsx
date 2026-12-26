@@ -124,6 +124,7 @@ const CONTEXTUALIZAR_INSTRUCTION =
   "mantenha a resposta direta clara no topo e acrescente a lógica clínica ou mecanismo de forma visual e escaneável (sem textão e sem redundância).";
 
 interface Props {
+  isActive?: boolean;
   dark: boolean;
   ankiUrl: string;
   prefillText: string;
@@ -185,6 +186,7 @@ function AiStatusLine({ meta, running, onCancel }: { meta: AiMeta | null; runnin
 }
 
 export function AnkiPage({
+  isActive = true,
   dark,
   ankiUrl,
   prefillText,
@@ -198,6 +200,8 @@ export function AnkiPage({
   onQueueChange,
 }: Props) {
   const [sub, setSub] = useState<SubTab>("revisar");
+  const [collectionVisited, setCollectionVisited] = useState(false);
+  const [collectionRefreshSeq, setCollectionRefreshSeq] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const [cardDark, setCardDark] = useState(dark);
   const [studyMode, setStudyMode] = useState<StudyMode>(() => {
@@ -1100,9 +1104,13 @@ export function AnkiPage({
     setRevDraftSnippetMode(false);
   }, [curEntry, busy]);
 
+  useEffect(() => {
+    if (sub === "colecao") setCollectionVisited(true);
+  }, [sub]);
+
   // Atalhos de teclado seguros durante a sessão de revisão (inclui Ctrl+Z / Cmd+Z)
   useEffect(() => {
-    if (sub !== "revisar" || reviewView !== "session" || limitsModalOpen) return;
+    if (!isActive || sub !== "revisar" || reviewView !== "session" || limitsModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
@@ -1143,7 +1151,7 @@ export function AnkiPage({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sub, reviewView, limitsModalOpen, curEntry, revealed, answerCurrent, undoLastAnswer, undoStack.length]);
+  }, [isActive, sub, reviewView, limitsModalOpen, curEntry, revealed, answerCurrent, undoLastAnswer, undoStack.length]);
 
   const [medImgOpen, setMedImgOpen] = useState(false);
   const [mediaFile, setMediaFile] = useState<File | null>(null);
@@ -1322,6 +1330,7 @@ export function AnkiPage({
     (updatedCards: AgendaCard[]) => {
       if (!updatedCards.length) return;
       setAgendaCards((prev) => {
+        if (!prev.length) return prev;
         const next = applyCollectionUpdatesToAgenda(prev, updatedCards);
         saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
         return next;
@@ -1379,10 +1388,11 @@ export function AnkiPage({
     setRevEditError("");
     clearFeedback();
     try {
+      const hasStableId = Boolean(curEntry.card.card_id || curEntry.card.note_id);
       const res = await api.updateCollectionCard({
         card_id: curEntry.card.card_id,
         note_id: curEntry.card.note_id,
-        index: curEntry.origIdx,
+        ...(hasStableId ? {} : { index: curEntry.origIdx }),
         frente: revEditFront,
         verso: revEditBack,
         deck: normDeck,
@@ -1393,6 +1403,7 @@ export function AnkiPage({
         throw new Error("Servidor não confirmou a edição do card.");
       }
       handleCollectionCardsUpdated([res.card]);
+      setCollectionRefreshSeq((s) => s + 1);
       onQueueChange();
       setRevEditOpen(false);
       if (selectedArea !== "ALL" && normDeck !== selectedArea) {
@@ -1411,10 +1422,11 @@ export function AnkiPage({
     await runGuarded(async () => {
       clearFeedback();
       try {
+        const hasStableId = Boolean(curEntry.card.card_id || curEntry.card.note_id);
         const res = await api.updateCollectionCard({
           card_id: curEntry.card.card_id,
           note_id: curEntry.card.note_id,
-          index: curEntry.origIdx,
+          ...(hasStableId ? {} : { index: curEntry.origIdx }),
           suspended: true,
           enqueue_edit: true,
         });
@@ -1422,6 +1434,7 @@ export function AnkiPage({
           throw new Error("Servidor não confirmou a suspensão do card.");
         }
         handleCollectionCardsUpdated([res.card]);
+        setCollectionRefreshSeq((s) => s + 1);
         onQueueChange();
         setRevealed(false);
         setRevOptDraft(null);
@@ -1870,6 +1883,7 @@ export function AnkiPage({
             },
           });
           setAcervoSummary(null);
+          setCollectionRefreshSeq((s) => s + 1);
           nextLogs.push(`Coleção completa sincronizada: ${colRes.count} cards (${colRes.totalChunks} lote(s)).`);
         } else {
           nextLogs.push("Aviso: nenhum card retornado pelo Anki Desktop na leitura da coleção.");
@@ -3350,13 +3364,18 @@ export function AnkiPage({
         </div>
       )}
 
-      {sub === "colecao" && (
-        <AnkiCollectionBrowser
-          dark={cardDark}
-          ankiUrl={ankiUrl}
-          onCardsUpdated={handleCollectionCardsUpdated}
-          onQueueChange={onQueueChange}
-        />
+      {collectionVisited && (
+        <div className={sub === "colecao" ? "" : "hidden"}>
+          <AnkiCollectionBrowser
+            dark={cardDark}
+            ankiUrl={ankiUrl}
+            isActive={isActive && sub === "colecao"}
+            studyMode={studyMode}
+            externalRefreshSignal={collectionRefreshSeq}
+            onCardsUpdated={handleCollectionCardsUpdated}
+            onQueueChange={onQueueChange}
+          />
+        </div>
       )}
 
       {sub === "reciclar" && (

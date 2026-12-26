@@ -37,6 +37,7 @@ export function App() {
   const [vault, setVault] = useState<UserVault | null>(null);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
+  const [visitedTabs, setVisitedTabs] = useState<Record<Tab, boolean>>({ home: true, notion: false, anki: false });
   const [notionSub, setNotionSub] = useState<"live" | "optimize" | "material">("live");
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [gearOpen, setGearOpen] = useState(false);
@@ -45,6 +46,10 @@ export function App() {
   const [ankiStatus, setAnkiStatus] = useState({ online: false, label: "Anki offline" });
   const [prefill, setPrefill] = useState({ text: "", tag: "" });
   const gearRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+  }, [tab]);
 
   const dark = config.tema === "dark";
 
@@ -213,6 +218,7 @@ export function App() {
     setVault(null);
     setRecoveryMode(false);
     setTab("home");
+    setVisitedTabs({ home: true, notion: false, anki: false });
     setLocked(true);
   };
 
@@ -440,66 +446,75 @@ export function App() {
       )}
 
       <main className={`mx-auto w-full flex-1 px-3 py-4 sm:px-6 sm:py-5 ${isFullWidth ? "max-w-[1600px]" : "max-w-5xl"}`}>
-        {tab === "home" ? (
-          <HomePage
-            onOpenAnki={() => setTab("anki")}
-            onOpenNotion={() => setTab("notion")}
-          />
-        ) : tab === "notion" ? (
-          <NotionPage
-            dark={dark}
-            defaultParent={effectiveNotionParent}
-            onSubChange={setNotionSub}
-            onSendToAnki={(text, tag) => {
-              setPrefill({ text, tag });
-              setTab("anki");
-            }}
-          />
-        ) : (
-          <AnkiPage
-            dark={dark}
-            ankiUrl={creds.ankiUrl}
-            prefillText={prefill.text}
-            prefillTag={prefill.tag}
-            syncedAreaLimits={config.preferencias?.anki_area_limits}
-            syncedRoutineConfig={config.preferencias?.anki_routine}
-            syncedDeckOrder={config.preferencias?.anki_deck_order}
-            onSaveAreaLimits={async (limits) => {
-              setConfig((c) => ({
-                ...c,
-                preferencias: { ...(c.preferencias || {}), anki_area_limits: limits },
-              }));
-              try {
-                await api.updateConfig({ preferencias: { anki_area_limits: limits } });
-              } catch {
-                // mantém salvo em localStorage mesmo offline
-              }
-            }}
-            onSaveRoutineConfig={async (routine) => {
-              setConfig((c) => ({
-                ...c,
-                preferencias: { ...(c.preferencias || {}), anki_routine: routine },
-              }));
-              try {
-                await api.updateConfig({ preferencias: { anki_routine: routine } });
-              } catch {
-                // mantém salvo em localStorage mesmo offline
-              }
-            }}
-            onSaveDeckOrder={async (order) => {
-              setConfig((c) => ({
-                ...c,
-                preferencias: { ...(c.preferencias || {}), anki_deck_order: order },
-              }));
-              try {
-                await api.updateConfig({ preferencias: { anki_deck_order: order } });
-              } catch {
-                // mantém salvo em localStorage mesmo offline
-              }
-            }}
-            onClearPrefill={() => setPrefill({ text: "", tag: "" })}
-            onQueueChange={refreshMeta}
-          />
+        {visitedTabs.home && (
+          <div className={tab === "home" ? "" : "hidden"}>
+            <HomePage
+              onOpenAnki={() => setTab("anki")}
+              onOpenNotion={() => setTab("notion")}
+            />
+          </div>
+        )}
+        {visitedTabs.notion && (
+          <div className={tab === "notion" ? "" : "hidden"}>
+            <NotionPage
+              dark={dark}
+              defaultParent={effectiveNotionParent}
+              onSubChange={setNotionSub}
+              onSendToAnki={(text, tag) => {
+                setPrefill({ text, tag });
+                setTab("anki");
+              }}
+            />
+          </div>
+        )}
+        {visitedTabs.anki && (
+          <div className={tab === "anki" ? "" : "hidden"}>
+            <AnkiPage
+              isActive={tab === "anki"}
+              dark={dark}
+              ankiUrl={creds.ankiUrl}
+              prefillText={prefill.text}
+              prefillTag={prefill.tag}
+              syncedAreaLimits={config.preferencias?.anki_area_limits}
+              syncedRoutineConfig={config.preferencias?.anki_routine}
+              syncedDeckOrder={config.preferencias?.anki_deck_order}
+              onSaveAreaLimits={async (limits) => {
+                setConfig((c) => ({
+                  ...c,
+                  preferencias: { ...(c.preferencias || {}), anki_area_limits: limits },
+                }));
+                try {
+                  await api.updateConfig({ preferencias: { anki_area_limits: limits } });
+                } catch {
+                  // mantém salvo em localStorage mesmo offline
+                }
+              }}
+              onSaveRoutineConfig={async (routine) => {
+                setConfig((c) => ({
+                  ...c,
+                  preferencias: { ...(c.preferencias || {}), anki_routine: routine },
+                }));
+                try {
+                  await api.updateConfig({ preferencias: { anki_routine: routine } });
+                } catch {
+                  // mantém salvo em localStorage mesmo offline
+                }
+              }}
+              onSaveDeckOrder={async (order) => {
+                setConfig((c) => ({
+                  ...c,
+                  preferencias: { ...(c.preferencias || {}), anki_deck_order: order },
+                }));
+                try {
+                  await api.updateConfig({ preferencias: { anki_deck_order: order } });
+                } catch {
+                  // mantém salvo em localStorage mesmo offline
+                }
+              }}
+              onClearPrefill={() => setPrefill({ text: "", tag: "" })}
+              onQueueChange={refreshMeta}
+            />
+          </div>
         )}
       </main>
 

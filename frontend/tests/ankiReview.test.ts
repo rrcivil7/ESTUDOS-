@@ -746,4 +746,21 @@ describe("ankiReview — áreas, limites diários e fila", () => {
       totalRemaining: 7,
     });
   });
+
+  it("outbox offline preserva lapso (ease=1) seguido de acerto (ease=3) e desfaz em ordem LIFO", () => {
+    const storage = new MemoryStorage();
+    enqueueOfflineAnswer({ card_id: 901, ease: 1, deck: "Clínica", frente: "Card lapso" }, storage);
+    const afterPass = enqueueOfflineAnswer({ card_id: 901, ease: 3, deck: "Clínica", frente: "Card lapso" }, storage);
+    assert.equal(afterPass.length, 2);
+    assert.deepEqual(
+      afterPass.map((x) => x.ease),
+      [1, 3]
+    );
+
+    // Undo deve remover o mais recente (ease=3) e manter o lapso (ease=1)
+    const undone = removeOfflineAnswerByCardId(901, storage);
+    assert.equal(undone.removed?.ease, 3);
+    assert.equal(undone.remaining.length, 1);
+    assert.equal(undone.remaining[0].ease, 1);
+  });
 });

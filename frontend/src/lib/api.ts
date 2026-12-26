@@ -42,9 +42,11 @@ import type { UserVault, UserVaultKeyItem, UserVaultUpdate } from "./types";
 export type { UserVault, UserVaultKeyItem, UserVaultUpdate };
 import type {
   AgendaCard,
+  AnkiCollectionAiSearchResponse,
   AnkiCollectionResponse,
   AnkiQueue,
   AppConfig,
+  CollectionQuickFilter,
   CollectionSortBy,
   Envelope,
   ExtraImageUpload,
@@ -474,29 +476,51 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getCollection: (params: {
-    q?: string;
-    deck?: string;
-    tag?: string;
-    status?: "all" | "active" | "suspended";
-    sort_by?: CollectionSortBy;
-    sort_dir?: "asc" | "desc";
-    limit?: number;
-    offset?: number;
-    refresh?: boolean;
-  } = {}) => {
+  getCollection: (
+    params: {
+      q?: string;
+      deck?: string;
+      tag?: string;
+      status?: "all" | "active" | "suspended";
+      quick_filter?: CollectionQuickFilter;
+      sort_by?: CollectionSortBy;
+      sort_dir?: "asc" | "desc";
+      limit?: number;
+      offset?: number;
+      refresh?: boolean;
+    } = {},
+    opts?: { signal?: AbortSignal }
+  ) => {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);
     if (params.deck) qs.set("deck", params.deck);
     if (params.tag) qs.set("tag", params.tag);
     if (params.status) qs.set("status", params.status);
+    if (params.quick_filter && params.quick_filter !== "all") qs.set("quick_filter", params.quick_filter);
     if (params.sort_by && params.sort_by !== "default") qs.set("sort_by", params.sort_by);
     if (params.sort_dir) qs.set("sort_dir", params.sort_dir);
     if (params.limit !== undefined) qs.set("limit", String(params.limit));
     if (params.offset !== undefined) qs.set("offset", String(params.offset));
     if (params.refresh) qs.set("refresh", "true");
-    return req<AnkiCollectionResponse>(`/api/anki/collection?${qs.toString()}`);
+    return req<AnkiCollectionResponse>(`/api/anki/collection?${qs.toString()}`, { signal: opts?.signal });
   },
+  aiSearchCollection: (
+    body: {
+      query: string;
+      deck?: string;
+      tag?: string;
+      status?: "all" | "active" | "suspended";
+      limit?: number;
+      mode?: "fast" | "deep";
+    },
+    opts?: { signal?: AbortSignal }
+  ) =>
+    req<AnkiCollectionAiSearchResponse>(
+      "/api/anki/collection/ai-search",
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
+      true,
+      65_000
+    ),
   syncCollectionSnapshot: (
     payload:
       | V4Card[]

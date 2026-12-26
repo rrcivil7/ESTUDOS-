@@ -73,6 +73,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 from backend.core.anki_client import parse_apkg_bytes
 from backend.core.anki_tools import AnkiSearchIndex, find_duplicates, lint_acervo
 from backend.core.anki_v4_compiler import export_v4_plaintext_strict, extract_img_tags
+from backend.core.collection_search import (
+    CollectionIndex,
+    ai_search_collection,
+    clear_ai_search_cache,
+)
 from backend.core.config import (
     get_anki_connect_url,
     get_app_password,
@@ -133,6 +138,7 @@ from backend.schemas import (
     AnkiAnswerIn,
     AnkiAnswerUndoIn,
     AnkiCardChatIn,
+    AnkiCollectionAiSearchIn,
     AnkiCollectionBulkIn,
     AnkiCollectionCardUpdateIn,
     AnkiCollectionSnapshotIn,
@@ -182,6 +188,8 @@ _REPOS: dict[str, StudyRepository] = {}
 _INJECTED_REPO: StudyRepository | None = None
 _MIGRATION_INFO: dict[str, Any] = {}
 _ACERVO_BUNDLES: dict[str, tuple[list[dict[str, Any]], AnkiSearchIndex | None, dict[str, Any] | None, dict[str, Any] | None]] = {}
+_COLLECTION_INDICES: dict[str, CollectionIndex] = {}
+_COLLECTION_VERSIONS: dict[str, int] = {}
 _NOTION_CHILDREN_TTL_S = 60.0
 _NOTION_CHILDREN_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
@@ -214,10 +222,13 @@ def reset_runtime_state(repo: StudyRepository | None = None) -> None:
                 except Exception:
                     pass
         _ACERVO_BUNDLES.clear()
+        _COLLECTION_INDICES.clear()
+        _COLLECTION_VERSIONS.clear()
         _REPOS.clear()
         _INJECTED_REPO = repo
         _MIGRATION_INFO = {}
         _NOTION_CHILDREN_CACHE.clear()
+    clear_ai_search_cache()
     clear_notion_page_cache()
 
 
@@ -258,6 +269,13 @@ def _get_acervo_bundle(*, force_refresh: bool = False) -> tuple[list[dict[str, A
         return existing[0], existing[1], existing[2], existing[3]
 
 
+def _invalidate_collection_index() -> None:
+    with _STATE_LOCK:
+        ns, _ = _current_storage_namespace()
+        _COLLECTION_INDICES.pop(ns, None)
+        _COLLECTION_VERSIONS[ns] = _COLLECTION_VERSIONS.get(ns, 0) + 1
+
+
 def _invalidate_acervo_cache(new_cards: list[dict[str, Any]] | None = None) -> None:
     with _STATE_LOCK:
         ns, _ = _current_storage_namespace()
@@ -269,6 +287,58 @@ def _invalidate_acervo_cache(new_cards: list[dict[str, Any]] | None = None) -> N
                 pass
         if new_cards is not None:
             _ACERVO_BUNDLES[ns] = (new_cards, None, None, None)
+        _COLLECTION_INDICES.pop(ns, None)
+        _COLLECTION_VERSIONS[ns] = _COLLECTION_VERSIONS.get(ns, 0) + 1
+
+
+def _get_collection_index(repo: StudyRepository, *, force_refresh: bool = False) -> CollectionIndex:
+    with _STATE_LOCK:
+        ns, _ = _current_storage_namespace()
+        repo_ver = getattr(repo, "data_version", 0)
+        cached_idx = _COLLECTION_INDICES.get(ns)
+        if (
+            not force_refresh
+            and cached_idx is not None
+            and getattr(cached_idx, "_repo_version", -1) == repo_ver
+            and (time.monotonic() - cached_idx.built_at) <= 60.0
+        ):
+            return cached_idx
+
+        acervo_cards = repo.load_acervo(force_refresh=force_refresh)
+        cached_bundle = _ACERVO_BUNDLES.get(ns)
+        if force_refresh or cached_bundle is None or len(cached_bundle[0]) != len(acervo_cards):
+            if cached_bundle is not None and cached_bundle[1] is not None:
+                try:
+                    cached_bundle[1].close()
+                except Exception:
+                    pass
+            _ACERVO_BUNDLES[ns] = (acervo_cards, None, None, None)
+
+        agenda = repo.load_agenda(force_refresh=force_refresh)
+        ag_cards = [c for c in (agenda.get("cards") or []) if isinstance(c, dict)]
+        queue = repo.load_anki_queue(force_refresh=force_refresh)
+        srs_map = queue.get("srs_state") if isinstance(queue.get("srs_state"), dict) else None
+        pending_answer_cids: set[int] = set()
+        for r in queue.get("respostas_pendentes") or []:
+            if isinstance(r, dict) and r.get("card_id"):
+                try:
+                    pending_answer_cids.add(int(r["card_id"]))
+                except (TypeError, ValueError):
+                    pass
+
+        ver = _COLLECTION_VERSIONS.get(ns, 0) + 1
+        _COLLECTION_VERSIONS[ns] = ver
+
+        col_idx = CollectionIndex(
+            acervo_cards,
+            ag_cards,
+            srs_state=srs_map,
+            pending_answer_cids=pending_answer_cids,
+            version=ver,
+        )
+        setattr(col_idx, "_repo_version", repo_ver)
+        _COLLECTION_INDICES[ns] = col_idx
+        return col_idx
 
 
 def _authenticate_request(authorization: str = "", x_app_password: str = "") -> RequestVaultContext:
@@ -746,6 +816,7 @@ def enqueue_anki_answer(body: AnkiAnswerIn) -> dict[str, Any]:
         return True
 
     q = repo.mutate_anki_queue(_mutate)
+    _invalidate_collection_index()
     st_saved = (q.get("srs_state") or {}).get(str(body.card_id))
     srs_out = None
     if isinstance(st_saved, dict):
@@ -794,6 +865,8 @@ def undo_anki_answer(body: AnkiAnswerUndoIn) -> dict[str, Any]:
         return False
 
     q = repo.mutate_anki_queue(_mutate)
+    if removed_holder["removed"]:
+        _invalidate_collection_index()
     return {
         "ok": True,
         "removed": removed_holder["removed"],
@@ -1165,6 +1238,7 @@ def get_anki_collection(
     deck: str = "",
     tag: str = "",
     status: str = "all",
+    quick_filter: str = "all",
     sort_by: str = "default",
     sort_dir: str = "desc",
     limit: int = Query(default=80, ge=1, le=500),
@@ -1172,103 +1246,44 @@ def get_anki_collection(
     refresh: bool = False,
 ) -> dict[str, Any]:
     repo = get_repo()
-    all_items = _build_collection_items(repo, force_refresh=refresh)
+    col_idx = _get_collection_index(repo, force_refresh=refresh)
+    return col_idx.query(
+        q=q,
+        deck=deck,
+        tag=tag,
+        status=status,
+        quick_filter=quick_filter,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        limit=limit,
+        offset=offset,
+    )
 
-    decks_set: set[str] = set()
-    tags_set: set[str] = set()
-    suspended_count = 0
-    for it in all_items:
-        c = it["card"]
-        d = normalize_deck_path(c.get("deck") or "")
-        if d:
-            decks_set.add(d)
-        for t in c.get("tags") or []:
-            if isinstance(t, str) and t.strip():
-                tags_set.add(t.strip())
-        if it["suspended"]:
-            suspended_count += 1
 
-    norm_q = normalize_for_search(q)
-    q_tokens = [tok for tok in norm_q.split() if tok]
-    norm_deck_filter = normalize_deck_path(deck) if deck and deck.upper() != "ALL" else ""
-    norm_tag_filter = tag.strip().lower() if tag else ""
-
-    filtered: list[dict[str, Any]] = []
-    for it in all_items:
-        c = it["card"]
-        if status == "active" and it["suspended"]:
-            continue
-        if status == "suspended" and not it["suspended"]:
-            continue
-        if norm_deck_filter:
-            c_deck = normalize_deck_path(c.get("deck") or "")
-            if c_deck != norm_deck_filter and not c_deck.startswith(f"{norm_deck_filter}::"):
-                continue
-        if norm_tag_filter:
-            c_tags = [str(t).strip().lower() for t in (c.get("tags") or [])]
-            if not any(t == norm_tag_filter or t.startswith(f"{norm_tag_filter}::") for t in c_tags):
-                continue
-        if q_tokens:
-            blob = normalize_for_search(
-                " ".join(
-                    [
-                        html_to_text(str(c.get("frente", ""))),
-                        html_to_text(str(c.get("verso", ""))),
-                        str(c.get("deck", "")),
-                        " ".join(str(t) for t in (c.get("tags") or [])),
-                    ]
-                )
-            )
-            if not all(tok in blob for tok in q_tokens):
-                continue
-        filtered.append(it)
-
-    clean_sort_by = (sort_by or "default").strip().lower()
-    is_asc = (sort_dir or "desc").strip().lower() == "asc"
-    if clean_sort_by in ("ivl", "due", "lapses", "front_len", "back_len", "total_len"):
-        def _sort_metric(it: dict[str, Any]) -> float | None:
-            c = it["card"]
-            if clean_sort_by == "ivl":
-                raw = c.get("ivl") if c.get("ivl") is not None else c.get("interval")
-                return float(raw) if raw is not None else None
-            if clean_sort_by == "due":
-                raw = c.get("due")
-                return float(raw) if raw is not None else None
-            if clean_sort_by == "lapses":
-                raw = c.get("lapses")
-                return float(raw) if raw is not None else None
-            f_len, b_len, t_len = _ensure_item_char_counts(it)
-            if clean_sort_by == "front_len":
-                return float(f_len)
-            if clean_sort_by == "back_len":
-                return float(b_len)
-            return float(t_len)
-
-        with_vals: list[tuple[float, int, dict[str, Any]]] = []
-        without_vals: list[dict[str, Any]] = []
-        for idx_pos, it in enumerate(filtered):
-            val = _sort_metric(it)
-            if val is None:
-                without_vals.append(it)
-            else:
-                with_vals.append((val, idx_pos, it))
-        with_vals.sort(key=lambda x: (x[0], x[1]) if is_asc else (-x[0], x[1]))
-        filtered = [x[2] for x in with_vals] + without_vals
-
-    sliced = filtered[offset : offset + limit]
-    for it in sliced:
-        _ensure_item_char_counts(it)
-
-    return {
-        "total_collection": len(all_items),
-        "active_count": len(all_items) - suspended_count,
-        "suspended_count": suspended_count,
-        "filtered_total": len(filtered),
-        "returned": len(sliced),
-        "decks": sorted(decks_set),
-        "tags": sorted(tags_set, key=lambda s: s.lower()),
-        "items": sliced,
-    }
+@app.post("/api/anki/collection/ai-search", dependencies=[Depends(require_auth)])
+def ai_search_anki_collection(
+    body: AnkiCollectionAiSearchIn,
+    x_gemini_keys: str = Header(default=""),
+) -> dict[str, Any]:
+    try:
+        repo = get_repo()
+        ns, _ = _current_storage_namespace()
+        col_idx = _get_collection_index(repo, force_refresh=False)
+        res = ai_search_collection(
+            col_idx,
+            body.query,
+            namespace=ns,
+            deck=body.deck,
+            tag=body.tag,
+            status=body.status,
+            limit=body.limit,
+            mode=body.mode,
+            extra_keys=x_gemini_keys,
+            router=ai_router,
+        )
+        return _attach_usage_telemetry(res, "anki_collection_ai_search")
+    except Exception as exc:
+        _raise_domain_error(exc)
 
 
 @app.post("/api/anki/collection/snapshot", dependencies=[Depends(require_auth)])
@@ -2059,7 +2074,7 @@ class AnkiSplitApplyBody(_SplitBaseModel):
 @app.post("/api/anki/split/apply", dependencies=[Depends(require_auth)])
 def anki_split_apply(body: AnkiSplitApplyBody) -> dict[str, Any]:
     try:
-        return apply_v4_card_split(
+        res = apply_v4_card_split(
             get_repo(),
             dict(body.card or {}),
             list(body.fragmentos or []),
@@ -2067,6 +2082,11 @@ def anki_split_apply(body: AnkiSplitApplyBody) -> dict[str, Any]:
             default_deck=body.default_deck,
             original_index=body.index,
         )
+        if res.get("acervo_updated"):
+            _invalidate_acervo_cache()
+        elif res.get("agenda_updated"):
+            _invalidate_collection_index()
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

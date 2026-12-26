@@ -165,7 +165,27 @@ def merge_card_partial(orig: dict[str, Any], patch: dict[str, Any]) -> dict[str,
         merged["tags"] = normalize_anki_tags(patch["tags"])
 
     if "suspended" in patch and patch["suspended"] is not None:
-        merged["suspended"] = bool(patch["suspended"])
+        is_susp = bool(patch["suspended"])
+        merged["suspended"] = is_susp
+        if not is_susp and merged.get("queue") == -1:
+            t_raw = merged.get("type")
+            try:
+                t_int = int(t_raw) if t_raw is not None else -1
+            except (TypeError, ValueError):
+                t_int = -1
+            if t_int == 0:
+                merged["queue"] = 0
+            elif t_int in (1, 3):
+                merged["queue"] = 1
+            elif t_int == 2:
+                merged["queue"] = 2
+            else:
+                raw_ivl = merged.get("ivl") if merged.get("ivl") is not None else merged.get("interval")
+                try:
+                    ivl_int = int(raw_ivl) if raw_ivl is not None else 0
+                except (TypeError, ValueError):
+                    ivl_int = 0
+                merged["queue"] = 2 if ivl_int > 0 else 0
 
     if patch.get("origem"):
         merged["origem"] = str(patch["origem"])
@@ -592,6 +612,10 @@ class StudyRepository:
         self._pending_fns: dict[str, Callable[[], None]] = {}
         self._lock = threading.Lock()
         self._write_lock = threading.RLock()
+        self.data_version: int = 0
+
+    def _bump_version(self) -> None:
+        self.data_version += 1
 
     def load_config(self, *, force_refresh: bool = False) -> dict[str, Any]:
         base = default_config()
@@ -646,14 +670,17 @@ class StudyRepository:
         with self._write_lock:
             if isinstance(self.backend, GitHubBranchStore) or hasattr(self.backend, "write_json"):
                 try:
-                    return self.backend.write_json(
+                    ok = self.backend.write_json(
                         PATH_ANKI_QUEUE,
                         clean,
                         "sync(v2): fila anki",
                         raise_on_conflict=raise_on_conflict,
                     )
                 except TypeError:
-                    return self.backend.write_json(PATH_ANKI_QUEUE, clean, "sync(v2): fila anki")
+                    ok = self.backend.write_json(PATH_ANKI_QUEUE, clean, "sync(v2): fila anki")
+                if ok:
+                    self._bump_version()
+                return ok
         return False
 
     def mutate_anki_queue(self, mutator: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
@@ -803,14 +830,17 @@ class StudyRepository:
                 pass
         with self._write_lock:
             try:
-                return self.backend.write_json(
+                ok = self.backend.write_json(
                     PATH_AGENDA,
                     clean,
                     "sync(v2): agenda do dia",
                     raise_on_conflict=raise_on_conflict,
                 )
             except TypeError:
-                return self.backend.write_json(PATH_AGENDA, clean, "sync(v2): agenda do dia")
+                ok = self.backend.write_json(PATH_AGENDA, clean, "sync(v2): agenda do dia")
+            if ok:
+                self._bump_version()
+            return ok
 
     def mutate_agenda(self, mutator: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
         """Executa read-modify-write atômico na agenda com reload automático em conflito 409."""
@@ -838,16 +868,19 @@ class StudyRepository:
     def save_acervo(self, cards: list[dict[str, Any]], *, raise_on_conflict: bool = False) -> bool:
         with self._write_lock:
             try:
-                return self.backend.write_json(
+                ok = self.backend.write_json(
                     PATH_ACERVO,
                     cards,
                     f"sync(v2): acervo anki ({len(cards)} cards)",
                     raise_on_conflict=raise_on_conflict,
                 )
             except TypeError:
-                return self.backend.write_json(
+                ok = self.backend.write_json(
                     PATH_ACERVO, cards, f"sync(v2): acervo anki ({len(cards)} cards)"
                 )
+            if ok:
+                self._bump_version()
+            return ok
 
     def replace_acervo(self, cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Substitui o acervo_anki.json do zero de forma atômica (sem carregar lixo antigo)."""
@@ -1016,8 +1049,8 @@ class PrefixedStorageBackend:
     def read_json(self, path: str, *, force_refresh: bool = False) -> Any | None:
         return self._inner.read_json(self._p(path), force_refresh=force_refresh)
 
-    def write_json(self, path: str, data: Any, message: str) -> bool:
-        return self._inner.write_json(self._p(path), data, message)
+    def write_json(self, path: str, data: Any, message: str, **kwargs: Any) -> bool:
+        return self._inner.write_json(self._p(path), data, message, **kwargs)
 
     def exists(self, path: str) -> bool:
         return self._inner.exists(self._p(path))

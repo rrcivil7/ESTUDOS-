@@ -182,6 +182,7 @@ export interface AnkiQueue {
 }
 
 export type CollectionSortBy = "default" | "ivl" | "due" | "lapses" | "front_len" | "back_len" | "total_len";
+export type CollectionQuickFilter = "all" | "lapses" | "new" | "learning" | "review" | "long" | "with_image" | "no_tags";
 
 export interface AnkiCollectionItem {
   index: number | null;
@@ -190,6 +191,12 @@ export interface AnkiCollectionItem {
   front_len?: number;
   back_len?: number;
   total_len?: number;
+  has_image?: boolean;
+  front_preview?: string;
+  back_preview?: string;
+  ai_score?: number;
+  ai_topic?: string;
+  ai_reason?: string;
   card: V4Card;
 }
 
@@ -199,9 +206,38 @@ export interface AnkiCollectionResponse {
   suspended_count: number;
   filtered_total: number;
   returned: number;
+  has_more?: boolean;
+  collection_version?: number;
   decks: string[];
+  deck_counts?: Record<string, number>;
   tags: string[];
+  tag_counts?: Record<string, number>;
   items: AnkiCollectionItem[];
+}
+
+export interface AnkiCollectionAiSearchResponse {
+  ok: boolean;
+  query: string;
+  summary: string;
+  intent_summary: string;
+  expanded_terms: string[];
+  topics: string[];
+  total_candidates: number;
+  scanned_total?: number;
+  returned: number;
+  search_mode?: "fast" | "deep";
+  ai_mode: string;
+  cached?: boolean;
+  avisos: string[];
+  items: AnkiCollectionItem[];
+  provider?: string;
+  model_used?: string;
+  elapsed_s?: number;
+  fallback_used?: boolean;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cached_tokens?: number;
+  cost_usd?: number;
 }
 
 export interface NotionBlockSpec {
