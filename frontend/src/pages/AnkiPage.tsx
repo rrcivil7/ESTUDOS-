@@ -1910,7 +1910,7 @@ export function AnkiPage({
     <div className="flex min-h-[calc(100dvh-4.5rem)] flex-col">
       {/* Navegação superior — ocultada durante a sessão ativa para tela de revisão ultrafina */}
       {!inActiveReviewSession && (
-        <div className="mx-auto mb-4 flex w-full max-w-2xl items-center justify-between gap-2">
+        <div className="mx-auto mb-3 flex w-full max-w-2xl items-center justify-between gap-2">
           <div className="flex items-center gap-0.5 rounded-2xl border border-slate-200/95 bg-white p-1 shadow-2xs dark:border-white/[0.12] dark:bg-[#161B22]">
             <button
               type="button"
