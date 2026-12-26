@@ -10,6 +10,16 @@
       "frente": "📍 Urologia › HPB Além da falha sintomática crônica, quais são as 5 indicações clínicas ABSOLUTAS de abordagem cirúrgica",
       "ts": 1798257734613,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846343,
+      "ease": 1,
+      "data": "2026-12-25",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda edematosa, qual a complicação local precoce ( ",
+      "ts": 1798257963762,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [],
@@ -26,33 +36,33 @@
       "left": 0,
       "due_date": "2027-01-11",
       "last_date": "2026-12-25",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1781443846343": {
+      "ivl": 1,
+      "factor": 2300,
+      "reps": 3,
+      "lapses": 1,
+      "queue": 1,
+      "type": 3,
+      "step": 0,
+      "left": 1,
+      "due_date": "2026-12-25",
+      "last_date": "2026-12-25",
+      "last_ease": 1,
       "prev": {
-        "ivl": 7,
-        "factor": 2450,
-        "reps": 8,
-        "lapses": 1,
+        "ivl": 4,
+        "factor": 2500,
+        "reps": 2,
+        "lapses": 0,
         "queue": 2,
         "type": 2,
         "step": 0,
         "left": 0,
-        "due_date": "2027-01-01",
+        "due_date": "2026-12-29",
         "last_date": "2026-12-25",
-        "last_ease": 3
+        "last_ease": 4
       }
-    },
-    "1781443846343": {
-      "ivl": 4,
-      "factor": 2500,
-      "reps": 2,
-      "lapses": 0,
-      "queue": 2,
-      "type": 2,
-      "step": 0,
-      "left": 0,
-      "due_date": "2026-12-29",
-      "last_date": "2026-12-25",
-      "last_ease": 4
     },
     "1781443846341": {
       "ivl": 4,
