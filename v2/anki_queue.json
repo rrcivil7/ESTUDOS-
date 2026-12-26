@@ -10,6 +10,16 @@
       "frente": "CONDUTA Quais os 3 principais critérios para o tratamento conservador da lesão esplênica e até qual grau AAST ele é indi",
       "ts": 1798326251983,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1770759789986,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Vítima de FAF em flanco ou dorso , hemodinamicamente estável . CONDUTA Qual a conduta ideal?",
+      "ts": 1798326997583,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -51,7 +61,20 @@
       "left": 0,
       "due_date": "2026-12-28",
       "last_date": "2026-12-26",
-      "last_ease": 4,
+      "last_ease": 4
+    },
+    "1770759789986": {
+      "ivl": 48,
+      "factor": 2300,
+      "reps": 12,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-02-12",
+      "last_date": "2026-12-26",
+      "last_ease": 2,
       "prev": null
     }
   }
