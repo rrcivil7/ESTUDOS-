@@ -190,6 +190,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798336715,
       "ts": 1798336715379
+    },
+    {
+      "note_id": 1779627958141,
+      "card_id": 1779627958141,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#1e88e5;background:rgba(30,136,229,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">ANATOMIA</span><div style=\"font-size:17px;\">Na reconstrução a <b>Billroth II</b>, qual conteúdo circula obrigatoriamente pela <b>alça aferente</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Conteúdo <b>biliopancreático</b></div><ul style=\"display:inline-block;text-align:left;margin:0;padding-left:18px;font-size:14px;line-height:1.5;\"><li><b>Bile</b> (vinda do duodeno)</li><li><b>Secreção pancreática</b> (enzimas e bicarbonato)</li></ul></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Alça aferente:</b> liga o coto gástrico ao duodeno, por onde chegam bile e suco pancreático — ela nunca carrega alimento.<br>▸ <b>Alça eferente:</b> é o jejuno que recebe o bolo alimentar vindo do estômago.<br>▸ <b>Encontro:</b> bile e enzimas se misturam ao alimento na anastomose ou no jejuno distal, permitindo a digestão.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> se a alça aferente se obstrui (síndrome da alça aferente), bile e secreção pancreática ficam retidas sob pressão e podem regurgitar violentamente — vômito bilioso maciço sem alimento.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Cirurgia Digestiva / Gastrectomia Billroth II</div><div style=\"margin-top:8px; text-align:center;\"><img src=\"17797590222468097396736141752157.jpg\"></div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798336849,
+      "ts": 1798336849879
     }
   ],
   "novos_pendentes": [],
