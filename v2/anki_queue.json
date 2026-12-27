@@ -230,6 +230,16 @@
       "frente": "SEMIOTECNIA O que indica e como é pesquisado o Sinal de Rovsing ?",
       "ts": 1798346524265,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846310,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são os 6 critérios de Ranson avaliados nas primeiras 48 horas na pancreatite aguda não biliar e seus respectivos v",
+      "ts": 1798346545102,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -674,6 +684,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-04-02",
+      "last_date": "2026-12-26",
+      "last_ease": 2
+    },
+    "1781443846310": {
+      "ivl": 53,
+      "factor": 2350,
+      "reps": 11,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-02-17",
       "last_date": "2026-12-26",
       "last_ease": 2,
       "prev": null
