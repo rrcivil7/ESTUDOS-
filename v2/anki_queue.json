@@ -65,6 +65,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798329879,
       "ts": 1798329879381
+    },
+    {
+      "note_id": 1780835037011,
+      "card_id": 1780835037012,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#1e88e5;background:rgba(30,136,229,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">SEMILOGIA</span><div style=\"font-size:17px;\">Qual sinal semiológico é caracterizado por <b>equimose ou coloração azulada nos flancos</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Sinal de Grey-Turner</div><ul style=\"display:inline-block;text-align:left;margin:0;padding-left:18px;font-size:14px;line-height:1.5;\"><li><b>Aparece de 24 a 48h</b> após o insulto agudo</li><li><b>Contexto clássico:</b> pancreatite aguda necrosante grave</li></ul></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Mecanismo:</b> o sangue vaza do espaço retroperitoneal e infiltra a parede lateral do abdome e a região lombar, deixando os flancos arroxeados.<br>▸ <b>Por que é tardio:</b> o trajeto é profundo e o sangue demora a atingir a pele, por isso a equimose só aparece depois de 1 a 2 dias.<br>▸ <b>Valor prognóstico:</b> indica hemorragia retroperitoneal importante e marca gravidade no quadro clínico.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"font-weight:bold;margin-bottom:4px;\">⚡ Diferencial de localização:</div><ol style=\"margin:0 0 8px 0;padding-left:18px;line-height:1.45;\"><li><b>Equimose periumbilical</b> → Sinal de Cullen</li><li><b>Equimose nos flancos</b> → Sinal de Grey-Turner</li></ol><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> as bancas adoram trocar a topografia entre os dois sinais, que compartilham o mesmo mecanismo hemorrágico retroperitoneal.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Semiologia / Abdome agudo e sinais clínicos</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798331782,
+      "ts": 1798331782282
     }
   ],
   "novos_pendentes": [],
