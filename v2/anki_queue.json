@@ -209,6 +209,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798336849,
       "ts": 1798336849879
+    },
+    {
+      "note_id": 1773873201021,
+      "card_id": 1773873201021,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#1e88e5;background:rgba(30,136,229,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">DIAGNÓSTICO</span><div style=\"font-size:17px;\">Quais são os dois tipos de cálculo renal que se formam classicamente em <b>meio básico</b> (urina alcalina)?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Estruvita e Fosfato de Cálcio</div><ul style=\"display:inline-block;text-align:left;margin:0;padding-left:18px;font-size:14px;line-height:1.5;\"><li><b>Estruvita:</b> ligada a bactérias produtoras de <b>urease</b></li><li><b>Fosfato de cálcio:</b> muito associado à <b>acidose tubular renal distal tipo 1</b></li></ul></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Urease:</b> a bactéria quebra ureia em amônia, alcaliniza a urina e favorece a precipitação de estruvita — por isso é o cálculo das infecções urinárias de repetição.<br>▸ <b>ATR distal tipo 1:</b> o rim não consegue acidificar a urina, que fica permanentemente alcalina, e o fosfato de cálcio precipita com facilidade.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"font-weight:bold;margin-bottom:4px;\">⚡ Regra do pH urinário:</div><ol style=\"margin:0 0 8px 0;padding-left:18px;line-height:1.45;\"><li><b>Meio ácido</b> → ácido úrico e cistina</li><li><b>Meio básico (pH > 6,5)</b> → estruvita e fosfato de cálcio</li></ol><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> a banca costuma inverter a regra — se a questão citar pH baixo, a resposta é ácido úrico ou cistina, nunca estruvita.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Nefrologia / Nefrolitíase</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798345676,
+      "ts": 1798345676728
     }
   ],
   "novos_pendentes": [],
