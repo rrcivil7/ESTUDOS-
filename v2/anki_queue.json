@@ -220,6 +220,16 @@
       "frente": "PEGADINHA Qual Doença Inflamatória Intestinal tem potencial de cura cirúrgica e qual é a técnica eletiva de escolha ?",
       "ts": 1798346453780,
       "step_key": "review"
+    },
+    {
+      "card_id": 1780835036989,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "SEMIOTECNIA O que indica e como é pesquisado o Sinal de Rovsing ?",
+      "ts": 1798346524265,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -652,7 +662,20 @@
       "left": 1,
       "due_date": "2026-12-26",
       "last_date": "2026-12-26",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1780835036989": {
+      "ivl": 97,
+      "factor": 2300,
+      "reps": 10,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-04-02",
+      "last_date": "2026-12-26",
+      "last_ease": 2,
       "prev": null
     }
   }
