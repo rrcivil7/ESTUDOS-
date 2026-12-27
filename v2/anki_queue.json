@@ -140,6 +140,16 @@
       "frente": "CLASSIFICAÇÃO No trauma torácico, o tamponamento cardíaco é lesão ameaçadora à vida ou potencialmente ameaçadora ?",
       "ts": 1798345769351,
       "step_key": "review"
+    },
+    {
+      "card_id": 1779634267076,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Qual é o exame padrão-ouro para a Doença de Whipple e o achado anatomopatológico clássico?",
+      "ts": 1798345997029,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -413,6 +423,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-07-13",
+      "last_date": "2026-12-26",
+      "last_ease": 2
+    },
+    "1779634267076": {
+      "ivl": 158,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-06-02",
       "last_date": "2026-12-26",
       "last_ease": 2,
       "prev": null
