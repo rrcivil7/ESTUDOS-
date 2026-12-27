@@ -40,6 +40,16 @@
       "frente": "SEMILOGIA Qual sinal semiológico é caracterizado por equimose ou coloração azulada nos flancos ?",
       "ts": 1798331790631,
       "step_key": "review"
+    },
+    {
+      "card_id": 1770759789921,
+      "ease": 4,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é a indicação do uso de Ácido Tranexâmico baseada no TEG ou ROTEM e quais os critérios para hiperfibrinólise ?",
+      "ts": 1798331795138,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -138,7 +148,20 @@
       "left": 0,
       "due_date": "2027-04-05",
       "last_date": "2026-12-26",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1770759789921": {
+      "ivl": 387,
+      "factor": 2450,
+      "reps": 18,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2028-01-17",
+      "last_date": "2026-12-26",
+      "last_ease": 4,
       "prev": null
     }
   }
