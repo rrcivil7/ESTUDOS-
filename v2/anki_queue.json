@@ -50,6 +50,16 @@
       "frente": "Qual é a indicação do uso de Ácido Tranexâmico baseada no TEG ou ROTEM e quais os critérios para hiperfibrinólise ?",
       "ts": 1798331802633,
       "step_key": "review"
+    },
+    {
+      "card_id": 1772752656343,
+      "ease": 1,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Trauma contuso grave com desconforto respiratório . A radiografia mostra elevação da cúpula diafragmática esquerda",
+      "ts": 1798331878502,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -170,7 +180,20 @@
       "left": 0,
       "due_date": "2027-05-14",
       "last_date": "2026-12-26",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1772752656343": {
+      "ivl": 1,
+      "factor": 2600,
+      "reps": 8,
+      "lapses": 1,
+      "queue": 1,
+      "type": 3,
+      "step": 0,
+      "left": 1,
+      "due_date": "2026-12-26",
+      "last_date": "2026-12-26",
+      "last_ease": 1,
       "prev": null
     }
   }
