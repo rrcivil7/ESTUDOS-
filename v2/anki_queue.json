@@ -247,6 +247,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798345763,
       "ts": 1798345763117
+    },
+    {
+      "note_id": 1779634267076,
+      "card_id": 1779634267076,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#1e88e5;background:rgba(30,136,229,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">DIAGNÓSTICO</span><div style=\"font-size:17px;\">Qual é o exame padrão-ouro para a <b>Doença de Whipple</b> e o achado anatomopatológico clássico?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Biópsia duodenal com macrófagos PAS-positivos</div><ul style=\"display:inline-block;text-align:left;margin:0;padding-left:18px;font-size:14px;line-height:1.5;\"><li><b>Coloração:</b> PAS (Ácido Periódico de Schiff)</li><li><b>Achado:</b> macrófagos repletos de bactérias na lâmina própria, com coloração <b>magenta escuro</b></li></ul></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Por que macrófagos?</b> A <i>Tropheryma whipplei</i> é fagocitada, mas não é destruída dentro do macrófago, que vai se enchendo de bactérias intactas.<br>▸ <b>Por que PAS-positivo?</b> A parede bacteriana rica em glicoproteínas reage ao PAS, tingindo o citoplasma desses macrófagos de magenta escuro na lâmina própria duodenal.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> macrófagos PAS-positivos também aparecem na <b>micobacteriose</b> (<i>M. avium</i>) em pacientes com AIDS — mas esses são <b>BAAR-positivos</b>, enquanto os da Whipple são BAAR-negativos.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Doenças Infecciosas / Doença de Whipple</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798345839,
+      "ts": 1798345839624
     }
   ],
   "novos_pendentes": [],
