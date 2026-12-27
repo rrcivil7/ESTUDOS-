@@ -152,6 +152,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798331976,
       "ts": 1798331976384
+    },
+    {
+      "note_id": 1773873221679,
+      "card_id": 1773873221679,
+      "frente": "<div style=\"text-align:left;background:rgba(128,128,128,0.10);border-left:3px solid #78909c;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:15px;\"><b>Caso:</b> Homem de 62 anos, assintomático urinário, com <b>cirrose Child C e demência avançada</b>. A família pede o \"exame da próstata\".</div><div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#43a047;background:rgba(67,160,71,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">CONDUTA</span><div style=\"font-size:16px;\">Qual a conduta sobre o <b>rastreamento</b> do câncer de próstata?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Não rastrear</div><div style=\"font-size:14px;\">Contraindicado pela <b>expectativa de vida < 10 anos</b>. Orientar a família com empatia.</div></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Quem se beneficia:</b> o rastreamento só faz sentido se o paciente viver o suficiente para o diagnóstico mudar seu desfecho — em geral, expectativa de vida <b>> 10 anos</b>.<br>▸ <b>Este paciente:</b> cirrose descompensada (Child C) e demência avançada encurtam claramente essa expectativa, então detectar um câncer inicial não traria ganho.<br>▸ <b>Risco do rastreamento aqui:</b> só geraria biópsias, complicações e ansiedade, sem nenhum benefício.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> a idade de 62 anos, isoladamente, estaria dentro da faixa de rastreamento — o que muda a conduta são as <b>comorbidades graves</b>, não o número da idade.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Urologia / Rastreamento do Câncer de Próstata</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798336550,
+      "ts": 1798336550879
     }
   ],
   "novos_pendentes": [],
