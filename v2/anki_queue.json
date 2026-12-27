@@ -381,6 +381,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798346388,
       "ts": 1798346388531
+    },
+    {
+      "note_id": 1780835036988,
+      "card_id": 1780835036989,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#1e88e5;background:rgba(30,136,229,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">SEMIOTECNIA</span><div style=\"font-size:17px;\">O que indica e como é pesquisado o <b>Sinal de Rovsing</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Sugere <b>Apendicite Aguda</b></div><ul style=\"display:inline-block;text-align:left;margin:0;padding-left:18px;font-size:14px;line-height:1.5;\"><li><b>Como pesquisar:</b> pressão profunda e gradual na <b>Fossa Ilíaca Esquerda (FIE)</b></li><li><b>Positivo quando:</b> o paciente refere <b>dor na Fossa Ilíaca Direita (FID)</b></li></ul></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Estímulo mecânico:</b> a palpação na FIE empurra os gases do cólon em direção ao ceco, funcionando como uma espécie de peristalse retrógrada provocada.<br>▸ <b>Por que dói na FID:</b> o acúmulo de gás distende o ceco e estica o peritônio inflamado em torno do apêndice, gerando dor referida no lado direito.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"font-weight:bold;margin-bottom:4px;\">⚡ Não confunda com os outros sinais de apendicite:</div><ol style=\"margin:0 0 8px 0;padding-left:18px;line-height:1.45;\"><li><b>Blumberg:</b> dor à descompressão súbita no ponto de McBurney</li><li><b>Dunphy:</b> dor na FID que piora com a tosse</li><li><b>Lenander:</b> temperatura retal ≥ 1ºC acima da axilar</li></ol><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> a dor do Rovsing aparece no lado <b>oposto</b> ao da palpação — é a dor em FID após pressionar a FIE que define o sinal, e não a dor local.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Cirurgia / Apendicite Aguda</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798346488,
+      "ts": 1798346488227
     }
   ],
   "novos_pendentes": [],
