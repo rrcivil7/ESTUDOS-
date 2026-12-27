@@ -123,6 +123,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798331874,
       "ts": 1798331874084
+    },
+    {
+      "note_id": 1773873221681,
+      "card_id": 1773873221681,
+      "frente": "<div style=\"text-align:left;background:rgba(128,128,128,0.10);border-left:3px solid #78909c;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:15px;\"><b>Caso:</b> Homem de 65 anos em rastreamento. PSA = <b>1,5 ng/mL</b> (normal), mas o toque retal mostra <b>nódulo pétreo</b>.</div><div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#43a047;background:rgba(67,160,71,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">CONDUTA</span><div style=\"font-size:17px;\">Qual a conduta <b>imediata</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Biópsia prostática transretal guiada por USG</div><div style=\"font-size:14px;\">Toque retal suspeito é indicação <b>absoluta</b> de biópsia, <b>independentemente do PSA</b>.</div></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Nódulo pétreo:</b> a consistência endurecida sugere fortemente câncer, mesmo em próstata pequena e com PSA normal.<br>▸ <b>PSA não exclui nada:</b> cerca de 25% dos cânceres de próstata ocorrem com PSA < 4 ng/mL — o valor normal tranquiliza, mas não afasta a doença.<br>▸ <b>Exames se complementam:</b> toque e PSA são rastreamentos independentes, qualquer um alterado já basta para investigar.</div></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> a banca oferece \"repetir o PSA em 3 meses\" ou \"repetir o toque\" — não caia. PSA normal + toque alterado = biópsia <b>agora</b>.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Urologia / Rastreamento de Câncer de Próstata</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798331976,
+      "ts": 1798331976384
     }
   ],
   "novos_pendentes": [],
