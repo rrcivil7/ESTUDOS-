@@ -21,9 +21,11 @@ import time
 from typing import Any
 
 from backend.core.study_guardrails import (
+    apply_text_node_patches,
     audit_v4_card_quality,
     expand_compound_criteria_items,
     guard_clinical_front,
+    sanitize_ptbr_medical_slang,
     strip_trilha_pill_html,
     sync_compiled_card_front,
 )
@@ -1050,6 +1052,7 @@ def generate_v4_cards(
         parsed = {"cards": [parsed]}
     parsed = _restore_media_in_obj(parsed, media_map)
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Flashcard V4 ({raw_resp.model})")
+    cards = _proofread_cards_ptbr(cards, keys=keys, extra_keys=extra_keys, router=router)
     return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=raw_resp)
 
 
@@ -1156,6 +1159,7 @@ def generate_v4_from_question_image(
         except Exception as exc:
             logger.warning("Retry de truncamento em generate_v4_from_question_image falhou (%s); mantendo anterior.", exc)
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Questão V4 ({resp.model})")
+    cards = _proofread_cards_ptbr(cards, keys=keys, extra_keys=extra_keys, router=router)
     avisos = _collect_card_avisos(cards)
     dados = {
         "gabarito_identificado": str(parsed.get("gabarito_identificado", gab)).strip(),
@@ -1203,6 +1207,199 @@ def generate_v4_from_question_image(
         )
 
     return _envelope(dados, avisos=avisos, resp=resp)
+
+
+_PTBR_PROOFREAD_SYSTEM = (
+    "Você é um revisor ortográfico e gramatical estrito de português brasileiro (VOLP/ABL) para flashcards médicos.\n"
+    "Sua ÚNICA tarefa é apontar erros objetivos de grafia, acentuação, concordância ou gírias/neologismos não dicionarizados "
+    "(ex.: 'choquear' -> 'entrar em choque', 'entubar' -> 'intubar', 'trombolisar' -> 'realizar trombólise').\n"
+    "PROIBIDO reescrever frases corretas, alterar estilo didático, mudar termos médicos válidos (siglas, epônimos, fármacos) "
+    "ou sugerir sinônimos por preferência estética.\n"
+    'Se tudo estiver correto em PT-BR padrão, retorne {"correcoes": []}.\n'
+    'Responda EXCLUSIVAMENTE com JSON válido: {"correcoes": [{"card_idx": 1, "errado": "trecho curto exato", "correto": "trecho corrigido"}]}.'
+)
+
+_CHAT_CHALLENGE_RE = re.compile(
+    r"\b(erro[s]?|grafia|ortograf\w*|gram[aá]t\w*|portugu[eê]s|g[ií]ria|neologismo|"
+    r"errad[oa]s?|incorret[oa]s?|alucin\w*|discordo|confere|conferir|"
+    r"n[aã]o\s+seria|nao\s+seria|t[aá]\s+certo|est[aá]\s+certo)\b|"
+    r"\btem\s+certeza\b",
+    re.IGNORECASE,
+)
+
+
+def _refresh_card_plain_fields(card: dict[str, Any]) -> None:
+    if "frente_plain" in card:
+        card["frente_plain"] = html_to_text(str(card.get("frente") or ""))
+    if "verso_plain" in card:
+        card["verso_plain"] = html_to_text(str(card.get("verso") or ""))
+    if "export_line" in card:
+        f_clean = re.sub(r"[\r\n]+", " ", str(card.get("frente") or "")).strip()
+        v_clean = re.sub(r"[\r\n]+", " ", str(card.get("verso") or "")).strip()
+        card["export_line"] = f"{f_clean} | {v_clean}"
+
+
+def _proofread_cards_ptbr(
+    cards: list[dict[str, Any]],
+    *,
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    router: AIRouter = default_router,
+) -> list[dict[str, Any]]:
+    """Camada silenciosa pós-GLM: aplica trava determinística + micro-revisor PT-BR sem reescrever o card."""
+    if not cards:
+        return cards
+
+    # 1) Trava determinística instantânea (0ms, R$ 0)
+    for c in cards:
+        if not isinstance(c, dict):
+            continue
+        f_fixed, _ = sanitize_ptbr_medical_slang(str(c.get("frente") or ""))
+        v_fixed, _ = sanitize_ptbr_medical_slang(str(c.get("verso") or ""))
+        c["frente"] = f_fixed
+        c["verso"] = v_fixed
+        _refresh_card_plain_fields(c)
+
+    # 2) Micro-revisor ortográfico silencioso via Gemini Flash grátis (fail-open, só patch pontual)
+    is_healthy_fn = getattr(router, "is_gemini_healthy", None)
+    if not callable(is_healthy_fn):
+        return cards
+    try:
+        if not is_healthy_fn(keys=keys, extra_keys=extra_keys):
+            return cards
+    except Exception:
+        return cards
+
+    card_blocks: list[str] = []
+    valid_indices: list[int] = []
+    for idx, c in enumerate(cards):
+        if not isinstance(c, dict):
+            continue
+        f_txt = html_to_text(str(c.get("frente") or "")).strip()
+        v_txt = html_to_text(str(c.get("verso") or "")).strip()
+        if not f_txt and not v_txt:
+            continue
+        valid_indices.append(idx)
+        card_blocks.append(f"[Card #{len(valid_indices)}]\nFrente: {f_txt}\nVerso: {v_txt}")
+
+    if not card_blocks:
+        return cards
+
+    prompt = "Audite apenas ortografia, acentuação, concordância e gírias/neologismos não dicionarizados em PT-BR:\n\n" + "\n\n".join(card_blocks)
+
+    def _validate_patches(obj: Any) -> tuple[bool, str]:
+        if not isinstance(obj, dict) or not isinstance(obj.get("correcoes"), list):
+            return False, "Esperado objeto com lista 'correcoes'."
+        return True, ""
+
+    try:
+        parsed, _ = router.generate_json(
+            prompt,
+            fast=True,
+            prefer_openrouter=False,
+            use_openrouter=False,
+            validator=_validate_patches,
+            system_instruction=_PTBR_PROOFREAD_SYSTEM,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=4.5,
+            gemini_budget_s=5.0,
+            max_output_tokens=600,
+            temperature=0.0,
+            thinking_level="LOW",
+            retry_on_invalid=False,
+        )
+        raw_patches = parsed.get("correcoes") if isinstance(parsed, dict) else []
+        patches_by_card: dict[int, list[dict[str, str]]] = {}
+        for item in raw_patches or []:
+            if not isinstance(item, dict):
+                continue
+            try:
+                pos = int(item.get("card_idx") or 1) - 1
+            except (TypeError, ValueError):
+                pos = 0
+            if 0 <= pos < len(valid_indices):
+                real_idx = valid_indices[pos]
+                patches_by_card.setdefault(real_idx, []).append(
+                    {
+                        "errado": str(item.get("errado") or ""),
+                        "correto": str(item.get("correto") or ""),
+                    }
+                )
+        for real_idx, card_patches in patches_by_card.items():
+            c = cards[real_idx]
+            f_patched, f_logs = apply_text_node_patches(str(c.get("frente") or ""), card_patches)
+            v_patched, v_logs = apply_text_node_patches(str(c.get("verso") or ""), card_patches)
+            if f_logs or v_logs:
+                c["frente"] = f_patched
+                c["verso"] = v_patched
+                _refresh_card_plain_fields(c)
+                logger.info("Revisor PT-BR aplicou correção cirúrgica: %s", f_logs + v_logs)
+    except Exception as exc:
+        logger.debug("Revisor PT-BR silencioso ignorado (fail-open): %s", exc)
+    return cards
+
+
+def _maybe_cross_audit_card_challenge(
+    *,
+    frente_plain: str,
+    verso_plain: str,
+    mensagem: str,
+    history_messages: list[dict[str, str]] | None = None,
+    trecho: str = "",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    router: AIRouter = default_router,
+) -> str:
+    """Quando o aluno contesta erro/grafia no chat, consulta outro modelo gratuitamente para evitar teimosia."""
+    msg = str(mensagem or "").strip()
+    if not msg:
+        return ""
+    is_challenge = bool(_CHAT_CHALLENGE_RE.search(msg))
+    if not is_challenge and len(history_messages or []) >= 2 and len(msg) <= 180 and "?" in msg:
+        is_challenge = True
+    if not is_challenge:
+        return ""
+
+    is_healthy_fn = getattr(router, "is_gemini_healthy", None)
+    if not callable(is_healthy_fn):
+        return ""
+    try:
+        if not is_healthy_fn(keys=keys, extra_keys=extra_keys):
+            return ""
+    except Exception:
+        return ""
+
+    audit_prompt = (
+        "Você é um auditor independente (segunda opinião neutra) de português PT-BR (VOLP/ABL) e medicina.\n"
+        "Analise com total imparcialidade — SEM defender o card nem respostas anteriores:\n"
+        "1) Há erro de grafia, concordância, gíria médica não dicionarizada (ex.: 'choquear', 'entubar') ou erro clínico?\n"
+        "2) Quem tem razão na dúvida/contestação do aluno: o aluno ou o card?\n"
+        "Responda em no máximo 3 frases curtas e diretas.\n\n"
+        f"Frente do card: {frente_plain[:800]}\n"
+        f"Verso do card: {verso_plain[:1400]}\n"
+        + (f'Trecho destacado: "{trecho}"\n' if trecho else "")
+        + f"Contestação do aluno: {msg}"
+    )
+    try:
+        resp = router.generate(
+            audit_prompt,
+            fast=True,
+            prefer_openrouter=False,
+            use_openrouter=False,
+            keys=keys,
+            extra_keys=extra_keys,
+            timeout_s=4.5,
+            gemini_budget_s=5.0,
+            max_output_tokens=300,
+            temperature=0.0,
+            thinking_level="LOW",
+        )
+        return str(getattr(resp, "text", "") or "").strip()[:700]
+    except Exception as exc:
+        logger.debug("Auditoria cruzada do chat ignorada (fail-open): %s", exc)
+        return ""
+
 
 
 
@@ -1338,8 +1535,34 @@ def optimize_v4_card(
         if forcar_continuar or _is_no_info(foco_img):
             avisos.append("Card reestruturado apenas com base no verso (frente visual sem descrição fornecida).")
 
+    norm_objetivo = str(objetivo or "").strip().lower()
+    is_contextualizar = norm_objetivo == "contextualizar"
+    deck_label = str(card.get("deck") or card.get("baralho") or "").strip()
+
     pedido_parts: list[str] = []
-    if trecho:
+    if is_contextualizar:
+        pedido_parts.append(
+            "MODO CONTEXTUALIZAR DO ZERO (OBRIGATÓRIO):\n"
+            "O aluno clicou em 'Contextualizar' porque quer entender onde este card se encaixa no assunto todo, "
+            "mesmo que tenha esquecido a matéria.\n"
+            "1) FRENTE: preserve a pergunta e os dados clínicos originais, adicionando no topo uma trilha discreta "
+            "(sem spoiler da resposta): "
+            '`<div style="text-align:center;margin-bottom:6px;"><span style="display:inline-block;font-size:11px;font-weight:600;letter-spacing:0.3px;opacity:0.78;background:rgba(128,128,128,0.12);padding:2px 9px;border-radius:999px;">📍 Especialidade › Tema › Subtema</span></div>`.\n'
+            "2) VERSO PRINCIPAL: preserve a resposta direta no topo e a lógica existente (sem cortar dados clínicos nem inventar informações).\n"
+            "3) GAVETA RECOLHÍVEL OBRIGATÓRIA (logo antes do rodapé do verso): inclua exatamente este bloco `<details>` "
+            "para o aluno revisar o contexto completo quando quiser:\n"
+            '`<details style="background:rgba(128,128,128,0.09);border:1px solid rgba(128,128,128,0.28);border-radius:8px;padding:8px 10px;margin-top:6px;margin-bottom:8px;text-align:left;font-size:13px;line-height:1.5;">'
+            '<summary style="cursor:pointer;font-weight:bold;font-size:12.5px;color:#1e88e5;">🧭 Entender do zero (contexto &amp; mapa do tema)</summary>'
+            '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(128,128,128,0.22);">'
+            "▸ <b>Onde isso entra:</b> 1 frase situando o conceito dentro da classificação/algoritmo completo do tema<br>"
+            "▸ <b>Base do raciocínio:</b> 1–2 frases explicando o mecanismo ou porquê desde o básico<br>"
+            "▸ <b>Mapa rápido / diferencial:</b> contraste curto com os cenários ou graus vizinhos para não confundir na prova"
+            "</div></details>`\n"
+            "4) Para este modo contextualizado, o verso pode chegar a 1.200 caracteres (pois a gaveta fica recolhida)."
+        )
+        if extra and extra != "":
+            pedido_parts.append("Diretriz complementar:\n" + extra)
+    elif trecho:
         pedido_parts.append(f'Trecho selecionado pelo aluno: "{trecho}"')
         if extra:
             pedido_parts.append("Pedido do aluno:\n" + extra)
@@ -1375,6 +1598,7 @@ def optimize_v4_card(
         "\n\n".join(pedido_parts)
         + f"\n\nFrente atual:\n{front_for_ai}"
         + f"\n\nVerso atual:\n{back_for_ai}"
+        + (f"\n\nBaralho atual: {deck_label}" if deck_label else "")
         + f"\n\nTags atuais: {', '.join(sanitize_tags(card.get('tags'))) or 'nenhuma'}"
     )
 
@@ -1394,6 +1618,8 @@ def optimize_v4_card(
             return False, "JSON precisa conter frente e verso em HTML V4."
         if _has_empty_table_cell(str(obj.get("verso", ""))):
             return False, "Tabela ou subcard com célula vazia; preencha todas as colunas completamente."
+        if is_contextualizar and "<details" not in str(obj.get("verso", "")).lower():
+            return False, "No modo contextualizar, inclua a gaveta recolhível <details> '🧭 Entender do zero' no verso."
         return True, ""
 
     eff_timeout = max(float(timeout_s or 0.0), 28.0)
@@ -1464,6 +1690,7 @@ def optimize_v4_card(
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,
     )
+    updated = _proofread_cards_ptbr([updated], keys=keys, extra_keys=extra_keys, router=router)[0]
     return _envelope({"card": updated, "nota_ia": nota_ia}, avisos=avisos, resp=raw_resp)
 
 
@@ -1534,8 +1761,8 @@ def chat_v4_card(
     tags_cur = sanitize_tags(cur.get("tags"))
     deck_cur = str(cur.get("deck") or (orig.get("deck") if orig else "") or "").strip()
 
-    # Sanitiza histórico: apenas últimas 10 mensagens, papel user/assistant, texto puro sem HTML pesado
-    hist_lines: list[str] = []
+    # Sanitiza histórico em turnos reais user/assistant (últimas 10 mensagens)
+    history_messages: list[dict[str, str]] = []
     for item in (historico or [])[-10:]:
         if not isinstance(item, dict):
             continue
@@ -1547,8 +1774,7 @@ def chat_v4_card(
             continue
         if len(content) > 1500:
             content = content[:1500].rstrip() + "..."
-        label = "Aluno" if role == "user" else "Tutor IA"
-        hist_lines.append(f"{label}: {content}")
+        history_messages.append({"role": role, "content": content})
 
     mode_note = (
         "Modo de estudo: estratégica (aprofunde raciocínio fisiopatológico, critérios e pegadinhas quando relevante)."
@@ -1577,9 +1803,6 @@ def chat_v4_card(
             f"Verso original: {orig_back_plain or '(sem texto)'}"
         )
 
-    if hist_lines:
-        parts.append("=== HISTÓRICO RECENTE DA CONVERSA ===\n" + "\n".join(hist_lines))
-
     ctx_extra = str(contexto_extra or "").strip()
     if ctx_extra:
         parts.append(f"=== CONTEXTO ADICIONAL (FRAGMENTO / ORIGEM) ===\n{ctx_extra}")
@@ -1587,6 +1810,24 @@ def chat_v4_card(
     trecho = str(trecho_selecionado or "").strip()
     if trecho:
         parts.append(f'=== TRECHO SELECIONADO PELO ALUNO ===\n"{trecho}"')
+
+    cross_audit = _maybe_cross_audit_card_challenge(
+        frente_plain=html_to_text(clean_front_raw).strip(),
+        verso_plain=html_to_text(verso_raw).strip(),
+        mensagem=msg_clean,
+        history_messages=history_messages,
+        trecho=trecho,
+        keys=keys,
+        extra_keys=extra_keys,
+        router=router,
+    )
+    if cross_audit:
+        parts.append(
+            "=== PARECER INDEPENDENTE DE AUDITORIA (LEITURA OBRIGATÓRIA) ===\n"
+            f"{cross_audit}\n"
+            "Se este parecer apontar erro, gíria não dicionarizada ou razão do aluno, reconheça com transparência, "
+            "não defenda o texto anterior e sugira ou aplique a correção padrão."
+        )
 
     parts.append(f"=== MENSAGEM ATUAL DO ALUNO ===\n{msg_clean}")
     user_prompt = "\n\n".join(parts)
@@ -1628,6 +1869,7 @@ def chat_v4_card(
         max_output_tokens=max_toks,
         task_profile="clinical_card",
         reasoning_effort="medium",
+        history_messages=history_messages or None,
     )
 
     resposta_usuario = str(parsed.get("resposta_usuario") or "").strip()
@@ -1653,6 +1895,7 @@ def chat_v4_card(
             updated_card["deck"] = deck_cur
         if not updated_card.get("tags") and tags_cur:
             updated_card["tags"] = tags_cur
+        updated_card = _proofread_cards_ptbr([updated_card], keys=keys, extra_keys=extra_keys, router=router)[0]
 
     return _envelope(
         {
@@ -2099,6 +2342,8 @@ def generate_v4_split_cards(
             "Nenhum fragmento pôde ser gerado: "
             + "; ".join(f"{e['titulo']}: {e['erro']}" for e in erros)
         )
+
+    ordered_cards = _proofread_cards_ptbr(ordered_cards, keys=keys, extra_keys=extra_keys, router=router)
 
     avisos: list[str] = []
     if erros:

@@ -234,6 +234,87 @@ class TestCardChat(unittest.TestCase):
         self.assertEqual(router.calls[0]["kwargs"].get("reasoning_effort"), "medium")
         self.assertIn("VOLP", router.calls[0]["kwargs"]["system_instruction"])
 
+    def test_chat_passes_real_history_and_cross_audit_on_challenge(self):
+        class _CrossAuditRouter(_MockRouter):
+            def is_gemini_healthy(self, **kwargs):
+                return True
+
+            def generate(self, contents, **kwargs):
+                self.calls.append({"kind": "generate", "contents": contents, "kwargs": kwargs})
+                return SimpleNamespace(
+                    text="O aluno tem razão: 'choquear' é gíria coloquial não dicionarizada; use 'entrar em choque'.",
+                    model="gemini-3-flash-preview",
+                    provider="gemini",
+                )
+
+        router = _CrossAuditRouter(
+            {
+                "resposta_usuario": "Você tem razão: troquei 'choquear' por 'entrar em choque'.",
+                "atualizou_card": True,
+                "resumo_mudanca": "Substituído 'choquear' por 'entrar em choque'.",
+                "card": {
+                    "frente": "<div>Pancreatite moderada?</div>",
+                    "verso": "<div>O paciente pode até choquear em &lt; 48h.</div>",
+                    "tags": ["Gastro::Pancreatite"],
+                },
+            }
+        )
+        res = chat_v4_card(
+            {"frente": "<div>Pancreatite moderada?</div>", "verso": "<div>O paciente pode até choquear.</div>"},
+            "Não seria chocar? Está com erro de grafia.",
+            historico=[
+                {"role": "user", "content": "Está com erro de grafia"},
+                {"role": "assistant", "content": "Não encontrei erro"},
+            ],
+            router=router,
+        )
+        chat_call = next(c for c in router.calls if "validator" in c["kwargs"])
+        self.assertEqual(
+            chat_call["kwargs"].get("history_messages"),
+            [
+                {"role": "user", "content": "Está com erro de grafia"},
+                {"role": "assistant", "content": "Não encontrei erro"},
+            ],
+        )
+        self.assertIn("PARECER INDEPENDENTE DE AUDITORIA", str(chat_call["contents"]))
+        # Trava deterministica + revisor garantem que 'choquear' nao vaze no card atualizado
+        self.assertNotIn("choquear", res["dados"]["card"]["verso"].lower())
+        self.assertIn("entrar em choque", res["dados"]["card"]["verso"].lower())
+
+    def test_contextualizar_requires_details_drawer_and_sanitizes_slang(self):
+        bad_without_details = {
+            "frente": "<div>Frente</div>",
+            "verso": "<div>Verso sem gaveta</div>",
+            "tags": ["Gastro::Pancreatite"],
+        }
+        good_with_details = {
+            "frente": '<div><span>📍 Gastro › Pancreatite</span></div><div>Qual a definição?</div>',
+            "verso": (
+                "<div>O paciente pode até choquear.</div>"
+                '<details><summary>🧭 Entender do zero (contexto &amp; mapa do tema)</summary>'
+                "<div>▸ <b>Onde isso entra:</b> Classificação de Atlanta</div></details>"
+            ),
+            "tags": ["Gastro::Pancreatite"],
+            "nota_ia": "Adicionada trilha e gaveta Entender do zero.",
+        }
+        router = _MockRouter([bad_without_details, good_with_details])
+        res = optimize_v4_card(
+            {
+                "frente": "<div>Qual a definição?</div>",
+                "verso": "<div>Definição</div>",
+                "deck": "Gastroenterologia::Pancreatite",
+                "tags": ["Gastro::Pancreatite"],
+            },
+            objetivo="contextualizar",
+            router=router,
+        )
+        sent_prompt = str(router.calls[0]["contents"])
+        self.assertIn("MODO CONTEXTUALIZAR DO ZERO", sent_prompt)
+        self.assertIn("Baralho atual: Gastroenterologia::Pancreatite", sent_prompt)
+        self.assertIn("<details>", res["dados"]["card"]["verso"])
+        self.assertNotIn("choquear", res["dados"]["card"]["verso"].lower())
+        self.assertIn("entrar em choque", res["dados"]["card"]["verso"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,6 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { AnkiAiModelToggle } from "../components/AnkiAiModelToggle";
 import { AnkiCardStudio } from "../components/AnkiCardStudio";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
 import { AnkiDeckHome } from "../components/AnkiDeckHome";
@@ -116,7 +115,7 @@ const SYNC_CONFLICT_STRATEGY_KEY = "estudos_v2_anki_conflict_strategy";
 
 const CONTEXTUALIZAR_INSTRUCTION =
   "Contextualize este card no padrão Flashcard V4 para quem está revisando o tema do zero: " +
-  "mantenha a resposta direta clara no topo e acrescente a lógica clínica ou mecanismo de forma visual e escaneável (sem textão e sem redundância).";
+  "preserve a pergunta e a resposta direta no topo, adicione a trilha 📍 na frente (sem spoiler) e acrescente no rodapé do verso a gaveta recolhível <details> '🧭 Entender do zero (contexto & mapa do tema)' situando onde o assunto entra no quadro geral, o porquê fisiopatológico e o diferencial rápido.";
 
 interface Props {
   isActive?: boolean;
@@ -1173,10 +1172,14 @@ export function AnkiPage({
         try {
           const env = await api.optimizeCard(
             {
-              card: { ...targetEntry.card, tags: targetEntry.card.tags || [] },
+              card: {
+                ...targetEntry.card,
+                deck: targetEntry.card.deck,
+                tags: targetEntry.card.tags || [],
+              },
               frente: targetEntry.card.frente,
               verso: targetEntry.card.verso,
-              objetivo: "equilibrar",
+              objetivo: "contextualizar",
               instrucao_extra: CONTEXTUALIZAR_INSTRUCTION,
               forcar_continuar: true,
               study_mode: "estrategica",
@@ -1252,11 +1255,15 @@ export function AnkiPage({
           if (enqueuedEdit) onQueueChange();
           setRevOptDraft(null);
           setRevPerguntas([]);
+          if (env.dados?.nota_ia?.trim()) {
+            setRevAiNote(env.dados.nota_ia.trim());
+            setRevAiNoteSeq((s) => s + 1);
+          }
           const lbl = aiLabel(env);
           setOkMsg(
             savedOffline
               ? `Card contextualizado no cache local${lbl}`
-              : `Card contextualizado no padrão V4${lbl}`
+              : `Card contextualizado com Trilha e Entender do zero${lbl}`
           );
         } catch (e) {
           setError(aiErrMsg(e));
@@ -2406,10 +2413,7 @@ export function AnkiPage({
                           }}
                         />
                       )}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                        <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
-                        <AnkiAiModelToggle disabled={busy} />
-                      </div>
+                      <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
 
                       {revSnippet.trim() && (
                         <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
@@ -3180,10 +3184,7 @@ export function AnkiPage({
                         Fragmentar card
                       </button>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
-                      <AnkiAiModelToggle disabled={busy} />
-                    </div>
+                    <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
 
                     {recSnippet.trim() && (
                       <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">

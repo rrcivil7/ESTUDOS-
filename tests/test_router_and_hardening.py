@@ -366,36 +366,77 @@ class TestGitHub409ConflictHardening(unittest.TestCase):
         self.assertEqual(put_calls, 2)
 
 
-class TestAnkiModelOverride(unittest.TestCase):
-    def test_anki_model_override_reorders_only_anki_profiles(self) -> None:
-        from backend.core.ai_router import (
-            TASK_PROFILES,
-            _resolve_profile_models,
-            reset_anki_model_override,
-            set_anki_model_override,
+class TestPtBrGuardrailsAndMultiTurn(unittest.TestCase):
+    def test_glm_locked_as_primary_in_anki_profiles(self) -> None:
+        from backend.core.ai_router import TASK_PROFILES
+
+        for profile_name in ("deep_card", "clinical_card", "surgical_edit", "atomic_split"):
+            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][0], "z-ai/glm-5.4")
+
+    def test_sanitize_ptbr_medical_slang_preserves_html_attributes_and_urls(self) -> None:
+        from backend.core.study_guardrails import apply_text_node_patches, sanitize_ptbr_medical_slang
+
+        html_in = (
+            '<div style="color:red"><img src="https://example.com/choquear.png" alt="choquear">'
+            "O paciente pode até choquear e precisa entubar. Choqueou rápido.</div>"
         )
+        cleaned, applied = sanitize_ptbr_medical_slang(html_in)
+        self.assertIn('src="https://example.com/choquear.png"', cleaned)
+        self.assertIn("pode até entrar em choque", cleaned)
+        self.assertIn("precisa intubar", cleaned)
+        self.assertIn("Entrou em choque rápido", cleaned)
+        self.assertGreaterEqual(len(applied), 3)
 
-        # Default sem override -> glm-5.4 primeiro
-        self.assertEqual(_resolve_profile_models(TASK_PROFILES["deep_card"], "deep_card")[0], "z-ai/glm-5.4")
+        patched, logs = apply_text_node_patches(
+            '<span class="errado">Texto com erro de grafia: errado.</span>',
+            [{"errado": "errado", "correto": "correto"}],
+        )
+        self.assertEqual(patched, '<span class="errado">Texto com erro de grafia: correto.</span>')
+        self.assertEqual(logs, ["errado → correto"])
 
-        tok = set_anki_model_override("gpt-terra")
-        try:
-            deep_models = _resolve_profile_models(TASK_PROFILES["deep_card"], "deep_card")
-            chat_models = _resolve_profile_models(TASK_PROFILES["clinical_card"], "clinical_card")
-            split_models = _resolve_profile_models(TASK_PROFILES["atomic_split"], "atomic_split")
-            scan_models = _resolve_profile_models(TASK_PROFILES["collection_deep_scan"], "collection_deep_scan")
+    def test_call_openrouter_sends_real_multi_turn_history_messages(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from backend.core.ai_router import _call_openrouter
 
-            self.assertEqual(deep_models[0], "openai/gpt-6.1-terra")
-            self.assertEqual(deep_models[1], "z-ai/glm-5.4")
-            self.assertEqual(chat_models[0], "openai/gpt-6.1-terra")
-            self.assertEqual(split_models[0], "openai/gpt-6.1-terra")
-            # Perfis fora de cards Anki nao devem ser alterados
-            self.assertEqual(scan_models[0], "openai/gpt-6-luna")
-        finally:
-            reset_anki_model_override(tok)
+        captured: dict = {}
 
-        # Após reset -> volta ao padrão glm-5.4
-        self.assertEqual(_resolve_profile_models(TASK_PROFILES["deep_card"], "deep_card")[0], "z-ai/glm-5.4")
+        def _fake_post(url, json=None, headers=None, timeout=None):
+            captured["payload"] = json
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.json.return_value = {
+                "model": "z-ai/glm-5.4",
+                "choices": [{"message": {"content": '{"ok":true}'}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            }
+            return resp
+
+        with patch("httpx.post", side_effect=_fake_post):
+            _call_openrouter(
+                "sk-test",
+                "z-ai/glm-5.4",
+                "Nova pergunta",
+                system="Sys",
+                max_tokens=200,
+                temperature=0.2,
+                json_mode=True,
+                timeout_s=10.0,
+                history_messages=[
+                    {"role": "user", "content": "Está com erro"},
+                    {"role": "assistant", "content": "Não achei erro"},
+                ],
+            )
+
+        msgs = captured["payload"]["messages"]
+        self.assertEqual(
+            msgs,
+            [
+                {"role": "system", "content": "Sys"},
+                {"role": "user", "content": "Está com erro"},
+                {"role": "assistant", "content": "Não achei erro"},
+                {"role": "user", "content": "Nova pergunta"},
+            ],
+        )
 
 
 if __name__ == "__main__":

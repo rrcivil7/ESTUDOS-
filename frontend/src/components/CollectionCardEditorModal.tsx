@@ -26,7 +26,6 @@ import { normalizeDeckPath, normalizeTagList } from "../lib/ankiLocal";
 import { formatAnkiHistoryBadge, sanitizeCardHtml, stripCardHtml } from "../lib/ankiReview";
 import { api, extractAiMeta, formatAiMeta, type StudyMode } from "../lib/api";
 import type { AgendaCard, AnkiCollectionItem, V4Card } from "../lib/types";
-import { AnkiAiModelToggle } from "./AnkiAiModelToggle";
 import { CardAiChat } from "./CardAiChat";
 import { CardMediaField } from "./CardMediaField";
 import { FlashcardV4Compare, FlashcardV4Preview } from "./FlashcardV4Preview";
@@ -994,10 +993,6 @@ export function CollectionCardEditorModal({
                   >
                     🖼️ Imagem médica
                   </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <AnkiAiModelToggle disabled={aiBusy} />
                 </div>
 
                 {aiSnippet.trim() && (

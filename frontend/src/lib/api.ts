@@ -60,33 +60,10 @@ import type {
 } from "./types";
 
 export type StudyMode = "rapida" | "estrategica";
-export type AnkiAiModelChoice = "glm" | "gpt-terra";
 
 const SESSION_PWD_KEY = "estudos_v2_session_pwd";
 const LEGACY_SESSION_KEY = "estudos_v2_session_creds";
 const LOCAL_CONSOLE_KEY = "estudos_v2_console_config";
-const ANKI_AI_MODEL_KEY = "estudos_v2_anki_ai_model";
-export const ANKI_AI_MODEL_EVENT = "estudos:anki-ai-model-change";
-
-export function getAnkiAiModel(): AnkiAiModelChoice {
-  try {
-    return localStorage.getItem(ANKI_AI_MODEL_KEY) === "gpt-terra" ? "gpt-terra" : "glm";
-  } catch {
-    return "glm";
-  }
-}
-
-export function setAnkiAiModel(choice: AnkiAiModelChoice): void {
-  const normalized: AnkiAiModelChoice = choice === "gpt-terra" ? "gpt-terra" : "glm";
-  try {
-    localStorage.setItem(ANKI_AI_MODEL_KEY, normalized);
-  } catch {
-    // ignora localStorage indisponivel
-  }
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(ANKI_AI_MODEL_EVENT, { detail: normalized }));
-  }
-}
 
 export function loadSessionCreds(): SessionCreds {
   let appPassword = "";
@@ -163,7 +140,6 @@ const API_BASE = (import.meta.env?.VITE_API_BASE || "").replace(/\/+$/, "");
 function authHeaders(isJson = true, bearerToken?: string): Record<string, string> {
   const h: Record<string, string> = {};
   if (isJson) h["Content-Type"] = "application/json";
-  h["X-Anki-Ai-Model"] = getAnkiAiModel();
   const token = (bearerToken !== undefined ? bearerToken : getStoredSession()?.access_token || "").trim();
   if (token) {
     h["Authorization"] = `Bearer ${token}`;

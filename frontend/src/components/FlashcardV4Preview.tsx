@@ -175,6 +175,9 @@ function IsolatedCardHtml({
             line-height: 1.3 !important;
           }
           hr { border-color: ${borderColor}; }
+          details { border-radius: 0.65rem; }
+          details summary { cursor: pointer; list-style: revert; user-select: none; }
+          details summary:hover { opacity: 0.9; }
           .muted { color: ${mutedColor}; }
           .v4-root { width: 100%; max-width: 100%; overflow-x: hidden; }
           .v4-root > div { margin-left: 0 !important; margin-right: 0 !important; }

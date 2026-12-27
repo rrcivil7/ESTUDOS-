@@ -295,3 +295,106 @@ def audit_v4_card_quality(card: dict[str, Any]) -> list[str]:
             avisos.append(f"Tabela com {cols} colunas (ideal ≤ 3 no celular).")
             break
     return avisos
+
+
+_HTML_TAG_SPLIT_RE = re.compile(r"(<[^>]+>)")
+
+_PTBR_MEDICAL_SLANG_RULES: list[tuple[re.Pattern[str], str, str]] = [
+    (re.compile(r"\bchoquear\b", re.IGNORECASE), "entrar em choque", "choquear → entrar em choque"),
+    (re.compile(r"\bchoqueia\b", re.IGNORECASE), "entra em choque", "choqueia → entra em choque"),
+    (re.compile(r"\bchoqueiam\b", re.IGNORECASE), "entram em choque", "choqueiam → entram em choque"),
+    (re.compile(r"\bchoqueou\b", re.IGNORECASE), "entrou em choque", "choqueou → entrou em choque"),
+    (re.compile(r"\bchoqueava\b", re.IGNORECASE), "entrava em choque", "choqueava → entrava em choque"),
+    (re.compile(r"\bchoqueando\b", re.IGNORECASE), "entrando em choque", "choqueando → entrando em choque"),
+    (re.compile(r"\bchoquead([oa]s?)\b", re.IGNORECASE), "em choque", "choqueado/a → em choque"),
+    (re.compile(r"\bentubar\b", re.IGNORECASE), "intubar", "entubar → intubar"),
+    (re.compile(r"\bentuba\b", re.IGNORECASE), "intuba", "entuba → intuba"),
+    (re.compile(r"\bentubam\b", re.IGNORECASE), "intubam", "entubam → intubam"),
+    (re.compile(r"\bentubou\b", re.IGNORECASE), "intubou", "entubou → intubou"),
+    (re.compile(r"\bentubando\b", re.IGNORECASE), "intubando", "entubando → intubando"),
+    (re.compile(r"\bentubad([oa]s?)\b", re.IGNORECASE), r"intubad\1", "entubado/a → intubado/a"),
+    (re.compile(r"\bentuba[cç][aã]o\b", re.IGNORECASE), "intubação", "entubação → intubação"),
+    (re.compile(r"\bdesentubar\b", re.IGNORECASE), "extubar", "desentubar → extubar"),
+    (re.compile(r"\bdesentubad([oa]s?)\b", re.IGNORECASE), r"extubad\1", "desentubado/a → extubado/a"),
+    (re.compile(r"\bdesentuba[cç][aã]o\b", re.IGNORECASE), "extubação", "desentubação → extubação"),
+]
+
+
+def _preserve_initial_case(original: str, replacement: str) -> str:
+    if not original or not replacement:
+        return replacement
+    if original.isupper() and len(original) > 2:
+        return replacement.upper()
+    if original[0].isupper() and replacement[0].islower():
+        return replacement[0].upper() + replacement[1:]
+    return replacement
+
+
+def sanitize_ptbr_medical_slang(raw_html: str) -> tuple[str, list[str]]:
+    """Corrige gírias/vícios médicos não dicionarizados apenas em nós de texto HTML (preserva tags e URLs)."""
+    text = str(raw_html or "")
+    if not text:
+        return "", []
+    parts = _HTML_TAG_SPLIT_RE.split(text)
+    applied: list[str] = []
+    for idx in range(0, len(parts), 2):
+        seg = parts[idx]
+        if not seg:
+            continue
+        for pat, repl_tpl, label in _PTBR_MEDICAL_SLANG_RULES:
+            def _sub(m: re.Match[str], _tpl: str = repl_tpl, _lbl: str = label) -> str:
+                if _lbl not in applied:
+                    applied.append(_lbl)
+                expanded = m.expand(_tpl)
+                return _preserve_initial_case(m.group(0), expanded)
+
+            seg = pat.sub(_sub, seg)
+        parts[idx] = seg
+    return "".join(parts), applied
+
+
+def apply_text_node_patches(
+    raw_html: str, patches: list[dict[str, str]] | None
+) -> tuple[str, list[str]]:
+    """Aplica correções ortográficas pontuais somente em nós de texto HTML, sem alterar tags ou atributos."""
+    text = str(raw_html or "")
+    if not text or not patches:
+        return text, []
+
+    valid_patches: list[tuple[str, str]] = []
+    for p in patches:
+        if not isinstance(p, dict):
+            continue
+        wrong = str(p.get("errado") or "").strip()
+        right = str(p.get("correto") or "").strip()
+        if not wrong or not right or wrong == right:
+            continue
+        if len(wrong) < 3 or len(wrong) > 120 or len(right) > len(wrong) * 3 + 30:
+            continue
+        if "<" in wrong or ">" in wrong or "<" in right or ">" in right:
+            continue
+        valid_patches.append((wrong, right))
+
+    if not valid_patches:
+        return text, []
+
+    parts = _HTML_TAG_SPLIT_RE.split(text)
+    applied: list[str] = []
+    for wrong, right in valid_patches:
+        # Evita substituir parte interna de palavra quando wrong começa/termina com letra
+        prefix = r"(?<!\w)" if wrong[0].isalnum() else ""
+        suffix = r"(?!\w)" if wrong[-1].isalnum() else ""
+        pat = re.compile(prefix + re.escape(wrong) + suffix)
+        replaced_here = False
+        for idx in range(0, len(parts), 2):
+            seg = parts[idx]
+            if not seg or wrong not in seg:
+                continue
+            new_seg, cnt = pat.subn(lambda _m, _r=right: _r, seg)
+            if cnt > 0:
+                parts[idx] = new_seg
+                replaced_here = True
+        if replaced_here:
+            applied.append(f"{wrong} → {right}")
+    return "".join(parts), applied
+

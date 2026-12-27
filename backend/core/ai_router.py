@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections import deque
-import contextvars
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -14,51 +13,6 @@ from typing import Any, Callable, Iterator, Literal
 
 from backend.core.config import get_gemini_keys, get_secret
 from backend.core.user_auth import get_current_context
-
-ANKI_AI_MODEL_ALIASES: dict[str, str] = {
-    "glm": "z-ai/glm-5.4",
-    "glm-5.4": "z-ai/glm-5.4",
-    "z-ai/glm-5.4": "z-ai/glm-5.4",
-    "gpt-terra": "openai/gpt-6.1-terra",
-    "gpt_terra": "openai/gpt-6.1-terra",
-    "gpt-6.1-terra": "openai/gpt-6.1-terra",
-    "openai/gpt-6.1-terra": "openai/gpt-6.1-terra",
-}
-ANKI_OVERRIDE_PROFILES: frozenset[str] = frozenset(
-    {"deep_card", "clinical_card", "surgical_edit", "atomic_split"}
-)
-_ANKI_MODEL_OVERRIDE_VAR: contextvars.ContextVar[str] = contextvars.ContextVar(
-    "anki_model_override", default=""
-)
-
-
-def normalize_anki_model_choice(choice: str | None) -> str:
-    raw = str(choice or "").strip().lower()
-    return ANKI_AI_MODEL_ALIASES.get(raw, "")
-
-
-def get_anki_model_override() -> str:
-    return _ANKI_MODEL_OVERRIDE_VAR.get("")
-
-
-def set_anki_model_override(choice: str | None) -> contextvars.Token[str]:
-    return _ANKI_MODEL_OVERRIDE_VAR.set(normalize_anki_model_choice(choice))
-
-
-def reset_anki_model_override(token: contextvars.Token[str]) -> None:
-    _ANKI_MODEL_OVERRIDE_VAR.reset(token)
-
-
-def _resolve_profile_models(profile: dict[str, Any] | None, task_profile: str | None) -> list[str] | None:
-    if not profile or not profile.get("openrouter_models"):
-        return None
-    models = list(profile["openrouter_models"])
-    tp = str(task_profile or "").strip()
-    override = get_anki_model_override()
-    if override and tp in ANKI_OVERRIDE_PROFILES:
-        reordered = [override] + [m for m in models if m != override]
-        return reordered
-    return models
 
 
 def get_active_openrouter_config() -> dict[str, str]:
@@ -873,6 +827,7 @@ def _call_openrouter(
     timeout_s: float,
     reasoning_effort: str | None = None,
     media_parts: list[dict[str, Any]] | None = None,
+    history_messages: list[dict[str, str]] | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """Uma única chamada HTTP (zero retry, exceto fallback único de reasoning 400 e filtro de quantização 400/404). Retorna (texto, modelo_efetivo, usage_meta)."""
     import httpx
@@ -888,6 +843,13 @@ def _call_openrouter(
             )
         else:
             messages.append({"role": "system", "content": system})
+    for h in history_messages or []:
+        if not isinstance(h, dict):
+            continue
+        role = str(h.get("role") or "").strip().lower()
+        content = str(h.get("content") or "").strip()
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content})
     user_content: Any = (
         [{"type": "text", "text": prompt}, *media_parts]
         if media_parts
@@ -1289,6 +1251,30 @@ class AIRouter:
                 and self._openrouter_open_until.get(batch_primary, 0.0) <= now
             )
 
+    @staticmethod
+    def _prepend_history_to_contents(
+        contents: Any, history_messages: list[dict[str, str]] | None
+    ) -> Any:
+        if not history_messages:
+            return contents
+        lines = []
+        for h in history_messages:
+            if not isinstance(h, dict):
+                continue
+            role = str(h.get("role") or "").strip().lower()
+            content = str(h.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                label = "Aluno" if role == "user" else "Tutor IA"
+                lines.append(f"{label}: {content}")
+        if not lines:
+            return contents
+        hist_block = "=== HISTÓRICO RECENTE DA CONVERSA ===\n" + "\n".join(lines)
+        if isinstance(contents, str):
+            return f"{hist_block}\n\n{contents}"
+        if isinstance(contents, list):
+            return [hist_block, *contents]
+        return contents
+
     def generate(
         self,
         contents: Any,
@@ -1308,6 +1294,8 @@ class AIRouter:
         prefer_openrouter: bool = False,
         reasoning_effort: str | None = None,
         task_profile: str | None = None,
+        history_messages: list[dict[str, str]] | None = None,
+        models_override: list[str] | None = None,
         **_ignored: Any,
     ) -> AIResponse:
         """Gemini (cascata) e, se falhar por indisponibilidade/quota/auth, fallback único no OpenRouter.
@@ -1332,7 +1320,8 @@ class AIRouter:
                     "Cadastre pelo menos uma chave da API do Gemini em Configurações para usar o plano grátis (ou assine o Pro).",
                 )
         profile = TASK_PROFILES.get(str(task_profile or "").strip())
-        models_override = _resolve_profile_models(profile, task_profile)
+        if models_override is None:
+            models_override = list(profile["openrouter_models"]) if profile else None
         if profile and reasoning_effort is None:
             reasoning_effort = profile.get("reasoning_effort")
         profile_thinking = str(profile.get("thinking_level")) if (profile and profile.get("thinking_level")) else None
@@ -1356,6 +1345,7 @@ class AIRouter:
                     fallback_used=False,
                     models_override=models_override,
                     reasoning_effort=reasoning_effort,
+                    history_messages=history_messages,
                 )
                 if _b64_stripped:
                     resp_or.base64_stripped = True
@@ -1364,7 +1354,7 @@ class AIRouter:
                 or_error = exc
             # Fallback para Gemini respeitando o modo fast solicitado (evita cair em flash-lite quando fast=False)
             resp = self._generate_gemini(
-                contents,
+                self._prepend_history_to_contents(contents, history_messages),
                 keys=keys,
                 extra_keys=extra_keys,
                 system_instruction=system_instruction,
@@ -1387,7 +1377,7 @@ class AIRouter:
 
         try:
             resp = self._generate_gemini(
-                contents,
+                self._prepend_history_to_contents(contents, history_messages),
                 keys=keys,
                 extra_keys=extra_keys,
                 system_instruction=system_instruction,
@@ -1419,6 +1409,7 @@ class AIRouter:
                 fallback_used=True,
                 models_override=models_override,
                 reasoning_effort=reasoning_effort,
+                history_messages=history_messages,
             )
             if _b64_stripped:
                 resp_fb.base64_stripped = True
@@ -1438,6 +1429,7 @@ class AIRouter:
         fallback_used: bool = True,
         models_override: list[str] | None = None,
         reasoning_effort: str | None = None,
+        history_messages: list[dict[str, str]] | None = None,
     ) -> AIResponse:
         prompt = _contents_to_text(contents)
         media_parts = _extract_openrouter_media(contents)
@@ -1471,6 +1463,8 @@ class AIRouter:
                 }
                 if media_parts:
                     call_kwargs["media_parts"] = media_parts
+                if history_messages:
+                    call_kwargs["history_messages"] = history_messages
                 call_res = _call_openrouter(
                     cfg["api_key"],
                     model,
@@ -1841,9 +1835,10 @@ class AIRouter:
 
         _gj_profile_name = str(kwargs.get("task_profile") or "").strip()
         _gj_profile = TASK_PROFILES.get(_gj_profile_name)
-        _gj_models_override = _resolve_profile_models(_gj_profile, _gj_profile_name)
+        _gj_models_override = kwargs.get("models_override") or (list(_gj_profile["openrouter_models"]) if _gj_profile else None)
         _gj_effort = kwargs.get("reasoning_effort") or (_gj_profile.get("reasoning_effort") if _gj_profile else None)
         _gj_thinking = str(_gj_profile.get("thinking_level")) if (_gj_profile and _gj_profile.get("thinking_level")) else None
+        _gj_history = kwargs.get("history_messages")
 
         if resp.provider == "openrouter":
             # 1) Se falhou no modelo primário do OpenRouter, tenta o próximo modelo do perfil/fallback
@@ -1866,6 +1861,7 @@ class AIRouter:
                         fallback_used=True,
                         models_override=[fb_model],
                         reasoning_effort=_gj_effort,
+                        history_messages=_gj_history,
                     )
                     ok_fb, parsed_fb, err_fb = self._try_parse_and_validate(resp_fb.text, validator)
                     if ok_fb:
@@ -1881,7 +1877,7 @@ class AIRouter:
             eff_fast = bool(kwargs.get("fast", False))
             try:
                 resp_gem = self._generate_gemini(
-                    contents,
+                    self._prepend_history_to_contents(contents, _gj_history),
                     keys=kwargs.get("keys"),
                     extra_keys=kwargs.get("extra_keys", ""),
                     system_instruction=kwargs.get("system_instruction"),
@@ -1942,6 +1938,7 @@ class AIRouter:
                         fallback_used=True,
                         models_override=_gj_models_override,
                         reasoning_effort=_gj_effort,
+                        history_messages=_gj_history,
                     )
                     ok_or, parsed_or, err_or = self._try_parse_and_validate(resp_or.text, validator)
                     if ok_or:

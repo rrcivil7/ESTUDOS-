@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, BookOpen, KeyRound, Layers, LogOut, Moon, Settings, Sun, Terminal } from "lucide-react";
 import { AccountVaultModal } from "./components/AccountVaultModal";
-import { AnkiAiModelToggle } from "./components/AnkiAiModelToggle";
 import { AuthScreen } from "./components/AuthScreen";
 import { ConsoleDevDrawer } from "./components/ConsoleDevDrawer";
 import { TokenUsageBadge } from "./components/TokenUsageBadge";
@@ -374,10 +373,6 @@ export function App() {
                       <span className="font-semibold tabular-nums">{pendingCount}</span>
                     </div>
                   </div>
-
-                  <div className="my-1.5 h-px bg-slate-100 dark:bg-[rgba(240,246,252,0.12)]" />
-
-                  <AnkiAiModelToggle variant="menu" />
 
                   <div className="my-1.5 h-px bg-slate-100 dark:bg-[rgba(240,246,252,0.12)]" />
 
