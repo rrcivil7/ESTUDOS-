@@ -30,6 +30,16 @@
       "frente": "DIAGNÓSTICO O que avalia a Densidade do PSA e qual o valor de corte que levanta forte suspeita de câncer de próstata?",
       "ts": 1798329887813,
       "step_key": "review"
+    },
+    {
+      "card_id": 1780835037012,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "SEMILOGIA Qual sinal semiológico é caracterizado por equimose ou coloração azulada nos flancos ?",
+      "ts": 1798331790631,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -114,6 +124,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-01-29",
+      "last_date": "2026-12-26",
+      "last_ease": 2
+    },
+    "1780835037012": {
+      "ivl": 100,
+      "factor": 2600,
+      "reps": 7,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-04-05",
       "last_date": "2026-12-26",
       "last_ease": 2,
       "prev": null
