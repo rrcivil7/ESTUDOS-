@@ -171,6 +171,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798336550,
       "ts": 1798336550879
+    },
+    {
+      "note_id": 1775126733736,
+      "card_id": 1775126733736,
+      "frente": "<div style=\"text-align:left;background:rgba(128,128,128,0.10);border-left:3px solid #78909c;border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:15px;\"><b>Caso:</b> Trauma extenso na perna com <b>osso da tíbia exposto</b>.</div><div style=\"text-align:center;font-size:16px;\">Por que o <b>enxerto de pele</b> é contraindicado e o que usar na cobertura?</div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Retalho com pedículo vascular</div><div style=\"font-size:14px;\">O enxerto fica de fora: o osso exposto é <b>avascular</b> e não nutre o enxerto.</div></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Enxerto:</b> é um tecido \"morto\" nos primeiros dias — ele só sobrevive se o leito receptor tiver vascularização para reanimá-lo. Sobre osso exposto, ele necrosa.<br>▸ <b>Retalho:</b> chega ao leito já com <b>suprimento sanguíneo próprio</b> (pedículo), então não depende da vascularização local para viver.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"font-weight:bold;margin-bottom:4px;\">⚡ Estruturas expostas que EXIGEM retalho:</div><ol style=\"margin:0;padding-left:18px;line-height:1.45;\"><li><b>Osso</b> sem periósteo</li><li><b>Cartilagem</b> sem pericôndrio</li><li><b>Tendão</b> sem paratendão</li><li><b>Vasos e nervos</b> expostos</li></ol></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Cirurgia Plástica / Trauma de Partes Moles</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798336715,
+      "ts": 1798336715379
     }
   ],
   "novos_pendentes": [],
