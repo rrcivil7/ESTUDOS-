@@ -250,6 +250,16 @@
       "frente": "CLASSIFICAÇÃO Pela Classificação de Atlanta , quais são as duas situações que definem a Pancreatite Aguda Moderada ?",
       "ts": 1798346727748,
       "step_key": "review"
+    },
+    {
+      "card_id": 1773873200977,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual a recomendação dietética de prova sobre o consumo de cálcio para prevenir cálculos de oxalato de cálcio?",
+      "ts": 1798346849978,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -729,6 +739,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-02-05",
+      "last_date": "2026-12-26",
+      "last_ease": 2
+    },
+    "1773873200977": {
+      "ivl": 233,
+      "factor": 2800,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-08-16",
       "last_date": "2026-12-26",
       "last_ease": 2,
       "prev": null
