@@ -110,6 +110,16 @@
       "frente": "Caso: Trauma extenso na perna com osso da tíbia exposto . Por que o enxerto de pele é contraindicado e o que usar na cob",
       "ts": 1798336722401,
       "step_key": "review"
+    },
+    {
+      "card_id": 1779627958141,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ANATOMIA Na reconstrução a Billroth II , qual conteúdo circula obrigatoriamente pela alça aferente ?",
+      "ts": 1798345712701,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -328,6 +338,20 @@
       "due_date": "2027-07-05",
       "last_date": "2026-12-26",
       "last_ease": 2
+    },
+    "1779627958141": {
+      "ivl": 136,
+      "factor": 2650,
+      "reps": 5,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-05-11",
+      "last_date": "2026-12-26",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
