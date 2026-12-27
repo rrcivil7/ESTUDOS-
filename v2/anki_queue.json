@@ -80,6 +80,16 @@
       "frente": "Caso: Homem de 65 anos em rastreamento. PSA = 1,5 ng/mL (normal), mas o toque retal mostra nódulo pétreo . CONDUTA Qual ",
       "ts": 1798332365922,
       "step_key": "review"
+    },
+    {
+      "card_id": 1772752656343,
+      "ease": 4,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Trauma contuso grave com desconforto respiratório . A radiografia mostra elevação da cúpula diafragmática esquerda",
+      "ts": 1798336527094,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -212,17 +222,30 @@
       "last_ease": 2
     },
     "1772752656343": {
-      "ivl": 1,
+      "ivl": 2,
       "factor": 2600,
-      "reps": 8,
+      "reps": 9,
       "lapses": 1,
-      "queue": 1,
-      "type": 3,
+      "queue": 2,
+      "type": 2,
       "step": 0,
-      "left": 1,
-      "due_date": "2026-12-26",
+      "left": 0,
+      "due_date": "2026-12-28",
       "last_date": "2026-12-26",
-      "last_ease": 1
+      "last_ease": 4,
+      "prev": {
+        "ivl": 1,
+        "factor": 2600,
+        "reps": 8,
+        "lapses": 1,
+        "queue": 1,
+        "type": 3,
+        "step": 0,
+        "left": 1,
+        "due_date": "2026-12-26",
+        "last_date": "2026-12-26",
+        "last_ease": 1
+      }
     },
     "1773873221679": {
       "ivl": 1,
@@ -248,8 +271,7 @@
       "left": 0,
       "due_date": "2027-07-06",
       "last_date": "2026-12-26",
-      "last_ease": 2,
-      "prev": null
+      "last_ease": 2
     }
   }
 }
