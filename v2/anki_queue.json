@@ -200,6 +200,16 @@
       "frente": "SEMIOTECNIA O que indica e como é pesquisado o Sinal do Obturador ?",
       "ts": 1798346276326,
       "step_key": "review"
+    },
+    {
+      "card_id": 1775126733766,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "PEGADINHA Entre os enxertos de pele, qual pega mais fácil , porém é mais sensível e frágil ?",
+      "ts": 1798346337869,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -588,7 +598,20 @@
       "left": 1,
       "due_date": "2026-12-26",
       "last_date": "2026-12-26",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1775126733766": {
+      "ivl": 210,
+      "factor": 2950,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-07-24",
+      "last_date": "2026-12-26",
+      "last_ease": 2,
       "prev": null
     }
   }
