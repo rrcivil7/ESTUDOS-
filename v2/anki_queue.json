@@ -479,6 +479,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798346877,
       "ts": 1798346877719
+    },
+    {
+      "note_id": 1779627958145,
+      "card_id": 1779627958145,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#43a047;background:rgba(67,160,71,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">CONDUTA</span><div style=\"font-size:17px;\">Qual a cirurgia indicada para as úlceras gástricas <b>Tipo II e III de Johnson</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Vagotomia troncular + Antrectomia</div><div style=\"font-size:14px;\">Reconstrução em <b>Billroth II</b></div></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Hipercloridria:</b> os tipos II e III se comportam como a doença ulcerosa duodenal — o problema de base é o excesso de ácido.<br>▸ <b>Por que não só ressecar:</b> retirar apenas a úlcera não trata a causa, e a recidiva é praticamente certa.<br>▸ <b>Dupla agressão:</b> a vagotomia corta o estímulo vagal produtor de ácido, e a antrectomia remove o G da gastrina — juntas, reduzem drasticamente a recorrência.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"font-weight:bold;margin-bottom:4px;\">⚡ Diferencial por tipo de Johnson:</div><ol style=\"margin:0 0 8px 0;padding-left:18px;line-height:1.45;\"><li><b>Tipo I</b> → antrectomia + Billroth I (ácido normal ou baixo)</li><li><b>Tipo IV</b> → gastrectomia subtotal + Y de Roux</li></ol><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> a escolha entre Billroth I e II segue o tipo — I para a úlcera do corpo (tipo I), II para as hiperclorêmicas (tipos II e III).</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Cirurgia Geral / Úlcera Péptica</div><div style=\"margin-top:8px; text-align:center;\"><img src=\"17797590222464050943237935508120.jpg\"><img src=\"17797592633055855522356274442170.jpg\"></div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798348097,
+      "ts": 1798348097659
     }
   ],
   "novos_pendentes": [],
