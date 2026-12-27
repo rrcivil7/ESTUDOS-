@@ -23,7 +23,13 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { normalizeDeckPath, normalizeTagList, pullCollectionFromAnki, sendCollectionInChunks } from "../lib/ankiLocal";
+import {
+  normalizeDeckPath,
+  normalizeTagList,
+  pullCollectionFromAnki,
+  sendCollectionInChunks,
+  syncMissingMediaFromAnki,
+} from "../lib/ankiLocal";
 import {
   formatAnkiHistoryBadge,
   formatCollectionStatusBadge,
@@ -826,7 +832,21 @@ export function AnkiCollectionBrowser({
           onProgress: ({ label }) => setPullProgress(label),
         }
       );
-      setOkMsg(`Coleção sincronizada do Anki Desktop: ${res.count} card(s) indexados.`);
+      let mediaSuffix = "";
+      try {
+        const mediaRes = await syncMissingMediaFromAnki(
+          ankiUrl,
+          () => api.listMissingMedia(),
+          (batch) => api.restoreMediaBatch(batch),
+          { onProgress: (label) => setPullProgress(label) }
+        );
+        if (mediaRes.uploaded > 0) {
+          mediaSuffix = ` · ${mediaRes.uploaded} imagem(ns) sincronizada(s).`;
+        }
+      } catch {
+        // segue mesmo se a sincronização de mídia falhar
+      }
+      setOkMsg(`Coleção sincronizada do Anki Desktop: ${res.count} card(s) indexados.${mediaSuffix}`);
       setAiResult(null);
       await loadCollection({ refresh: true });
     } catch (e) {

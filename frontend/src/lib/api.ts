@@ -608,7 +608,7 @@ export const api = {
       body: JSON.stringify({ index, card, enqueue_edit }),
     }),
   listMissingMedia: () =>
-    req<{ missing_files: string[]; count: number; cards_agenda: number; cards_acervo: number }>(
+    req<{ missing_files: string[]; count: number; cards_agenda: number; cards_acervo: number; repaired_from_cache?: number }>(
       "/api/anki/media/missing"
     ),
   restoreMediaBatch: (files: Array<{ filename: string; base64: string }>) =>

@@ -639,7 +639,40 @@ def place_image_in_card(
     return {"frente": frente, "verso": f"{verso}\n{block}".strip(), "image_url": final_url, "placed_by": "back_bottom"}
 
 
-_IMG_SRC_RE = re.compile(r'(<img\b[^>]*?\bsrc\s*=\s*)(["\'])([^"\']+)(\2)', flags=re.I)
+_IMG_SRC_RE = re.compile(
+    r'(<img\b[^>]*?\bsrc\s*=\s*)(?:"{2}([^"]+)"{2}|"([^"]+)"|\'([^\']+)\'|([^\s"\'<>]+))',
+    flags=re.I,
+)
+
+
+def _extract_img_src_from_match(m: re.Match[str]) -> str:
+    raw = m.group(2) or m.group(3) or m.group(4) or m.group(5) or ""
+    return html.unescape(raw).strip()
+
+
+def _detect_image_ext_and_mime(raw_bytes: bytes, orig_filename: str) -> tuple[str, str]:
+    head = raw_bytes[:512]
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png", "image/png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpg", "image/jpeg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "gif", "image/gif"
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp", "image/webp"
+    if b"<svg" in head.lower():
+        return "svg", "image/svg+xml"
+
+    low = (orig_filename or "").lower()
+    if low.endswith(".png"):
+        return "png", "image/png"
+    if low.endswith(".webp"):
+        return "webp", "image/webp"
+    if low.endswith(".gif"):
+        return "gif", "image/gif"
+    if low.endswith(".svg"):
+        return "svg", "image/svg+xml"
+    return "jpg", "image/jpeg"
 
 
 def _extract_media_entries_from_archive(raw_bytes: bytes) -> dict[str, bytes]:
@@ -679,17 +712,7 @@ def _upload_bytes_to_supabase_dedup(raw_bytes: bytes, orig_filename: str) -> str
     if not supabase_url or not supabase_key or not raw_bytes:
         return None
 
-    low = orig_filename.lower()
-    if low.endswith(".png"):
-        ext, mime = "png", "image/png"
-    elif low.endswith(".webp"):
-        ext, mime = "webp", "image/webp"
-    elif low.endswith(".gif"):
-        ext, mime = "gif", "image/gif"
-    elif low.endswith(".svg"):
-        ext, mime = "svg", "image/svg+xml"
-    else:
-        ext, mime = "jpg", "image/jpeg"
+    ext, mime = _detect_image_ext_and_mime(raw_bytes, orig_filename)
 
     digest = hashlib.sha1(raw_bytes).hexdigest()[:20]
     bucket = "live-images"
@@ -724,6 +747,21 @@ def _is_local_anki_src(src: str) -> bool:
     return True
 
 
+def _lookup_media_url(raw_src: str, url_map: dict[str, str]) -> str | None:
+    if not raw_src or not url_map:
+        return None
+    direct = url_map.get(raw_src)
+    if direct:
+        return direct
+    unquoted = urllib.parse.unquote(raw_src).strip()
+    if unquoted and unquoted in url_map:
+        return url_map[unquoted]
+    base = unquoted.rsplit("/", 1)[-1].strip()
+    if base and base in url_map:
+        return url_map[base]
+    return None
+
+
 def _find_local_srcs_in_cards(cards: list[dict[str, Any]]) -> set[str]:
     found: set[str] = set()
     for card in cards:
@@ -731,14 +769,18 @@ def _find_local_srcs_in_cards(cards: list[dict[str, Any]]) -> set[str]:
             continue
         for field in ("frente", "verso"):
             txt = str(card.get(field) or "")
+            if not txt or "<img" not in txt.lower():
+                continue
             for m in _IMG_SRC_RE.finditer(txt):
-                src = html.unescape(m.group(3)).strip()
+                src = _extract_img_src_from_match(m)
                 if _is_local_anki_src(src):
                     found.add(src)
     return found
 
 
 def _replace_srcs_in_cards(cards: list[dict[str, Any]], url_map: dict[str, str]) -> tuple[bool, int]:
+    if not url_map:
+        return False, 0
     changed_any = False
     cards_touched = 0
     for card in cards:
@@ -751,11 +793,11 @@ def _replace_srcs_in_cards(cards: list[dict[str, Any]], url_map: dict[str, str])
                 continue
 
             def _sub(m: re.Match[str]) -> str:
-                raw_src = html.unescape(m.group(3)).strip()
-                new_url = url_map.get(raw_src)
+                raw_src = _extract_img_src_from_match(m)
+                new_url = _lookup_media_url(raw_src, url_map)
                 if not new_url:
                     return m.group(0)
-                return f"{m.group(1)}{m.group(2)}{html.escape(new_url, quote=True)}{m.group(4)}"
+                return f'{m.group(1)}"{html.escape(new_url, quote=True)}"'
 
             new_txt = _IMG_SRC_RE.sub(_sub, txt)
             if new_txt != txt:
@@ -765,6 +807,11 @@ def _replace_srcs_in_cards(cards: list[dict[str, Any]], url_map: dict[str, str])
         if card_changed:
             cards_touched += 1
     return changed_any, cards_touched
+
+
+def apply_media_map_to_cards(cards: list[dict[str, Any]], media_map: dict[str, str]) -> tuple[bool, int]:
+    """Reescreve in-place quaisquer <img src="arquivo_local"> usando o mapa persistido na nuvem."""
+    return _replace_srcs_in_cards(cards, media_map)
 
 
 def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> dict[str, Any]:
@@ -785,13 +832,24 @@ def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> 
     agenda_cards_count = 0
     acervo_cards_count = 0
 
+    def _entry_key_for_src(src: str) -> str | None:
+        if src in entries:
+            return src
+        unquoted = urllib.parse.unquote(src).strip()
+        if unquoted in entries:
+            return unquoted
+        base = unquoted.rsplit("/", 1)[-1].strip()
+        if base in entries:
+            return base
+        return None
+
     def _scan_ag(agenda: dict[str, Any]) -> bool:
         nonlocal agenda_cards_count
         cards = list(agenda.get("cards") or [])
         srcs = _find_local_srcs_in_cards(cards)
         needed.update(srcs)
         for c in cards:
-            if isinstance(c, dict) and (_find_local_srcs_in_cards([c]) & entries.keys()):
+            if isinstance(c, dict) and any(_entry_key_for_src(s) for s in _find_local_srcs_in_cards([c])):
                 agenda_cards_count += 1
         return False
 
@@ -800,15 +858,22 @@ def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> 
         srcs = _find_local_srcs_in_cards(acervo)
         needed.update(srcs)
         for c in acervo:
-            if isinstance(c, dict) and (_find_local_srcs_in_cards([c]) & entries.keys()):
+            if isinstance(c, dict) and any(_entry_key_for_src(s) for s in _find_local_srcs_in_cards([c])):
                 acervo_cards_count += 1
         return False
 
     repo.mutate_agenda(_scan_ag)
     repo.mutate_acervo(_scan_ac)
 
-    matched = sorted(needed & set(entries.keys()))
-    missing = sorted(needed - set(entries.keys()))
+    matched_pairs: dict[str, str] = {}
+    missing: list[str] = []
+    for src in sorted(needed):
+        ek = _entry_key_for_src(src)
+        if ek:
+            matched_pairs[src] = ek
+        else:
+            missing.append(src)
+    matched = sorted(matched_pairs.keys())
 
     if dry_run or not matched:
         return {
@@ -823,10 +888,22 @@ def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> 
         }
 
     url_map: dict[str, str] = {}
-    for fname in matched:
-        pub_url = _upload_bytes_to_supabase_dedup(entries[fname], fname)
-        if pub_url:
-            url_map[fname] = pub_url
+    uploaded_by_entry: dict[str, str] = {}
+    for src, entry_key in matched_pairs.items():
+        if entry_key not in uploaded_by_entry:
+            pub_url = _upload_bytes_to_supabase_dedup(entries[entry_key], entry_key)
+            if pub_url:
+                uploaded_by_entry[entry_key] = pub_url
+        if entry_key in uploaded_by_entry:
+            url_map[src] = uploaded_by_entry[entry_key]
+            url_map[entry_key] = uploaded_by_entry[entry_key]
+
+    persisted_map = url_map
+    if url_map and hasattr(repo, "merge_anki_media_map"):
+        try:
+            persisted_map = repo.merge_anki_media_map(url_map)
+        except Exception:
+            persisted_map = url_map
 
     touched_ag = 0
     touched_ac = 0
@@ -834,7 +911,7 @@ def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> 
     def _apply_ag(agenda: dict[str, Any]) -> bool:
         nonlocal touched_ag
         cards = list(agenda.get("cards") or [])
-        changed, cnt = _replace_srcs_in_cards(cards, url_map)
+        changed, cnt = _replace_srcs_in_cards(cards, persisted_map)
         touched_ag = cnt
         if changed:
             agenda["cards"] = cards
@@ -842,11 +919,11 @@ def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> 
 
     def _apply_ac(acervo: list[dict[str, Any]]) -> bool:
         nonlocal touched_ac
-        changed, cnt = _replace_srcs_in_cards(acervo, url_map)
+        changed, cnt = _replace_srcs_in_cards(acervo, persisted_map)
         touched_ac = cnt
         return changed
 
-    if url_map:
+    if persisted_map:
         repo.mutate_agenda(_apply_ag)
         updated_ac = repo.mutate_acervo(_apply_ac)
     else:
@@ -859,12 +936,41 @@ def restore_apkg_media(raw_bytes: bytes, repo: Any, *, dry_run: bool = True) -> 
         "missing_files": len(missing),
         "cards_agenda": touched_ag,
         "cards_acervo": touched_ac,
-        "uploaded": len(url_map),
+        "uploaded": len(uploaded_by_entry),
         "updated_acervo": updated_ac is not None and touched_ac > 0,
     }
 
 
 def list_missing_local_media(repo: Any) -> dict[str, Any]:
+    saved_map: dict[str, str] = {}
+    if hasattr(repo, "load_anki_media_map"):
+        try:
+            saved_map = repo.load_anki_media_map()
+        except Exception:
+            saved_map = {}
+
+    # Se já existem URLs persistidas no mapa, repara imediatamente os cards locais antes de listar pendências
+    repaired_from_cache = 0
+    if saved_map:
+        def _repair_ag(agenda: dict[str, Any]) -> bool:
+            nonlocal repaired_from_cache
+            cards = list(agenda.get("cards") or [])
+            changed, cnt = _replace_srcs_in_cards(cards, saved_map)
+            if changed:
+                agenda["cards"] = cards
+                repaired_from_cache += cnt
+            return changed
+
+        def _repair_ac(acervo: list[dict[str, Any]]) -> bool:
+            nonlocal repaired_from_cache
+            changed, cnt = _replace_srcs_in_cards(acervo, saved_map)
+            if changed:
+                repaired_from_cache += cnt
+            return changed
+
+        repo.mutate_agenda(_repair_ag)
+        repo.mutate_acervo(_repair_ac)
+
     missing_set: set[str] = set()
     cards_agenda = 0
     cards_acervo = 0
@@ -897,6 +1003,7 @@ def list_missing_local_media(repo: Any) -> dict[str, Any]:
         "count": len(files),
         "cards_agenda": cards_agenda,
         "cards_acervo": cards_acervo,
+        "repaired_from_cache": repaired_from_cache,
     }
 
 
@@ -904,6 +1011,7 @@ def restore_media_batch(files: list[dict[str, str]], repo: Any) -> dict[str, Any
     import base64
 
     url_map: dict[str, str] = {}
+    uploaded_count = 0
     for item in files:
         fname = str(item.get("filename") or "").strip()
         b64 = str(item.get("base64") or "").strip()
@@ -915,7 +1023,18 @@ def restore_media_batch(files: list[dict[str, str]], repo: Any) -> dict[str, Any
             continue
         pub_url = _upload_bytes_to_supabase_dedup(raw, fname)
         if pub_url:
+            uploaded_count += 1
             url_map[fname] = pub_url
+            unquoted = urllib.parse.unquote(fname).strip()
+            if unquoted:
+                url_map[unquoted] = pub_url
+
+    persisted_map = url_map
+    if url_map and hasattr(repo, "merge_anki_media_map"):
+        try:
+            persisted_map = repo.merge_anki_media_map(url_map)
+        except Exception:
+            persisted_map = url_map
 
     touched_ag = 0
     touched_ac = 0
@@ -923,7 +1042,7 @@ def restore_media_batch(files: list[dict[str, str]], repo: Any) -> dict[str, Any
     def _apply_ag(agenda: dict[str, Any]) -> bool:
         nonlocal touched_ag
         cards = list(agenda.get("cards") or [])
-        changed, cnt = _replace_srcs_in_cards(cards, url_map)
+        changed, cnt = _replace_srcs_in_cards(cards, persisted_map)
         touched_ag = cnt
         if changed:
             agenda["cards"] = cards
@@ -931,16 +1050,16 @@ def restore_media_batch(files: list[dict[str, str]], repo: Any) -> dict[str, Any
 
     def _apply_ac(acervo: list[dict[str, Any]]) -> bool:
         nonlocal touched_ac
-        changed, cnt = _replace_srcs_in_cards(acervo, url_map)
+        changed, cnt = _replace_srcs_in_cards(acervo, persisted_map)
         touched_ac = cnt
         return changed
 
-    if url_map:
+    if persisted_map:
         repo.mutate_agenda(_apply_ag)
         repo.mutate_acervo(_apply_ac)
 
     return {
-        "uploaded": len(url_map),
+        "uploaded": uploaded_count,
         "cards_agenda": touched_ag,
         "cards_acervo": touched_ac,
     }

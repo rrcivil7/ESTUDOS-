@@ -79,6 +79,7 @@ export function sanitizeCardHtml(raw: unknown): string {
     .replace(/<iframe[\s\S]*?<\/iframe>/gi, "")
     .replace(/<(iframe|object|embed|form|link|meta|base)\b[^>]*\/?>/gi, "")
     .replace(/<\/(iframe|object|embed|form)>/gi, "")
+    .replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/=""([^"]*)""/g, '="$1"'))
     .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, "")
     .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, "")
     .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, "")

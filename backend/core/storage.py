@@ -23,6 +23,7 @@ PATH_ESTUDOS = "v2/estudos.json"
 PATH_ANKI_QUEUE = "v2/anki_queue.json"
 PATH_AGENDA = "v2/agenda_hoje.json"
 PATH_ACERVO = "acervo_anki.json"
+PATH_ANKI_MEDIA_MAP = "v2/anki_media_map.json"
 PATH_LEGACY_DADOS = "dados_estudos.json"
 PATH_SNAPSHOT_PREFIX = "v2/notion_snapshots/"
 
@@ -915,6 +916,73 @@ class StudyRepository:
                         return working
                     continue
             return self.load_acervo(force_refresh=True)
+
+    def load_anki_media_map(self, *, force_refresh: bool = False) -> dict[str, str]:
+        raw = self.backend.read_json(PATH_ANKI_MEDIA_MAP, force_refresh=force_refresh)
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, str] = {}
+        for k, v in raw.items():
+            ks = str(k or "").strip()
+            vs = str(v or "").strip()
+            if ks and vs.startswith(("http://", "https://")):
+                out[ks] = vs
+        return out
+
+    def save_anki_media_map(self, media_map: dict[str, str], *, raise_on_conflict: bool = False) -> bool:
+        clean: dict[str, str] = {}
+        for k, v in (media_map or {}).items():
+            ks = str(k or "").strip()
+            vs = str(v or "").strip()
+            if ks and vs.startswith(("http://", "https://")):
+                clean[ks] = vs
+        with self._write_lock:
+            try:
+                ok = self.backend.write_json(
+                    PATH_ANKI_MEDIA_MAP,
+                    clean,
+                    f"sync(v2): mapa de mídia Anki ({len(clean)} arquivos)",
+                    raise_on_conflict=raise_on_conflict,
+                )
+            except TypeError:
+                ok = self.backend.write_json(
+                    PATH_ANKI_MEDIA_MAP,
+                    clean,
+                    f"sync(v2): mapa de mídia Anki ({len(clean)} arquivos)",
+                )
+            if ok:
+                self._bump_version()
+            return ok
+
+    def merge_anki_media_map(self, additions: dict[str, str]) -> dict[str, str]:
+        """Mescla novos mapeamentos filename -> URL pública de forma atômica."""
+        clean_add = {
+            str(k or "").strip(): str(v or "").strip()
+            for k, v in (additions or {}).items()
+            if str(k or "").strip() and str(v or "").strip().startswith(("http://", "https://"))
+        }
+        if not clean_add:
+            return self.load_anki_media_map()
+        with self._write_lock:
+            for attempt in range(4):
+                current = self.load_anki_media_map(force_refresh=(attempt > 0))
+                merged = dict(current)
+                changed = False
+                for k, v in clean_add.items():
+                    if merged.get(k) != v:
+                        merged[k] = v
+                        changed = True
+                if not changed:
+                    return merged
+                try:
+                    self.save_anki_media_map(merged, raise_on_conflict=True)
+                    return merged
+                except GitHubConflictError:
+                    if attempt == 3:
+                        self.save_anki_media_map(merged, raise_on_conflict=False)
+                        return merged
+                    continue
+            return self.load_anki_media_map(force_refresh=True)
 
     def upsert_anki_edit(self, edit_entry: dict[str, Any]) -> dict[str, Any]:
         """Mescla edição pendente do mesmo note_id/card_id preservando alterações anteriores."""

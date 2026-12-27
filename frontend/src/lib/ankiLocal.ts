@@ -1354,3 +1354,102 @@ export async function syncQueueWithAnki(
     failures,
   };
 }
+
+export interface SyncMissingMediaResult {
+  totalMissing: number;
+  repairedFromCache: number;
+  uploaded: number;
+  failed: number;
+  cardsAgenda: number;
+  cardsAcervo: number;
+}
+
+export async function syncMissingMediaFromAnki(
+  ankiUrl: string,
+  listMissing: () => Promise<{
+    missing_files: string[];
+    count: number;
+    cards_agenda: number;
+    cards_acervo: number;
+    repaired_from_cache?: number;
+  }>,
+  restoreBatch: (
+    files: Array<{ filename: string; base64: string }>
+  ) => Promise<{ uploaded: number; cards_agenda: number; cards_acervo: number }>,
+  opts?: {
+    batchSize?: number;
+    onProgress?: (label: string) => void;
+    call?: AnkiCallFn;
+  }
+): Promise<SyncMissingMediaResult> {
+  const call = opts?.call ?? ankiCall;
+  const batchSize = Math.max(1, Math.min(20, opts?.batchSize ?? 6));
+  opts?.onProgress?.("Verificando imagens locais dos cards...");
+  const info = await listMissing();
+  const missingFiles = Array.isArray(info.missing_files) ? info.missing_files : [];
+  const repairedFromCache = Number(info.repaired_from_cache || 0);
+  if (!missingFiles.length) {
+    return {
+      totalMissing: 0,
+      repairedFromCache,
+      uploaded: 0,
+      failed: 0,
+      cardsAgenda: 0,
+      cardsAcervo: 0,
+    };
+  }
+
+  const total = missingFiles.length;
+  const batch: Array<{ filename: string; base64: string }> = [];
+  let uploaded = 0;
+  let failed = 0;
+  let cardsAgenda = 0;
+  let cardsAcervo = 0;
+
+  for (let i = 0; i < total; i++) {
+    const filename = missingFiles[i];
+    opts?.onProgress?.(`Sincronizando imagens do Anki Desktop (${i + 1}/${total})...`);
+    let b64: string | false = false;
+    try {
+      b64 = await call<string | false>(ankiUrl, "retrieveMediaFile", { filename }, 15000);
+      if ((!b64 || typeof b64 !== "string") && filename.includes("%")) {
+        try {
+          const decoded = decodeURIComponent(filename);
+          if (decoded && decoded !== filename) {
+            b64 = await call<string | false>(ankiUrl, "retrieveMediaFile", { filename: decoded }, 15000);
+          }
+        } catch {
+          // ignora decode inválido
+        }
+      }
+    } catch {
+      b64 = false;
+    }
+
+    if (typeof b64 === "string" && b64.length > 0) {
+      batch.push({ filename, base64: b64 });
+    } else {
+      failed += 1;
+    }
+
+    if (batch.length >= batchSize || i === total - 1) {
+      if (batch.length > 0) {
+        opts?.onProgress?.(`Salvando imagens na nuvem (${i + 1}/${total})...`);
+        const res = await restoreBatch(batch.splice(0, batch.length));
+        uploaded += res.uploaded;
+        cardsAgenda += res.cards_agenda;
+        cardsAcervo += res.cards_acervo;
+      }
+    }
+  }
+
+  return {
+    totalMissing: total,
+    repairedFromCache,
+    uploaded,
+    failed,
+    cardsAgenda,
+    cardsAcervo,
+  };
+}
+

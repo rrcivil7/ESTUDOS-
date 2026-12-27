@@ -291,6 +291,19 @@ def _invalidate_acervo_cache(new_cards: list[dict[str, Any]] | None = None) -> N
         _COLLECTION_VERSIONS[ns] = _COLLECTION_VERSIONS.get(ns, 0) + 1
 
 
+def _apply_saved_media_map(repo: StudyRepository, cards: list[dict[str, Any]]) -> None:
+    if not cards or not hasattr(repo, "load_anki_media_map"):
+        return
+    try:
+        media_map = repo.load_anki_media_map()
+        if media_map:
+            from backend.core.medical_images import apply_media_map_to_cards
+
+            apply_media_map_to_cards(cards, media_map)
+    except Exception:
+        pass
+
+
 def _get_collection_index(repo: StudyRepository, *, force_refresh: bool = False) -> CollectionIndex:
     with _STATE_LOCK:
         ns, _ = _current_storage_namespace()
@@ -305,6 +318,7 @@ def _get_collection_index(repo: StudyRepository, *, force_refresh: bool = False)
             return cached_idx
 
         acervo_cards = repo.load_acervo(force_refresh=force_refresh)
+        _apply_saved_media_map(repo, acervo_cards)
         cached_bundle = _ACERVO_BUNDLES.get(ns)
         if force_refresh or cached_bundle is None or len(cached_bundle[0]) != len(acervo_cards):
             if cached_bundle is not None and cached_bundle[1] is not None:
@@ -316,6 +330,7 @@ def _get_collection_index(repo: StudyRepository, *, force_refresh: bool = False)
 
         agenda = repo.load_agenda(force_refresh=force_refresh)
         ag_cards = [c for c in (agenda.get("cards") or []) if isinstance(c, dict)]
+        _apply_saved_media_map(repo, ag_cards)
         queue = repo.load_anki_queue(force_refresh=force_refresh)
         srs_map = queue.get("srs_state") if isinstance(queue.get("srs_state"), dict) else None
         pending_answer_cids: set[int] = set()
@@ -949,7 +964,9 @@ def get_anki_agenda(refresh: bool = False) -> dict[str, Any]:
             acervo = repo.load_acervo(force_refresh=False)
         except Exception:
             acervo = None
-    return build_effective_agenda(agenda, queue, acervo, study_day=day)
+    eff = build_effective_agenda(agenda, queue, acervo, study_day=day)
+    _apply_saved_media_map(repo, eff.get("cards") or [])
+    return eff
 
 
 @app.post("/api/anki/agenda", dependencies=[Depends(require_auth)])
@@ -973,6 +990,7 @@ def save_anki_agenda(body: AnkiAgendaIn) -> dict[str, Any]:
             "verso": verso,
         }
         clean_cards.append(entry)
+    _apply_saved_media_map(repo, clean_cards)
     payload["cards"] = clean_cards
     if payload.get("anchor_due") is None:
         derived_anchor = compute_agenda_anchor_due(payload)
@@ -1310,6 +1328,8 @@ def sync_collection_snapshot(body: AnkiCollectionSnapshotIn) -> dict[str, Any]:
                     continue
                 seen_incoming_cids.add(cid)
             cleaned_incoming.append(clean_card)
+
+        _apply_saved_media_map(repo, cleaned_incoming)
 
         if body.replace:
             updated = repo.replace_acervo(cleaned_incoming)
@@ -2759,7 +2779,10 @@ class MediaRestoreBatchReq(BaseModel):
 def anki_list_missing_media() -> dict[str, Any]:
     from backend.core.medical_images import list_missing_local_media
 
-    return list_missing_local_media(get_repo())
+    res = list_missing_local_media(get_repo())
+    if res.get("repaired_from_cache", 0) > 0:
+        _invalidate_acervo_cache()
+    return res
 
 
 @app.post("/api/anki/media/restore-batch", dependencies=[Depends(require_auth)])
@@ -2794,6 +2817,24 @@ if (_FRONTEND_DIST / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="assets")
 
 
+_MEDIA_FILE_EXTS = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".svg",
+    ".bmp",
+    ".ico",
+    ".avif",
+    ".mp3",
+    ".wav",
+    ".ogg",
+    ".m4a",
+    ".mp4",
+)
+
+
 @app.get("/{full_path:path}", include_in_schema=False)
 def serve_spa(full_path: str):
     if full_path == "api" or full_path.startswith("api/"):
@@ -2803,4 +2844,6 @@ def serve_spa(full_path: str):
     candidate = (_FRONTEND_DIST / full_path).resolve()
     if full_path and str(candidate).startswith(str(_FRONTEND_DIST)) and candidate.is_file():
         return FileResponse(str(candidate))
+    if full_path and full_path.lower().endswith(_MEDIA_FILE_EXTS):
+        raise HTTPException(status_code=404, detail="Arquivo de mídia não encontrado.")
     return FileResponse(str(_FRONTEND_DIST / "index.html"))

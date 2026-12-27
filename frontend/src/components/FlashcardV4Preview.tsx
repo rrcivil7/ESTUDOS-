@@ -138,6 +138,24 @@ function IsolatedCardHtml({
           img { max-width: 100%; height: auto; border-radius: 0.75rem; display: inline-block; margin: 4px auto; }
           .card-media { width: 100%; text-align: center; }
           .card-media img { max-width: 100%; max-height: 280px; object-fit: contain; border: 1px solid ${borderColor}; cursor: zoom-in; }
+          .card-img-fallback {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            max-width: 100%;
+            margin: 6px auto;
+            padding: 10px 14px;
+            border-radius: 0.75rem;
+            border: 1px dashed ${borderColor};
+            background: ${dark ? "rgba(240, 246, 252, 0.04)" : "rgba(15, 23, 42, 0.035)"};
+            color: ${mutedColor};
+            font-size: 12px;
+            line-height: 1.4;
+            text-align: center;
+          }
+          .card-img-fallback strong { color: ${textColor}; font-weight: 600; }
+          .card-img-fallback code { font-size: 11px; word-break: break-all; }
           a { color: ${linkColor}; text-decoration: underline; }
           b, strong { font-weight: 700; }
           table { width: 100%; max-width: 100%; border-collapse: collapse; border-color: ${borderColor}; }
@@ -166,17 +184,62 @@ function IsolatedCardHtml({
             .v4-table-wrap { margin-left: 0; margin-right: 0; }
           }
         </style>
-        <div class="v4-root">${themedHtml}</div>
+        <div class="v4-root">${themedHtml.replace(/<img\b(?![^>]*\breferrerpolicy\s*=)([^>]*)>/gi, '<img referrerpolicy="no-referrer"$1>')}</div>
       `;
-      const imageHandlers: Array<{ image: HTMLImageElement; handler: (event: Event) => void }> = [];
+      const imageHandlers: Array<{ image: HTMLImageElement; type: string; handler: (event: Event) => void }> = [];
+      const mountImgFallback = (image: HTMLImageElement, rawSrc: string, isLocalAnki: boolean) => {
+        if (image.dataset.fallbackMounted === "1") return;
+        image.dataset.fallbackMounted = "1";
+        const box = document.createElement("div");
+        box.className = "card-img-fallback";
+        const title = document.createElement("strong");
+        title.textContent = isLocalAnki
+          ? "🖼️ Imagem local do Anki ainda não sincronizada"
+          : "🖼️ Não foi possível carregar esta imagem";
+        box.appendChild(title);
+        const detail = document.createElement("span");
+        if (isLocalAnki) {
+          detail.textContent = "Use Sincronizar (Anki Desktop) ou Restaurar imagens na aba Sincronizar.";
+          box.appendChild(detail);
+          const code = document.createElement("code");
+          code.textContent = rawSrc.slice(0, 120);
+          box.appendChild(code);
+        } else if (/^https?:\/\//i.test(rawSrc)) {
+          const link = document.createElement("a");
+          link.href = rawSrc;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = "Abrir imagem em nova aba";
+          link.addEventListener("click", (ev) => ev.stopPropagation());
+          box.appendChild(link);
+        }
+        image.style.display = "none";
+        image.insertAdjacentElement("afterend", box);
+      };
+
       for (const image of Array.from(shadowRef.current.querySelectorAll("img"))) {
-        const handler = (event: Event) => {
+        const rawSrc = (image.getAttribute("src") || "").trim();
+        const isLocalAnki = Boolean(rawSrc) && !/^(https?:\/\/|data:|blob:|\/)/i.test(rawSrc);
+        if (isLocalAnki) {
+          image.removeAttribute("src");
+          mountImgFallback(image, rawSrc, true);
+          continue;
+        }
+        if (/^https?:\/\//i.test(rawSrc)) {
+          image.referrerPolicy = "no-referrer";
+        }
+        const clickHandler = (event: Event) => {
           event.stopPropagation();
           if (!image.src) return;
           onImageClick?.(image.src);
         };
-        image.addEventListener("click", handler);
-        imageHandlers.push({ image, handler });
+        const errorHandler = () => {
+          mountImgFallback(image, rawSrc, false);
+        };
+        image.addEventListener("click", clickHandler);
+        image.addEventListener("error", errorHandler);
+        imageHandlers.push({ image, type: "click", handler: clickHandler });
+        imageHandlers.push({ image, type: "error", handler: errorHandler });
       }
       const tables = Array.from(shadowRef.current.querySelectorAll("table"));
       for (const tbl of tables) {
@@ -189,7 +252,7 @@ function IsolatedCardHtml({
         wrap.appendChild(tbl);
       }
       return () => {
-        imageHandlers.forEach(({ image, handler }) => image.removeEventListener("click", handler));
+        imageHandlers.forEach(({ image, type, handler }) => image.removeEventListener(type, handler));
       };
     } catch {
       // Fallback caso Shadow DOM falhe em HTML muito atípico
@@ -437,6 +500,7 @@ export function FlashcardV4Preview({
             <img
               src={zoomedImage}
               alt="Imagem ampliada do flashcard"
+              referrerPolicy="no-referrer"
               className="max-h-[92dvh] max-w-[96vw] rounded-lg object-contain"
               onClick={(event) => event.stopPropagation()}
             />

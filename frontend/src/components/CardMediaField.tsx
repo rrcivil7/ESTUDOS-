@@ -15,7 +15,7 @@ function findImages(html: string): Array<{ src: string; alt: string }> {
   const parsed = new DOMParser().parseFromString(html, "text/html");
   return Array.from(parsed.querySelectorAll("img"))
     .map((img) => ({ src: img.getAttribute("src") || "", alt: img.getAttribute("alt") || "Imagem do flashcard" }))
-    .filter((image) => image.src.startsWith("https://"));
+    .filter((image) => /^(https?:\/\/|data:image\/)/i.test(image.src.trim()));
 }
 
 export function CardMediaField({ label, value, onChange, rows, className }: CardMediaFieldProps) {

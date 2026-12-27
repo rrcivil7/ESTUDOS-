@@ -44,10 +44,10 @@ import {
   pullDueTodayFromAnki,
   sendCardsToAnki,
   sendCollectionInChunks,
+  syncMissingMediaFromAnki,
   syncQueueWithAnki,
   type SyncFailureDetail,
 } from "../lib/ankiLocal";
-import { ankiCall as ankiLocalCall } from "../lib/ankiLocal";
 import {
   addExtraAllowance,
   addSessionLapsedKey,
@@ -1818,7 +1818,7 @@ export function AnkiPage({
     await runGuarded(async () => {
       clearFeedback();
       setSyncReport(null);
-      const nextLogs: string[] = ["1/3 · Iniciando sincronização completa (Fila + Agenda + Acervo)..."];
+      const nextLogs: string[] = ["1/4 · Iniciando sincronização completa (Fila + Agenda + Acervo + Imagens)..."];
       setSyncLogs([...nextLogs]);
       try {
         if (loadOfflineOutbox().length > 0 || loadOfflineCardSaves().length > 0) {
@@ -1859,7 +1859,7 @@ export function AnkiPage({
           nextLogs.push("Fila pendente vazia — pulando envio de fila.");
         }
 
-        nextLogs.push("2/3 · Puxando agenda atualizada + configurações dos baralhos do Anki Desktop...");
+        nextLogs.push("2/4 · Puxando agenda atualizada + configurações dos baralhos do Anki Desktop...");
         setSyncLogs([...nextLogs]);
         const ag = await pullDueTodayFromAnki(ankiUrl, pullDeck, 1500);
         const saved = await api.saveAgenda(ag);
@@ -1873,7 +1873,7 @@ export function AnkiPage({
         setRevealed(false);
         nextLogs.push(`Agenda atualizada: ${saved.count} card(s) (${saved.agenda_data}).`);
 
-        nextLogs.push("3/3 · Atualizando coleção completa na nuvem (para virada automática de dias)...");
+        nextLogs.push("3/4 · Atualizando coleção completa na nuvem (para virada automática de dias)...");
         setSyncLogs([...nextLogs]);
         const allCards = await pullCollectionFromAnki(ankiUrl, 50000);
         if (allCards.length > 0) {
@@ -1889,12 +1889,54 @@ export function AnkiPage({
           nextLogs.push("Aviso: nenhum card retornado pelo Anki Desktop na leitura da coleção.");
         }
 
+        nextLogs.push("4/4 · Sincronizando imagens locais dos cards para a nuvem...");
+        setSyncLogs([...nextLogs]);
+        let mediaSummary = "";
+        try {
+          const mediaRes = await syncMissingMediaFromAnki(
+            ankiUrl,
+            () => api.listMissingMedia(),
+            (batch) => api.restoreMediaBatch(batch),
+            {
+              onProgress: (label) => setSyncLogs([...nextLogs, label]),
+            }
+          );
+          if (mediaRes.uploaded > 0 || mediaRes.repairedFromCache > 0) {
+            const parts: string[] = [];
+            if (mediaRes.uploaded > 0) parts.push(`${mediaRes.uploaded} enviada(s) à nuvem`);
+            if (mediaRes.repairedFromCache > 0) parts.push(`${mediaRes.repairedFromCache} restaurada(s) do cache`);
+            mediaSummary = ` Imagens: ${parts.join(", ")}.`;
+            nextLogs.push(`Imagens sincronizadas: ${parts.join(", ")}.`);
+            setCollectionRefreshSeq((s) => s + 1);
+          } else if (mediaRes.totalMissing > 0 && mediaRes.failed > 0) {
+            nextLogs.push(`Aviso: ${mediaRes.failed} imagem(ns) não encontradas no Anki Desktop.`);
+          } else {
+            nextLogs.push("Imagens dos cards já estão sincronizadas na nuvem.");
+          }
+        } catch (mediaErr) {
+          nextLogs.push(`Aviso: sincronização de imagens falhou (${(mediaErr as Error).message}).`);
+        }
+
+        // Recarrega a agenda efetiva do servidor para garantir que as URLs de nuvem das imagens já apareçam na revisão
+        try {
+          const refreshedAgenda = await api.getAgenda(true);
+          setAgendaCards(refreshedAgenda.cards);
+          setAgendaData(refreshedAgenda.agenda_data);
+          saveCachedAgenda({
+            agenda_data: refreshedAgenda.agenda_data,
+            agenda_idx: refreshedAgenda.agenda_idx ?? 0,
+            cards: refreshedAgenda.cards,
+          });
+        } catch {
+          // mantém agenda já carregada se o refresh imediato falhar
+        }
+
         setSyncLogs([...nextLogs]);
         if (syncErrors > 0) {
           setError(`Sincronização concluída com ${syncErrors} pendência(s) mantida(s) na fila — veja detalhes abaixo.`);
         } else {
           setOkMsg(
-            `Sincronização completa concluída! Agenda (${saved.count} cards) e coleção (${allCards.length} cards) prontas para estudo autônomo.`
+            `Sincronização completa concluída! Agenda (${saved.count} cards) e coleção (${allCards.length} cards) prontas para estudo autônomo.${mediaSummary}`
           );
         }
       } catch (e) {
@@ -3875,43 +3917,37 @@ export function AnkiPage({
                 setMediaProgress("Verificando imagens quebradas...");
                 clearFeedback();
                 try {
-                  const info = await api.listMissingMedia();
-                  if (!info.missing_files.length) {
-                    setOkMsg("Nenhuma imagem quebrada encontrada nos seus cards.");
-                    return;
-                  }
-                  const total = info.missing_files.length;
-                  const batch: Array<{ filename: string; base64: string }> = [];
-                  let uploadedTotal = 0;
-                  let cardsAg = 0;
-                  let cardsAc = 0;
+                  const res = await syncMissingMediaFromAnki(
+                    ankiUrl,
+                    () => api.listMissingMedia(),
+                    (batch) => api.restoreMediaBatch(batch),
+                    {
+                      onProgress: (label) => setMediaProgress(label),
+                    }
+                  );
 
-                  for (let i = 0; i < total; i++) {
-                    const filename = info.missing_files[i];
-                    setMediaProgress(`Puxando do Anki Desktop (${i + 1}/${total})...`);
+                  if (res.uploaded > 0 || res.repairedFromCache > 0) {
                     try {
-                      const b64 = await ankiLocalCall<string | false>(ankiUrl, "retrieveMediaFile", { filename }, 15000);
-                      if (typeof b64 === "string" && b64.length > 0) {
-                        batch.push({ filename, base64: b64 });
-                      }
+                      const refreshedAgenda = await api.getAgenda(true);
+                      setAgendaCards(refreshedAgenda.cards);
+                      setAgendaData(refreshedAgenda.agenda_data);
+                      saveCachedAgenda({
+                        agenda_data: refreshedAgenda.agenda_data,
+                        agenda_idx: refreshedAgenda.agenda_idx ?? 0,
+                        cards: refreshedAgenda.cards,
+                      });
                     } catch {
-                      // arquivo ausente no Anki local, segue para o proximo
+                      // ignora falha de refresh imediato
                     }
-                    if (batch.length >= 6 || i === total - 1) {
-                      if (batch.length > 0) {
-                        setMediaProgress(`Salvando imagens na nuvem (${i + 1}/${total})...`);
-                        const res = await api.restoreMediaBatch(batch.splice(0, batch.length));
-                        uploadedTotal += res.uploaded;
-                        cardsAg = Math.max(cardsAg, res.cards_agenda);
-                        cardsAc = Math.max(cardsAc, res.cards_acervo);
-                      }
-                    }
-                  }
-
-                  if (uploadedTotal === 0) {
-                    setError("Não foi possível puxar as imagens. Abra o Anki Desktop no computador com o AnkiConnect ativo e tente novamente.");
+                    setCollectionRefreshSeq((s) => s + 1);
+                    const totalFixed = res.uploaded + res.repairedFromCache;
+                    setOkMsg(`Pronto! ${totalFixed} imagem(ns) restaurada(s) e atualizada(s) nos cards.`);
+                  } else if (res.totalMissing === 0) {
+                    setOkMsg("Nenhuma imagem quebrada encontrada nos seus cards.");
                   } else {
-                    setOkMsg(`Pronto! ${uploadedTotal} imagem(ns) restaurada(s) em 1 clique. Recarregue a página para visualizar.`);
+                    setError(
+                      "Não foi possível puxar as imagens. Abra o Anki Desktop no computador com o AnkiConnect ativo e tente novamente."
+                    );
                   }
                 } catch (err) {
                   setError((err as Error).message || "Falha ao restaurar imagens via Anki Desktop.");
@@ -3972,7 +4008,20 @@ export function AnkiPage({
                                 const applied = await api.restoreApkgMedia(mediaFile, false);
                                 setMediaPreview(null);
                                 setMediaFile(null);
-                                setOkMsg(`Restauradas ${applied.uploaded} imagem(ns). Recarregue a página para ver.`);
+                                try {
+                                  const refreshedAgenda = await api.getAgenda(true);
+                                  setAgendaCards(refreshedAgenda.cards);
+                                  setAgendaData(refreshedAgenda.agenda_data);
+                                  saveCachedAgenda({
+                                    agenda_data: refreshedAgenda.agenda_data,
+                                    agenda_idx: refreshedAgenda.agenda_idx ?? 0,
+                                    cards: refreshedAgenda.cards,
+                                  });
+                                } catch {
+                                  // ignora falha de refresh imediato
+                                }
+                                setCollectionRefreshSeq((s) => s + 1);
+                                setOkMsg(`Restauradas ${applied.uploaded} imagem(ns) nos cards.`);
                               } catch (err) {
                                 setError((err as Error).message);
                               } finally {
