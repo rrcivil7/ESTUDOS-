@@ -8,9 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Clipboard,
   CloudOff,
-  Download,
   Edit3,
   Image as ImageIcon,
   Layers,
@@ -21,15 +19,13 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Send,
   SlidersHorizontal,
-  Sparkles,
   Sun,
-  Trash2,
   Trophy,
   Undo2,
   X,
 } from "lucide-react";
+import { AnkiCardStudio } from "../components/AnkiCardStudio";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
 import { AnkiDeckHome } from "../components/AnkiDeckHome";
 import { CardAiChat } from "../components/CardAiChat";
@@ -42,7 +38,6 @@ import {
   normalizeTagList,
   pullCollectionFromAnki,
   pullDueTodayFromAnki,
-  sendCardsToAnki,
   sendCollectionInChunks,
   syncMissingMediaFromAnki,
   syncQueueWithAnki,
@@ -112,7 +107,6 @@ import type {
 } from "../lib/types";
 
 type SubTab = "revisar" | "criar" | "colecao" | "reciclar" | "sync";
-type CreateMode = "foto" | "texto" | "tema" | "pdf";
 type ReviewView = "decks" | "session";
 
 const DECK_ORDER_KEY = "estudos_v2_anki_deck_order";
@@ -200,6 +194,7 @@ export function AnkiPage({
   onQueueChange,
 }: Props) {
   const [sub, setSub] = useState<SubTab>("revisar");
+  const [createVisited, setCreateVisited] = useState(false);
   const [collectionVisited, setCollectionVisited] = useState(false);
   const [collectionRefreshSeq, setCollectionRefreshSeq] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -316,27 +311,6 @@ export function AnkiPage({
   const [revEditSaving, setRevEditSaving] = useState(false);
   const [revEditError, setRevEditError] = useState("");
 
-  // Criar V4
-  const [createMode, setCreateMode] = useState<CreateMode>("foto");
-  const [tagPadrao, setTagPadrao] = useState("");
-  const [qtd, setQtd] = useState(3);
-  const [qFile, setQFile] = useState<File | null>(null);
-  const [qPreviewUrl, setQPreviewUrl] = useState("");
-  const [qGab, setQGab] = useState("");
-  const [qFoco, setQFoco] = useState("");
-  const [qInfo, setQInfo] = useState<{ gab: string; raciocinio: string } | null>(null);
-  const [qPerguntas, setQPerguntas] = useState<PerguntaPendente[]>([]);
-  const [srcText, setSrcText] = useState("");
-  const [temaText, setTemaText] = useState("");
-  const [focoText, setFocoText] = useState("");
-  const [pdfChunks, setPdfChunks] = useState<Array<{ index: number; title: string; text: string; chars: number }>>([]);
-  const [pdfSelected, setPdfSelected] = useState<number[]>([]);
-  const [genCards, setGenCards] = useState<V4Card[]>([]);
-  const [editInputs, setEditInputs] = useState<Record<number, string>>({});
-  const [deckDest, setDeckDest] = useState("Residência Médica");
-  const [exportText, setExportText] = useState("");
-  const [exportNote, setExportNote] = useState("");
-
   // Reciclar
   const [acervoSummary, setAcervoSummary] = useState<{ total: number; issue_counts: Record<string, number> } | null>(null);
   const [recQuery, setRecQuery] = useState("");
@@ -446,14 +420,10 @@ export function AnkiPage({
 
   useEffect(() => {
     if (prefillText) {
-      setSrcText(prefillText);
-      if (prefillTag) setTagPadrao(prefillTag);
-      setCreateMode("texto");
-      setQtd(6);
+      setCreateVisited(true);
       setSub("criar");
-      onClearPrefill();
     }
-  }, [prefillText, prefillTag, onClearPrefill]);
+  }, [prefillText]);
 
   const flushOfflineOutbox = useCallback(async () => {
     const pending = loadOfflineOutbox();
@@ -1105,6 +1075,7 @@ export function AnkiPage({
   }, [curEntry, busy]);
 
   useEffect(() => {
+    if (sub === "criar") setCreateVisited(true);
     if (sub === "colecao") setCollectionVisited(true);
   }, [sub]);
 
@@ -1524,115 +1495,6 @@ export function AnkiPage({
     });
   }
 
-  async function runQuestionImage(respostas?: Record<string, string>, forcar = false) {
-    if (!qFile) return;
-    await runGuarded(async () => {
-      clearFeedback();
-      setExportText("");
-      setExportNote("");
-      try {
-        const fd = new FormData();
-        fd.append("image", qFile);
-        fd.append("gabarito_informado", qGab);
-        fd.append("foco_usuario", qFoco);
-        fd.append("qtd", String(qtd));
-        fd.append("default_tag", tagPadrao);
-        fd.append("study_mode", studyMode);
-        fd.append("respostas_json", JSON.stringify(respostas || {}));
-        fd.append("forcar_continuar", String(forcar));
-        const env = await api.generateQuestion(fd);
-        setQPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
-        setQInfo({ gab: env.dados.gabarito_identificado, raciocinio: env.dados.raciocinio_curto });
-        setGenCards(env.dados.cards || []);
-        if (env.telemetria.model) setOkMsg(`${env.dados.cards.length} card(s) gerados${aiLabel(env)}`);
-      } catch (e) {
-        setError((e as Error).message);
-      }
-    });
-  }
-
-  async function runTextGenerate(content: string) {
-    if (!content.trim()) return;
-    await runGuarded(async () => {
-      clearFeedback();
-      setExportText("");
-      setExportNote("");
-      try {
-        const env = await api.generateCards({
-          source_text: content,
-          qtd,
-          foco_usuario: focoText,
-          default_tag: tagPadrao,
-          study_mode: studyMode,
-        }, aiOpts());
-        setQPerguntas([]);
-        setQInfo(null);
-        setGenCards(env.dados.cards || []);
-        setOkMsg(`${env.dados.cards.length} card(s) gerados${aiLabel(env)}`);
-      } catch (e) {
-        setError(aiErrMsg(e));
-      }
-    });
-  }
-
-  async function handleEditGenerated(idx: number) {
-    const instr = (editInputs[idx] || "").trim();
-    if (!instr || !genCards[idx]) return;
-    await runGuarded(async () => {
-      clearFeedback();
-      try {
-        const env = await api.editCardSpec({ card: genCards[idx], instruction: instr, study_mode: studyMode }, aiOpts());
-        setGenCards((prev) => prev.map((c, i) => (i === idx ? env.dados.card : c)));
-        setEditInputs((prev) => ({ ...prev, [idx]: "" }));
-        setOkMsg(`Card ${idx + 1} atualizado${aiLabel(env)}`);
-      } catch (e) {
-        setError(aiErrMsg(e));
-      }
-    });
-  }
-
-  async function handleExportStrict(download: boolean) {
-    await runGuarded(async () => {
-      clearFeedback();
-      try {
-        const res = await api.exportStrict(genCards, false);
-        setExportText(res.text);
-        setExportNote(res.avisos.join(" "));
-        if (res.exported === 0) {
-          setError("Nenhum card válido para exportar.");
-          return;
-        }
-        if (download) {
-          const blob = new Blob([res.text], { type: "text/plain;charset=utf-8" });
-          const a = document.createElement("a");
-          a.href = URL.createObjectURL(blob);
-          a.download = `flashcards_v4_${getAnkiStudyDayKey()}.txt`;
-          a.click();
-        }
-        setOkMsg(`${res.exported} card(s) pronto(s) para o AnkiDroid.`);
-      } catch (e) {
-        setError((e as Error).message);
-      }
-    });
-  }
-
-  async function handleSendDirect() {
-    const valid = genCards.filter((c) => !(c.violations && c.violations.length));
-    if (!valid.length) {
-      setError("Nenhum card válido para enviar ao Anki.");
-      return;
-    }
-    await runGuarded(async () => {
-      clearFeedback();
-      try {
-        const r = await sendCardsToAnki(ankiUrl, valid, deckDest);
-        setOkMsg(`Enviado: ${r.added} adicionado(s), ${r.skipped} duplicado(s) ignorado(s)${r.synced ? " · AnkiWeb sincronizado." : "."}`);
-      } catch (e) {
-        setError(formatAnkiConnectError(e, "Anki offline ou erro"));
-      }
-    });
-  }
-
   async function loadAcervo(q = recQuery, f = recFiltro, refresh = false) {
     await runGuarded(async () => {
       clearFeedback();
@@ -1991,7 +1853,7 @@ export function AnkiPage({
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
               }`}
             >
-              Criar V4
+              Criar
             </button>
             <button
               type="button"
@@ -3119,290 +2981,20 @@ export function AnkiPage({
         </div>
       )}
 
-      {sub === "criar" && (
-        <div className="space-y-4">
-          <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    ["foto", "Foto de questão"],
-                    ["texto", "Texto / Resumo"],
-                    ["tema", "Tema solto"],
-                    ["pdf", "PDF / Slides"],
-                  ] as Array<[CreateMode, string]>
-                ).map(([m, lbl]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => {
-                      setCreateMode(m);
-                      setQtd(m === "foto" ? 3 : 6);
-                    }}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                      createMode === m
-                        ? "border-sky-600 bg-sky-50 text-sky-800 dark:border-sky-500 dark:bg-sky-950/60 dark:text-sky-200"
-                        : subtleBtn
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-              <StudyModeSelector value={studyMode} onChange={updateStudyMode} disabled={busy} />
-            </div>
-
-            <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
-              <div className="sm:col-span-3">
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Tag padrão</label>
-                <input
-                  className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
-                  value={tagPadrao}
-                  onChange={(e) => setTagPadrao(e.target.value)}
-                  placeholder="Baralho"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Qtd.</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={qtd}
-                  onChange={(e) => setQtd(Number(e.target.value) || 3)}
-                  className={`w-full rounded-lg border px-3 py-2 text-xs tabular-nums ${inputSurface}`}
-                />
-              </div>
-            </div>
-
-            {createMode === "foto" && (
-              <div className="space-y-3">
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0] || null;
-                    setQFile(f);
-                    setQPreviewUrl(f ? URL.createObjectURL(f) : "");
-                    setQPerguntas([]);
-                  }}
-                />
-                {qPreviewUrl && (
-                  <img
-                    src={qPreviewUrl}
-                    alt="Questão"
-                    className="max-h-72 rounded-xl border border-slate-200 dark:border-[rgba(240,246,252,0.14)]"
-                  />
-                )}
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <input className={`rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={qGab} onChange={(e) => setQGab(e.target.value)} placeholder="Gabarito" />
-                  <textarea rows={1} className={`rounded-lg border px-3 py-2 text-xs sm:col-span-2 ${inputSurface}`} value={qFoco} onChange={(e) => setQFoco(e.target.value)} placeholder="Ponto que achou mais interessante (opcional)" />
-                </div>
-                <button
-                  type="button"
-                  disabled={busy || !qFile}
-                  onClick={() => runQuestionImage()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {busy ? "Analisando questão..." : "Analisar questão e gerar cards V4"}
-                </button>
-              </div>
-            )}
-
-            {createMode === "texto" && (
-              <div className="space-y-2.5">
-                <textarea
-                  rows={6}
-                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${inputSurface}`}
-                  value={srcText}
-                  onChange={(e) => setSrcText(e.target.value)}
-                  placeholder="Cole o resumo ou trecho..."
-                />
-                <textarea rows={1} className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Orientação opcional" />
-                <button type="button" disabled={busy || !srcText.trim()} onClick={() => runTextGenerate(srcText)} className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
-                  {busy ? "Gerando cards V4..." : "Gerar flashcards V4"}
-                </button>
-              </div>
-            )}
-
-            {createMode === "tema" && (
-              <div className="space-y-2.5">
-                <input className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${inputSurface}`} value={temaText} onChange={(e) => setTemaText(e.target.value)} placeholder="Tema" />
-                <textarea rows={1} className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`} value={focoText} onChange={(e) => setFocoText(e.target.value)} placeholder="Foco (opcional)" />
-                <button type="button" disabled={busy || !temaText.trim()} onClick={() => runTextGenerate(`Tema: ${temaText}`)} className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
-                  {busy ? "Gerando cards V4..." : "Gerar flashcards V4 do tema"}
-                </button>
-              </div>
-            )}
-
-            {createMode === "pdf" && (
-              <div className="space-y-2.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Arquivo fonte (PDF, DOCX, HTML, PPTX, MD, TXT — opcional)</label>
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.pptx,.html,.htm,.md,.txt"
-                  className="w-full text-xs text-slate-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 dark:text-[#9BA3B0] dark:file:bg-[#1F2630] dark:file:text-[#F0F6FC]"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    await runGuarded(async () => {
-                      try {
-                        const r = await api.pdfChunks(f);
-                        setPdfChunks(r.chunks);
-                        setPdfSelected(r.chunks.length ? [0] : []);
-                      } catch (err) {
-                        setError((err as Error).message);
-                      }
-                    });
-                  }}
-                />
-                {pdfChunks.length > 0 && (
-                  <div className={`max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2.5 ${inputSurface}`}>
-                    {pdfChunks.map((c) => (
-                      <label key={c.index} className="flex cursor-pointer items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={pdfSelected.includes(c.index)}
-                          onChange={(e) => setPdfSelected((prev) => (e.target.checked ? [...prev, c.index] : prev.filter((x) => x !== c.index)))}
-                        />
-                        {c.index + 1}. {c.title} ({c.chars} chars)
-                      </label>
-                    ))}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  disabled={busy || !pdfSelected.length}
-                  onClick={() => runTextGenerate(pdfChunks.filter((c) => pdfSelected.includes(c.index)).map((c) => c.text).join("\n\n"))}
-                  className="w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-                >
-                  {busy ? "Gerando cards V4..." : "Gerar cards das seções selecionadas"}
-                </button>
-              </div>
-            )}
-            <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
-          </div>
-
-          <PerguntasCard perguntas={qPerguntas} loading={busy} onSubmit={(r) => runQuestionImage(r, false)} onSkip={() => runQuestionImage({}, true)} />
-
-          {qInfo && (qInfo.gab || qInfo.raciocinio) && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-100">
-              <div className="font-bold">Gabarito considerado: {qInfo.gab || "-"}</div>
-              {qInfo.raciocinio && <p className="mt-1 leading-relaxed">{qInfo.raciocinio}</p>}
-            </div>
-          )}
-
-          {genCards.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold tabular-nums">Cards gerados ({genCards.length})</span>
-                <button
-                  type="button"
-                  onClick={() => { setGenCards([]); setQInfo(null); setExportText(""); setExportNote(""); }}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
-                >
-                  Limpar lista
-                </button>
-              </div>
-
-              {genCards.map((c, i) => (
-                <div key={i} className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-                  <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-[#9BA3B0]">
-                    <span className="font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                      Card {i + 1} · {c.origem || "V4"}
-                    </span>
-                    <button type="button" onClick={() => setGenCards((prev) => prev.filter((_, idx) => idx !== i))} className="hover:text-red-500">
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <FlashcardV4Preview card={c} dark={cardDark} showBack />
-                  <details className="mt-3 rounded-xl border p-3">
-                    <summary className="cursor-pointer text-xs font-semibold">Editar conteúdo e imagens</summary>
-                    <div className="mt-3 space-y-3">
-                      <CardMediaField
-                        label="Frente"
-                        rows={3}
-                        value={c.frente}
-                        onChange={(frente) => setGenCards((prev) => prev.map((card, idx) => idx === i ? { ...card, frente, export_line: `${frente} | ${card.verso}` } : card))}
-                        className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
-                      />
-                      <CardMediaField
-                        label="Verso"
-                        rows={4}
-                        value={c.verso}
-                        onChange={(verso) => setGenCards((prev) => prev.map((card, idx) => idx === i ? { ...card, verso, export_line: `${card.frente} | ${verso}` } : card))}
-                        className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
-                      />
-                    </div>
-                  </details>
-                  <div className="mt-3 flex gap-2">
-                    <textarea rows={1}
-                      className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                      value={editInputs[i] || ""}
-                      onChange={(e) => setEditInputs((prev) => ({ ...prev, [i]: e.target.value }))}
-                      placeholder="Pedir ajuste..."
-                    />
-                    <button type="button" disabled={busy} onClick={() => handleEditGenerated(i)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${subtleBtn}`}>
-                      Ajustar
-                    </button>
-                  </div>
-                </div>
-              ))}
-
-              <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#9BA3B0]">Baralho de destino</label>
-                <input className={`mb-3 w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`} value={deckDest} onChange={(e) => setDeckDest(e.target.value)} />
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={busy} onClick={handleSendDirect} className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
-                    <Send className="h-3.5 w-3.5" />
-                    Enviar ao Anki Desktop
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      runGuarded(async () => {
-                        clearFeedback();
-                        try {
-                          const r = await api.enqueueNew(genCards, deckDest);
-                          onQueueChange();
-                          setOkMsg(`${r.added} card(s) salvo(s) na Fila Mobile.`);
-                        } catch (e) {
-                          setError((e as Error).message);
-                        }
-                      })
-                    }
-                    className={`rounded-xl border px-3.5 py-2 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}
-                  >
-                    Salvar na Fila Mobile
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => handleExportStrict(true)} className={`inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}>
-                    <Download className="h-3.5 w-3.5" />
-                    Baixar .txt AnkiDroid
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => handleExportStrict(false)} className={`rounded-xl border px-3.5 py-2 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}>
-                    Ver bloco |
-                  </button>
-                </div>
-
-                {exportNote && <p className="mt-2 text-xs text-amber-600 dark:text-amber-300">{exportNote}</p>}
-
-                {exportText && (
-                  <div className="mt-3">
-                    <div className="mb-1 flex items-center justify-between text-xs text-slate-500 dark:text-[#9BA3B0]">
-                      <span>1 card por linha · separador exclusivo ` | `</span>
-                      <button type="button" onClick={() => navigator.clipboard.writeText(exportText)} className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400">
-                        <Clipboard className="h-3 w-3" /> Copiar tudo
-                      </button>
-                    </div>
-                    <pre className={`max-h-56 overflow-auto rounded-lg border p-3 font-mono text-xs ${inputSurface}`}>{exportText}</pre>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+      {createVisited && (
+        <div className={sub === "criar" ? "" : "hidden"}>
+          <AnkiCardStudio
+            dark={dark}
+            cardDark={cardDark}
+            ankiUrl={ankiUrl}
+            studyMode={studyMode}
+            knownDecks={areaSummaries.map((s) => s.deck)}
+            prefillText={prefillText}
+            prefillTag={prefillTag}
+            onClearPrefill={onClearPrefill}
+            onQueueChange={onQueueChange}
+            onGoToSync={() => setSub("sync")}
+          />
         </div>
       )}
 

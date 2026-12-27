@@ -293,15 +293,22 @@ export async function getAnkiDecks(url: string): Promise<string[]> {
 }
 
 export async function sendCardsToAnki(url: string, cards: V4Card[], deckName: string): Promise<{ added: number; skipped: number; synced: boolean }> {
-  const cleanDeck = normalizeDeckPath(deckName) || "Residência Médica";
-  await ankiCall(url, "createDeck", { deck: cleanDeck });
+  const fallbackDeck = normalizeDeckPath(deckName) || "Residência Médica";
+  const uniqueDecks = Array.from(
+    new Set(cards.map((c) => normalizeDeckPath(c.deck || "") || fallbackDeck))
+  );
+  if (!uniqueDecks.length) uniqueDecks.push(fallbackDeck);
+  for (const targetDeck of uniqueDecks) {
+    await ankiCall(url, "createDeck", { deck: targetDeck });
+  }
   const basicMeta = await resolveBasicModel(url);
   const hasCloze = cards.some((c) => isClozeCardText(c.frente));
   const clozeMeta = hasCloze ? await resolveClozeModel(url) : null;
   const notes = cards.map((c) => {
     const meta = isClozeCardText(c.frente) && clozeMeta ? clozeMeta : basicMeta;
+    const noteDeck = normalizeDeckPath(c.deck || "") || fallbackDeck;
     return {
-      deckName: cleanDeck,
+      deckName: noteDeck,
       modelName: meta.modelName,
       fields: { [meta.front]: c.frente, [meta.back]: c.verso },
       options: { allowDuplicate: false, duplicateScope: "deck" },

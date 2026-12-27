@@ -641,8 +641,13 @@ export const api = {
     opts?: { signal?: AbortSignal }
   ) =>
     req<AiEnvelope<{ cards: V4Card[] }>>("/api/anki/generate", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 180_000),
-  generateQuestion: (fd: FormData) =>
-    req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>("/api/anki/generate-question", { method: "POST", body: fd }, false, 180_000),
+  generateQuestion: (fd: FormData, opts?: { signal?: AbortSignal }) =>
+    req<AiEnvelope<{ gabarito_identificado: string; raciocinio_curto: string; cards: V4Card[] }>>(
+      "/api/anki/generate-question",
+      { method: "POST", body: fd, signal: opts?.signal },
+      false,
+      180_000
+    ),
   searchMedicalImages: (body: { frente: string; verso: string; query?: string; limit?: number }) =>
     req<{ queries: string[]; query_used: string; results: MedicalImageItem[] }>("/api/anki/medical-images/search", {
       method: "POST",

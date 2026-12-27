@@ -1003,9 +1003,14 @@ def generate_v4_cards(
         return _envelope({"cards": []}, avisos=["Envie um tema ou texto antes de gerar flashcards."])
     cleaned_source, media_map = strip_heavy_media_for_ai(source_text)
     target_qtd = max(1, min(int(qtd), 20))
+    qty_clause = (
+        "Crie EXATAMENTE 1 flashcard focado no padrão Flashcard V4 (HTML inline) sobre o conteúdo abaixo.\n"
+        if target_qtd == 1
+        else f"Crie aproximadamente {target_qtd} flashcards no padrão Flashcard V4 (HTML inline) sobre o conteúdo abaixo.\n"
+    )
     user_prompt = (
-        f"Crie aproximadamente {target_qtd} flashcards no padrão Flashcard V4 (HTML inline) sobre o conteúdo abaixo.\n"
-        'Responda EXCLUSIVAMENTE com JSON válido no formato: '
+        qty_clause
+        + 'Responda EXCLUSIVAMENTE com JSON válido no formato: '
         '{"cards": [{"frente": "<html inline V4>", "verso": "<html inline V4 com rodape discreto>", "tags": ["Especialidade::Subtema"]}]}\n'
         + (f"Foco/orientação específica do aluno: {foco_usuario.strip()}\n" if foco_usuario.strip() else "")
         + (f"Tag padrão sugerida: {default_tag.strip()}\n" if default_tag.strip() else "")
