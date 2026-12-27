@@ -180,6 +180,16 @@
       "frente": "Qual é o valor diagnóstico de encontrar uma biópsia de pele POSITIVA nas lesões de Dermatite Herpetiforme no contexto de",
       "ts": 1798346188201,
       "step_key": "review"
+    },
+    {
+      "card_id": 1780059594947,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO O achado histopatológico de granulomas não caseificantes é característico de qual Doença Inflamatória Intest",
+      "ts": 1798346232566,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -524,7 +534,20 @@
       "left": 0,
       "due_date": "2027-04-21",
       "last_date": "2026-12-26",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1780059594947": {
+      "ivl": 53,
+      "factor": 2150,
+      "reps": 13,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-02-17",
+      "last_date": "2026-12-26",
+      "last_ease": 2,
       "prev": null
     }
   }
