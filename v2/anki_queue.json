@@ -343,6 +343,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798346271,
       "ts": 1798346271529
+    },
+    {
+      "note_id": 1775126733766,
+      "card_id": 1775126733766,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#1e88e5;background:rgba(30,136,229,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">PEGADINHA</span><div style=\"font-size:17px;\">Entre os enxertos de pele, qual <b>pega mais fácil</b>, porém é <b>mais sensível e frágil</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Enxerto de Espessura Parcial</div><ul style=\"display:inline-block;text-align:left;margin:0;padding-left:18px;font-size:14px;line-height:1.5;\"><li><b>Pega mais fácil:</b> é mais fino, então a nutrição inicial chega melhor</li><li><b>Contrapartida:</b> fica mecanicamente frágil e mais sensível após a integração</li></ul></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Embebição:</b> nos primeiros dias o enxerto sobrevive por difusão de nutrientes do leito, e quanto mais fino o enxerto, mais rápida e eficiente é essa difusão.<br>▸ <b>Preço da finura:</b> como leva pouca derme, o enxerto parcial integra com facilidade, mas resulta em cobertura menos resistente e mais sensível.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> a banca inverte a lógica — o enxerto de espessura <b>total</b> é o mais resistente e esteticamente melhor, mas justamente por ser mais espesso <b>pega com mais dificuldade</b>.</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Cicatrização de Feridas / Enxertos</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798346335,
+      "ts": 1798346335422
     }
   ],
   "novos_pendentes": [],
