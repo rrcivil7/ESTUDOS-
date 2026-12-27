@@ -170,6 +170,16 @@
       "frente": "Qual o tempo de suspensão pré-operatória dos agonistas GLP-1 (ação longa vs ação curta)?",
       "ts": 1798346181123,
       "step_key": "review"
+    },
+    {
+      "card_id": 1779638191900,
+      "ease": 3,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual é o valor diagnóstico de encontrar uma biópsia de pele POSITIVA nas lesões de Dermatite Herpetiforme no contexto de",
+      "ts": 1798346188201,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -492,7 +502,20 @@
       "left": 0,
       "due_date": "2027-02-17",
       "last_date": "2026-12-26",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1779638191900": {
+      "ivl": 116,
+      "factor": 2350,
+      "reps": 6,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-04-21",
+      "last_date": "2026-12-26",
+      "last_ease": 3,
       "prev": null
     }
   }
