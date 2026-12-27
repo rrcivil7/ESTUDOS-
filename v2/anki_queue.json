@@ -160,6 +160,16 @@
       "frente": "PEGADINHA No exame de urina (EAS), quais cristais têm o formato inconfundível de tampa de caixão ?",
       "ts": 1798346150402,
       "step_key": "review"
+    },
+    {
+      "card_id": 1778171659428,
+      "ease": 2,
+      "data": "2026-12-26",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Qual o tempo de suspensão pré-operatória dos agonistas GLP-1 (ação longa vs ação curta)?",
+      "ts": 1798346181123,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -468,6 +478,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-05-26",
+      "last_date": "2026-12-26",
+      "last_ease": 2
+    },
+    "1778171659428": {
+      "ivl": 53,
+      "factor": 2300,
+      "reps": 11,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-02-17",
       "last_date": "2026-12-26",
       "last_ease": 2,
       "prev": null
