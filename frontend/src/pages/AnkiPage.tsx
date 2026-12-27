@@ -25,6 +25,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { AnkiAiModelToggle } from "../components/AnkiAiModelToggle";
 import { AnkiCardStudio } from "../components/AnkiCardStudio";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
 import { AnkiDeckHome } from "../components/AnkiDeckHome";
@@ -2405,7 +2406,10 @@ export function AnkiPage({
                           }}
                         />
                       )}
-                      <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
+                        <AnkiAiModelToggle disabled={busy} />
+                      </div>
 
                       {revSnippet.trim() && (
                         <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
@@ -3176,7 +3180,10 @@ export function AnkiPage({
                         Fragmentar card
                       </button>
                     </div>
-                    <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
+                      <AnkiAiModelToggle disabled={busy} />
+                    </div>
 
                     {recSnippet.trim() && (
                       <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">

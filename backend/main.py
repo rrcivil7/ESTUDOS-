@@ -20,7 +20,7 @@ from pydantic import BaseModel
 import logging
 from pathlib import Path
 
-from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, classify_token_usage, get_active_openrouter_config, get_openrouter_config, router as ai_router
+from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, classify_token_usage, get_active_openrouter_config, get_openrouter_config, reset_anki_model_override, router as ai_router, set_anki_model_override
 from backend.core.user_auth import (
     AuthUser,
     RequestVaultContext,
@@ -378,12 +378,15 @@ def _authenticate_request(authorization: str = "", x_app_password: str = "") -> 
 async def require_auth(
     authorization: str = Header(default=""),
     x_app_password: str = Header(default=""),
+    x_anki_ai_model: str = Header(default=""),
 ):
     ctx = await asyncio.to_thread(_authenticate_request, authorization, x_app_password)
     tok = set_current_context(ctx)
+    model_tok = set_anki_model_override(x_anki_ai_model)
     try:
         yield ctx
     finally:
+        reset_anki_model_override(model_tok)
         reset_current_context(tok)
 
 

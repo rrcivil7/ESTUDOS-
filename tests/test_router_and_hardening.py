@@ -366,5 +366,37 @@ class TestGitHub409ConflictHardening(unittest.TestCase):
         self.assertEqual(put_calls, 2)
 
 
+class TestAnkiModelOverride(unittest.TestCase):
+    def test_anki_model_override_reorders_only_anki_profiles(self) -> None:
+        from backend.core.ai_router import (
+            TASK_PROFILES,
+            _resolve_profile_models,
+            reset_anki_model_override,
+            set_anki_model_override,
+        )
+
+        # Default sem override -> glm-5.4 primeiro
+        self.assertEqual(_resolve_profile_models(TASK_PROFILES["deep_card"], "deep_card")[0], "z-ai/glm-5.4")
+
+        tok = set_anki_model_override("gpt-terra")
+        try:
+            deep_models = _resolve_profile_models(TASK_PROFILES["deep_card"], "deep_card")
+            chat_models = _resolve_profile_models(TASK_PROFILES["clinical_card"], "clinical_card")
+            split_models = _resolve_profile_models(TASK_PROFILES["atomic_split"], "atomic_split")
+            scan_models = _resolve_profile_models(TASK_PROFILES["collection_deep_scan"], "collection_deep_scan")
+
+            self.assertEqual(deep_models[0], "openai/gpt-6.1-terra")
+            self.assertEqual(deep_models[1], "z-ai/glm-5.4")
+            self.assertEqual(chat_models[0], "openai/gpt-6.1-terra")
+            self.assertEqual(split_models[0], "openai/gpt-6.1-terra")
+            # Perfis fora de cards Anki nao devem ser alterados
+            self.assertEqual(scan_models[0], "openai/gpt-6-luna")
+        finally:
+            reset_anki_model_override(tok)
+
+        # Após reset -> volta ao padrão glm-5.4
+        self.assertEqual(_resolve_profile_models(TASK_PROFILES["deep_card"], "deep_card")[0], "z-ai/glm-5.4")
+
+
 if __name__ == "__main__":
     unittest.main()

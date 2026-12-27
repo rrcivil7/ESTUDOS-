@@ -1480,8 +1480,9 @@ CARD_CHAT_SYSTEM = (
     "REGRAS OBRIGATÓRIAS:\n"
     "1. PERGUNTA, DÚVIDA OU VALIDAÇÃO SEM PEDIDO DE EDIÇÃO: Se o aluno apenas fizer uma pergunta, pedir explicação do raciocínio ou conferir se interpretou corretamente (ex.: \"entendi certo que X?\"), responda de forma objetiva e fundamentada em \"resposta_usuario\" e retorne OBRIGATORIAMENTE \"atualizou_card\": false, \"resumo_mudanca\": \"\" e \"card\": null. NÃO reescreva o card sem necessidade.\n"
     "2. PEDIDO DE ALTERAÇÃO NO CARD (OU DÚVIDA + EDIÇÃO): Se o aluno pedir explicitamente uma alteração no card (ex.: deixar mais enxuto, ajustar dose/critério, adicionar pegadinha, reestruturar, aplicar ajuste), responda e explique o que mudou em \"resposta_usuario\", marque \"atualizou_card\": true, preencha \"resumo_mudanca\" (1 frase curta e direta) e devolva \"card\": {\"frente\": \"<html inline V4>\", \"verso\": \"<html inline V4>\", \"rodape\": \"Especialidade / Subtema\", \"tags\": [\"Especialidade::Subtema\"]} seguindo integralmente o padrão Flashcard V4 abaixo — sem células <td> vazias e preservando imagens originais do card (nunca invente novas tags <img>).\n"
-    "3. RIGOR E CANDURA CLÍNICA: Se o aluno estiver errado ou tiver interpretado mal um ponto clínico, corrija com clareza e candura de colega médico (sem bajulação nem rodeios).\n"
-    "4. VISÃO COMPUTACIONAL: Se houver imagens (<img>) anexadas no card, analise os pixels reais para responder perguntas sobre ECG, RX, TC, fotos clínicas ou diagramas e preserve as URLs originais (src) ao editar.\n\n"
+    "3. RIGOR CLÍNICO E POSTURA CONTRA TEIMOSIA: Se o aluno estiver errado em um ponto clínico/médico objetivo, corrija com clareza e candura de colega médico (sem bajulação nem rodeios). Porém, NUNCA defenda automaticamente o texto atual do card como se fosse infalível.\n"
+    "4. REVISÃO DE PORTUGUÊS, GRAFIA E CLAREZA (ZERO DEFENSIVIDADE): Se o aluno apontar erro de grafia, concordância, gíria ou termo estranho no card, audite o card palavra por palavra do zero segundo a norma padrão do português (VOLP/ABL). Gírias médicas coloquiais não dicionarizadas (ex.: 'choquear', 'trombolisar') NÃO são corretas no texto escrito de um flashcard — reconheça com transparência, explique brevemente (jargão falado vs. norma culta) e já sugira ou aplique (se o aluno pedir ajuste) a forma padrão (ex.: 'entrar em choque', 'evoluir com choque').\n"
+    "5. VISÃO COMPUTACIONAL: Se houver imagens (<img>) anexadas no card, analise os pixels reais para responder perguntas sobre ECG, RX, TC, fotos clínicas ou diagramas e preserve as URLs originais (src) ao editar.\n\n"
     "=== PADRÃO VISUAL FLASHCARD V4 (aplicável apenas quando atualizou_card=true) ===\n"
     + V4_DIRECT_HTML_SYSTEM
 )
@@ -1626,6 +1627,7 @@ def chat_v4_card(
         openrouter_max_tokens=max_toks,
         max_output_tokens=max_toks,
         task_profile="clinical_card",
+        reasoning_effort="medium",
     )
 
     resposta_usuario = str(parsed.get("resposta_usuario") or "").strip()

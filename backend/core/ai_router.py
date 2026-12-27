@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+import contextvars
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -13,6 +14,51 @@ from typing import Any, Callable, Iterator, Literal
 
 from backend.core.config import get_gemini_keys, get_secret
 from backend.core.user_auth import get_current_context
+
+ANKI_AI_MODEL_ALIASES: dict[str, str] = {
+    "glm": "z-ai/glm-5.4",
+    "glm-5.4": "z-ai/glm-5.4",
+    "z-ai/glm-5.4": "z-ai/glm-5.4",
+    "gpt-terra": "openai/gpt-6.1-terra",
+    "gpt_terra": "openai/gpt-6.1-terra",
+    "gpt-6.1-terra": "openai/gpt-6.1-terra",
+    "openai/gpt-6.1-terra": "openai/gpt-6.1-terra",
+}
+ANKI_OVERRIDE_PROFILES: frozenset[str] = frozenset(
+    {"deep_card", "clinical_card", "surgical_edit", "atomic_split"}
+)
+_ANKI_MODEL_OVERRIDE_VAR: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "anki_model_override", default=""
+)
+
+
+def normalize_anki_model_choice(choice: str | None) -> str:
+    raw = str(choice or "").strip().lower()
+    return ANKI_AI_MODEL_ALIASES.get(raw, "")
+
+
+def get_anki_model_override() -> str:
+    return _ANKI_MODEL_OVERRIDE_VAR.get("")
+
+
+def set_anki_model_override(choice: str | None) -> contextvars.Token[str]:
+    return _ANKI_MODEL_OVERRIDE_VAR.set(normalize_anki_model_choice(choice))
+
+
+def reset_anki_model_override(token: contextvars.Token[str]) -> None:
+    _ANKI_MODEL_OVERRIDE_VAR.reset(token)
+
+
+def _resolve_profile_models(profile: dict[str, Any] | None, task_profile: str | None) -> list[str] | None:
+    if not profile or not profile.get("openrouter_models"):
+        return None
+    models = list(profile["openrouter_models"])
+    tp = str(task_profile or "").strip()
+    override = get_anki_model_override()
+    if override and tp in ANKI_OVERRIDE_PROFILES:
+        reordered = [override] + [m for m in models if m != override]
+        return reordered
+    return models
 
 
 def get_active_openrouter_config() -> dict[str, str]:
@@ -1286,7 +1332,7 @@ class AIRouter:
                     "Cadastre pelo menos uma chave da API do Gemini em Configurações para usar o plano grátis (ou assine o Pro).",
                 )
         profile = TASK_PROFILES.get(str(task_profile or "").strip())
-        models_override = list(profile["openrouter_models"]) if profile else None
+        models_override = _resolve_profile_models(profile, task_profile)
         if profile and reasoning_effort is None:
             reasoning_effort = profile.get("reasoning_effort")
         profile_thinking = str(profile.get("thinking_level")) if (profile and profile.get("thinking_level")) else None
@@ -1793,8 +1839,9 @@ class AIRouter:
         cfg = get_active_openrouter_config()
         use_openrouter = bool(kwargs.get("use_openrouter", True))
 
-        _gj_profile = TASK_PROFILES.get(str(kwargs.get("task_profile") or "").strip())
-        _gj_models_override = list(_gj_profile["openrouter_models"]) if _gj_profile else None
+        _gj_profile_name = str(kwargs.get("task_profile") or "").strip()
+        _gj_profile = TASK_PROFILES.get(_gj_profile_name)
+        _gj_models_override = _resolve_profile_models(_gj_profile, _gj_profile_name)
         _gj_effort = kwargs.get("reasoning_effort") or (_gj_profile.get("reasoning_effort") if _gj_profile else None)
         _gj_thinking = str(_gj_profile.get("thinking_level")) if (_gj_profile and _gj_profile.get("thinking_level")) else None
 

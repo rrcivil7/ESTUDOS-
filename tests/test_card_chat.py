@@ -231,6 +231,8 @@ class TestCardChat(unittest.TestCase):
         self.assertIn("CONTEXTO ADICIONAL", sent_prompt)
         self.assertIn(ctx_text, sent_prompt)
         self.assertFalse(res["dados"]["atualizou_card"])
+        self.assertEqual(router.calls[0]["kwargs"].get("reasoning_effort"), "medium")
+        self.assertIn("VOLP", router.calls[0]["kwargs"]["system_instruction"])
 
 
 if __name__ == "__main__":
