@@ -247,24 +247,24 @@
     "anki_routine": {
       "global_default": {
         "new_limit": 5,
-        "review_limit": 25
+        "review_limit": 20
       },
       "by_deck": {
         "GO (MEDCURSO)": {
           "new_limit": 5,
-          "review_limit": 25
+          "review_limit": 20
         },
         "Clínica Médica (MEDCURSO)": {
           "new_limit": 5,
-          "review_limit": 25
+          "review_limit": 20
         },
         "Medicina Preventiva (MEDCURSO)": {
           "new_limit": 5,
-          "review_limit": 25
+          "review_limit": 20
         },
         "Cirurgia (MEDCURSO)": {
           "new_limit": 5,
-          "review_limit": 25
+          "review_limit": 20
         },
         "IMAGENS (IGNORAR)": {
           "new_limit": 5,
@@ -272,7 +272,7 @@
         },
         "PEDIATRIA(MEDCURSO)": {
           "new_limit": 5,
-          "review_limit": 25
+          "review_limit": 20
         },
         "TESTE": {
           "new_limit": 5,
