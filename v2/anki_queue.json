@@ -517,6 +517,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798421806,
       "ts": 1798421806841
+    },
+    {
+      "note_id": 1780835037005,
+      "card_id": 1780835037006,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;color:#1e88e5;background:rgba(30,136,229,0.15);padding:2px 9px;border-radius:12px;margin-bottom:8px;\">SEMINOLOGIA</span><div style=\"font-size:17px;\">Qual o <b>sinal</b> caracterizado por <b>dor na FID à rotação interna da coxa/pelve direita flexionada</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;border-radius:6px;padding:9px 12px;margin-bottom:10px;text-align:center;\"><div style=\"font-size:18px;font-weight:bold;color:#1e88e5;margin-bottom:5px;\">Sinal do Obturador</div><div style=\"font-size:14px;\">Sugere apêndice em <b>localização pélvica</b></div></div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#fb8c00;margin-bottom:4px;text-align:left;\">💡 A LÓGICA</div><div style=\"background:rgba(251,140,0,0.11);border-left:4px solid #fb8c00;border-radius:6px;padding:8px 10px;margin-bottom:10px;text-align:left;font-size:13.5px;line-height:1.5;\">▸ <b>Manobra:</b> a rotação interna estira o <b>músculo obturador interno</b> da pelve.<br>▸ <b>Dor:</b> se há inflamação pélvica profunda (apêndice pélvico) em contato com o músculo, o estiramento desencadeia dor na FID.<br>▸ <b>Valor:</b> positivo = dica de que o apêndice está baixo, na <b>pelve</b>, e não em posição cecal típica.</div><div style=\"font-size:11px;font-weight:bold;letter-spacing:1px;color:#e53935;margin-bottom:4px;text-align:left;\">🚨 ANTES DE FECHAR</div><div style=\"background:rgba(229,57,53,0.09);border-left:4px solid #e53935;border-radius:6px;padding:9px 10px;margin-bottom:10px;text-align:left;font-size:13px;\"><div style=\"font-weight:bold;margin-bottom:4px;\">⚡ Diferencial de manobras em FID:</div><ol style=\"margin:0 0 8px 0;padding-left:18px;line-height:1.45;\"><li><b>Obturador:</b> rotação interna da coxa flexionada → apêndice <b>pélvico</b></li><li><b>Psoas:</b> extensão da coxa → apêndice <b>retrocecal</b></li></ol><div style=\"background:rgba(229,57,53,0.14);border-radius:5px;padding:6px 8px;font-size:12.5px;\"><b>Pegadinha:</b> as provas pedem a topografia do apêndice — <b>pélvico = Obturador</b>, <b>retrocecal = Psoas</b>. Não inverta!</div></div><div style=\"margin-top:8px;font-size:11px;opacity:0.6;text-align:center;\">Cirurgia / Apendicite — Semiologia</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798422944,
+      "ts": 1798422944579
     }
   ],
   "novos_pendentes": [],
