@@ -560,6 +560,16 @@
       "frente": "Caso: Homem de 62 anos, assintomático urinário, com cirrose Child C e demência avançada . A família pede o \"exame da pró",
       "ts": 1798485637288,
       "step_key": "review"
+    },
+    {
+      "card_id": 1773873201021,
+      "ease": 4,
+      "data": "2026-12-28",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Quais são os dois tipos de cálculo renal que se formam classicamente em meio básico (urina alcalina)?",
+      "ts": 1798485820009,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -895,20 +905,7 @@
       "left": 0,
       "due_date": "2027-01-04",
       "last_date": "2026-12-28",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 2,
-        "factor": 2600,
-        "reps": 7,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2026-12-28",
-        "last_date": "2026-12-26",
-        "last_ease": 4
-      }
+      "last_ease": 4
     },
     "1773873221681": {
       "ivl": 192,
@@ -950,17 +947,30 @@
       "last_ease": 2
     },
     "1773873201021": {
-      "ivl": 2,
-      "factor": 1300,
-      "reps": 17,
+      "ivl": 5,
+      "factor": 1450,
+      "reps": 18,
       "lapses": 2,
       "queue": 2,
       "type": 2,
       "step": 0,
       "left": 0,
-      "due_date": "2026-12-28",
-      "last_date": "2026-12-26",
-      "last_ease": 4
+      "due_date": "2027-01-02",
+      "last_date": "2026-12-28",
+      "last_ease": 4,
+      "prev": {
+        "ivl": 2,
+        "factor": 1300,
+        "reps": 17,
+        "lapses": 2,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "left": 0,
+        "due_date": "2026-12-28",
+        "last_date": "2026-12-26",
+        "last_ease": 4
+      }
     },
     "1774051327467": {
       "ivl": 199,
