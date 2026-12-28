@@ -151,6 +151,7 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
 
 ErrorKind = Literal[
     "thinking_400",
+    "billing_error",
     "model_404",
     "auth_error",
     "rate_limit",
@@ -158,6 +159,7 @@ ErrorKind = Literal[
     "client_error",
 ]
 
+_HTTP_STATUS_RE = re.compile(r"(?:^|\b(?:http|status(?:\s*code)?)\s*[:=]?\s*)(\d{3})\b", re.IGNORECASE)
 _FENCE_RE = re.compile(r"```(?:json|JSON|html|HTML|[a-zA-Z0-9_-]+)?\s*(.*?)```", re.DOTALL)
 _LEADING_FENCE_RE = re.compile(r"^\s*```(?:json|JSON|html|HTML|[a-zA-Z0-9_-]+)?\s*\n?", re.DOTALL)
 _TRAILING_FENCE_RE = re.compile(r"\n?\s*```\s*$")
@@ -381,73 +383,119 @@ def classify_token_usage(
     }
 
 
+def _has_http_code(text: str, *codes: int) -> bool:
+    for code in codes:
+        if re.search(rf"\b{code}\b", text):
+            return True
+    return False
+
+
+def _extract_explicit_http_status(text: str) -> int | None:
+    m = _HTTP_STATUS_RE.search(text.strip())
+    if not m:
+        return None
+    try:
+        return int(m.group(1))
+    except ValueError:
+        return None
+
+
 def classify_error(msg: str) -> ErrorKind:
     text = str(msg)
     low = text.lower()
+    http_status = _extract_explicit_http_status(text)
 
-    if ("400" in text or "invalid_argument" in low) and any(
+    if (http_status == 400 or _has_http_code(text, 400) or "invalid_argument" in low) and any(
         tok in low for tok in ("thinking", "thinking_level", "thinking_budget")
     ):
         return "thinking_400"
 
-    if any(
-        tok in low
-        for tok in ("404", "not_found", "is not found", "no longer available", "does not exist")
+    if (
+        http_status == 402
+        or _has_http_code(text, 402)
+        or any(
+            tok in low
+            for tok in (
+                "payment required",
+                "insufficient credits",
+                "out of credits",
+                "credit limit",
+                "more credits",
+            )
+        )
+    ):
+        return "billing_error"
+
+    if (
+        http_status == 404
+        or _has_http_code(text, 404)
+        or any(
+            tok in low
+            for tok in ("not_found", "is not found", "no longer available", "does not exist")
+        )
     ):
         return "model_404"
 
-    if any(
-        tok in low
-        for tok in (
-            "401",
-            "403",
-            "api_key_invalid",
-            "api key not valid",
-            "invalid api key",
-            "permission_denied",
-            "unauthenticated",
+    if (
+        http_status in (401, 403)
+        or _has_http_code(text, 401, 403)
+        or any(
+            tok in low
+            for tok in (
+                "api_key_invalid",
+                "api key not valid",
+                "invalid api key",
+                "permission_denied",
+                "unauthenticated",
+            )
         )
     ):
         return "auth_error"
 
-    if any(
-        tok in low
-        for tok in (
-            "429",
-            "resource_exhausted",
-            "resourceexhausted",
-            "quota",
-            "rate limit",
-            "too many requests",
+    if (
+        http_status == 429
+        or _has_http_code(text, 429)
+        or any(
+            tok in low
+            for tok in (
+                "resource_exhausted",
+                "resourceexhausted",
+                "quota",
+                "rate limit",
+                "too many requests",
+            )
         )
     ):
         return "rate_limit"
 
-    if any(
-        tok in low
-        for tok in (
-            "500",
-            "502",
-            "503",
-            "504",
-            "unavailable",
-            "overloaded",
-            "deadline_exceeded",
-            "internal",
-            "timed out",
-            "timeout",
-            "readtimeout",
-            "connecttimeout",
-            "connection reset",
-            "connectionerror",
-            "remoteprotocolerror",
-            "empty_response",
-            "server disconnected",
+    if http_status == 400:
+        return "client_error"
+
+    if (
+        (http_status is not None and 500 <= http_status <= 599)
+        or _has_http_code(text, 500, 502, 503, 504)
+        or any(
+            tok in low
+            for tok in (
+                "unavailable",
+                "overloaded",
+                "deadline_exceeded",
+                "internal",
+                "timed out",
+                "timeout",
+                "readtimeout",
+                "connecttimeout",
+                "connection reset",
+                "connectionerror",
+                "remoteprotocolerror",
+                "empty_response",
+                "server disconnected",
+            )
         )
     ):
         return "model_outage"
 
-    if "400" in text or "invalid_argument" in low:
+    if _has_http_code(text, 400) or "invalid_argument" in low:
         return "client_error"
 
     return "model_outage"
@@ -631,6 +679,17 @@ def was_json_truncated(raw: str) -> bool:
         if _recover_truncated_json(cand) is not None:
             return True
     return False
+
+
+def is_response_truncated(resp: AIResponse | None) -> bool:
+    """Retorna True se a resposta foi cortada por limite de tokens (finish_reason) ou JSON truncado."""
+    if resp is None:
+        return False
+    fr = str(getattr(resp, "finish_reason", "") or "").strip().lower()
+    if fr in ("length", "max_tokens", "finish_reason_max_tokens") or "max_tokens" in fr:
+        return True
+    txt = str(getattr(resp, "text", "") or "")
+    return bool(txt) and was_json_truncated(txt)
 
 
 def _extract_response_text(resp: Any) -> tuple[str, str]:
@@ -1409,7 +1468,7 @@ class AIRouter:
                 gemini_error=exc,
                 t_start=t_start,
                 system=system_instruction,
-                max_tokens=int(openrouter_max_tokens or max_output_tokens or 4096),
+                max_tokens=int(openrouter_max_tokens or max_output_tokens or 8192),
                 temperature=temperature,
                 json_mode=response_mime_type == "application/json",
                 fallback_used=True,
@@ -1446,6 +1505,7 @@ class AIRouter:
             if m and m not in models:
                 models.append(m)
         last_msg = ""
+        last_kind: str = "model_outage"
         for model in models:  # no máximo 1 tentativa por modelo
             now = self._clock()
             with self._lock:
@@ -1487,7 +1547,14 @@ class AIRouter:
                 elapsed = max(0.0, err_now - t0)
                 last_msg = mask_secrets(str(exc), [cfg["api_key"]])
                 kind = classify_error(last_msg)
-                if kind in ("rate_limit", "model_outage"):
+                last_kind = kind
+                if kind == "billing_error":
+                    logger.error(
+                        "ALERTA BILLING OpenRouter (HTTP 402 / sem créditos) em %s: %s. Abortando modelos OpenRouter sem cooldown.",
+                        model,
+                        last_msg[:180],
+                    )
+                elif kind in ("rate_limit", "model_outage"):
                     with self._lock:
                         self._openrouter_open_until[model] = err_now + self._openrouter_cooldown_s
                     logger.warning(
@@ -1500,6 +1567,8 @@ class AIRouter:
                     AttemptLog(model=f"openrouter:{model}", key_index=0, status="error", kind=kind, detail=last_msg[:180], elapsed_s=elapsed)
                 )
                 self._push_event(event="error", model=f"openrouter:{model}", key_index=0, kind=kind, detail=last_msg, elapsed_s=elapsed)
+                if kind == "billing_error":
+                    break
                 continue
             now = self._clock()
             elapsed = max(0.0, now - t0)
@@ -1540,7 +1609,7 @@ class AIRouter:
             )
         err_prefix = f"Gemini falhou ({gemini_error}) e OpenRouter também falhou" if gemini_error is not None else "OpenRouter falhou"
         raise AIRouterError(
-            "model_outage",
+            "billing_error" if last_kind == "billing_error" else "model_outage",
             f"{err_prefix}: {last_msg}",
             attempts=attempts,
         )
@@ -1625,12 +1694,14 @@ class AIRouter:
                             f"Teto de {gemini_budget_s:.0f}s da fase Gemini esgotado.",
                             attempts=attempts,
                         )
-                    per_attempt_cap = max(
-                        min(12.0, float(gemini_budget_s or timeout_s)),
-                        float(gemini_budget_s or timeout_s) * 0.65,
-                    ) if len(models) > 1 else timeout_s
-                    min_floor = min(10.0, max(3.0, float(gemini_budget_s or timeout_s)))
-                    attempt_timeout = max(min_floor, min(timeout_s, remaining, per_attempt_cap))
+                    if len(models) > 1:
+                        per_attempt_cap = max(
+                            min(8.0, float(gemini_budget_s or timeout_s)),
+                            float(gemini_budget_s or timeout_s) * 0.45,
+                        )
+                    else:
+                        per_attempt_cap = timeout_s
+                    attempt_timeout = min(remaining, max(min(6.0, remaining), min(timeout_s, remaining, per_attempt_cap)))
                 client = self._get_client(raw_key, attempt_timeout)
                 kind: ErrorKind = "model_outage"
                 safe_msg = ""
@@ -1786,11 +1857,41 @@ class AIRouter:
             attempts=attempts,
         )
 
+    @staticmethod
+    def _build_json_repair_contents(
+        original_contents: Any,
+        err_reason: str,
+        previous_text: str,
+    ) -> Any:
+        repair_block = (
+            "A saída anterior falhou na validação JSON/schema.\n"
+            f"Erro detectado: {err_reason}.\n"
+            "Reescreva usando fielmente o pedido/material original abaixo (sem inventar dados) e retorne APENAS um JSON completo e válido.\n\n"
+            f"Saída anterior (com erro):\n{previous_text[:6000]}"
+        )
+        if isinstance(original_contents, str):
+            return (
+                "=== PEDIDO E MATERIAL ORIGINAL ===\n"
+                f"{original_contents[:18000]}\n\n"
+                f"=== CORREÇÃO SOLICITADA ===\n{repair_block}"
+            )
+        if isinstance(original_contents, list):
+            return [*original_contents, f"\n=== CORREÇÃO SOLICITADA ===\n{repair_block}"]
+        if isinstance(original_contents, tuple):
+            return [*original_contents, f"\n=== CORREÇÃO SOLICITADA ===\n{repair_block}"]
+        return repair_block
+
     def _try_parse_and_validate(
         self,
         text: str,
         validator: Callable[[Any], tuple[bool, str]] | None,
+        *,
+        resp: AIResponse | None = None,
+        reject_truncated: bool = False,
     ) -> tuple[bool, Any, str]:
+        if reject_truncated and resp is not None and is_response_truncated(resp):
+            fr = str(getattr(resp, "finish_reason", "") or "truncated")
+            return False, None, f"Resposta truncada (finish_reason={fr})."
         try:
             parsed = repair_and_parse_json(text)
         except ValueError as exc:
@@ -1807,6 +1908,7 @@ class AIRouter:
         validator: Callable[[Any], tuple[bool, str]] | None = None,
         response_schema: Any = None,
         retry_on_invalid: bool = True,
+        reject_truncated: bool = False,
         **kwargs: Any,
     ) -> tuple[Any, AIResponse]:
         kwargs["response_mime_type"] = "application/json"
@@ -1815,7 +1917,9 @@ class AIRouter:
 
         t_start = self._clock()
         resp = self.generate(contents, **kwargs)
-        ok, parsed, err_reason = self._try_parse_and_validate(resp.text, validator)
+        ok, parsed, err_reason = self._try_parse_and_validate(
+            resp.text, validator, resp=resp, reject_truncated=reject_truncated
+        )
         if ok:
             return parsed, resp
 
@@ -1845,15 +1949,27 @@ class AIRouter:
         _gj_effort = kwargs.get("reasoning_effort") or (_gj_profile.get("reasoning_effort") if _gj_profile else None)
         _gj_thinking = str(_gj_profile.get("thinking_level")) if (_gj_profile and _gj_profile.get("thinking_level")) else None
         _gj_history = kwargs.get("history_messages")
+        fallback_or_max_tokens = int(
+            kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 8192
+        )
 
         if resp.provider == "openrouter":
-            # 1) Se falhou no modelo primário do OpenRouter, tenta o próximo modelo do perfil/fallback
-            fb_model = (
-                next((m for m in _gj_models_override if m != resp.model), "")
+            # 1) Tenta os modelos restantes do perfil/fallback sem repetir nenhum já tentado
+            tried_or_models: set[str] = {resp.model}
+            for att in attempts:
+                if att.model.startswith("openrouter:"):
+                    tried_or_models.add(att.model.removeprefix("openrouter:"))
+            candidate_or_models = (
+                list(_gj_models_override)
                 if _gj_models_override
-                else cfg.get("fallback_model", "")
+                else [cfg.get("model", ""), cfg.get("fallback_model", "")]
             )
-            if fb_model and resp.model != fb_model and cfg.get("api_key"):
+            remaining_or_models: list[str] = []
+            for m in candidate_or_models:
+                if m and m not in tried_or_models and m not in remaining_or_models:
+                    remaining_or_models.append(m)
+
+            if remaining_or_models and cfg.get("api_key"):
                 try:
                     resp_fb = self._generate_openrouter(
                         contents,
@@ -1861,15 +1977,17 @@ class AIRouter:
                         gemini_error=None,
                         t_start=t_start,
                         system=kwargs.get("system_instruction"),
-                        max_tokens=int(kwargs.get("openrouter_max_tokens") or 4096),
+                        max_tokens=fallback_or_max_tokens,
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
-                        models_override=[fb_model],
+                        models_override=remaining_or_models,
                         reasoning_effort=_gj_effort,
                         history_messages=_gj_history,
                     )
-                    ok_fb, parsed_fb, err_fb = self._try_parse_and_validate(resp_fb.text, validator)
+                    ok_fb, parsed_fb, err_fb = self._try_parse_and_validate(
+                        resp_fb.text, validator, resp=resp_fb, reject_truncated=reject_truncated
+                    )
                     if ok_fb:
                         resp_fb.attempts = attempts + list(resp_fb.attempts)
                         resp_fb.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp_fb.usage_ledger)
@@ -1896,7 +2014,9 @@ class AIRouter:
                     gemini_budget_s=22.0,
                     thinking_level=_gj_thinking,
                 )
-                ok_g, parsed_g, err_g = self._try_parse_and_validate(resp_gem.text, validator)
+                ok_g, parsed_g, err_g = self._try_parse_and_validate(
+                    resp_gem.text, validator, resp=resp_gem, reject_truncated=reject_truncated
+                )
                 if ok_g:
                     resp_gem.attempts = attempts + list(resp_gem.attempts)
                     resp_gem.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp_gem.usage_ledger)
@@ -1909,18 +2029,17 @@ class AIRouter:
                 attempts.extend(exc.attempts)
 
         else:
-            # Gemini retornou JSON inválido: tenta 1 reparo em Gemini e, se persistir, cai para OpenRouter
+            # Gemini retornou JSON inválido: tenta 1 reparo em Gemini com o material original e, se persistir, cai para OpenRouter
             if retry_on_invalid:
-                repair_prompt = (
-                    "Corrija a saída abaixo para retornar APENAS um JSON válido que resolva este erro: "
-                    f"{err_reason}.\n\nSaída anterior:\n{resp.text[:6000]}"
-                )
+                repair_contents = self._build_json_repair_contents(contents, err_reason, resp.text)
                 gemini_kwargs = dict(kwargs)
                 gemini_kwargs["use_openrouter"] = False
                 gemini_kwargs["prefer_openrouter"] = False
                 try:
-                    resp2 = self.generate(repair_prompt, **gemini_kwargs)
-                    ok2, parsed2, err2 = self._try_parse_and_validate(resp2.text, validator)
+                    resp2 = self.generate(repair_contents, **gemini_kwargs)
+                    ok2, parsed2, err2 = self._try_parse_and_validate(
+                        resp2.text, validator, resp=resp2, reject_truncated=reject_truncated
+                    )
                     if ok2:
                         resp2.attempts = attempts + list(resp2.attempts)
                         resp2.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp2.usage_ledger)
@@ -1938,7 +2057,7 @@ class AIRouter:
                         gemini_error=None,
                         t_start=t_start,
                         system=kwargs.get("system_instruction"),
-                        max_tokens=int(kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 4096),
+                        max_tokens=fallback_or_max_tokens,
                         temperature=kwargs.get("temperature"),
                         json_mode=True,
                         fallback_used=True,
@@ -1946,7 +2065,9 @@ class AIRouter:
                         reasoning_effort=_gj_effort,
                         history_messages=_gj_history,
                     )
-                    ok_or, parsed_or, err_or = self._try_parse_and_validate(resp_or.text, validator)
+                    ok_or, parsed_or, err_or = self._try_parse_and_validate(
+                        resp_or.text, validator, resp=resp_or, reject_truncated=reject_truncated
+                    )
                     if ok_or:
                         resp_or.attempts = attempts + list(resp_or.attempts)
                         resp_or.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp_or.usage_ledger)

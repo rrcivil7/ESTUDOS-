@@ -1126,6 +1126,51 @@ def generate_v4_cards(
     etapas: list[dict[str, Any]] = [
         _stage_from_resp("geracao", "Geração V4", raw_resp, elapsed_s=primary_elapsed)
     ]
+    extra_resps: list[AIResponse] = []
+    if _is_response_truncated(raw_resp):
+        logger.warning(
+            "generate_v4_cards truncado (finish_reason=%r); executando 1 retry com openrouter_max_tokens=12288.",
+            getattr(raw_resp, "finish_reason", ""),
+        )
+        t_retry = time.perf_counter()
+        try:
+            retry_prompt = (
+                "A resposta anterior foi truncada no meio. Retorne o JSON completo sem cortar nenhuma palavra, tag HTML ou card.\n\n"
+                + user_prompt
+            )
+            parsed_r, resp_r = router.generate_json(
+                retry_prompt,
+                fast=False,
+                prefer_openrouter=True,
+                validator=_validate_batch,
+                system_instruction=V4_DIRECT_HTML_SYSTEM,
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=eff_timeout,
+                gemini_budget_s=24.0,
+                openrouter_max_tokens=12288,
+                max_output_tokens=16384,
+                task_profile="deep_card",
+            )
+            retry_elapsed = time.perf_counter() - t_retry
+            used_retry = not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(raw_resp.text or ""))
+            etapas.append(
+                _stage_from_resp(
+                    "retry_truncamento",
+                    "Retry (truncamento)",
+                    resp_r,
+                    elapsed_s=retry_elapsed,
+                    status="applied" if used_retry else "skipped",
+                    detail="Resposta completa obtida no retry" if used_retry else "Mantida resposta anterior",
+                )
+            )
+            if used_retry:
+                extra_resps.append(raw_resp)
+                parsed, raw_resp = parsed_r, resp_r
+            else:
+                extra_resps.append(resp_r)
+        except Exception as exc:
+            logger.warning("Retry de truncamento em generate_v4_cards falhou (%s); mantendo resposta anterior.", exc)
     if isinstance(parsed, list):
         parsed = {"cards": parsed}
     elif isinstance(parsed, dict) and "cards" not in parsed and "frente" in parsed:
@@ -1134,7 +1179,7 @@ def generate_v4_cards(
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Flashcard V4 ({raw_resp.model})")
     cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(cards, keys=keys, extra_keys=extra_keys, router=router)
     etapas.extend(rev_stages)
-    merged_resp = _merge_pipeline_response(raw_resp, rev_resps, total_wall_s=time.perf_counter() - t_wf)
+    merged_resp = _merge_pipeline_response(raw_resp, [*extra_resps, *rev_resps], total_wall_s=time.perf_counter() - t_wf)
     return _envelope(
         {"cards": cards},
         avisos=_collect_card_avisos(cards),
@@ -2233,6 +2278,56 @@ def chat_v4_card(
     )
     primary_elapsed = time.perf_counter() - t_chat
     etapas.append(_stage_from_resp("chat", "Tutor do card", raw_resp, elapsed_s=primary_elapsed))
+    if _is_response_truncated(raw_resp):
+        retry_toks = max(max_toks + 4096, 12288)
+        logger.warning(
+            "chat_v4_card truncado (finish_reason=%r); executando 1 retry com max_tokens=%d.",
+            getattr(raw_resp, "finish_reason", ""),
+            retry_toks,
+        )
+        t_retry = time.perf_counter()
+        try:
+            retry_contents = _build_card_vision_contents(
+                frente_raw,
+                verso_raw,
+                "A resposta anterior foi truncada no meio. Retorne o JSON completo sem cortar nenhuma palavra ou tag HTML.\n\n"
+                + user_prompt,
+            )
+            parsed_r, resp_r = router.generate_json(
+                retry_contents,
+                fast=False,
+                prefer_openrouter=True,
+                validator=_validate_chat,
+                system_instruction=CARD_CHAT_SYSTEM,
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=eff_timeout,
+                gemini_budget_s=24.0,
+                openrouter_max_tokens=retry_toks,
+                max_output_tokens=retry_toks,
+                task_profile="clinical_card",
+                reasoning_effort="medium",
+                history_messages=history_messages or None,
+            )
+            retry_elapsed = time.perf_counter() - t_retry
+            used_retry = not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(raw_resp.text or ""))
+            etapas.append(
+                _stage_from_resp(
+                    "retry_truncamento",
+                    "Retry (truncamento)",
+                    resp_r,
+                    elapsed_s=retry_elapsed,
+                    status="applied" if used_retry else "skipped",
+                    detail="Resposta completa obtida no retry" if used_retry else "Mantida resposta anterior",
+                )
+            )
+            if used_retry:
+                extra_resps.append(raw_resp)
+                parsed, raw_resp = parsed_r, resp_r
+            else:
+                extra_resps.append(resp_r)
+        except Exception as exc:
+            logger.warning("Retry de truncamento em chat_v4_card falhou (%s); mantendo resposta anterior.", exc)
 
     resposta_usuario = str(parsed.get("resposta_usuario") or "").strip()
     atualizou_card = bool(parsed.get("atualizou_card", False))

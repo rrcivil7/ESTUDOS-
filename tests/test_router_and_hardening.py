@@ -439,5 +439,206 @@ class TestPtBrGuardrailsAndMultiTurn(unittest.TestCase):
         )
 
 
+class TestAIRouterFallbackHardening(unittest.TestCase):
+    def test_classify_error_billing_402_and_http_400_with_500000_in_body(self) -> None:
+        from backend.core.ai_router import classify_error
+
+        self.assertEqual(classify_error("OpenRouter HTTP 402: Insufficient credits"), "billing_error")
+        self.assertEqual(classify_error("Payment Required: add more credits"), "billing_error")
+        # 400 com "500000" no corpo NÃO pode virar model_outage
+        self.assertEqual(
+            classify_error("OpenRouter HTTP 400: input length 500000 exceeds context window"),
+            "client_error",
+        )
+        self.assertEqual(classify_error("OpenRouter HTTP 503: upstream overloaded"), "model_outage")
+
+    def test_openrouter_402_aborts_immediately_without_cooldown_and_falls_back_to_gemini(self) -> None:
+        from unittest.mock import patch
+
+        or_models_called: list[str] = []
+
+        def fake_or(*args, **kwargs):
+            or_models_called.append(args[1])
+            raise RuntimeError("OpenRouter HTTP 402: Insufficient credits")
+
+        def fake_gemini(key, model, contents, config):
+            return _FakeResp('{"ok": true}')
+
+        router = AIRouter(
+            client_factory=lambda k, t: _FakeClient(k, fake_gemini),
+            clock=lambda: 1000.0,
+        )
+        with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
+            "backend.core.ai_router.get_active_openrouter_config",
+            return_value={"api_key": "sk-or-test", "model": "z-ai/glm-5.4", "fallback_model": "openai/gpt-6.1-terra"},
+        ):
+            resp = router.generate(
+                "teste",
+                keys=["k1_xxxx"],
+                prefer_openrouter=True,
+                task_profile="deep_card",
+            )
+
+        self.assertEqual(resp.provider, "gemini")
+        self.assertTrue(resp.fallback_used)
+        # Abortou no 1º modelo (não chamou terra nem qwen) e não sujou cooldown
+        self.assertEqual(or_models_called, ["z-ai/glm-5.4"])
+        self.assertEqual(router._openrouter_open_until, {})
+
+    def test_generate_json_does_not_repeat_failed_openrouter_model_and_keeps_8192_tokens(self) -> None:
+        from unittest.mock import patch
+
+        seen_calls: list[tuple[str, int]] = []
+
+        def fake_or(api_key, model, prompt, **kwargs):
+            seen_calls.append((model, kwargs.get("max_tokens", 0)))
+            if model == "z-ai/glm-5.4":
+                raise RuntimeError("OpenRouter HTTP 503: overloaded")
+            if model == "openai/gpt-6.1-terra":
+                return "nao-eh-json-valido", model, {"finish_reason": "stop"}
+            return '{"ok": true}', model, {"finish_reason": "stop"}
+
+        router = AIRouter(clock=lambda: 1000.0)
+        with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
+            "backend.core.ai_router.get_active_openrouter_config",
+            return_value={"api_key": "sk-or-test", "model": "z-ai/glm-5.4", "fallback_model": "openai/gpt-6.1-terra"},
+        ):
+            parsed, resp = router.generate_json(
+                "gere json",
+                prefer_openrouter=True,
+                task_profile="deep_card",
+            )
+
+        self.assertEqual(parsed, {"ok": True})
+        self.assertEqual(resp.model, "qwen/qwen4-max")
+        # Ordem exata sem voltar para glm-5.4, e mantendo 8192 tokens no fallback
+        self.assertEqual(
+            seen_calls,
+            [
+                ("z-ai/glm-5.4", 8192),
+                ("openai/gpt-6.1-terra", 8192),
+                ("qwen/qwen4-max", 8192),
+            ],
+        )
+
+    def test_generate_json_reject_truncated_triggers_fallback(self) -> None:
+        from unittest.mock import patch
+
+        seen_models: list[str] = []
+
+        def fake_or(api_key, model, prompt, **kwargs):
+            seen_models.append(model)
+            if model == "z-ai/glm-5.4":
+                return '{"resposta": "O prazo é de 15 di', model, {"finish_reason": "length"}
+            return '{"resposta": "O prazo é de 15 dias."}', model, {"finish_reason": "stop"}
+
+        router = AIRouter(clock=lambda: 1000.0)
+        with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
+            "backend.core.ai_router.get_active_openrouter_config",
+            return_value={"api_key": "sk-or-test", "model": "z-ai/glm-5.4", "fallback_model": "openai/gpt-6.1-terra"},
+        ):
+            parsed, resp = router.generate_json(
+                "gere card",
+                prefer_openrouter=True,
+                task_profile="deep_card",
+                reject_truncated=True,
+            )
+
+        self.assertEqual(parsed["resposta"], "O prazo é de 15 dias.")
+        self.assertEqual(resp.model, "openai/gpt-6.1-terra")
+        self.assertEqual(seen_models, ["z-ai/glm-5.4", "openai/gpt-6.1-terra"])
+
+    def test_gemini_json_repair_includes_original_contents(self) -> None:
+        seen_prompts: list[str] = []
+
+        def handler(key, model, contents, config):
+            seen_prompts.append(str(contents))
+            if len(seen_prompts) == 1:
+                return _FakeResp("texto invalido sem json")
+            return _FakeResp('{"dose": "10 mg"}')
+
+        router = AIRouter(client_factory=lambda k, t: _FakeClient(k, handler), clock=lambda: 1000.0)
+        parsed, _ = router.generate_json(
+            "Material original: dose de morfina 10 mg IV.",
+            keys=["k1_xxxx"],
+            use_openrouter=False,
+        )
+        self.assertEqual(parsed, {"dose": "10 mg"})
+        self.assertEqual(len(seen_prompts), 2)
+        self.assertIn("dose de morfina 10 mg IV", seen_prompts[1])
+        self.assertIn("texto invalido sem json", seen_prompts[1])
+
+    def test_gemini_budget_allows_trying_three_models_on_timeouts(self) -> None:
+        now_box = [1000.0]
+        timeouts_seen: list[tuple[str, float]] = []
+
+        def factory(api_key: str, timeout_s: float):
+            def handler(key, model, contents, config):
+                timeouts_seen.append((model, round(timeout_s, 2)))
+                if len(timeouts_seen) < 3:
+                    now_box[0] += timeout_s
+                    raise RuntimeError("504 ReadTimeout")
+                return _FakeResp("ok-3rd-model")
+
+            return _FakeClient(api_key, handler)
+
+        router = AIRouter(client_factory=factory, clock=lambda: now_box[0])
+        resp = router.generate("teste", keys=["k1_xxxx"], gemini_budget_s=22.0, timeout_s=15.0)
+        self.assertEqual(resp.text, "ok-3rd-model")
+        self.assertEqual(len(timeouts_seen), 3)
+        self.assertEqual(timeouts_seen[0][0], MODEL_CASCADE[0])
+        self.assertEqual(timeouts_seen[1][0], MODEL_CASCADE[1])
+        self.assertEqual(timeouts_seen[2][0], MODEL_CASCADE[2])
+
+    def test_generate_v4_cards_retries_on_truncated_card(self) -> None:
+        from unittest.mock import patch
+        from backend.core.ai_router import AIResponse
+        from backend.core.workflows import generate_v4_cards
+
+        calls: list[dict] = []
+
+        def fake_gen_json(prompt, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                truncated_text = '{"cards": [{"frente": "Qual o prazo?", "verso": "O prazo é de 15 di'
+                return (
+                    {"cards": [{"frente": "Qual o prazo?", "verso": "O prazo é de 15 di"}]},
+                    AIResponse(
+                        text=truncated_text,
+                        model="z-ai/glm-5.4",
+                        key_index=0,
+                        ttft_s=0.1,
+                        total_s=0.2,
+                        finish_reason="length",
+                        provider="openrouter",
+                    ),
+                )
+            full_obj = {"cards": [{"frente": "Qual o prazo?", "verso": "O prazo é de 15 dias.", "tags": ["Clinica::Geral"]}]}
+            return (
+                full_obj,
+                AIResponse(
+                    text=json.dumps(full_obj),
+                    model="z-ai/glm-5.4",
+                    key_index=0,
+                    ttft_s=0.1,
+                    total_s=0.2,
+                    finish_reason="stop",
+                    provider="openrouter",
+                ),
+            )
+
+        r = AIRouter(clock=lambda: 1000.0)
+        with patch.object(r, "generate_json", side_effect=fake_gen_json), patch(
+            "backend.core.workflows._proofread_cards_ptbr_meta",
+            side_effect=lambda cards, **kw: (cards, [], []),
+        ):
+            res = generate_v4_cards("Conteúdo sobre prazo de 15 dias", qtd=1, router=r)
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["openrouter_max_tokens"], 6144)
+        self.assertEqual(calls[1]["openrouter_max_tokens"], 12288)
+        self.assertIn("15 dias.", res["dados"]["cards"][0]["verso"])
+
+
 if __name__ == "__main__":
     unittest.main()
