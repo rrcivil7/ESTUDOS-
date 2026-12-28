@@ -360,6 +360,16 @@
       "frente": "CONDUTA Qual a cirurgia indicada para as úlceras gástricas Tipo II e III de Johnson ?",
       "ts": 1798434702866,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1780835037006,
+      "ease": 4,
+      "data": "2026-12-27",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "SEMINOLOGIA Qual o sinal caracterizado por dor na FID à rotação interna da coxa/pelve direita flexionada ?",
+      "ts": 1798434708660,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -928,12 +938,25 @@
       "left": 0,
       "due_date": "2026-12-28",
       "last_date": "2026-12-27",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1780835037006": {
+      "ivl": 2,
+      "factor": 2250,
+      "reps": 15,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-27",
+      "last_ease": 4,
       "prev": {
         "ivl": 1,
-        "factor": 2300,
-        "reps": 9,
-        "lapses": 1,
+        "factor": 2250,
+        "reps": 14,
+        "lapses": 2,
         "queue": 1,
         "type": 3,
         "step": 0,
@@ -942,19 +965,6 @@
         "last_date": "2026-12-27",
         "last_ease": 1
       }
-    },
-    "1780835037006": {
-      "ivl": 1,
-      "factor": 2250,
-      "reps": 14,
-      "lapses": 2,
-      "queue": 1,
-      "type": 3,
-      "step": 0,
-      "left": 1,
-      "due_date": "2026-12-27",
-      "last_date": "2026-12-27",
-      "last_ease": 1
     },
     "1781443846313": {
       "ivl": 1,
