@@ -1,5 +1,22 @@
 export type TokenAlertLevel = "normal" | "atencao" | "alto";
 
+export interface AiStageMeta {
+  stage: string;
+  label: string;
+  provider: string;
+  model: string;
+  elapsed_s: number;
+  status: "ok" | "corrigido" | "erro" | "pulado" | string;
+  detail?: string;
+  failovers?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cached_tokens?: number;
+  reasoning_tokens?: number;
+  cost_usd?: number;
+  cost_source?: string;
+}
+
 export interface ModelUsageRow {
   provider: string;
   model: string;
@@ -11,11 +28,13 @@ export interface ModelUsageRow {
   total_tokens: number;
   cost_usd: number;
   cost_source: string;
+  elapsed_s?: number;
 }
 
 export interface UsageBreakdown {
   total_cost_usd: number;
   total_tokens: number;
+  total_elapsed_s?: number;
   models_count: number;
   by_model: ModelUsageRow[];
 }
@@ -32,6 +51,9 @@ export interface TokenUsageEvent {
   total_tokens: number;
   cost_usd: number;
   cost_source?: string;
+  elapsed_s?: number;
+  client_elapsed_s?: number;
+  etapas?: AiStageMeta[];
   usage_breakdown?: UsageBreakdown;
   cache_hit: boolean;
   base64_stripped: boolean;
@@ -154,6 +176,12 @@ export function recordTokenUsage(raw: Partial<TokenUsageEvent> | null | undefine
     total_tokens,
     cost_usd,
     cost_source: String(raw.cost_source || ""),
+    elapsed_s: typeof raw.elapsed_s === "number" && raw.elapsed_s >= 0 ? raw.elapsed_s : undefined,
+    client_elapsed_s:
+      typeof raw.client_elapsed_s === "number" && raw.client_elapsed_s >= 0
+        ? raw.client_elapsed_s
+        : undefined,
+    etapas: Array.isArray(raw.etapas) && raw.etapas.length > 0 ? raw.etapas : undefined,
     usage_breakdown:
       raw.usage_breakdown && Array.isArray(raw.usage_breakdown.by_model)
         ? raw.usage_breakdown

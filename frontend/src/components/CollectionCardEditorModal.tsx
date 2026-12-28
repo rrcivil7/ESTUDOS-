@@ -24,8 +24,9 @@ import {
 } from "lucide-react";
 import { normalizeDeckPath, normalizeTagList } from "../lib/ankiLocal";
 import { formatAnkiHistoryBadge, sanitizeCardHtml, stripCardHtml } from "../lib/ankiReview";
-import { api, extractAiMeta, formatAiMeta, type StudyMode } from "../lib/api";
+import { api, extractAiMeta, type AiMeta, type StudyMode } from "../lib/api";
 import type { AgendaCard, AnkiCollectionItem, V4Card } from "../lib/types";
+import { AiTelemetryDetails } from "./AiTelemetryDetails";
 import { CardAiChat } from "./CardAiChat";
 import { CardMediaField } from "./CardMediaField";
 import { FlashcardV4Compare, FlashcardV4Preview } from "./FlashcardV4Preview";
@@ -262,7 +263,7 @@ export function CollectionCardEditorModal({
   const [aiSnippetMode, setAiSnippetMode] = useState(false);
   const [aiRefineInstr, setAiRefineInstr] = useState("");
   const [aiDraft, setAiDraft] = useState<V4Card | null>(null);
-  const [aiMetaLine, setAiMetaLine] = useState("");
+  const [aiMeta, setAiMeta] = useState<AiMeta | null>(null);
   const [aiNote, setAiNote] = useState("");
   const [aiNoteSeq, setAiNoteSeq] = useState(0);
   const [aiError, setAiError] = useState("");
@@ -292,7 +293,7 @@ export function CollectionCardEditorModal({
     setInfoMsg("");
     setAiDraft(null);
     setAiError("");
-    setAiMetaLine("");
+    setAiMeta(null);
     setAiInstr("");
     setAiSnippet("");
     setAiSnippetMode(false);
@@ -479,7 +480,7 @@ export function CollectionCardEditorModal({
     if (aiOptimizing || aiRefining) return;
     setAiOptimizing(true);
     setAiError("");
-    setAiMetaLine("");
+    setAiMeta(null);
     try {
       const base = activePreviewCard;
       const env = await api.optimizeCard({
@@ -509,7 +510,7 @@ export function CollectionCardEditorModal({
         setAiNoteSeq((s) => s + 1);
       }
       const m = extractAiMeta(env);
-      if (m) setAiMetaLine(formatAiMeta(m));
+      if (m) setAiMeta(m);
     } catch (e) {
       setAiError((e as Error).message);
     } finally {
@@ -524,7 +525,7 @@ export function CollectionCardEditorModal({
     if (!instr && !snippet) return;
     setAiRefining(true);
     setAiError("");
-    setAiMetaLine("");
+    setAiMeta(null);
     try {
       const base = activePreviewCard;
       const env = await api.editCardSpec({
@@ -550,7 +551,7 @@ export function CollectionCardEditorModal({
       setAiSnippet("");
       setAiSnippetMode(false);
       const m = extractAiMeta(env);
-      if (m) setAiMetaLine(formatAiMeta(m));
+      if (m) setAiMeta(m);
     } catch (e) {
       setAiError((e as Error).message);
     } finally {
@@ -1040,10 +1041,12 @@ export function CollectionCardEditorModal({
               {/* Preview SEMPRE VISÍVEL do card (Antes × Depois quando há rascunho da IA, ou card atual antes) */}
               {aiDraft ? (
                 <div className="space-y-3 rounded-2xl border border-indigo-200/80 bg-slate-50/50 p-3 dark:border-indigo-500/30 dark:bg-[#0D1117]/50">
-                  {aiMetaLine && (
-                    <div className="text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
-                      {aiMetaLine}
-                    </div>
+                  {aiMeta && (
+                    <AiTelemetryDetails
+                      meta={aiMeta}
+                      prefix="IA: "
+                      className="text-indigo-700 dark:text-indigo-300"
+                    />
                   )}
 
                   <FlashcardV4Compare

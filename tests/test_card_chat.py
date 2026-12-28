@@ -315,6 +315,246 @@ class TestCardChat(unittest.TestCase):
         self.assertNotIn("choquear", res["dados"]["card"]["verso"].lower())
         self.assertIn("entrar em choque", res["dados"]["card"]["verso"].lower())
 
+    def test_optimize_reports_all_pipeline_stages_and_merged_usage(self):
+        class _TwoStageRouter(_MockRouter):
+            def is_gemini_healthy(self, **kwargs):
+                return True
+
+            def generate_json(self, contents, **kwargs):
+                self.calls.append({"contents": contents, "kwargs": kwargs})
+                if kwargs.get("prefer_openrouter") is False:
+                    resp = SimpleNamespace(
+                        text='{"correcoes":[{"card_idx":1,"errado":"definiçao","correto":"definição"}]}',
+                        model="gemini-3-flash-preview",
+                        provider="gemini",
+                        key_index=0,
+                        ttft_s=0.8,
+                        total_s=4.2,
+                        wall_s=4.2,
+                        finish_reason="stop",
+                        attempts=[SimpleNamespace(model="gemini-3-flash-preview", kind="")],
+                        fallback_used=False,
+                        base64_stripped=False,
+                        prompt_tokens=300,
+                        completion_tokens=40,
+                        cached_tokens=0,
+                        reasoning_tokens=0,
+                        cost_usd=0.0,
+                        cost_source="free_tier",
+                        usage_ledger=[
+                            {
+                                "provider": "gemini",
+                                "model": "gemini-3-flash-preview",
+                                "prompt_tokens": 300,
+                                "completion_tokens": 40,
+                                "cached_tokens": 0,
+                                "reasoning_tokens": 0,
+                                "cost_usd": 0.0,
+                                "cost_source": "free_tier",
+                                "elapsed_s": 4.2,
+                            }
+                        ],
+                    )
+                    return {"correcoes": [{"card_idx": 1, "errado": "definiçao", "correto": "definição"}]}, resp
+
+                payload = {
+                    "frente": "<div>Qual a definiçao?</div>",
+                    "verso": "<div>Resposta limpa</div>",
+                    "tags": ["Clinica::Teste"],
+                    "nota_ia": "Organizado.",
+                }
+                resp = SimpleNamespace(
+                    text="{}",
+                    model="z-ai/glm-5.4",
+                    provider="openrouter",
+                    key_index=0,
+                    ttft_s=1.0,
+                    total_s=2.7,
+                    wall_s=2.7,
+                    finish_reason="stop",
+                    attempts=[SimpleNamespace(model="z-ai/glm-5.4", kind="")],
+                    fallback_used=False,
+                    base64_stripped=False,
+                    prompt_tokens=1000,
+                    completion_tokens=200,
+                    cached_tokens=0,
+                    reasoning_tokens=50,
+                    cost_usd=0.005,
+                    cost_source="api_exact",
+                    usage_ledger=[
+                        {
+                            "provider": "openrouter",
+                            "model": "z-ai/glm-5.4",
+                            "prompt_tokens": 1000,
+                            "completion_tokens": 200,
+                            "cached_tokens": 0,
+                            "reasoning_tokens": 50,
+                            "cost_usd": 0.005,
+                            "cost_source": "api_exact",
+                            "elapsed_s": 2.7,
+                        }
+                    ],
+                )
+                return payload, resp
+
+        router = _TwoStageRouter({})
+        res = optimize_v4_card(
+            {"frente": "<div>Pergunta?</div>", "verso": "<div>Resposta</div>", "tags": ["Clinica::Teste"]},
+            router=router,
+        )
+        etapas = res.get("etapas") or []
+        stage_ids = [s["stage"] for s in etapas]
+        self.assertEqual(stage_ids, ["geracao", "revisor_ptbr"])
+        rev_stage = etapas[1]
+        self.assertEqual(rev_stage["status"], "corrigido")
+        self.assertEqual(rev_stage["model"], "gemini-3-flash-preview")
+        self.assertIn("definição", res["dados"]["card"]["frente"])
+        by_model = res["usage_breakdown"]["by_model"]
+        self.assertEqual({m["model"] for m in by_model}, {"z-ai/glm-5.4", "gemini-3-flash-preview"})
+        self.assertAlmostEqual(res["usage_breakdown"]["total_elapsed_s"], 6.9, places=1)
+        self.assertEqual(res["prompt_tokens"], 1300)
+        self.assertEqual(res["completion_tokens"], 240)
+        self.assertAlmostEqual(res["cost_usd"], 0.005, places=6)
+
+    def test_optimize_reports_proofreader_timeout_as_error_stage(self):
+        class _TimeoutProofreaderRouter(_MockRouter):
+            def is_gemini_healthy(self, **kwargs):
+                return True
+
+            def generate_json(self, contents, **kwargs):
+                if kwargs.get("prefer_openrouter") is False:
+                    raise TimeoutError("Request timed out after 4.5s")
+                return super().generate_json(contents, **kwargs)
+
+        router = _TimeoutProofreaderRouter(
+            {"frente": "<div>Pergunta</div>", "verso": "<div>Resposta</div>", "tags": ["Clinica::Teste"]}
+        )
+        res = optimize_v4_card(
+            {"frente": "<div>Pergunta</div>", "verso": "<div>Resposta</div>", "tags": ["Clinica::Teste"]},
+            router=router,
+        )
+        rev_stage = next(s for s in res["etapas"] if s["stage"] == "revisor_ptbr")
+        self.assertEqual(rev_stage["status"], "erro")
+        self.assertIn("timeout", rev_stage["detail"].lower())
+        self.assertIn("Resposta", res["dados"]["card"]["verso"])
+
+    def test_chat_reports_cross_audit_stage_and_usage(self):
+        class _FullChatRouter(_MockRouter):
+            def is_gemini_healthy(self, **kwargs):
+                return True
+
+            def generate(self, contents, **kwargs):
+                self.calls.append({"kind": "generate", "contents": contents, "kwargs": kwargs})
+                return SimpleNamespace(
+                    text="O aluno tem razão: use 'entrar em choque'.",
+                    model="gemini-3-flash-preview",
+                    provider="gemini",
+                    ttft_s=0.5,
+                    total_s=1.8,
+                    wall_s=1.8,
+                    attempts=[],
+                    prompt_tokens=180,
+                    completion_tokens=30,
+                    cached_tokens=0,
+                    reasoning_tokens=0,
+                    cost_usd=0.0,
+                    cost_source="free_tier",
+                    usage_ledger=[
+                        {
+                            "provider": "gemini",
+                            "model": "gemini-3-flash-preview",
+                            "prompt_tokens": 180,
+                            "completion_tokens": 30,
+                            "cost_usd": 0.0,
+                            "cost_source": "free_tier",
+                            "elapsed_s": 1.8,
+                        }
+                    ],
+                )
+
+            def generate_json(self, contents, **kwargs):
+                if kwargs.get("prefer_openrouter") is False:
+                    resp = SimpleNamespace(
+                        text='{"correcoes":[]}',
+                        model="gemini-3-flash-preview",
+                        provider="gemini",
+                        key_index=0,
+                        ttft_s=0.4,
+                        total_s=1.2,
+                        wall_s=1.2,
+                        attempts=[],
+                        prompt_tokens=200,
+                        completion_tokens=15,
+                        cached_tokens=0,
+                        reasoning_tokens=0,
+                        cost_usd=0.0,
+                        cost_source="free_tier",
+                        usage_ledger=[
+                            {
+                                "provider": "gemini",
+                                "model": "gemini-3-flash-preview",
+                                "prompt_tokens": 200,
+                                "completion_tokens": 15,
+                                "cost_usd": 0.0,
+                                "cost_source": "free_tier",
+                                "elapsed_s": 1.2,
+                            }
+                        ],
+                    )
+                    return {"correcoes": []}, resp
+                return super().generate_json(contents, **kwargs)
+
+        router = _FullChatRouter(
+            {
+                "resposta_usuario": "Corrigido para 'entrar em choque'.",
+                "atualizou_card": True,
+                "resumo_mudanca": "Ajuste gramatical",
+                "card": {
+                    "frente": "<div>Pancreatite?</div>",
+                    "verso": "<div>Pode até choquear.</div>",
+                    "tags": ["Gastro::Pancreatite"],
+                },
+            }
+        )
+        res = chat_v4_card(
+            {"frente": "<div>Pancreatite?</div>", "verso": "<div>Pode choquear.</div>"},
+            "Está com erro de grafia?",
+            router=router,
+        )
+        stage_ids = [s["stage"] for s in res["etapas"]]
+        self.assertEqual(stage_ids, ["auditoria_chat", "chat", "filtro_ptbr", "revisor_ptbr"])
+        self.assertNotIn("choquear", res["dados"]["card"]["verso"].lower())
+        self.assertEqual(res["telemetria"]["etapas"], res["etapas"])
+        self.assertIn("gemini-3-flash-preview", {m["model"] for m in res["usage_breakdown"]["by_model"]})
+
+    def test_build_usage_breakdown_accumulates_elapsed_s(self):
+        from backend.core.ai_router import build_usage_breakdown
+
+        bd = build_usage_breakdown(
+            [
+                {
+                    "provider": "openrouter",
+                    "model": "z-ai/glm-5.4",
+                    "prompt_tokens": 500,
+                    "completion_tokens": 100,
+                    "cost_usd": 0.002,
+                    "elapsed_s": 2.7,
+                },
+                {
+                    "provider": "gemini",
+                    "model": "gemini-3-flash-preview",
+                    "prompt_tokens": 250,
+                    "completion_tokens": 25,
+                    "cost_usd": 0.0,
+                    "elapsed_s": 4.5,
+                },
+            ]
+        )
+        self.assertAlmostEqual(bd["total_elapsed_s"], 7.2, places=2)
+        by_model = {r["model"]: r for r in bd["by_model"]}
+        self.assertAlmostEqual(by_model["z-ai/glm-5.4"]["elapsed_s"], 2.7, places=2)
+        self.assertAlmostEqual(by_model["gemini-3-flash-preview"]["elapsed_s"], 4.5, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

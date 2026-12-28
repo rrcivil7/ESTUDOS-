@@ -37,6 +37,8 @@ export interface MedicalImageItem {
 }
 
 import { recordTokenUsage } from "./tokenUsageStore.ts";
+import type { AiStageMeta, UsageBreakdown } from "./tokenUsageStore.ts";
+export type { AiStageMeta, UsageBreakdown };
 import { getStoredSession, getValidAccessToken } from "./supabaseAuth.ts";
 import type { UserVault, UserVaultKeyItem, UserVaultUpdate } from "./types";
 export type { UserVault, UserVaultKeyItem, UserVaultUpdate };
@@ -161,7 +163,14 @@ export interface AiMeta {
   prompt_tokens?: number;
   completion_tokens?: number;
   cached_tokens?: number;
+  reasoning_tokens?: number;
   cost_usd?: number;
+  cost_source?: string;
+  primary_elapsed_s?: number;
+  client_elapsed_s?: number;
+  http_overhead_s?: number;
+  etapas?: AiStageMeta[];
+  usage_breakdown?: UsageBreakdown;
 }
 
 export type AiEnvelope<T> = Envelope<T> & Partial<AiMeta>;
@@ -239,26 +248,103 @@ export interface SplitApplyResult {
   avisos: string[];
 }
 
-/** Ex.: `Gemini · gemini-3.8-flash · 3,1s` ou `OpenRouter · claude-sonnet-5.5 · 2,4s`. */
+function fmtSecsPt(v: number): string {
+  return `${Math.max(0, v).toFixed(1).replace(".", ",")}s`;
+}
+
+function shortModelName(model?: string): string {
+  return String(model || "").replace(/^[^/]+\//, "");
+}
+
+function compactStageLabel(stage: AiStageMeta): string {
+  if (stage.stage === "revisor_ptbr") return "Revisor PT-BR";
+  if (stage.stage === "auditoria_chat") return "Auditoria";
+  if (stage.stage === "retry_truncamento") return "Retry";
+  if (stage.stage === "filtro_ptbr") return "Filtro PT-BR";
+  return shortModelName(stage.model) || stage.label || stage.stage;
+}
+
+/** Ex.: `glm-5.4 (2,7s) + Revisor PT-BR (4,5s) · 7,3s` ou `OpenRouter · glm-5.4 · 2,7s`. */
 export function formatAiMeta(meta?: Partial<AiMeta> | null): string {
   if (!meta || !meta.provider || !meta.model_used) return "";
   const provider = meta.provider === "openrouter" ? "OpenRouter" : meta.provider === "gemini" ? "Gemini" : String(meta.provider);
-  const model = String(meta.model_used).replace(/^[^/]+\//, "");
-  const secs = typeof meta.elapsed_s === "number" ? ` · ${meta.elapsed_s.toFixed(1).replace(".", ",")}s` : "";
-  return `${provider} · ${model}${secs}`;
+  const model = shortModelName(meta.model_used);
+  const serverSecs = typeof meta.elapsed_s === "number" ? meta.elapsed_s : undefined;
+  const clientSecs = typeof meta.client_elapsed_s === "number" ? meta.client_elapsed_s : undefined;
+  const showClientNote =
+    serverSecs !== undefined && clientSecs !== undefined && clientSecs - serverSecs >= 0.6;
+
+  const etapas = Array.isArray(meta.etapas) ? meta.etapas : [];
+  const primaryStage = etapas.find(
+    (s) => s.stage === "geracao" || s.stage === "geracao_split" || s.stage === "chat"
+  );
+  const extraStages = etapas.filter((s) => {
+    if (s === primaryStage) return false;
+    if (s.status === "pulado") return false;
+    if (s.stage === "filtro_ptbr") return s.status === "corrigido";
+    return true;
+  });
+
+  if (primaryStage && extraStages.length > 0) {
+    const parts: string[] = [
+      `${shortModelName(primaryStage.model || meta.model_used)} (${fmtSecsPt(primaryStage.elapsed_s)})`,
+    ];
+    for (const s of extraStages) {
+      const label = compactStageLabel(s);
+      if (s.stage === "filtro_ptbr") {
+        parts.push(`${label} (corrigiu)`);
+      } else if (s.status === "erro") {
+        const isTimeout = String(s.detail || "").toLowerCase().includes("timeout");
+        parts.push(`${label} (${fmtSecsPt(s.elapsed_s)}${isTimeout ? " timeout" : " erro"})`);
+      } else {
+        parts.push(`${label} (${fmtSecsPt(s.elapsed_s)})`);
+      }
+    }
+    const totalShown = showClientNote ? clientSecs! : (serverSecs ?? primaryStage.elapsed_s);
+    const totalLabel = showClientNote ? `Total real ${fmtSecsPt(totalShown)}` : `Total ${fmtSecsPt(totalShown)}`;
+    return `${parts.join(" + ")} · ${totalLabel}`;
+  }
+
+  const secs = serverSecs !== undefined ? ` · ${fmtSecsPt(serverSecs)}` : "";
+  const extraNet = showClientNote ? ` (real ${fmtSecsPt(clientSecs!)})` : "";
+  return `${provider} · ${model}${secs}${extraNet}`;
 }
 
 export function extractAiMeta(env?: Partial<AiMeta> | null): AiMeta | null {
   if (!env || !env.provider || !env.model_used) return null;
+  const serverElapsed = Number(env.elapsed_s ?? 0);
+  const clientElapsed =
+    typeof env.client_elapsed_s === "number" && env.client_elapsed_s >= 0
+      ? Number(env.client_elapsed_s)
+      : undefined;
+  const httpOverhead =
+    typeof env.http_overhead_s === "number" && env.http_overhead_s >= 0
+      ? Number(env.http_overhead_s)
+      : clientElapsed !== undefined
+      ? Math.max(0, Math.round((clientElapsed - serverElapsed) * 10) / 10)
+      : undefined;
   return {
     provider: env.provider,
     model_used: env.model_used,
-    elapsed_s: Number(env.elapsed_s ?? 0),
+    elapsed_s: serverElapsed,
     fallback_used: Boolean(env.fallback_used),
     prompt_tokens: Number(env.prompt_tokens ?? 0),
     completion_tokens: Number(env.completion_tokens ?? 0),
     cached_tokens: Number(env.cached_tokens ?? 0),
+    reasoning_tokens: Number(env.reasoning_tokens ?? 0),
     cost_usd: Number(env.cost_usd ?? 0),
+    cost_source: env.cost_source ? String(env.cost_source) : undefined,
+    primary_elapsed_s:
+      typeof env.primary_elapsed_s === "number" && env.primary_elapsed_s >= 0
+        ? Number(env.primary_elapsed_s)
+        : undefined,
+    client_elapsed_s: clientElapsed,
+    http_overhead_s: httpOverhead,
+    etapas: Array.isArray(env.etapas) && env.etapas.length > 0 ? env.etapas : undefined,
+    usage_breakdown:
+      env.usage_breakdown && Array.isArray(env.usage_breakdown.by_model)
+        ? env.usage_breakdown
+        : undefined,
   };
 }
 
@@ -333,6 +419,7 @@ async function req<T>(
   timeoutMs = 35000
 ): Promise<T> {
   const startedAt = Date.now();
+  const perfStart = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : startedAt;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   if (init?.signal) {
@@ -368,6 +455,8 @@ async function req<T>(
   }
 
   const text = await res.text();
+  const perfEnd = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+  const clientElapsedS = Math.max(0, Math.round(((perfEnd - perfStart) / 1000) * 10) / 10);
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : {};
@@ -388,8 +477,23 @@ async function req<T>(
   if (data && typeof data === "object") {
     const obj = data as Record<string, unknown>;
     const tel = obj.usage_telemetry ?? obj.telemetry ?? obj.telemetria;
+    const hasAiMeta = Boolean(tel && typeof tel === "object") || Boolean(obj.model_used) || Boolean(obj.etapas);
+    if (hasAiMeta) {
+      obj.client_elapsed_s = clientElapsedS;
+      if (typeof obj.elapsed_s === "number") {
+        obj.http_overhead_s = Math.max(0, Math.round((clientElapsedS - obj.elapsed_s) * 10) / 10);
+      }
+    }
     if (tel && typeof tel === "object") {
-      recordTokenUsage(tel as Record<string, unknown>);
+      const telObj = tel as Record<string, unknown>;
+      telObj.client_elapsed_s = clientElapsedS;
+      if (!telObj.etapas && Array.isArray(obj.etapas)) {
+        telObj.etapas = obj.etapas;
+      }
+      if (typeof telObj.elapsed_s !== "number" && typeof obj.elapsed_s === "number") {
+        telObj.elapsed_s = obj.elapsed_s;
+      }
+      recordTokenUsage(telObj);
     }
   }
   return data as T;

@@ -1,0 +1,209 @@
+import { useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { formatAiMeta, type AiMeta, type AiStageMeta } from "../lib/api";
+
+function fmtSecs(v?: number): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "0,0s";
+  return `${Math.max(0, v).toFixed(1).replace(".", ",")}s`;
+}
+
+function fmtUsd(v?: number): string {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return "";
+  return `US$ ${v.toFixed(4).replace(".", ",")}`;
+}
+
+function shortModel(model?: string): string {
+  return String(model || "").replace(/^[^/]+\//, "");
+}
+
+function statusMeta(stage: AiStageMeta): { label: string; cls: string } {
+  const detailLow = String(stage.detail || "").toLowerCase();
+  if (stage.status === "corrigido") {
+    return {
+      label: "corrigido",
+      cls: "border-emerald-300/70 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-300",
+    };
+  }
+  if (stage.status === "erro") {
+    return {
+      label: detailLow.includes("timeout") ? "timeout" : "erro",
+      cls: "border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300",
+    };
+  }
+  if (stage.status === "pulado") {
+    return {
+      label: "pulado",
+      cls: "border-slate-300/80 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400",
+    };
+  }
+  return {
+    label: "ok",
+    cls: "border-sky-200/80 bg-sky-50 text-sky-700 dark:border-sky-500/35 dark:bg-sky-950/40 dark:text-sky-300",
+  };
+}
+
+function costBadge(provider: string, costUsd?: number, costSource?: string): string {
+  const prov = String(provider || "").toLowerCase();
+  if (prov === "local") return "local";
+  if (prov === "gemini" || costSource === "free_tier") return "grátis";
+  const formatted = fmtUsd(costUsd);
+  if (formatted) return formatted;
+  return prov === "openrouter" ? "$0" : "grátis";
+}
+
+export interface AiTelemetryDetailsProps {
+  meta: Partial<AiMeta> | null | undefined;
+  prefix?: string;
+  compact?: boolean;
+  className?: string;
+  trailing?: React.ReactNode;
+}
+
+export function AiTelemetryDetails({
+  meta,
+  prefix = "IA: ",
+  compact = false,
+  className = "",
+  trailing,
+}: AiTelemetryDetailsProps) {
+  const [open, setOpen] = useState(false);
+  if (!meta || !meta.provider || !meta.model_used) {
+    if (!trailing) return null;
+    return <div className={`flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 ${className}`}>{trailing}</div>;
+  }
+
+  const summary = formatAiMeta(meta);
+  const etapas = Array.isArray(meta.etapas) ? meta.etapas : [];
+  const breakdownRows = Array.isArray(meta.usage_breakdown?.by_model)
+    ? meta.usage_breakdown!.by_model
+    : [];
+  const hasServerClientGap =
+    typeof meta.client_elapsed_s === "number" &&
+    typeof meta.elapsed_s === "number" &&
+    meta.client_elapsed_s - meta.elapsed_s >= 0.4;
+  const totalTokens =
+    Number(meta.prompt_tokens ?? 0) + Number(meta.completion_tokens ?? 0);
+  const canExpand =
+    etapas.length > 0 || breakdownRows.length > 0 || hasServerClientGap || totalTokens > 0;
+
+  return (
+    <div className={`${compact ? "text-[10px]" : "text-[11px]"} text-slate-500 dark:text-slate-400 ${className}`}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span
+          className="break-words"
+          title={meta.fallback_used ? "Fallback automático ativado" : undefined}
+        >
+          {prefix}
+          {summary}
+        </span>
+        {canExpand && (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-medium text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          >
+            <span>{open ? "Ocultar" : "Detalhes"}</span>
+            {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          </button>
+        )}
+        {trailing}
+      </div>
+
+      {open && (
+        <div className="mt-1.5 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/90 p-2 text-left text-[11px] text-slate-700 dark:border-[#30363D] dark:bg-[#0D1117]/90 dark:text-slate-200">
+          {etapas.length > 0 ? (
+            <div className="space-y-1.5">
+              {etapas.map((s, idx) => {
+                const badge = statusMeta(s);
+                const modelName = shortModel(s.model);
+                const inTok = Number(s.prompt_tokens ?? 0);
+                const outTok = Number(s.completion_tokens ?? 0);
+                const thinkTok = Number(s.reasoning_tokens ?? 0);
+                const hasTok = inTok > 0 || outTok > 0;
+                const costStr = costBadge(s.provider, s.cost_usd, s.cost_source);
+                return (
+                  <div
+                    key={`${s.stage}_${idx}`}
+                    className="rounded-md border border-slate-200/80 bg-white/80 px-2 py-1.5 dark:border-[#30363D]/80 dark:bg-[#161B22]/80"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">
+                          {idx + 1}. {s.label}
+                        </span>
+                        {modelName && s.provider !== "local" && modelName !== "determinístico" && (
+                          <span className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {modelName}
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full border px-1.5 py-0 text-[10px] font-medium ${badge.cls}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                      <span className="shrink-0 font-mono text-[10.5px] font-semibold text-slate-800 dark:text-slate-100">
+                        {fmtSecs(s.elapsed_s)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                      <span className="break-words">
+                        {s.detail || (s.failovers && s.failovers > 0 ? `${s.failovers} failover(s)` : "")}
+                      </span>
+                      <span className="shrink-0 font-mono">
+                        {hasTok ? `${inTok}in/${outTok}out${thinkTok > 0 ? `/${thinkTok}th` : ""} · ` : ""}
+                        {costStr}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : breakdownRows.length > 0 ? (
+            <div className="space-y-1">
+              {breakdownRows.map((m, idx) => {
+                const thinkTok = Number(m.reasoning_tokens ?? 0);
+                return (
+                  <div
+                    key={`${m.model}_${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]"
+                  >
+                    <span className="truncate font-medium">
+                      • {shortModel(m.model)} ({m.calls}x)
+                    </span>
+                    <span className="shrink-0 font-mono text-slate-500 dark:text-slate-400">
+                      {typeof m.elapsed_s === "number" && m.elapsed_s > 0 ? `${fmtSecs(m.elapsed_s)} · ` : ""}
+                      {m.prompt_tokens}in/{m.completion_tokens}out{thinkTok > 0 ? `/${thinkTok}th` : ""} ·{" "}
+                      {costBadge(m.provider, m.cost_usd, m.cost_source)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-t border-slate-200/80 pt-1.5 text-[10px] text-slate-500 dark:border-[#30363D]/80 dark:text-slate-400">
+            <span className="font-mono">
+              Servidor: {fmtSecs(meta.elapsed_s)}
+              {hasServerClientGap && (
+                <>
+                  {" · "}Rede/espera: {fmtSecs(meta.http_overhead_s ?? Math.max(0, (meta.client_elapsed_s ?? 0) - (meta.elapsed_s ?? 0)))}
+                  {" · "}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    Total real: {fmtSecs(meta.client_elapsed_s)}
+                  </strong>
+                </>
+              )}
+            </span>
+            <span className="font-mono">
+              {totalTokens > 0 ? `${totalTokens.toLocaleString("pt-BR")} tokens` : ""}
+              {totalTokens > 0 && (meta.cost_usd ?? 0) > 0 ? " · " : ""}
+              {fmtUsd(meta.cost_usd) || (meta.provider === "gemini" ? "grátis" : "")}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

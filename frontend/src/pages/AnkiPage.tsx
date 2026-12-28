@@ -25,6 +25,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { AiTelemetryDetails } from "../components/AiTelemetryDetails";
 import { AnkiCardStudio } from "../components/AnkiCardStudio";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
 import { AnkiDeckHome } from "../components/AnkiDeckHome";
@@ -168,14 +169,21 @@ function StudyModeSelector({
 function AiStatusLine({ meta, running, onCancel }: { meta: AiMeta | null; running: boolean; onCancel: () => void }) {
   if (!meta && !running) return null;
   return (
-    <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-      {meta && <span title={meta.fallback_used ? "Fallback automático para OpenRouter" : undefined}>IA: {formatAiMeta(meta)}</span>}
-      {running && (
-        <button type="button" onClick={onCancel} className="underline decoration-dotted underline-offset-2 hover:text-slate-700 dark:hover:text-slate-200">
-          Cancelar
-        </button>
-      )}
-    </div>
+    <AiTelemetryDetails
+      meta={meta}
+      className="mt-1.5"
+      trailing={
+        running ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="underline decoration-dotted underline-offset-2 hover:text-slate-700 dark:hover:text-slate-200"
+          >
+            Cancelar
+          </button>
+        ) : undefined
+      }
+    />
   );
 }
 

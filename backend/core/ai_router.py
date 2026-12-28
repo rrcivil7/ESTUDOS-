@@ -217,6 +217,7 @@ def build_usage_breakdown(ledger: list[dict[str, Any]] | None) -> dict[str, Any]
     by_model_map: dict[tuple[str, str], dict[str, Any]] = {}
     total_cost = 0.0
     total_tokens = 0
+    total_elapsed_s = 0.0
     for c in calls:
         prov = str(c.get("provider") or "")
         mod = str(c.get("model") or "")
@@ -224,10 +225,12 @@ def build_usage_breakdown(ledger: list[dict[str, Any]] | None) -> dict[str, Any]
         cached_tok = max(0, int(c.get("cached_tokens") or 0))
         c_tok = max(0, int(c.get("completion_tokens") or 0))
         r_tok = max(0, int(c.get("reasoning_tokens") or 0))
+        elapsed = max(0.0, float(c.get("elapsed_s") or 0.0))
         cost = float(c.get("cost_usd") or 0.0) if prov != "gemini" else 0.0
         cost_src = str(c.get("cost_source") or ("free_tier" if prov == "gemini" else "estimated"))
         total_cost += cost
         total_tokens += p_tok + c_tok
+        total_elapsed_s += elapsed
         k = (prov, mod)
         entry = by_model_map.get(k)
         if entry is None:
@@ -240,6 +243,7 @@ def build_usage_breakdown(ledger: list[dict[str, Any]] | None) -> dict[str, Any]
                 "completion_tokens": 0,
                 "reasoning_tokens": 0,
                 "total_tokens": 0,
+                "elapsed_s": 0.0,
                 "cost_usd": 0.0,
                 "cost_source": cost_src,
             }
@@ -250,12 +254,14 @@ def build_usage_breakdown(ledger: list[dict[str, Any]] | None) -> dict[str, Any]
         entry["completion_tokens"] += c_tok
         entry["reasoning_tokens"] += r_tok
         entry["total_tokens"] += p_tok + c_tok
+        entry["elapsed_s"] = round(entry["elapsed_s"] + elapsed, 2)
         entry["cost_usd"] = round(entry["cost_usd"] + cost, 6)
         if cost_src == "api_exact":
             entry["cost_source"] = "api_exact"
     return {
         "total_cost_usd": round(total_cost, 6),
         "total_tokens": total_tokens,
+        "total_elapsed_s": round(total_elapsed_s, 2),
         "models_count": len(by_model_map),
         "calls": calls,
         "by_model": list(by_model_map.values()),
@@ -663,7 +669,7 @@ def _default_client_factory(api_key: str, timeout_s: float) -> Any:
 
     return genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(timeout=int(max(10.0, timeout_s) * 1000)),
+        http_options=types.HttpOptions(timeout=int(max(3.0, timeout_s) * 1000)),
     )
 
 
@@ -1060,7 +1066,7 @@ class AIRouter:
             self._recent_events.appendleft(entry)
 
     def _get_client(self, api_key: str, timeout_s: float) -> Any:
-        cache_key = (key_fingerprint(api_key), int(max(10.0, timeout_s)))
+        cache_key = (key_fingerprint(api_key), int(max(3.0, timeout_s)))
         with self._lock:
             client = self._clients.get(cache_key)
         if client is None:

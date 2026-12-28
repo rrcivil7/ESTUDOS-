@@ -56,6 +56,7 @@ import { checkAnkiLocal, getAnkiDecks, normalizeDeckPath, normalizeTagList, send
 import { getAnkiStudyDayKey } from "../lib/ankiReview";
 import { api, extractAiMeta, formatAiMeta, type AiMeta, type StudyMode } from "../lib/api";
 import type { PerguntaPendente, V4Card } from "../lib/types";
+import { AiTelemetryDetails } from "./AiTelemetryDetails";
 import { CardMediaField } from "./CardMediaField";
 import { FlashcardV4Preview } from "./FlashcardV4Preview";
 import { MedicalImageModal } from "./MedicalImageModal";
@@ -1391,13 +1392,9 @@ export function AnkiCardStudio({
             </div>
 
             {/* Rodapé discreto com atalho e telemetria */}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-[#7D8590]">
+            <div className="mt-2 flex flex-wrap items-start justify-between gap-2 text-[11px] text-slate-400 dark:text-[#7D8590]">
               <span>Aceita Ctrl+V de imagem, arrastar arquivo e Ctrl+Enter para gerar</span>
-              {aiMeta && (
-                <span title={aiMeta.fallback_used ? "Fallback automático para OpenRouter" : undefined}>
-                  IA: {formatAiMeta(aiMeta)}
-                </span>
-              )}
+              {aiMeta && <AiTelemetryDetails meta={aiMeta} className="text-right" />}
             </div>
           </div>
         </section>

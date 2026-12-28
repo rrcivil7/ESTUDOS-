@@ -393,6 +393,71 @@ def _ai_meta(resp: AIResponse | None) -> dict[str, Any]:
     }
 
 
+def _stage_from_resp(
+    stage: str,
+    label: str,
+    resp: AIResponse | None,
+    *,
+    elapsed_s: float | None = None,
+    status: str = "ok",
+    detail: str = "",
+) -> dict[str, Any]:
+    eff_elapsed = (
+        max(0.0, float(elapsed_s))
+        if elapsed_s is not None
+        else max(0.0, float(getattr(resp, "wall_s", 0.0) or getattr(resp, "total_s", 0.0) or 0.0))
+    )
+    attempts = list(getattr(resp, "attempts", None) or [])
+    failovers = max(0, len(attempts) - 1)
+    auto_detail = detail
+    if not auto_detail and failovers > 0:
+        auto_detail = f"{failovers} failover(s)"
+    prov = str(getattr(resp, "provider", "") or "")
+    return {
+        "stage": stage,
+        "label": label,
+        "provider": prov,
+        "model": str(getattr(resp, "model", "") or ""),
+        "elapsed_s": round(eff_elapsed, 2),
+        "status": status,
+        "detail": auto_detail,
+        "failovers": failovers,
+        "prompt_tokens": int(getattr(resp, "prompt_tokens", 0) or 0),
+        "completion_tokens": int(getattr(resp, "completion_tokens", 0) or 0),
+        "cached_tokens": int(getattr(resp, "cached_tokens", 0) or 0),
+        "reasoning_tokens": int(getattr(resp, "reasoning_tokens", 0) or 0),
+        "cost_usd": 0.0 if prov == "gemini" else float(getattr(resp, "cost_usd", 0.0) or 0.0),
+        "cost_source": str(getattr(resp, "cost_source", "free_tier" if prov == "gemini" else "estimated")),
+    }
+
+
+def _merge_pipeline_response(
+    primary: AIResponse,
+    extra_resps: list[AIResponse],
+    *,
+    total_wall_s: float,
+) -> AIResponse:
+    """Combina ledger/tokens/custo/attempts de todas as chamadas reais mantendo o modelo primário visível."""
+    from backend.core.ai_router import merge_usage_ledgers
+
+    extras = [r for r in extra_resps if r is not None]
+    merged = copy.copy(primary)
+    all_resps = [primary, *extras]
+    if extras:
+        for attr in ("prompt_tokens", "completion_tokens", "cached_tokens", "reasoning_tokens"):
+            if hasattr(merged, attr) or any(hasattr(r, attr) for r in extras):
+                setattr(merged, attr, sum(int(getattr(r, attr, 0) or 0) for r in all_resps))
+        total_cost = 0.0
+        for r in all_resps:
+            if str(getattr(r, "provider", "") or "").lower() != "gemini":
+                total_cost += float(getattr(r, "cost_usd", 0.0) or 0.0)
+        merged.cost_usd = round(total_cost, 6)
+        merged.attempts = [a for r in all_resps for a in (getattr(r, "attempts", None) or [])]
+        merged.usage_ledger = merge_usage_ledgers(*(getattr(r, "usage_ledger", None) for r in all_resps))
+    merged.wall_s = round(max(float(total_wall_s), float(getattr(primary, "wall_s", 0.0) or getattr(primary, "total_s", 0.0) or 0.0)), 2)
+    return merged
+
+
 def _telemetry(resp: AIResponse | None) -> dict[str, Any]:
     if resp is None:
         return {"model": "", "key_index": 0, "ttft_s": 0.0, "total_s": 0.0, "failovers": 0}
@@ -412,19 +477,29 @@ def _envelope(
     avisos: list[str] | None = None,
     perguntas: list[dict[str, Any]] | None = None,
     resp: AIResponse | None = None,
+    etapas: list[dict[str, Any]] | None = None,
+    primary_elapsed_s: float | None = None,
 ) -> dict[str, Any]:
     if resp is not None and len(resp.attempts) > 1:
         failed = [f"{a.model} ({a.kind or 'erro'})" for a in resp.attempts[:-1]]
         logger.info("Telemetria failover workflow: %s -> %s (key=#%s)", " -> ".join(failed), resp.model, resp.key_index)
     clean_avisos = list(dict.fromkeys(a for a in (avisos or []) if a))
     q_list = list(perguntas or [])
+    tel = _telemetry(resp)
+    meta = _ai_meta(resp)
+    if etapas:
+        tel["etapas"] = list(etapas)
+        meta["etapas"] = list(etapas)
+    if primary_elapsed_s is not None:
+        tel["primary_elapsed_s"] = round(max(0.0, float(primary_elapsed_s)), 1)
+        meta["primary_elapsed_s"] = round(max(0.0, float(primary_elapsed_s)), 1)
     return {
         "dados": dados,
         "avisos": clean_avisos,
         "perguntas_pendentes": q_list,
         "aguardando_respostas": bool(q_list),
-        "telemetria": _telemetry(resp),
-        **_ai_meta(resp),
+        "telemetria": tel,
+        **meta,
     }
 
 
@@ -1032,6 +1107,7 @@ def generate_v4_cards(
         return (True, "") if ok else (False, "Nenhum card válido com frente e verso encontrado.")
 
     eff_timeout = max(float(timeout_s or 0.0), 30.0)
+    t_wf = time.perf_counter()
     parsed, raw_resp = router.generate_json(
         user_prompt,
         fast=False,
@@ -1046,14 +1122,26 @@ def generate_v4_cards(
         max_output_tokens=12288,
         task_profile="deep_card",
     )
+    primary_elapsed = time.perf_counter() - t_wf
+    etapas: list[dict[str, Any]] = [
+        _stage_from_resp("geracao", "Geração V4", raw_resp, elapsed_s=primary_elapsed)
+    ]
     if isinstance(parsed, list):
         parsed = {"cards": parsed}
     elif isinstance(parsed, dict) and "cards" not in parsed and "frente" in parsed:
         parsed = {"cards": [parsed]}
     parsed = _restore_media_in_obj(parsed, media_map)
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Flashcard V4 ({raw_resp.model})")
-    cards = _proofread_cards_ptbr(cards, keys=keys, extra_keys=extra_keys, router=router)
-    return _envelope({"cards": cards}, avisos=_collect_card_avisos(cards), resp=raw_resp)
+    cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(cards, keys=keys, extra_keys=extra_keys, router=router)
+    etapas.extend(rev_stages)
+    merged_resp = _merge_pipeline_response(raw_resp, rev_resps, total_wall_s=time.perf_counter() - t_wf)
+    return _envelope(
+        {"cards": cards},
+        avisos=_collect_card_avisos(cards),
+        resp=merged_resp,
+        etapas=etapas,
+        primary_elapsed_s=primary_elapsed,
+    )
 
 
 def generate_v4_from_question_image(
@@ -1118,6 +1206,7 @@ def generate_v4_from_question_image(
         return True, ""
 
     q_max_tokens = 12288 if norm_mode == "estrategica" else 8192
+    t_wf = time.perf_counter()
     parsed, resp = router.generate_json(
         [_make_part(image_bytes, mime), prompt],
         validator=_validator,
@@ -1131,11 +1220,17 @@ def generate_v4_from_question_image(
         max_output_tokens=q_max_tokens,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
     )
+    primary_elapsed = time.perf_counter() - t_wf
+    extra_resps: list[AIResponse] = []
+    etapas: list[dict[str, Any]] = [
+        _stage_from_resp("geracao", "Geração (questão)", resp, elapsed_s=primary_elapsed)
+    ]
     if _is_response_truncated(resp):
         logger.warning(
             "generate_v4_from_question_image truncado (finish_reason=%r); executando 1 retry com max_output_tokens=16384.",
             getattr(resp, "finish_reason", ""),
         )
+        t_retry = time.perf_counter()
         try:
             retry_prompt = (
                 "A resposta anterior foi truncada no meio. Retorne o JSON completo com todos os cards e tabelas inteiras, sem cortar nada.\n\n"
@@ -1154,12 +1249,46 @@ def generate_v4_from_question_image(
                 max_output_tokens=16384,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
             )
+            retry_elapsed = time.perf_counter() - t_retry
+            extra_resps.append(resp_r)
+            etapas.append(
+                _stage_from_resp(
+                    "retry_truncamento",
+                    "Retry (truncamento)",
+                    resp_r,
+                    elapsed_s=retry_elapsed,
+                    detail="resposta anterior truncada",
+                )
+            )
             if not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(resp.text or "")):
+                extra_resps.remove(resp_r)
+                extra_resps.insert(0, resp)
                 parsed, resp = parsed_r, resp_r
         except Exception as exc:
             logger.warning("Retry de truncamento em generate_v4_from_question_image falhou (%s); mantendo anterior.", exc)
+            etapas.append(
+                {
+                    "stage": "retry_truncamento",
+                    "label": "Retry (truncamento)",
+                    "provider": "openrouter",
+                    "model": str(getattr(resp, "model", "") or ""),
+                    "elapsed_s": round(time.perf_counter() - t_retry, 2),
+                    "status": "erro",
+                    "detail": "retry falhou — mantida anterior",
+                    "failovers": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "cached_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "cost_usd": 0.0,
+                    "cost_source": "free_tier",
+                }
+            )
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Questão V4 ({resp.model})")
-    cards = _proofread_cards_ptbr(cards, keys=keys, extra_keys=extra_keys, router=router)
+    cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(cards, keys=keys, extra_keys=extra_keys, router=router)
+    etapas.extend(rev_stages)
+    extra_resps.extend(rev_resps)
+    merged_resp = _merge_pipeline_response(resp, extra_resps, total_wall_s=time.perf_counter() - t_wf)
     avisos = _collect_card_avisos(cards)
     dados = {
         "gabarito_identificado": str(parsed.get("gabarito_identificado", gab)).strip(),
@@ -1183,9 +1312,11 @@ def generate_v4_from_question_image(
                         "obrigatoria": False,
                     }
                 ],
-                resp=resp,
+                resp=merged_resp,
+                etapas=etapas,
+                primary_elapsed_s=primary_elapsed,
             )
-        return _envelope(dados, avisos=avisos, resp=resp)
+        return _envelope(dados, avisos=avisos, resp=merged_resp, etapas=etapas, primary_elapsed_s=primary_elapsed)
 
     if gab and bool(parsed.get("divergencia_gabarito")) and not decisao_gab and not forcar_continuar:
         sug = str(parsed.get("gabarito_sugerido_ia") or "outra alternativa").strip()
@@ -1203,10 +1334,12 @@ def generate_v4_from_question_image(
                     "obrigatoria": True,
                 }
             ],
-            resp=resp,
+            resp=merged_resp,
+            etapas=etapas,
+            primary_elapsed_s=primary_elapsed,
         )
 
-    return _envelope(dados, avisos=avisos, resp=resp)
+    return _envelope(dados, avisos=avisos, resp=merged_resp, etapas=etapas, primary_elapsed_s=primary_elapsed)
 
 
 _PTBR_PROOFREAD_SYSTEM = (
@@ -1239,36 +1372,80 @@ def _refresh_card_plain_fields(card: dict[str, Any]) -> None:
         card["export_line"] = f"{f_clean} | {v_clean}"
 
 
-def _proofread_cards_ptbr(
+def _proofread_cards_ptbr_meta(
     cards: list[dict[str, Any]],
     *,
     keys: list[str] | None = None,
     extra_keys: str = "",
     router: AIRouter = default_router,
-) -> list[dict[str, Any]]:
-    """Camada silenciosa pós-GLM: aplica trava determinística + micro-revisor PT-BR sem reescrever o card."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[AIResponse]]:
+    """Camada silenciosa pós-GLM com telemetria completa de cada etapa (filtro local + revisor Gemini)."""
+    stages: list[dict[str, Any]] = []
+    extra_resps: list[AIResponse] = []
     if not cards:
-        return cards
+        return cards, stages, extra_resps
 
     # 1) Trava determinística instantânea (0ms, R$ 0)
+    t_local = time.perf_counter()
+    local_logs: list[str] = []
     for c in cards:
         if not isinstance(c, dict):
             continue
-        f_fixed, _ = sanitize_ptbr_medical_slang(str(c.get("frente") or ""))
-        v_fixed, _ = sanitize_ptbr_medical_slang(str(c.get("verso") or ""))
+        f_fixed, f_log = sanitize_ptbr_medical_slang(str(c.get("frente") or ""))
+        v_fixed, v_log = sanitize_ptbr_medical_slang(str(c.get("verso") or ""))
         c["frente"] = f_fixed
         c["verso"] = v_fixed
+        local_logs.extend(f_log + v_log)
         _refresh_card_plain_fields(c)
+    local_elapsed = time.perf_counter() - t_local
+    if local_logs:
+        uniq_local = list(dict.fromkeys(local_logs))
+        stages.append(
+            {
+                "stage": "filtro_ptbr",
+                "label": "Filtro gírias PT-BR",
+                "provider": "local",
+                "model": "determinístico",
+                "elapsed_s": round(local_elapsed, 2),
+                "status": "corrigido",
+                "detail": ", ".join(uniq_local[:3]),
+                "failovers": 0,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "cached_tokens": 0,
+                "reasoning_tokens": 0,
+                "cost_usd": 0.0,
+                "cost_source": "free_tier",
+            }
+        )
 
     # 2) Micro-revisor ortográfico silencioso via Gemini Flash grátis (fail-open, só patch pontual)
     is_healthy_fn = getattr(router, "is_gemini_healthy", None)
     if not callable(is_healthy_fn):
-        return cards
+        return cards, stages, extra_resps
     try:
         if not is_healthy_fn(keys=keys, extra_keys=extra_keys):
-            return cards
+            stages.append(
+                {
+                    "stage": "revisor_ptbr",
+                    "label": "Revisor PT-BR",
+                    "provider": "gemini",
+                    "model": "indisponível",
+                    "elapsed_s": 0.0,
+                    "status": "pulado",
+                    "detail": "Gemini em cooldown / sem chave",
+                    "failovers": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "cached_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "cost_usd": 0.0,
+                    "cost_source": "free_tier",
+                }
+            )
+            return cards, stages, extra_resps
     except Exception:
-        return cards
+        return cards, stages, extra_resps
 
     card_blocks: list[str] = []
     valid_indices: list[int] = []
@@ -1283,7 +1460,7 @@ def _proofread_cards_ptbr(
         card_blocks.append(f"[Card #{len(valid_indices)}]\nFrente: {f_txt}\nVerso: {v_txt}")
 
     if not card_blocks:
-        return cards
+        return cards, stages, extra_resps
 
     prompt = "Audite apenas ortografia, acentuação, concordância e gírias/neologismos não dicionarizados em PT-BR:\n\n" + "\n\n".join(card_blocks)
 
@@ -1292,8 +1469,9 @@ def _proofread_cards_ptbr(
             return False, "Esperado objeto com lista 'correcoes'."
         return True, ""
 
+    t_rev = time.perf_counter()
     try:
-        parsed, _ = router.generate_json(
+        parsed, rev_resp = router.generate_json(
             prompt,
             fast=True,
             prefer_openrouter=False,
@@ -1309,6 +1487,8 @@ def _proofread_cards_ptbr(
             thinking_level="LOW",
             retry_on_invalid=False,
         )
+        rev_elapsed = time.perf_counter() - t_rev
+        extra_resps.append(rev_resp)
         raw_patches = parsed.get("correcoes") if isinstance(parsed, dict) else []
         patches_by_card: dict[int, list[dict[str, str]]] = {}
         for item in raw_patches or []:
@@ -1326,6 +1506,7 @@ def _proofread_cards_ptbr(
                         "correto": str(item.get("correto") or ""),
                     }
                 )
+        applied_logs: list[str] = []
         for real_idx, card_patches in patches_by_card.items():
             c = cards[real_idx]
             f_patched, f_logs = apply_text_node_patches(str(c.get("frente") or ""), card_patches)
@@ -1334,13 +1515,63 @@ def _proofread_cards_ptbr(
                 c["frente"] = f_patched
                 c["verso"] = v_patched
                 _refresh_card_plain_fields(c)
+                applied_logs.extend(f_logs + v_logs)
                 logger.info("Revisor PT-BR aplicou correção cirúrgica: %s", f_logs + v_logs)
+        if applied_logs:
+            detail_msg = f"{len(applied_logs)} correção(ões): " + ", ".join(applied_logs[:2])
+            status_val = "corrigido"
+        else:
+            detail_msg = "sem erros encontrados"
+            status_val = "ok"
+        stages.append(
+            _stage_from_resp(
+                "revisor_ptbr",
+                "Revisor PT-BR",
+                rev_resp,
+                elapsed_s=rev_elapsed,
+                status=status_val,
+                detail=detail_msg,
+            )
+        )
     except Exception as exc:
+        rev_elapsed = time.perf_counter() - t_rev
+        err_short = str(exc).strip().splitlines()[0][:100] if str(exc).strip() else "falha/timeout"
+        is_timeout = "timeout" in err_short.lower() or "teto de" in err_short.lower() or "timed out" in err_short.lower()
+        stages.append(
+            {
+                "stage": "revisor_ptbr",
+                "label": "Revisor PT-BR",
+                "provider": "gemini",
+                "model": "gemini-fast",
+                "elapsed_s": round(rev_elapsed, 2),
+                "status": "erro",
+                "detail": ("timeout — ignorado (card mantido)" if is_timeout else f"ignorado: {err_short}"),
+                "failovers": len(getattr(exc, "attempts", None) or []),
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "cached_tokens": 0,
+                "reasoning_tokens": 0,
+                "cost_usd": 0.0,
+                "cost_source": "free_tier",
+            }
+        )
         logger.debug("Revisor PT-BR silencioso ignorado (fail-open): %s", exc)
-    return cards
+    return cards, stages, extra_resps
 
 
-def _maybe_cross_audit_card_challenge(
+def _proofread_cards_ptbr(
+    cards: list[dict[str, Any]],
+    *,
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    router: AIRouter = default_router,
+) -> list[dict[str, Any]]:
+    """Compatibilidade simples: retorna apenas a lista de cards revisados."""
+    out_cards, _, _ = _proofread_cards_ptbr_meta(cards, keys=keys, extra_keys=extra_keys, router=router)
+    return out_cards
+
+
+def _maybe_cross_audit_card_challenge_meta(
     *,
     frente_plain: str,
     verso_plain: str,
@@ -1350,25 +1581,40 @@ def _maybe_cross_audit_card_challenge(
     keys: list[str] | None = None,
     extra_keys: str = "",
     router: AIRouter = default_router,
-) -> str:
-    """Quando o aluno contesta erro/grafia no chat, consulta outro modelo gratuitamente para evitar teimosia."""
+) -> tuple[str, dict[str, Any] | None, AIResponse | None]:
+    """Quando o aluno contesta erro/grafia no chat, consulta outro modelo gratuitamente e devolve telemetria."""
     msg = str(mensagem or "").strip()
     if not msg:
-        return ""
+        return "", None, None
     is_challenge = bool(_CHAT_CHALLENGE_RE.search(msg))
     if not is_challenge and len(history_messages or []) >= 2 and len(msg) <= 180 and "?" in msg:
         is_challenge = True
     if not is_challenge:
-        return ""
+        return "", None, None
 
     is_healthy_fn = getattr(router, "is_gemini_healthy", None)
     if not callable(is_healthy_fn):
-        return ""
+        return "", None, None
     try:
         if not is_healthy_fn(keys=keys, extra_keys=extra_keys):
-            return ""
+            return "", {
+                "stage": "auditoria_chat",
+                "label": "Auditoria cruzada",
+                "provider": "gemini",
+                "model": "indisponível",
+                "elapsed_s": 0.0,
+                "status": "pulado",
+                "detail": "Gemini em cooldown / sem chave",
+                "failovers": 0,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "cached_tokens": 0,
+                "reasoning_tokens": 0,
+                "cost_usd": 0.0,
+                "cost_source": "free_tier",
+            }, None
     except Exception:
-        return ""
+        return "", None, None
 
     audit_prompt = (
         "Você é um auditor independente (segunda opinião neutra) de português PT-BR (VOLP/ABL) e medicina.\n"
@@ -1381,6 +1627,7 @@ def _maybe_cross_audit_card_challenge(
         + (f'Trecho destacado: "{trecho}"\n' if trecho else "")
         + f"Contestação do aluno: {msg}"
     )
+    t_audit = time.perf_counter()
     try:
         resp = router.generate(
             audit_prompt,
@@ -1395,10 +1642,62 @@ def _maybe_cross_audit_card_challenge(
             temperature=0.0,
             thinking_level="LOW",
         )
-        return str(getattr(resp, "text", "") or "").strip()[:700]
+        audit_elapsed = time.perf_counter() - t_audit
+        txt = str(getattr(resp, "text", "") or "").strip()[:700]
+        stage = _stage_from_resp(
+            "auditoria_chat",
+            "Auditoria cruzada",
+            resp,
+            elapsed_s=audit_elapsed,
+            status="ok",
+            detail="parecer independente enviado ao chat",
+        )
+        return txt, stage, resp
     except Exception as exc:
+        audit_elapsed = time.perf_counter() - t_audit
+        err_short = str(exc).strip().splitlines()[0][:100] if str(exc).strip() else "falha/timeout"
+        is_timeout = "timeout" in err_short.lower() or "teto de" in err_short.lower() or "timed out" in err_short.lower()
         logger.debug("Auditoria cruzada do chat ignorada (fail-open): %s", exc)
-        return ""
+        return "", {
+            "stage": "auditoria_chat",
+            "label": "Auditoria cruzada",
+            "provider": "gemini",
+            "model": "gemini-fast",
+            "elapsed_s": round(audit_elapsed, 2),
+            "status": "erro",
+            "detail": ("timeout — ignorada" if is_timeout else f"ignorada: {err_short}"),
+            "failovers": len(getattr(exc, "attempts", None) or []),
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "cached_tokens": 0,
+            "reasoning_tokens": 0,
+            "cost_usd": 0.0,
+            "cost_source": "free_tier",
+        }, None
+
+
+def _maybe_cross_audit_card_challenge(
+    *,
+    frente_plain: str,
+    verso_plain: str,
+    mensagem: str,
+    history_messages: list[dict[str, str]] | None = None,
+    trecho: str = "",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    router: AIRouter = default_router,
+) -> str:
+    txt, _, _ = _maybe_cross_audit_card_challenge_meta(
+        frente_plain=frente_plain,
+        verso_plain=verso_plain,
+        mensagem=mensagem,
+        history_messages=history_messages,
+        trecho=trecho,
+        keys=keys,
+        extra_keys=extra_keys,
+        router=router,
+    )
+    return txt
 
 
 
@@ -1628,6 +1927,8 @@ def optimize_v4_card(
         str(card.get("verso") or ""),
         user_prompt,
     )
+    t_wf = time.perf_counter()
+    t_gen = time.perf_counter()
     parsed, raw_resp = router.generate_json(
         vision_contents,
         fast=False,
@@ -1642,11 +1943,17 @@ def optimize_v4_card(
         max_output_tokens=8192,
         task_profile="deep_card",
     )
+    primary_elapsed = time.perf_counter() - t_gen
+    etapas: list[dict[str, Any]] = [
+        _stage_from_resp("geracao", "Otimização V4", raw_resp, elapsed_s=primary_elapsed)
+    ]
+    extra_resps: list[AIResponse] = []
     if _is_response_truncated(raw_resp):
         logger.warning(
             "optimize_v4_card truncado (finish_reason=%r); executando 1 retry com max_output_tokens=12288.",
             getattr(raw_resp, "finish_reason", ""),
         )
+        t_retry = time.perf_counter()
         try:
             retry_prompt = (
                 "A resposta anterior foi truncada no meio. Retorne o JSON completo com TODAS as células, tabelas e caixas preenchidas, sem cortar nada.\n\n"
@@ -1671,9 +1978,43 @@ def optimize_v4_card(
                 max_output_tokens=12288,
                 task_profile="deep_card",
             )
-            if not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(raw_resp.text or "")):
+            retry_elapsed = time.perf_counter() - t_retry
+            used_retry = not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(raw_resp.text or ""))
+            etapas.append(
+                _stage_from_resp(
+                    "retry_truncamento",
+                    "Retry (resposta truncada)",
+                    resp_r,
+                    elapsed_s=retry_elapsed,
+                    status="ok" if used_retry else "erro",
+                    detail="substituiu resposta truncada" if used_retry else "mantida resposta anterior",
+                )
+            )
+            if used_retry:
+                extra_resps.append(raw_resp)
                 parsed, raw_resp = parsed_r, resp_r
+            else:
+                extra_resps.append(resp_r)
         except Exception as exc:
+            retry_elapsed = time.perf_counter() - t_retry
+            etapas.append(
+                {
+                    "stage": "retry_truncamento",
+                    "label": "Retry (resposta truncada)",
+                    "provider": str(getattr(raw_resp, "provider", "") or ""),
+                    "model": str(getattr(raw_resp, "model", "") or ""),
+                    "elapsed_s": round(retry_elapsed, 2),
+                    "status": "erro",
+                    "detail": f"falhou — mantida anterior: {str(exc)[:80]}",
+                    "failovers": len(getattr(exc, "attempts", None) or []),
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "cached_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "cost_usd": 0.0,
+                    "cost_source": "free_tier",
+                }
+            )
             logger.warning("Retry de truncamento em optimize_v4_card falhou (%s); mantendo resposta anterior.", exc)
     if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
         parsed = parsed[0]
@@ -1690,8 +2031,18 @@ def optimize_v4_card(
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,
     )
-    updated = _proofread_cards_ptbr([updated], keys=keys, extra_keys=extra_keys, router=router)[0]
-    return _envelope({"card": updated, "nota_ia": nota_ia}, avisos=avisos, resp=raw_resp)
+    rev_cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta([updated], keys=keys, extra_keys=extra_keys, router=router)
+    updated = rev_cards[0]
+    etapas.extend(rev_stages)
+    extra_resps.extend(rev_resps)
+    merged_resp = _merge_pipeline_response(raw_resp, extra_resps, total_wall_s=time.perf_counter() - t_wf)
+    return _envelope(
+        {"card": updated, "nota_ia": nota_ia},
+        avisos=avisos,
+        resp=merged_resp,
+        etapas=etapas,
+        primary_elapsed_s=primary_elapsed,
+    )
 
 
 CARD_CHAT_SYSTEM = (
@@ -1811,7 +2162,11 @@ def chat_v4_card(
     if trecho:
         parts.append(f'=== TRECHO SELECIONADO PELO ALUNO ===\n"{trecho}"')
 
-    cross_audit = _maybe_cross_audit_card_challenge(
+    t_wf = time.perf_counter()
+    etapas: list[dict[str, Any]] = []
+    extra_resps: list[AIResponse] = []
+
+    cross_audit, audit_stage, audit_resp = _maybe_cross_audit_card_challenge_meta(
         frente_plain=html_to_text(clean_front_raw).strip(),
         verso_plain=html_to_text(verso_raw).strip(),
         mensagem=msg_clean,
@@ -1821,6 +2176,10 @@ def chat_v4_card(
         extra_keys=extra_keys,
         router=router,
     )
+    if audit_stage is not None:
+        etapas.append(audit_stage)
+    if audit_resp is not None:
+        extra_resps.append(audit_resp)
     if cross_audit:
         parts.append(
             "=== PARECER INDEPENDENTE DE AUDITORIA (LEITURA OBRIGATÓRIA) ===\n"
@@ -1855,6 +2214,7 @@ def chat_v4_card(
     vision_contents = _build_card_vision_contents(frente_raw, verso_raw, user_prompt)
     max_toks = 10240 if norm_mode == "estrategica" else 8192
 
+    t_chat = time.perf_counter()
     parsed, raw_resp = router.generate_json(
         vision_contents,
         fast=False,
@@ -1871,6 +2231,8 @@ def chat_v4_card(
         reasoning_effort="medium",
         history_messages=history_messages or None,
     )
+    primary_elapsed = time.perf_counter() - t_chat
+    etapas.append(_stage_from_resp("chat", "Tutor do card", raw_resp, elapsed_s=primary_elapsed))
 
     resposta_usuario = str(parsed.get("resposta_usuario") or "").strip()
     atualizou_card = bool(parsed.get("atualizou_card", False))
@@ -1895,8 +2257,12 @@ def chat_v4_card(
             updated_card["deck"] = deck_cur
         if not updated_card.get("tags") and tags_cur:
             updated_card["tags"] = tags_cur
-        updated_card = _proofread_cards_ptbr([updated_card], keys=keys, extra_keys=extra_keys, router=router)[0]
+        rev_cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta([updated_card], keys=keys, extra_keys=extra_keys, router=router)
+        updated_card = rev_cards[0]
+        etapas.extend(rev_stages)
+        extra_resps.extend(rev_resps)
 
+    merged_resp = _merge_pipeline_response(raw_resp, extra_resps, total_wall_s=time.perf_counter() - t_wf)
     return _envelope(
         {
             "resposta_usuario": resposta_usuario,
@@ -1904,7 +2270,9 @@ def chat_v4_card(
             "resumo_mudanca": resumo_mudanca,
             "card": updated_card,
         },
-        resp=raw_resp,
+        resp=merged_resp,
+        etapas=etapas,
+        primary_elapsed_s=primary_elapsed,
     )
 
 
@@ -2343,7 +2711,7 @@ def generate_v4_split_cards(
             + "; ".join(f"{e['titulo']}: {e['erro']}" for e in erros)
         )
 
-    ordered_cards = _proofread_cards_ptbr(ordered_cards, keys=keys, extra_keys=extra_keys, router=router)
+    ordered_cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(ordered_cards, keys=keys, extra_keys=extra_keys, router=router)
 
     avisos: list[str] = []
     if erros:
@@ -2353,6 +2721,16 @@ def generate_v4_split_cards(
         )
 
     agg_resp = _merge_parallel_ai_responses(ordered_resps, wall_s)
+    etapas: list[dict[str, Any]] = [
+        _stage_from_resp(
+            "geracao_split",
+            f"Fragmentação paralela ({len(ordered_cards)} cards)",
+            agg_resp,
+            elapsed_s=wall_s,
+        ),
+        *rev_stages,
+    ]
+    merged_resp = _merge_pipeline_response(agg_resp, rev_resps, total_wall_s=time.perf_counter() - t0)
     return _envelope(
         {
             "cards": ordered_cards,
@@ -2361,7 +2739,9 @@ def generate_v4_split_cards(
             "origem_tags": origem_tags,
         },
         avisos=avisos,
-        resp=agg_resp,
+        resp=merged_resp,
+        etapas=etapas,
+        primary_elapsed_s=wall_s,
     )
 
 

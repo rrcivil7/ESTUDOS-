@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import {
   api,
-  type AiEnvelope,
-  type CardChatData,
+  extractAiMeta,
+  type AiMeta,
   type CardChatMessage,
   type StudyMode,
 } from "../lib/api";
 import type { V4Card } from "../lib/types";
+import { AiTelemetryDetails } from "./AiTelemetryDetails";
 
 interface ChatTurn {
   id: string;
@@ -16,7 +17,7 @@ interface ChatTurn {
   atualizou_card?: boolean;
   resumo_mudanca?: string;
   card_snapshot?: V4Card | null;
-  telemetry_line?: string;
+  meta?: AiMeta | null;
   is_initial_note?: boolean;
 }
 
@@ -42,18 +43,6 @@ const QUICK_CHIPS = [
   "Deixar mais enxuto",
   "Aplicar ajuste no card",
 ];
-
-function formatTelemetryLine(env: AiEnvelope<CardChatData>): string {
-  const parts: string[] = [];
-  if (env.model_used) parts.push(env.model_used);
-  if (typeof env.elapsed_s === "number" && env.elapsed_s > 0) {
-    parts.push(`${env.elapsed_s.toFixed(1)}s`);
-  }
-  if (typeof env.cost_usd === "number" && env.cost_usd > 0) {
-    parts.push(`$${env.cost_usd.toFixed(4)}`);
-  }
-  return parts.join(" · ");
-}
 
 function getErrText(err: unknown): string {
   if (err && typeof err === "object") {
@@ -199,7 +188,7 @@ export function CardAiChat({
         atualizou_card: Boolean(updatedCard),
         resumo_mudanca: updatedCard ? (data?.resumo_mudanca || "Card atualizado").trim() : "",
         card_snapshot: updatedCard,
-        telemetry_line: formatTelemetryLine(env),
+        meta: extractAiMeta(env),
       };
 
       setTurns((prev) => [...prev, aiTurn]);
@@ -301,10 +290,10 @@ export function CardAiChat({
                         </div>
                       )}
                     </div>
-                    {turn.telemetry_line && (
-                      <span className="mt-0.5 px-1 text-[10px] text-slate-400 dark:text-slate-500">
-                        {turn.telemetry_line}
-                      </span>
+                    {turn.meta && (
+                      <div className="mt-0.5 max-w-[96%] px-1">
+                        <AiTelemetryDetails meta={turn.meta} prefix="" compact />
+                      </div>
                     )}
                   </div>
                 );

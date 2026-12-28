@@ -64,8 +64,13 @@ def _attach_usage_telemetry(res: Any, action: str) -> Any:
     classified["model"] = model
     classified["reasoning_tokens"] = int(tel.get("reasoning_tokens") or 0)
     classified["cost_source"] = str(tel.get("cost_source") or "")
+    elapsed_s = float(tel.get("elapsed_s") or res.get("elapsed_s") or 0.0)
+    if elapsed_s > 0:
+        classified["elapsed_s"] = round(elapsed_s, 1)
     if isinstance(tel.get("usage_breakdown"), dict):
         classified["usage_breakdown"] = tel["usage_breakdown"]
+    if isinstance(tel.get("etapas"), list) and tel["etapas"]:
+        classified["etapas"] = tel["etapas"]
     res["usage_telemetry"] = classified
     return res
 

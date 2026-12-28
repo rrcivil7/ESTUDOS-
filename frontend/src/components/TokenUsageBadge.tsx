@@ -165,9 +165,24 @@ export function TokenUsageBadge() {
                     key={ev.id}
                     className="rounded px-1.5 py-1 hover:bg-slate-50 dark:hover:bg-slate-800/50"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="truncate pr-2 text-slate-700 dark:text-slate-300">{ev.action}</span>
-                      <span className="flex shrink-0 items-center gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-slate-700 dark:text-slate-300">{ev.action}</span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {typeof ev.elapsed_s === "number" && ev.elapsed_s > 0 && (
+                          <span
+                            className="font-mono text-[10px] text-slate-400 dark:text-slate-500"
+                            title={
+                              typeof ev.client_elapsed_s === "number" && ev.client_elapsed_s > ev.elapsed_s
+                                ? `Servidor: ${ev.elapsed_s.toFixed(1)}s · Total real: ${ev.client_elapsed_s.toFixed(1)}s`
+                                : `Servidor: ${ev.elapsed_s.toFixed(1)}s`
+                            }
+                          >
+                            {(ev.client_elapsed_s && ev.client_elapsed_s - ev.elapsed_s >= 0.6
+                              ? ev.client_elapsed_s
+                              : ev.elapsed_s
+                            ).toFixed(1)}s
+                          </span>
+                        )}
                         <span className="text-slate-500 dark:text-slate-400">{formatTokens(ev.total_tokens)}</span>
                         <span className={`font-medium ${srcColor}`}>
                           {ev.cost_usd > 0 ? `$${ev.cost_usd.toFixed(4)}` : src}
@@ -185,17 +200,33 @@ export function TokenUsageBadge() {
                               ? "exato"
                               : "estim.";
                           const thinkPart = m.reasoning_tokens > 0 ? `/${m.reasoning_tokens}th` : "";
+                          const timePart =
+                            typeof m.elapsed_s === "number" && m.elapsed_s > 0
+                              ? `${m.elapsed_s.toFixed(1)}s · `
+                              : "";
                           return (
                             <div key={`${ev.id}_${idx}`} className="flex items-center justify-between gap-2">
                               <span className="truncate">
                                 • {shortMod} ({m.prompt_tokens}in/{m.completion_tokens}out{thinkPart})
                               </span>
                               <span className="shrink-0">
+                                {timePart}
                                 {m.cost_usd > 0 ? `$${m.cost_usd.toFixed(4)}` : "$0"} · {tag}
                               </span>
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+                    {ev.etapas && ev.etapas.some((s) => s.status === "erro") && (
+                      <div className="mt-0.5 space-y-0.5 pl-2 text-[10px] text-amber-600 dark:text-amber-400">
+                        {ev.etapas
+                          .filter((s) => s.status === "erro")
+                          .map((s, idx) => (
+                            <div key={`${ev.id}_err_${idx}`} className="truncate">
+                              • {s.label}: {s.elapsed_s.toFixed(1)}s ({s.detail || "erro"})
+                            </div>
+                          ))}
                       </div>
                     )}
                   </li>
