@@ -570,6 +570,16 @@
       "frente": "DIAGNÓSTICO Quais são os dois tipos de cálculo renal que se formam classicamente em meio básico (urina alcalina)?",
       "ts": 1798485820009,
       "step_key": "review"
+    },
+    {
+      "card_id": 1780835036993,
+      "ease": 1,
+      "data": "2026-12-28",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "SEMIOTECNIA O que indica e como é pesquisado o Sinal do Obturador ?",
+      "ts": 1798485921607,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -957,20 +967,7 @@
       "left": 0,
       "due_date": "2027-01-02",
       "last_date": "2026-12-28",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 2,
-        "factor": 1300,
-        "reps": 17,
-        "lapses": 2,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2026-12-28",
-        "last_date": "2026-12-26",
-        "last_ease": 4
-      }
+      "last_ease": 4
     },
     "1774051327467": {
       "ivl": 199,
@@ -1051,17 +1048,30 @@
       "last_ease": 2
     },
     "1780835036993": {
-      "ivl": 2,
-      "factor": 2300,
-      "reps": 11,
-      "lapses": 1,
-      "queue": 2,
-      "type": 2,
+      "ivl": 1,
+      "factor": 2100,
+      "reps": 12,
+      "lapses": 2,
+      "queue": 1,
+      "type": 3,
       "step": 0,
-      "left": 0,
+      "left": 1,
       "due_date": "2026-12-28",
-      "last_date": "2026-12-26",
-      "last_ease": 4
+      "last_date": "2026-12-28",
+      "last_ease": 1,
+      "prev": {
+        "ivl": 2,
+        "factor": 2300,
+        "reps": 11,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "left": 0,
+        "due_date": "2026-12-28",
+        "last_date": "2026-12-26",
+        "last_ease": 4
+      }
     },
     "1775126733766": {
       "ivl": 210,
