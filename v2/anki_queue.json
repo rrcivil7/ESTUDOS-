@@ -480,6 +480,16 @@
       "frente": "Qual é a única indicação absoluta para a introdução de Nutrição Parenteral Total (NPT) no paciente com Pancreatite Aguda",
       "ts": 1798435388818,
       "step_key": "review"
+    },
+    {
+      "card_id": 1773873221737,
+      "ease": 2,
+      "data": "2026-12-27",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Quais são os três parâmetros exatos que definem um paciente com Câncer de Próstata de BAIXO RISCO pela Classificação de ",
+      "ts": 1798435395408,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1244,7 +1254,20 @@
       "left": 0,
       "due_date": "2027-01-14",
       "last_date": "2026-12-27",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1773873221737": {
+      "ivl": 215,
+      "factor": 2800,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-07-30",
+      "last_date": "2026-12-27",
+      "last_ease": 2,
       "prev": null
     }
   }
