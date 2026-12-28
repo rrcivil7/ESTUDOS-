@@ -370,6 +370,16 @@
       "frente": "SEMINOLOGIA Qual o sinal caracterizado por dor na FID à rotação interna da coxa/pelve direita flexionada ?",
       "ts": 1798434708660,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1781443846313,
+      "ease": 4,
+      "data": "2026-12-27",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Paciente masculino, 60 anos, internado com suspeita de pancreatite aguda alcoólica. Traz os seguintes exames da admissão",
+      "ts": 1798434712059,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -951,12 +961,25 @@
       "left": 0,
       "due_date": "2026-12-29",
       "last_date": "2026-12-27",
+      "last_ease": 4
+    },
+    "1781443846313": {
+      "ivl": 2,
+      "factor": 2300,
+      "reps": 7,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-27",
       "last_ease": 4,
       "prev": {
         "ivl": 1,
-        "factor": 2250,
-        "reps": 14,
-        "lapses": 2,
+        "factor": 2300,
+        "reps": 6,
+        "lapses": 1,
         "queue": 1,
         "type": 3,
         "step": 0,
@@ -965,19 +988,6 @@
         "last_date": "2026-12-27",
         "last_ease": 1
       }
-    },
-    "1781443846313": {
-      "ivl": 1,
-      "factor": 2300,
-      "reps": 6,
-      "lapses": 1,
-      "queue": 1,
-      "type": 3,
-      "step": 0,
-      "left": 1,
-      "due_date": "2026-12-27",
-      "last_date": "2026-12-27",
-      "last_ease": 1
     },
     "1781443846319": {
       "ivl": 2,
