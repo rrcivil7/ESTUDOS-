@@ -410,7 +410,7 @@ def _raise_domain_error(exc: Exception) -> None:
         code = exc.status if 400 <= exc.status < 600 else 502
         raise HTTPException(status_code=code, detail=str(exc)) from exc
     if isinstance(exc, AIRouterError):
-        status_map = {"auth_error": 401, "rate_limit": 429, "client_error": 400, "model_404": 502}
+        status_map = {"auth_error": 401, "billing_error": 402, "rate_limit": 429, "client_error": 400, "model_404": 502}
         code = status_map.get(exc.kind, 503)
         if code in (502, 503, 504):
             detail: Any = {

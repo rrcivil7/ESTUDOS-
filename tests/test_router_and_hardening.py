@@ -639,6 +639,71 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
         self.assertEqual(calls[1]["openrouter_max_tokens"], 12288)
         self.assertIn("15 dias.", res["dados"]["cards"][0]["verso"])
 
+    def test_default_client_factory_enforces_min_10s_server_timeout_header(self) -> None:
+        from backend.core.ai_router import _default_client_factory
+
+        c5 = _default_client_factory("fake-key", 5.0)
+        req5 = c5._api_client._build_request("post", "models/gemini-3.5-flash:generateContent", {"contents": []})
+        self.assertEqual(req5.timeout, 5.0)
+        self.assertEqual(req5.headers.get("X-Server-Timeout"), "10")
+
+        c45 = _default_client_factory("fake-key", 4.5)
+        req45 = c45._api_client._build_request("post", "models/gemini-3.5-flash:generateContent", {"contents": []})
+        self.assertEqual(req45.timeout, 4.5)
+        self.assertEqual(req45.headers.get("X-Server-Timeout"), "10")
+
+        c25 = _default_client_factory("fake-key", 25.0)
+        req25 = c25._api_client._build_request("post", "models/gemini-3.5-flash:generateContent", {"contents": []})
+        self.assertEqual(req25.timeout, 25.0)
+        self.assertEqual(req25.headers.get("X-Server-Timeout"), "25")
+
+    def test_classify_error_http_400_precedence_and_deadline_too_short_safety(self) -> None:
+        from backend.core.ai_router import classify_error
+
+        # HTTP 400 com 404/429/402 no corpo continua sendo client_error
+        self.assertEqual(classify_error("OpenRouter HTTP 400: line 404 invalid syntax"), "client_error")
+        self.assertEqual(classify_error("OpenRouter HTTP 400: max 429 items allowed"), "client_error")
+        self.assertEqual(classify_error("OpenRouter HTTP 400: item 402 malformed"), "client_error")
+        # Erro de deadline curto nunca deve matar o fallback como client_error
+        self.assertEqual(
+            classify_error(
+                "400 INVALID_ARGUMENT. {'error': {'code': 400, 'message': 'Manually set deadline 5s is too short. Minimum allowed deadline is 10s.'}}"
+            ),
+            "model_outage",
+        )
+
+    def test_generate_json_skips_openrouter_retry_after_billing_402(self) -> None:
+        from unittest.mock import patch
+
+        or_calls: list[str] = []
+
+        def fake_or(*args, **kwargs):
+            or_calls.append(args[1])
+            raise RuntimeError("OpenRouter HTTP 402: Insufficient credits")
+
+        def fake_gemini(key, model, contents, config):
+            return _FakeResp("nao eh json")
+
+        router = AIRouter(
+            client_factory=lambda k, t: _FakeClient(k, fake_gemini),
+            clock=lambda: 1000.0,
+        )
+        with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
+            "backend.core.ai_router.get_active_openrouter_config",
+            return_value={"api_key": "sk-or-test", "model": "z-ai/glm-5.4", "fallback_model": "openai/gpt-6.1-terra"},
+        ):
+            with self.assertRaises(AIRouterError) as ctx:
+                router.generate_json(
+                    "gere json",
+                    keys=["k1_xxxx"],
+                    prefer_openrouter=True,
+                    task_profile="deep_card",
+                )
+
+        # OpenRouter só foi tentado 1 vez (no 402 inicial), não foi chamado de novo após falha JSON do Gemini
+        self.assertEqual(or_calls, ["z-ai/glm-5.4"])
+        self.assertTrue(any(a.kind == "billing_error" for a in ctx.exception.attempts))
+
 
 if __name__ == "__main__":
     unittest.main()

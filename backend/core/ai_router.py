@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -410,9 +411,27 @@ def classify_error(msg: str) -> ErrorKind:
     ):
         return "thinking_400"
 
+    if "manually set deadline" in low and "too short" in low:
+        return "model_outage"
+
+    # Quando há status HTTP explícito na resposta, respeita-o primeiro
+    # para evitar que números no corpo (ex.: "500000", "line 404", "limit 429") causem falso positivo.
+    if http_status is not None:
+        if http_status == 402:
+            return "billing_error"
+        if http_status in (401, 403):
+            return "auth_error"
+        if http_status == 404:
+            return "model_404"
+        if http_status == 429:
+            return "rate_limit"
+        if http_status == 400:
+            return "client_error"
+        if 500 <= http_status <= 599:
+            return "model_outage"
+
     if (
-        http_status == 402
-        or _has_http_code(text, 402)
+        _has_http_code(text, 402)
         or any(
             tok in low
             for tok in (
@@ -427,8 +446,7 @@ def classify_error(msg: str) -> ErrorKind:
         return "billing_error"
 
     if (
-        http_status == 404
-        or _has_http_code(text, 404)
+        _has_http_code(text, 404)
         or any(
             tok in low
             for tok in ("not_found", "is not found", "no longer available", "does not exist")
@@ -437,8 +455,7 @@ def classify_error(msg: str) -> ErrorKind:
         return "model_404"
 
     if (
-        http_status in (401, 403)
-        or _has_http_code(text, 401, 403)
+        _has_http_code(text, 401, 403)
         or any(
             tok in low
             for tok in (
@@ -453,8 +470,7 @@ def classify_error(msg: str) -> ErrorKind:
         return "auth_error"
 
     if (
-        http_status == 429
-        or _has_http_code(text, 429)
+        _has_http_code(text, 429)
         or any(
             tok in low
             for tok in (
@@ -468,12 +484,8 @@ def classify_error(msg: str) -> ErrorKind:
     ):
         return "rate_limit"
 
-    if http_status == 400:
-        return "client_error"
-
     if (
-        (http_status is not None and 500 <= http_status <= 599)
-        or _has_http_code(text, 500, 502, 503, 504)
+        _has_http_code(text, 500, 502, 503, 504)
         or any(
             tok in low
             for tok in (
@@ -722,13 +734,21 @@ def _extract_response_text(resp: Any) -> tuple[str, str]:
     return "".join(parts_out), finish_reason
 
 
+GEMINI_MIN_SERVER_DEADLINE_S = 10
+
+
 def _default_client_factory(api_key: str, timeout_s: float) -> Any:
     from google import genai
     from google.genai import types
 
+    eff_timeout = max(3.0, float(timeout_s))
+    server_deadline = max(GEMINI_MIN_SERVER_DEADLINE_S, math.ceil(eff_timeout))
     return genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(timeout=int(max(3.0, timeout_s) * 1000)),
+        http_options=types.HttpOptions(
+            timeout=int(eff_timeout * 1000),
+            headers={"X-Server-Timeout": str(server_deadline)},
+        ),
     )
 
 
@@ -1125,11 +1145,12 @@ class AIRouter:
             self._recent_events.appendleft(entry)
 
     def _get_client(self, api_key: str, timeout_s: float) -> Any:
-        cache_key = (key_fingerprint(api_key), int(max(3.0, timeout_s)))
+        eff_timeout = max(3.0, float(timeout_s))
+        cache_key = (key_fingerprint(api_key), int(round(eff_timeout * 10)))
         with self._lock:
             client = self._clients.get(cache_key)
         if client is None:
-            client = self._client_factory(api_key, timeout_s)
+            client = self._client_factory(api_key, eff_timeout)
             with self._lock:
                 self._clients[cache_key] = client
         return client
@@ -1418,20 +1439,25 @@ class AIRouter:
             except AIRouterError as exc:
                 or_error = exc
             # Fallback para Gemini respeitando o modo fast solicitado (evita cair em flash-lite quando fast=False)
-            resp = self._generate_gemini(
-                self._prepend_history_to_contents(contents, history_messages),
-                keys=keys,
-                extra_keys=extra_keys,
-                system_instruction=system_instruction,
-                temperature=temperature,
-                max_output_tokens=max_output_tokens,
-                timeout_s=max(10.0, 15.0 if not fast else 12.0),
-                response_mime_type=response_mime_type,
-                response_schema=response_schema,
-                fast=fast,
-                gemini_budget_s=22.0 if not fast else 18.0,
-                thinking_level=profile_thinking,
-            )
+            try:
+                resp = self._generate_gemini(
+                    self._prepend_history_to_contents(contents, history_messages),
+                    keys=keys,
+                    extra_keys=extra_keys,
+                    system_instruction=system_instruction,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                    timeout_s=max(10.0, 15.0 if not fast else 12.0),
+                    response_mime_type=response_mime_type,
+                    response_schema=response_schema,
+                    fast=fast,
+                    gemini_budget_s=22.0 if not fast else 18.0,
+                    thinking_level=profile_thinking,
+                )
+            except AIRouterError as gem_exc:
+                if or_error is not None:
+                    gem_exc.attempts = list(or_error.attempts) + list(gem_exc.attempts)
+                raise
             if or_error is not None:
                 resp.attempts = list(or_error.attempts) + list(resp.attempts)
             resp.fallback_used = True
@@ -1688,7 +1714,7 @@ class AIRouter:
                 attempt_timeout = timeout_s
                 if deadline is not None:
                     remaining = deadline - self._clock()
-                    if remaining <= 0.5:
+                    if remaining < 2.0:
                         raise AIRouterError(
                             "model_outage",
                             f"Teto de {gemini_budget_s:.0f}s da fase Gemini esgotado.",
@@ -1696,12 +1722,12 @@ class AIRouter:
                         )
                     if len(models) > 1:
                         per_attempt_cap = max(
-                            min(8.0, float(gemini_budget_s or timeout_s)),
+                            min(10.0, float(gemini_budget_s or timeout_s)),
                             float(gemini_budget_s or timeout_s) * 0.45,
                         )
                     else:
                         per_attempt_cap = timeout_s
-                    attempt_timeout = min(remaining, max(min(6.0, remaining), min(timeout_s, remaining, per_attempt_cap)))
+                    attempt_timeout = min(remaining, max(min(3.0, remaining), min(timeout_s, remaining, per_attempt_cap)))
                 client = self._get_client(raw_key, attempt_timeout)
                 kind: ErrorKind = "model_outage"
                 safe_msg = ""
@@ -2050,32 +2076,51 @@ class AIRouter:
                     attempts.extend(exc.attempts)
 
             if use_openrouter and cfg.get("api_key"):
-                try:
-                    resp_or = self._generate_openrouter(
-                        contents,
-                        cfg=cfg,
-                        gemini_error=None,
-                        t_start=t_start,
-                        system=kwargs.get("system_instruction"),
-                        max_tokens=fallback_or_max_tokens,
-                        temperature=kwargs.get("temperature"),
-                        json_mode=True,
-                        fallback_used=True,
-                        models_override=_gj_models_override,
-                        reasoning_effort=_gj_effort,
-                        history_messages=_gj_history,
-                    )
-                    ok_or, parsed_or, err_or = self._try_parse_and_validate(
-                        resp_or.text, validator, resp=resp_or, reject_truncated=reject_truncated
-                    )
-                    if ok_or:
-                        resp_or.attempts = attempts + list(resp_or.attempts)
-                        resp_or.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp_or.usage_ledger)
-                        return parsed_or, resp_or
-                    attempts.extend(resp_or.attempts)
-                    err_reason = err_or
-                except AIRouterError as exc:
-                    attempts.extend(exc.attempts)
+                or_had_billing_error = any(
+                    att.model.startswith("openrouter:") and att.kind == "billing_error"
+                    for att in attempts
+                )
+                tried_or_models_g: set[str] = {
+                    att.model.removeprefix("openrouter:")
+                    for att in attempts
+                    if att.model.startswith("openrouter:")
+                }
+                cand_or_g = (
+                    list(_gj_models_override)
+                    if _gj_models_override
+                    else [cfg.get("model", ""), cfg.get("fallback_model", "")]
+                )
+                rem_or_g: list[str] = []
+                for m in cand_or_g:
+                    if m and m not in tried_or_models_g and m not in rem_or_g:
+                        rem_or_g.append(m)
+                if not or_had_billing_error and rem_or_g:
+                    try:
+                        resp_or = self._generate_openrouter(
+                            contents,
+                            cfg=cfg,
+                            gemini_error=None,
+                            t_start=t_start,
+                            system=kwargs.get("system_instruction"),
+                            max_tokens=fallback_or_max_tokens,
+                            temperature=kwargs.get("temperature"),
+                            json_mode=True,
+                            fallback_used=True,
+                            models_override=rem_or_g,
+                            reasoning_effort=_gj_effort,
+                            history_messages=_gj_history,
+                        )
+                        ok_or, parsed_or, err_or = self._try_parse_and_validate(
+                            resp_or.text, validator, resp=resp_or, reject_truncated=reject_truncated
+                        )
+                        if ok_or:
+                            resp_or.attempts = attempts + list(resp_or.attempts)
+                            resp_or.usage_ledger = merge_usage_ledgers(resp.usage_ledger, resp_or.usage_ledger)
+                            return parsed_or, resp_or
+                        attempts.extend(resp_or.attempts)
+                        err_reason = err_or
+                    except AIRouterError as exc:
+                        attempts.extend(exc.attempts)
 
         raise AIRouterError(
             "model_outage",
