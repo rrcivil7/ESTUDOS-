@@ -7,12 +7,25 @@ import {
   CheckCircle2,
   ChevronRight,
   CloudOff,
+  Flame,
   Layers,
   Play,
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-react";
 import { getAreaVisualMeta, type AreaSummary } from "../lib/ankiReview";
+
+export interface ActiveCatchUpBannerInfo {
+  currentDayNumber: number;
+  totalPlanDays: number;
+  projectedClearDate: string;
+  strategyLabel: string;
+  todayReviewTargetTotal: number;
+  todayEstimatedMinutes: number;
+  isBacklogCleared: boolean;
+  adaptationHeadline?: string;
+  adaptationTone?: "info" | "warn" | "good";
+}
 
 interface AnkiDeckHomeProps {
   areaSummaries: AreaSummary[];
@@ -24,8 +37,10 @@ interface AnkiDeckHomeProps {
   totalDoneToday: number;
   totalPendingInGoals: number;
   totalPendingAgendaAll: number;
+  catchUpStatus?: ActiveCatchUpBannerInfo | null;
   onOpenAreaReview: (deck: string) => void;
-  onOpenLimitsModal: (focusDeck: string | null) => void;
+  onOpenLimitsModal: (focusDeck: string | null, initialTab?: "routine" | "catch_up") => void;
+  onDisableCatchUp?: () => void;
   onMoveDeckOrder: (deckName: string, delta: -1 | 1) => void;
   onReloadAgenda: () => void;
   onGoToSync: () => void;
@@ -47,8 +62,10 @@ export function AnkiDeckHome({
   totalDoneToday,
   totalPendingInGoals,
   totalPendingAgendaAll,
+  catchUpStatus,
   onOpenAreaReview,
   onOpenLimitsModal,
+  onDisableCatchUp,
   onMoveDeckOrder,
   onReloadAgenda,
   onGoToSync,
@@ -105,16 +122,75 @@ export function AnkiDeckHome({
               </button>
               <button
                 type="button"
-                onClick={() => onOpenLimitsModal(null)}
-                title="Configurar rotina e limites diários"
+                onClick={() => onOpenLimitsModal(null, catchUpStatus ? "catch_up" : "routine")}
+                title="Configurar rotina, limites diários e modo Colocar em Dia"
                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11.5px] font-semibold text-slate-800 transition hover:bg-slate-100 hover:text-slate-950 active:scale-[0.97] dark:border-white/[0.12] dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-[#29323E]"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                 <span className="hidden sm:inline">Rotina e Limites</span>
                 <span className="sm:hidden">Limites</span>
+                {catchUpStatus && (
+                  <span
+                    aria-label="Modo Colocar em Dia ativo"
+                    className="h-2 w-2 rounded-full bg-amber-500 dark:bg-amber-400"
+                  />
+                )}
               </button>
             </div>
           </div>
+
+          {catchUpStatus && (
+            <div className="mt-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-950 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Flame className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span className="truncate font-semibold tabular-nums">
+                    {catchUpStatus.isBacklogCleared ? (
+                      "Colocar em Dia concluído! Tudo em dia."
+                    ) : (
+                      <>
+                        Colocar em Dia · Dia {catchUpStatus.currentDayNumber}/{catchUpStatus.totalPlanDays} ·{" "}
+                        {catchUpStatus.strategyLabel} · meta {catchUpStatus.todayReviewTargetTotal} rev (~
+                        {catchUpStatus.todayEstimatedMinutes}min) · até{" "}
+                        {formatStudyDayShort(catchUpStatus.projectedClearDate)}
+                      </>
+                    )}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenLimitsModal(null, "catch_up")}
+                    className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold text-amber-900 transition hover:bg-amber-500/30 dark:bg-amber-400/20 dark:text-amber-200 dark:hover:bg-amber-400/30"
+                  >
+                    Ajustar
+                  </button>
+                  {onDisableCatchUp && (
+                    <button
+                      type="button"
+                      onClick={onDisableCatchUp}
+                      className="rounded-md border border-amber-400/50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900 transition hover:bg-amber-500/15 dark:border-amber-400/35 dark:text-amber-200"
+                    >
+                      Desativar
+                    </button>
+                  )}
+                </div>
+              </div>
+              {catchUpStatus.adaptationHeadline && !catchUpStatus.isBacklogCleared && (
+                <div
+                  className={`mt-1 border-t border-amber-300/45 pt-1 text-[10.5px] font-medium dark:border-amber-400/20 ${
+                    catchUpStatus.adaptationTone === "good"
+                      ? "text-emerald-800 dark:text-emerald-300"
+                      : catchUpStatus.adaptationTone === "warn"
+                        ? "text-rose-800 dark:text-rose-300"
+                        : "text-amber-900/90 dark:text-amber-200/90"
+                  }`}
+                >
+                  {catchUpStatus.adaptationHeadline}
+                </div>
+              )}
+            </div>
+          )}
 
           {agendaCardsCount === 0 && (
             <p className="mt-1 text-xs text-slate-600 dark:text-[#9BA3B0]">

@@ -717,12 +717,84 @@ def update_config_route(body: ConfigUpdateIn) -> dict[str, Any]:
                         area_name = str(area or "").strip()
                         if area_name:
                             clean_by_deck[area_name] = _clean_pair(pair, global_def["new_limit"], global_def["review_limit"])
-                merged_prefs["anki_routine"] = {
+                routine_payload: dict[str, Any] = {
                     "global_default": global_def,
                     "by_deck": clean_by_deck,
                     "order_mode": order_mode,
                     "review_order": review_order,
                 }
+                raw_catch_up = v.get("catch_up")
+                if isinstance(raw_catch_up, dict):
+                    def _clean_int(val: Any, default: int, lo: int, hi: int) -> int:
+                        try:
+                            return max(lo, min(hi, int(round(float(val)))))
+                        except (TypeError, ValueError):
+                            return default
+
+                    def _clean_str_list(val: Any) -> list[str]:
+                        if not isinstance(val, list):
+                            return []
+                        seen: set[str] = set()
+                        out: list[str] = []
+                        for item in val:
+                            s = str(item or "").strip()
+                            if s and s not in seen:
+                                seen.add(s)
+                                out.append(s)
+                        return out
+
+                    raw_tm = str(raw_catch_up.get("target_mode") or "by_days")
+                    target_mode = raw_tm if raw_tm in ("by_days", "by_daily_cap", "by_minutes") else "by_days"
+                    raw_strat = str(raw_catch_up.get("strategy") or "smart_triage")
+                    strategy = (
+                        raw_strat
+                        if raw_strat
+                        in (
+                            "smart_triage",
+                            "retrievability_first",
+                            "recent_first",
+                            "short_ivl_first",
+                            "mature_first",
+                            "high_risk_first",
+                            "oldest_first",
+                        )
+                        else "smart_triage"
+                    )
+                    raw_pacing = str(raw_catch_up.get("pacing") or "steady")
+                    pacing = raw_pacing if raw_pacing in ("steady", "ramp_up", "front_loaded") else "steady"
+                    raw_new_pol = str(raw_catch_up.get("new_cards_policy") or "pause")
+                    new_policy = raw_new_pol if raw_new_pol in ("pause", "reduced", "keep") else "pause"
+                    raw_dist = str(raw_catch_up.get("deck_distribution") or "proportional")
+                    deck_dist = raw_dist if raw_dist in ("proportional", "balanced") else "proportional"
+
+                    clean_catch_up: dict[str, Any] = {
+                        "enabled": bool(raw_catch_up.get("enabled", False)),
+                        "target_mode": target_mode,
+                        "target_days": _clean_int(raw_catch_up.get("target_days"), 7, 1, 60),
+                        "daily_review_cap": _clean_int(raw_catch_up.get("daily_review_cap"), 100, 10, 2000),
+                        "daily_minutes_budget": _clean_int(raw_catch_up.get("daily_minutes_budget"), 35, 5, 360),
+                        "seconds_per_card": _clean_int(raw_catch_up.get("seconds_per_card"), 20, 5, 120),
+                        "strategy": strategy,
+                        "pacing": pacing,
+                        "new_cards_policy": new_policy,
+                        "deck_distribution": deck_dist,
+                        "included_decks": _clean_str_list(raw_catch_up.get("included_decks")),
+                        "priority_decks": _clean_str_list(raw_catch_up.get("priority_decks")),
+                        "include_rebound": bool(raw_catch_up.get("include_rebound", True)),
+                        "lighter_weekends": bool(raw_catch_up.get("lighter_weekends", False)),
+                    }
+                    for date_field in ("started_day", "target_end_date"):
+                        raw_d = str(raw_catch_up.get(date_field) or "").strip()
+                        if len(raw_d) == 10 and raw_d[4] == "-" and raw_d[7] == "-":
+                            clean_catch_up[date_field] = raw_d
+                    if raw_catch_up.get("baseline_daily_target") is not None:
+                        clean_catch_up["baseline_daily_target"] = _clean_int(
+                            raw_catch_up.get("baseline_daily_target"), 60, 1, 2000
+                        )
+                    if raw_catch_up.get("allow_intensive_cram") is not None:
+                        clean_catch_up["allow_intensive_cram"] = bool(raw_catch_up.get("allow_intensive_cram"))
+                    routine_payload["catch_up"] = clean_catch_up
+                merged_prefs["anki_routine"] = routine_payload
             else:
                 merged_prefs[k] = v
         cfg["preferencias"] = merged_prefs

@@ -25,6 +25,43 @@ export interface Envelope<T> {
 export type AnkiOrderMode = "reviews_first" | "new_first" | "interleaved";
 export type AnkiReviewOrder = "due_first" | "random";
 
+export type AnkiCatchUpStrategy =
+  | "smart_triage"
+  | "retrievability_first"
+  | "recent_first"
+  | "short_ivl_first"
+  | "mature_first"
+  | "high_risk_first"
+  | "oldest_first";
+
+export type AnkiCatchUpTargetMode = "by_days" | "by_daily_cap" | "by_minutes";
+export type AnkiCatchUpPacing = "steady" | "ramp_up" | "front_loaded";
+export type AnkiCatchUpNewPolicy = "pause" | "reduced" | "keep";
+export type AnkiCatchUpDeckDistribution = "proportional" | "balanced";
+
+export interface AnkiCatchUpConfig {
+  enabled: boolean;
+  target_mode: AnkiCatchUpTargetMode;
+  target_days: number;
+  daily_review_cap: number;
+  daily_minutes_budget: number;
+  seconds_per_card: number;
+  strategy: AnkiCatchUpStrategy;
+  pacing: AnkiCatchUpPacing;
+  new_cards_policy: AnkiCatchUpNewPolicy;
+  deck_distribution: AnkiCatchUpDeckDistribution;
+  included_decks: string[];
+  priority_decks: string[];
+  include_rebound: boolean;
+  lighter_weekends: boolean;
+  started_day?: string;
+  target_end_date?: string;
+  /** Meta diária base registrada ao iniciar o plano, usada para proteger contra sobrecarga em atrasos dentro do plano */
+  baseline_daily_target?: number;
+  /** Se true, permite modo intensivo (sem teto de proteção) para tentar manter a data final mesmo após atraso */
+  allow_intensive_cram?: boolean;
+}
+
 export interface AreaTypeLimits {
   new_limit: number;
   review_limit: number | null;
@@ -35,6 +72,7 @@ export interface AnkiRoutineConfig {
   by_deck: Record<string, AreaTypeLimits>;
   order_mode: AnkiOrderMode;
   review_order: AnkiReviewOrder;
+  catch_up?: AnkiCatchUpConfig;
 }
 
 export interface AppConfig {

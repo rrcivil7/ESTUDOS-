@@ -17,6 +17,7 @@ import {
   MoreHorizontal,
   PauseCircle,
   Plus,
+  Flame,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -27,12 +28,23 @@ import {
 } from "lucide-react";
 import { AiTelemetryDetails } from "../components/AiTelemetryDetails";
 import { AnkiCardStudio } from "../components/AnkiCardStudio";
+import { AnkiCatchUpPanel } from "../components/AnkiCatchUpPanel";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
-import { AnkiDeckHome } from "../components/AnkiDeckHome";
+import { AnkiDeckHome, type ActiveCatchUpBannerInfo } from "../components/AnkiDeckHome";
 import { CardAiChat } from "../components/CardAiChat";
 import { CardMediaField } from "../components/CardMediaField";
 import { FlashcardV4Compare, FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
 import { PerguntasCard } from "../components/PerguntasCard";
+import {
+  buildCatchUpPlan,
+  createDefaultCatchUpConfig,
+  getCatchUpStrategyMeta,
+  prepareCatchUpForSave,
+  recordCatchUpReviewOutcome,
+  sanitizeCatchUpConfig,
+  syncCatchUpDailySnapshot,
+  undoCatchUpReviewOutcome,
+} from "../lib/ankiCatchUp";
 import {
   getAnkiDecks,
   normalizeDeckPath,
@@ -275,6 +287,7 @@ export function AnkiPage({
   const [selectedArea, setSelectedArea] = useState<string>("ALL");
   const [routineConfig, setRoutineConfig] = useState<AnkiRoutineConfig>(() => loadRoutineConfig(undefined, syncedAreaLimits));
   const [limitsModalOpen, setLimitsModalOpen] = useState(false);
+  const [limitsModalTab, setLimitsModalTab] = useState<"routine" | "catch_up">("routine");
   const [focusedLimitArea, setFocusedLimitArea] = useState<string | null>(null);
   const [draftRoutine, setDraftRoutine] = useState<AnkiRoutineConfig>(() => createDefaultRoutineConfig());
 
@@ -367,8 +380,14 @@ export function AnkiPage({
   useEffect(() => {
     if (syncedRoutineConfig && typeof syncedRoutineConfig === "object") {
       setRoutineConfig((prev) => {
-        if (Object.keys(prev.by_deck).length > 0) return prev;
-        return saveRoutineConfig(sanitizeRoutineConfig(syncedRoutineConfig));
+        const cleanSynced = sanitizeRoutineConfig(syncedRoutineConfig);
+        if (Object.keys(prev.by_deck).length > 0) {
+          if (!prev.catch_up && cleanSynced.catch_up) {
+            return saveRoutineConfig({ ...prev, catch_up: cleanSynced.catch_up });
+          }
+          return prev;
+        }
+        return saveRoutineConfig(cleanSynced);
       });
       return;
     }
@@ -772,7 +791,56 @@ export function AnkiPage({
     setReviewView("session");
   };
 
-  const openLimitsModal = (focusDeck: string | null = null) => {
+  const activeCatchUpPlan = useMemo(() => {
+    if (!routineConfig.catch_up?.enabled) return null;
+    return buildCatchUpPlan(agendaCards, routineConfig, todayProgress.doneKeysByDeck, extraAllowance, {
+      lapsedKeys: lapsedState.carryoverKeys,
+      learningDoneKeys: todayProgress.learningDoneKeys,
+      futureScheduled,
+      studyDayKey,
+      serverDoneByDeck,
+    });
+  }, [
+    agendaCards,
+    routineConfig,
+    todayProgress.doneKeysByDeck,
+    todayProgress.learningDoneKeys,
+    extraAllowance,
+    lapsedState.carryoverKeys,
+    futureScheduled,
+    serverDoneByDeck,
+    studyDayKey,
+  ]);
+
+  useEffect(() => {
+    if (!activeCatchUpPlan || !agendaLoaded) return;
+    syncCatchUpDailySnapshot(
+      studyDayKey,
+      activeCatchUpPlan.todayReviewTargetTotal,
+      activeCatchUpPlan.diagnostics.doneReviewToday,
+      activeCatchUpPlan.diagnostics.totalPendingReviews
+    );
+  }, [activeCatchUpPlan, agendaLoaded, studyDayKey]);
+
+  const activeCatchUpBanner = useMemo<ActiveCatchUpBannerInfo | null>(() => {
+    if (!activeCatchUpPlan) return null;
+    const ad = activeCatchUpPlan.adaptation;
+    const showAdaptation = ad.status !== "on_track" && Boolean(ad.headline);
+    const adaptationTone: ActiveCatchUpBannerInfo["adaptationTone"] =
+      ad.status === "ahead" ? "good" : ad.status === "high_lapse_warning" ? "warn" : "info";
+    return {
+      currentDayNumber: activeCatchUpPlan.currentDayNumber,
+      totalPlanDays: activeCatchUpPlan.totalPlanDays,
+      projectedClearDate: activeCatchUpPlan.projectedClearDate,
+      strategyLabel: getCatchUpStrategyMeta(activeCatchUpPlan.config.strategy).shortLabel,
+      todayReviewTargetTotal: activeCatchUpPlan.todayReviewTargetTotal,
+      todayEstimatedMinutes: activeCatchUpPlan.todayEstimatedMinutes,
+      isBacklogCleared: activeCatchUpPlan.isBacklogCleared,
+      ...(showAdaptation ? { adaptationHeadline: ad.headline, adaptationTone } : {}),
+    };
+  }, [activeCatchUpPlan]);
+
+  const openLimitsModal = (focusDeck: string | null = null, initialTab?: "routine" | "catch_up") => {
     const clonedByDeck: Record<string, { new_limit: number; review_limit: number | null }> = {
       ...routineConfig.by_deck,
     };
@@ -787,17 +855,69 @@ export function AnkiPage({
       by_deck: clonedByDeck,
       order_mode: routineConfig.order_mode,
       review_order: routineConfig.review_order,
+      ...(routineConfig.catch_up ? { catch_up: sanitizeCatchUpConfig(routineConfig.catch_up) } : {}),
     });
     setFocusedLimitArea(focusDeck);
+    setLimitsModalTab(initialTab ?? "routine");
     setLimitsModalOpen(true);
   };
 
-  const handleSaveLimitsModal = () => {
-    const saved = saveRoutineConfig(draftRoutine);
+  const commitLimitsModal = (forceEnableCatchUp = false) => {
+    const nextDraft: AnkiRoutineConfig = { ...draftRoutine };
+    const candidateCatchUp = forceEnableCatchUp
+      ? { ...(nextDraft.catch_up ?? createDefaultCatchUpConfig(studyDayKey)), enabled: true }
+      : nextDraft.catch_up;
+    if (candidateCatchUp) {
+      let computedBaseline: number | undefined;
+      if (candidateCatchUp.enabled) {
+        const preview = buildCatchUpPlan(
+          agendaCards,
+          { ...nextDraft, catch_up: candidateCatchUp },
+          todayProgress.doneKeysByDeck,
+          extraAllowance,
+          {
+            lapsedKeys: lapsedState.carryoverKeys,
+            learningDoneKeys: todayProgress.learningDoneKeys,
+            futureScheduled,
+            studyDayKey,
+            serverDoneByDeck,
+            ignoreSavedEndDate: true,
+          }
+        );
+        computedBaseline = preview.todayReviewTargetTotal > 0 ? preview.todayReviewTargetTotal : undefined;
+      }
+      nextDraft.catch_up = prepareCatchUpForSave(
+        candidateCatchUp,
+        studyDayKey,
+        routineConfig.catch_up,
+        computedBaseline
+      );
+    }
+    const saved = saveRoutineConfig(nextDraft);
     setRoutineConfig(saved);
     setLimitsModalOpen(false);
     setFocusedLimitArea(null);
-    setOkMsg("Rotina e limites por área salvos.");
+    setOkMsg(
+      saved.catch_up?.enabled
+        ? "Modo Colocar em Dia ativo e agenda personalizada salva."
+        : "Rotina e limites por área salvos."
+    );
+    onSaveRoutineConfig?.(saved);
+  };
+
+  const handleSaveLimitsModal = () => {
+    commitLimitsModal(false);
+  };
+
+  const handleDisableCatchUp = () => {
+    if (!routineConfig.catch_up?.enabled) return;
+    const nextRoutine: AnkiRoutineConfig = {
+      ...routineConfig,
+      catch_up: { ...sanitizeCatchUpConfig(routineConfig.catch_up), enabled: false },
+    };
+    const saved = saveRoutineConfig(nextRoutine);
+    setRoutineConfig(saved);
+    setOkMsg("Modo Colocar em Dia desativado. Sua rotina normal foi restaurada.");
     onSaveRoutineConfig?.(saved);
   };
 
@@ -872,6 +992,10 @@ export function AnkiPage({
             return sameId || sameIdx ? optimisticCard : c;
           })
         );
+
+        if (routineConfig.catch_up?.enabled && !isNewCard(card) && !isLearningCard(card)) {
+          recordCatchUpReviewOutcome(activeDayKey, isLapse);
+        }
 
         if (isLapse) {
           // Errei: move para Reaprendizagem/Erros (vermelho) sem encerrar o card hoje e sem consumir cota
@@ -996,7 +1120,7 @@ export function AnkiPage({
         setBusy(false);
       }
     },
-    [curEntry, flushOfflineOutbox, futureScheduled, lapsedState, onQueueChange, streak]
+    [curEntry, flushOfflineOutbox, futureScheduled, lapsedState, onQueueChange, routineConfig.catch_up?.enabled, streak]
   );
 
   const undoLastAnswer = useCallback(async () => {
@@ -1007,6 +1131,10 @@ export function AnkiPage({
       clearFeedback();
       const last = undoStack[undoStack.length - 1];
       setUndoStack((prev) => prev.slice(0, -1));
+
+      if (routineConfig.catch_up?.enabled && !last.isNew && !isLearningCard(last.card)) {
+        undoCatchUpReviewOutcome(last.answeredAt, Boolean(last.wasLapse));
+      }
 
       if (!last.wasLapse) {
         const updated = removeTodayAnswer(last.answeredAt, last.deck, last.reviewKey);
@@ -1064,7 +1192,7 @@ export function AnkiPage({
       undoLockRef.current = false;
       setBusy(false);
     }
-  }, [undoStack, onQueueChange, showUndoToastMessage]);
+  }, [undoStack, onQueueChange, routineConfig.catch_up?.enabled, showUndoToastMessage]);
 
   const skipCurrentCard = useCallback(() => {
     if (!curEntry || busy) return;
@@ -2001,8 +2129,10 @@ export function AnkiPage({
           totalDoneToday={totalDoneToday}
           totalPendingInGoals={totalPendingInGoals}
           totalPendingAgendaAll={totalPendingAgendaAll}
+          catchUpStatus={activeCatchUpBanner}
           onOpenAreaReview={openAreaReview}
           onOpenLimitsModal={openLimitsModal}
+          onDisableCatchUp={handleDisableCatchUp}
           onMoveDeckOrder={moveDeckOrder}
           onReloadAgenda={() => loadAgendaFromServer(true)}
           onGoToSync={() => setSub("sync")}
@@ -2652,23 +2782,81 @@ export function AnkiPage({
             className="flex max-h-[88dvh] w-full max-w-xl flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-[rgba(240,246,252,0.12)]">
-              <div>
-                <h3 className="text-base font-bold">Rotina de Flashcards</h3>
-                <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
-                  Limites separados por tipo de card e ordem de exibição na sessão
-                </p>
+            <div className="border-b border-slate-100 px-5 pt-4 pb-3 dark:border-[rgba(240,246,252,0.12)]">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold">Rotina de Flashcards</h3>
+                  <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
+                    {limitsModalTab === "catch_up"
+                      ? "Agenda personalizada para zerar cartões acumulados e atrasados"
+                      : "Limites separados por tipo de card e ordem de exibição na sessão"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLimitsModalOpen(false)}
+                  className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setLimitsModalOpen(false)}
-                className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630]"
-              >
-                <X className="h-4 w-4" />
-              </button>
+
+              <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-[#0D1117]">
+                <button
+                  type="button"
+                  onClick={() => setLimitsModalTab("routine")}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    limitsModalTab === "routine"
+                      ? "bg-white text-slate-950 shadow-2xs dark:bg-[#1F2630] dark:text-[#F0F6FC]"
+                      : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                  <span>Rotina Normal</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLimitsModalTab("catch_up")}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    limitsModalTab === "catch_up"
+                      ? "bg-white text-slate-950 shadow-2xs dark:bg-[#1F2630] dark:text-[#F0F6FC]"
+                      : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                  }`}
+                >
+                  <Flame className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Colocar em Dia</span>
+                  {draftRoutine.catch_up?.enabled && (
+                    <span className="rounded-full bg-amber-500/20 px-1.5 py-px text-[9.5px] font-extrabold text-amber-800 dark:text-amber-300">
+                      Ativo
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {limitsModalTab === "catch_up" ? (
+                <AnkiCatchUpPanel
+                  draftRoutine={draftRoutine}
+                  savedCatchUp={routineConfig.catch_up}
+                  onChangeCatchUp={(nextCatchUp) =>
+                    setDraftRoutine((prev) => ({ ...prev, catch_up: nextCatchUp }))
+                  }
+                  agendaCards={agendaCards}
+                  doneKeysByDeck={todayProgress.doneKeysByDeck}
+                  extraAllowance={extraAllowance}
+                  filterOptions={{
+                    lapsedKeys: lapsedState.carryoverKeys,
+                    learningDoneKeys: todayProgress.learningDoneKeys,
+                    futureScheduled,
+                    studyDayKey,
+                    serverDoneByDeck,
+                  }}
+                  subtleBtnClass={subtleBtn}
+                  inputSurfaceClass={inputSurface}
+                />
+              ) : (
+                <>
               {/* Ordem de exibição dos cards */}
               <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0D1117]/70">
                 <div className="mb-2 text-xs font-bold text-slate-800 dark:text-[#F0F6FC]">
@@ -2975,6 +3163,8 @@ export function AnkiPage({
                   );
                 })
               )}
+                </>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
@@ -2985,13 +3175,28 @@ export function AnkiPage({
               >
                 Cancelar
               </button>
-              <button
-                type="button"
-                onClick={handleSaveLimitsModal}
-                className="rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-5 py-2 text-xs font-bold text-white shadow-sm transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
-              >
-                Salvar rotina
-              </button>
+              {limitsModalTab === "catch_up" && !draftRoutine.catch_up?.enabled && !routineConfig.catch_up?.enabled ? (
+                <button
+                  type="button"
+                  onClick={() => commitLimitsModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-2 text-xs font-bold text-slate-950 shadow-sm transition active:scale-[0.98] hover:from-amber-400 hover:to-orange-400"
+                >
+                  <Flame className="h-3.5 w-3.5" />
+                  <span>Ativar e salvar plano</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSaveLimitsModal}
+                  className="rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-5 py-2 text-xs font-bold text-white shadow-sm transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
+                >
+                  {limitsModalTab === "catch_up"
+                    ? draftRoutine.catch_up?.enabled
+                      ? "Salvar plano"
+                      : "Desativar e salvar"
+                    : "Salvar rotina"}
+                </button>
+              )}
             </div>
           </div>
         </div>

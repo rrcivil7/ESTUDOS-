@@ -95,6 +95,52 @@ class TestBackendApiV2(unittest.TestCase):
         q = self.client.get("/api/anki/queue").json()["respostas_pendentes"]
         self.assertEqual([(x["card_id"], x["ease"]) for x in q], [(101, 3), (202, 2)])
 
+    def test_routine_catch_up_config_sanitization(self) -> None:
+        cfg_res = self.client.put(
+            "/api/config",
+            json={
+                "preferencias": {
+                    "anki_routine": {
+                        "global_default": {"new_limit": 15, "review_limit": 60},
+                        "by_deck": {"Clínica": {"new_limit": 10, "review_limit": 50}},
+                        "order_mode": "reviews_first",
+                        "review_order": "due_first",
+                        "catch_up": {
+                            "enabled": True,
+                            "target_mode": "by_days",
+                            "target_days": 10,
+                            "daily_review_cap": 9999,
+                            "daily_minutes_budget": 45,
+                            "seconds_per_card": 20,
+                            "strategy": "smart_triage",
+                            "pacing": "ramp_up",
+                            "new_cards_policy": "pause",
+                            "deck_distribution": "proportional",
+                            "included_decks": ["Clínica", "Clínica", ""],
+                            "priority_decks": ["Clínica"],
+                            "include_rebound": True,
+                            "lighter_weekends": True,
+                            "started_day": "2026-12-28",
+                            "target_end_date": "2027-01-06",
+                        },
+                    }
+                }
+            },
+        )
+        self.assertEqual(cfg_res.status_code, 200)
+        routine = cfg_res.json()["preferencias"]["anki_routine"]
+        cu = routine["catch_up"]
+        self.assertTrue(cu["enabled"])
+        self.assertEqual(cu["target_mode"], "by_days")
+        self.assertEqual(cu["target_days"], 10)
+        self.assertEqual(cu["daily_review_cap"], 2000)
+        self.assertEqual(cu["strategy"], "smart_triage")
+        self.assertEqual(cu["pacing"], "ramp_up")
+        self.assertEqual(cu["included_decks"], ["Clínica"])
+        self.assertEqual(cu["started_day"], "2026-12-28")
+        self.assertEqual(cu["target_end_date"], "2027-01-06")
+        self.assertEqual(routine["by_deck"]["Clínica"], {"new_limit": 10, "review_limit": 50})
+
     def test_optimize_image_only_pauses_and_export_strict_blocks(self) -> None:
         opt = self.client.post(
             "/api/anki/optimize",

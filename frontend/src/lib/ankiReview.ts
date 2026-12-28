@@ -1,3 +1,9 @@
+import {
+  computeReferenceMaxDue,
+  resolveCatchUpTodayLimits,
+  sanitizeCatchUpConfig,
+  sortCatchUpReviewItems,
+} from "./ankiCatchUp.ts";
 import type {
   AgendaCard,
   AnkiDeckConfig,
@@ -463,7 +469,14 @@ export function sanitizeRoutineConfig(raw: unknown): AnkiRoutineConfig {
   const rawRevOrder = String(obj.review_order || "due_first") as AnkiReviewOrder;
   const review_order: AnkiReviewOrder = rawRevOrder === "due_first" || rawRevOrder === "random" ? rawRevOrder : "due_first";
 
-  return { global_default, by_deck, order_mode, review_order };
+  const hasCatchUp = Boolean(obj.catch_up && typeof obj.catch_up === "object" && !Array.isArray(obj.catch_up));
+  return {
+    global_default,
+    by_deck,
+    order_mode,
+    review_order,
+    ...(hasCatchUp ? { catch_up: sanitizeCatchUpConfig(obj.catch_up) } : {}),
+  };
 }
 
 export function migrateLegacyAreaLimits(legacyLimits: Record<string, number>): AnkiRoutineConfig {
@@ -870,6 +883,10 @@ export function computeAreaSummaries(
   }
 
   const useRoutine = isRoutineConfig(limitsOrRoutine);
+  const catchUpLimitsMap =
+    useRoutine && limitsOrRoutine.catch_up?.enabled
+      ? resolveCatchUpTodayLimits(cards, limitsOrRoutine, doneKeysByDeck, extraAllowanceByDeck, options)
+      : null;
   const summaries: AreaSummary[] = [];
 
   for (const [deck, bucket] of grouped.entries()) {
@@ -932,7 +949,7 @@ export function computeAreaSummaries(
     const extraAllowance = Math.max(0, Math.round(Number(extraAllowanceByDeck[deck] || 0)));
 
     if (useRoutine) {
-      const typeLim = getEffectiveTypeLimits(deck, limitsOrRoutine);
+      const typeLim = catchUpLimitsMap?.[deck] ?? getEffectiveTypeLimits(deck, limitsOrRoutine);
       const newLimit = typeLim.new_limit;
       const reviewLimit = typeLim.review_limit;
 
@@ -1120,8 +1137,10 @@ export function buildReviewQueue(
     revQuotaByDeck.set(s.deck, s.pendingReviewInGoal);
   }
 
+  const catchUpActive = Boolean(limitsOrRoutine.catch_up?.enabled);
   const learningItems: ReviewQueueItem[] = [];
   const reviewItems: ReviewQueueItem[] = [];
+  const reviewCandidatesByDeck = new Map<string, ReviewQueueItem[]>();
   const newItems: ReviewQueueItem[] = [];
 
   cards.forEach((card, origIdx) => {
@@ -1141,6 +1160,13 @@ export function buildReviewQueue(
       if (q <= 0) return;
       newItems.push({ card, origIdx, deck, reviewKey });
       newQuotaByDeck.set(deck, q - 1);
+    } else if (catchUpActive) {
+      let pool = reviewCandidatesByDeck.get(deck);
+      if (!pool) {
+        pool = [];
+        reviewCandidatesByDeck.set(deck, pool);
+      }
+      pool.push({ card, origIdx, deck, reviewKey });
     } else {
       const q = revQuotaByDeck.get(deck) ?? 0;
       if (q <= 0) return;
@@ -1155,6 +1181,28 @@ export function buildReviewQueue(
     if (aDue !== bDue) return aDue - bDue;
     return a.origIdx - b.origIdx;
   };
+
+  if (catchUpActive && limitsOrRoutine.catch_up) {
+    const refMaxDue = computeReferenceMaxDue(cards);
+    const strategy = limitsOrRoutine.catch_up.strategy;
+    const selectedReviews: ReviewQueueItem[] = [];
+    for (const [deck, pool] of reviewCandidatesByDeck.entries()) {
+      const quota = revQuotaByDeck.get(deck) ?? 0;
+      if (quota <= 0) continue;
+      const prioritized = sortCatchUpReviewItems(pool, strategy, refMaxDue, studyDayKey);
+      selectedReviews.push(...prioritized.slice(0, quota));
+    }
+    const orderedLearning = [...learningItems].sort(sortByDue);
+    const orderedReviews = sortCatchUpReviewItems(selectedReviews, strategy, refMaxDue, studyDayKey);
+    const orderedNonNew = [...orderedLearning, ...orderedReviews];
+    if (limitsOrRoutine.order_mode === "new_first") {
+      return [...newItems, ...orderedNonNew];
+    }
+    if (limitsOrRoutine.order_mode === "interleaved") {
+      return interleaveItems(orderedNonNew, newItems);
+    }
+    return [...orderedNonNew, ...newItems];
+  }
 
   const orderedLearning =
     limitsOrRoutine.review_order === "random"
