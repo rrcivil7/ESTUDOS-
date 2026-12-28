@@ -580,6 +580,16 @@
       "frente": "SEMIOTECNIA O que indica e como é pesquisado o Sinal do Obturador ?",
       "ts": 1798485921607,
       "step_key": "review"
+    },
+    {
+      "card_id": 1780059594955,
+      "ease": 3,
+      "data": "2026-12-28",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "PEGADINHA Qual Doença Inflamatória Intestinal tem potencial de cura cirúrgica e qual é a técnica eletiva de escolha ?",
+      "ts": 1798486309233,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1058,20 +1068,7 @@
       "left": 1,
       "due_date": "2026-12-28",
       "last_date": "2026-12-28",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 2,
-        "factor": 2300,
-        "reps": 11,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2026-12-28",
-        "last_date": "2026-12-26",
-        "last_ease": 4
-      }
+      "last_ease": 1
     },
     "1775126733766": {
       "ivl": 210,
@@ -1087,17 +1084,30 @@
       "last_ease": 2
     },
     "1780059594955": {
-      "ivl": 2,
+      "ivl": 4,
       "factor": 2150,
-      "reps": 7,
+      "reps": 8,
       "lapses": 1,
       "queue": 2,
       "type": 2,
       "step": 0,
       "left": 0,
-      "due_date": "2026-12-28",
-      "last_date": "2026-12-26",
-      "last_ease": 4
+      "due_date": "2027-01-01",
+      "last_date": "2026-12-28",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 2,
+        "factor": 2150,
+        "reps": 7,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "left": 0,
+        "due_date": "2026-12-28",
+        "last_date": "2026-12-26",
+        "last_ease": 4
+      }
     },
     "1780835036989": {
       "ivl": 97,
