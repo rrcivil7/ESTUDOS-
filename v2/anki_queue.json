@@ -460,6 +460,16 @@
       "frente": "Qual é o timing ideal para solicitação da TC de abdome com contraste na avaliação estrutural e prognóstica da Pancreatit",
       "ts": 1798435342837,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846323,
+      "ease": 2,
+      "data": "2026-12-27",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Achados do Caso: Dor abdominal + amilase 3x Admissão: Cr 2,5 e oligúria Dia seguinte (pós-hidratação): Diurese normaliza",
+      "ts": 1798435380524,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1198,7 +1208,20 @@
       "left": 1,
       "due_date": "2026-12-27",
       "last_date": "2026-12-27",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1781443846323": {
+      "ivl": 4,
+      "factor": 2150,
+      "reps": 9,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-31",
+      "last_date": "2026-12-27",
+      "last_ease": 2,
       "prev": null
     }
   }
