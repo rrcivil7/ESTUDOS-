@@ -540,6 +540,16 @@
       "frente": "Qual é o timing ideal para solicitação da TC de abdome com contraste na avaliação estrutural e prognóstica da Pancreatit",
       "ts": 1798485428519,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1772752656343,
+      "ease": 4,
+      "data": "2026-12-28",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Trauma contuso grave com desconforto respiratório . A radiografia mostra elevação da cúpula diafragmática esquerda",
+      "ts": 1798485630099,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -852,17 +862,30 @@
       "last_ease": 2
     },
     "1772752656343": {
-      "ivl": 2,
-      "factor": 2600,
-      "reps": 9,
+      "ivl": 7,
+      "factor": 2750,
+      "reps": 10,
       "lapses": 1,
       "queue": 2,
       "type": 2,
       "step": 0,
       "left": 0,
-      "due_date": "2026-12-28",
-      "last_date": "2026-12-26",
-      "last_ease": 4
+      "due_date": "2027-01-04",
+      "last_date": "2026-12-28",
+      "last_ease": 4,
+      "prev": {
+        "ivl": 2,
+        "factor": 2600,
+        "reps": 9,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "left": 0,
+        "due_date": "2026-12-28",
+        "last_date": "2026-12-26",
+        "last_ease": 4
+      }
     },
     "1773873221679": {
       "ivl": 2,
@@ -1278,20 +1301,7 @@
       "left": 0,
       "due_date": "2026-12-30",
       "last_date": "2026-12-28",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 1,
-        "factor": 2450,
-        "reps": 8,
-        "lapses": 1,
-        "queue": 1,
-        "type": 3,
-        "step": 0,
-        "left": 1,
-        "due_date": "2026-12-27",
-        "last_date": "2026-12-27",
-        "last_ease": 1
-      }
+      "last_ease": 4
     },
     "1781443846323": {
       "ivl": 4,
