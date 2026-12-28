@@ -340,6 +340,16 @@
       "frente": "Paciente masculino, 60 anos, internado com suspeita de pancreatite aguda alcoólica. Traz os seguintes exames da admissão",
       "ts": 1798423054590,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846319,
+      "ease": 2,
+      "data": "2026-12-27",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE Caso: Pancreatite aguda em homem, 65 anos , lúcido, FC 100 , FR 22 , sem derrame pleural e ureia 40 mg/dL . Qual ",
+      "ts": 1798423087049,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -925,7 +935,20 @@
       "left": 1,
       "due_date": "2026-12-27",
       "last_date": "2026-12-27",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1781443846319": {
+      "ivl": 2,
+      "factor": 1650,
+      "reps": 15,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-27",
+      "last_ease": 2,
       "prev": null
     }
   }
