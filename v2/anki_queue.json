@@ -410,6 +410,16 @@
       "frente": "CLASSIFICAÇÃO O Pneumotórax Aberto (ferida soprosa) pertence a qual grupo de letalidade no ATLS ?",
       "ts": 1798435223607,
       "step_key": "review"
+    },
+    {
+      "card_id": 1775126733765,
+      "ease": 4,
+      "data": "2026-12-27",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CIRURGIA PLÁSTICA Qual a indicação clássica do enxerto de pele de espessura parcial quanto à extensão da lesão?",
+      "ts": 1798435242510,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1074,7 +1084,20 @@
       "left": 0,
       "due_date": "2027-01-13",
       "last_date": "2026-12-27",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1775126733765": {
+      "ivl": 34,
+      "factor": 2550,
+      "reps": 13,
+      "lapses": 2,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-30",
+      "last_date": "2026-12-27",
+      "last_ease": 4,
       "prev": null
     }
   }
