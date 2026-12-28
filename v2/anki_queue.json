@@ -440,16 +440,6 @@
       "frente": "Gestante apresenta Pneumotórax Espontâneo Primário (PEP) . Quando está indicado o Tratamento Cirúrgico Definitivo (VATS)",
       "ts": 1798435257285,
       "step_key": "review"
-    },
-    {
-      "card_id": 1773692560458,
-      "ease": 2,
-      "data": "2026-12-27",
-      "deck": "Cirurgia (MEDCURSO)",
-      "eh_novo": false,
-      "frente": "Caso: Paciente com PEP sob drenagem mantém borbulhamento persistente no selo d'água após 4 dias. Qual o diagnóstico e a ",
-      "ts": 1798435307478,
-      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1163,20 +1153,6 @@
       "due_date": "2027-08-19",
       "last_date": "2026-12-27",
       "last_ease": 2
-    },
-    "1773692560458": {
-      "ivl": 184,
-      "factor": 2350,
-      "reps": 7,
-      "lapses": 0,
-      "queue": 2,
-      "type": 2,
-      "step": 0,
-      "left": 0,
-      "due_date": "2027-06-29",
-      "last_date": "2026-12-27",
-      "last_ease": 2,
-      "prev": null
     }
   }
 }
