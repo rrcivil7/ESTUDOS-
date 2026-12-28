@@ -310,6 +310,16 @@
       "frente": "DIAGNÓSTICO Qual o tempo mínimo de duração dos sintomas exigido pelo DSM-5 para o diagnóstico de Depressão Maior ?",
       "ts": 1798422642179,
       "step_key": "learn:1"
+    },
+    {
+      "card_id": 1779627958145,
+      "ease": 1,
+      "data": "2026-12-27",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Qual a cirurgia indicada para as úlceras gástricas Tipo II e III de Johnson ?",
+      "ts": 1798422896540,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -845,6 +855,19 @@
       "type": 1,
       "step": 0,
       "left": 2,
+      "due_date": "2026-12-27",
+      "last_date": "2026-12-27",
+      "last_ease": 1
+    },
+    "1779627958145": {
+      "ivl": 1,
+      "factor": 2300,
+      "reps": 9,
+      "lapses": 1,
+      "queue": 1,
+      "type": 3,
+      "step": 0,
+      "left": 1,
       "due_date": "2026-12-27",
       "last_date": "2026-12-27",
       "last_ease": 1,
