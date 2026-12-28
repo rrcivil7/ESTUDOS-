@@ -510,6 +510,16 @@
       "frente": "TRAUMA Na queda a cavaleiro (straddle injury), qual porção da uretra é mais acometida?",
       "ts": 1798474625007,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1773692560458,
+      "ease": 3,
+      "data": "2026-12-28",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Paciente com PEP sob drenagem mantém borbulhamento persistente no selo d'água após 4 dias. Qual o diagnóstico e a ",
+      "ts": 1798474634031,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -1170,20 +1180,7 @@
       "left": 1,
       "due_date": "2026-12-28",
       "last_date": "2026-12-28",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 1,
-        "factor": 2200,
-        "reps": 17,
-        "lapses": 3,
-        "queue": 1,
-        "type": 3,
-        "step": 0,
-        "left": 1,
-        "due_date": "2026-12-27",
-        "last_date": "2026-12-27",
-        "last_ease": 1
-      }
+      "last_ease": 1
     },
     "1774051327468": {
       "ivl": 17,
@@ -1240,15 +1237,28 @@
     "1773692560458": {
       "ivl": 1,
       "factor": 2300,
-      "reps": 7,
+      "reps": 8,
       "lapses": 1,
-      "queue": 1,
-      "type": 3,
+      "queue": 2,
+      "type": 2,
       "step": 0,
-      "left": 1,
-      "due_date": "2026-12-27",
-      "last_date": "2026-12-27",
-      "last_ease": 1
+      "left": 0,
+      "due_date": "2026-12-29",
+      "last_date": "2026-12-28",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 1,
+        "factor": 2300,
+        "reps": 7,
+        "lapses": 1,
+        "queue": 1,
+        "type": 3,
+        "step": 0,
+        "left": 1,
+        "due_date": "2026-12-27",
+        "last_date": "2026-12-27",
+        "last_ease": 1
+      }
     },
     "1781443846306": {
       "ivl": 1,
