@@ -428,22 +428,109 @@ def _is_generic_refinement(query: str) -> bool:
     return all(tok in _GENERIC_REFINEMENT_WORDS for tok in tokens)
 
 
+_BLOCKED_IMAGE_DOMAINS = (
+    "shutterstock.com",
+    "istockphoto.com",
+    "dreamstime.com",
+    "alamy.com",
+    "123rf.com",
+    "depositphotos.com",
+    "gettyimages.com",
+    "vecteezy.com",
+    "stock.adobe.com",
+    "bigstockphoto.com",
+    "canstockphoto.com",
+    "pinterest.com",
+    "pinimg.com",
+)
+
+
+def _is_blocked_image_domain(*urls: str) -> bool:
+    for u in urls:
+        raw = (u or "").strip().lower()
+        if not raw:
+            continue
+        try:
+            host = (urllib.parse.urlparse(raw).hostname or "").lower()
+        except Exception:
+            host = raw
+        if not host:
+            continue
+        for dom in _BLOCKED_IMAGE_DOMAINS:
+            if host == dom or host.endswith(f".{dom}"):
+                return True
+    return False
+
+
+def _normalize_search_lang(lang: str) -> str:
+    l = (lang or "pt-br").strip().lower()
+    if l in ("en", "en-us", "en-gb", "english", "ingles"):
+        return "en"
+    return "pt-br"
+
+
+def _lang_to_gl_hl(lang: str) -> tuple[str, str]:
+    if _normalize_search_lang(lang) == "en":
+        return "us", "en"
+    return "br", "pt-br"
+
+
 def search_medical_images(
     frente: str,
     verso: str,
     query: str = "",
     ai_call: Callable[[str], str] | None = None,
     limit: int = 24,
+    lang: str = "pt-br",
+    source: str = "auto",
 ) -> dict[str, Any]:
     manual_q = (query or "").strip()
-    effective_limit = max(int(limit or 24), 24)
-    brave_configured = bool((os.getenv("BRAVE_API_KEY") or "").strip())
+    effective_limit = max(2, min(int(limit or 24), 24))
+    norm_lang = _normalize_search_lang(lang)
+    norm_source = (source or "auto").strip().lower()
+
     serper_configured = bool((os.getenv("SERPER_API_KEY") or "").strip())
-    google_configured = bool((os.getenv("GOOGLE_CSE_KEY") or "").strip() and (os.getenv("GOOGLE_CSE_CX") or "").strip())
+    serpapi_configured = bool(((os.getenv("SERPAPI_KEY") or os.getenv("SERP_API_KEY")) or "").strip())
+    brave_configured = bool((os.getenv("BRAVE_API_KEY") or "").strip())
+    google_cse_configured = bool((os.getenv("GOOGLE_CSE_KEY") or "").strip() and (os.getenv("GOOGLE_CSE_CX") or "").strip())
+    configured_providers = {
+        "serper": serper_configured,
+        "serpapi": serpapi_configured,
+        "brave": brave_configured,
+        "google_cse": google_cse_configured,
+    }
+    google_any_configured = serper_configured or serpapi_configured or google_cse_configured
 
     base_topic, topic_chips = _extract_card_topic_chips(frente, verso)
+    en_queries_cache: list[str] | None = None
 
-    def _build_q() -> tuple[str, list[str]]:
+    def _get_en_queries() -> list[str]:
+        nonlocal en_queries_cache
+        if en_queries_cache is not None:
+            return en_queries_cache
+        if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
+            en_queries_cache = [manual_q] + topic_chips[:4]
+        else:
+            # Preserva operadores site: se o usuario clicou em chip de site medico
+            site_ops = re.findall(r"\bsite:[^\s]+", manual_q, flags=re.IGNORECASE)
+            clean_manual = re.sub(r"\bsite:[^\s]+", "", manual_q, flags=re.IGNORECASE).strip()
+            suggested = suggest_medical_queries(frente, verso, user_query=clean_manual, ai_call=ai_call)
+            if site_ops and suggested:
+                ops_str = " ".join(site_ops)
+                suggested = [f"{suggested[0]} {ops_str}".strip()] + suggested[1:]
+            en_queries_cache = suggested
+        return en_queries_cache
+
+    def _build_q(prefer_en: bool = False) -> tuple[str, list[str]]:
+        if prefer_en:
+            en_qs = _get_en_queries()
+            # Se o usuario digitou algo ja curto/ingles (ou com site:), usa direto
+            if manual_q and (not _looks_like_portuguese_or_sentence(manual_q) or "site:" in manual_q.lower()):
+                return manual_q, [manual_q] + [c for c in en_qs if _normalize_ascii(c) != _normalize_ascii(manual_q)][:5]
+            primary = en_qs[0] if en_qs else "medical diagram"
+            chips = en_qs + [c for c in topic_chips if _normalize_ascii(c) not in {_normalize_ascii(x) for x in en_qs}]
+            return primary, chips[:6]
+
         if manual_q:
             if _is_generic_refinement(manual_q):
                 combined = f"{base_topic} {manual_q}".strip()
@@ -451,68 +538,86 @@ def search_medical_images(
             return manual_q, [manual_q] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(manual_q)][:5]
         return topic_chips[0], topic_chips
 
-    if brave_configured:
-        q_brave, queries = _build_q()
-        b_results = search_brave_images(q_brave, limit=effective_limit)
-        if b_results:
-            return {
-                "queries": queries,
-                "query_used": q_brave,
-                "results": b_results,
-                "google_configured": True,
-            }
+    def _payload(queries: list[str], query_used: str, results: list[dict[str, Any]], provider_used: str) -> dict[str, Any]:
+        return {
+            "queries": queries,
+            "query_used": query_used,
+            "results": results,
+            "provider_used": provider_used,
+            "configured_providers": configured_providers,
+            "google_configured": google_any_configured,
+        }
 
-    if serper_configured:
-        q_serper, queries = _build_q()
-        s_results = search_serper_images(q_serper, limit=effective_limit)
-        if s_results:
-            return {
-                "queries": queries,
-                "query_used": q_serper,
-                "results": s_results,
-                "google_configured": True,
-            }
+    def _run_free_medical() -> dict[str, Any]:
+        queries = _get_en_queries()
+        clean_primary = re.sub(r"\bsite:[^\s]+", "", queries[0] if queries else "medical diagram", flags=re.IGNORECASE).strip() or "medical diagram"
+        clean_secondary = re.sub(r"\bsite:[^\s]+", "", queries[1] if len(queries) > 1 else "", flags=re.IGNORECASE).strip()
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            f_wm1 = pool.submit(_search_wikimedia_relaxed, clean_primary, 12)
+            f_nih1 = pool.submit(search_openi_nih, clean_primary, 10)
+            f_wm2 = pool.submit(_search_wikimedia_relaxed, clean_secondary, 8) if clean_secondary else None
+            wm1 = f_wm1.result()
+            nih1 = f_nih1.result()
+            wm2 = f_wm2.result() if f_wm2 else []
 
-    if google_configured:
-        q_google, queries = _build_q()
-        g_results = search_google_images(q_google, limit=min(effective_limit, 10))
-        if g_results:
-            return {
-                "queries": queries,
-                "query_used": q_google,
-                "results": g_results,
-                "google_configured": True,
-            }
+        seen: set[str] = set()
+        merged: list[dict[str, Any]] = []
+        # Intercala Wikimedia e Open-i/NIH para misturar esquemas vetoriais + exames clinicos reais
+        interleaved: list[dict[str, Any]] = []
+        max_len = max(len(wm1), len(nih1))
+        for i in range(max_len):
+            if i < len(wm1):
+                interleaved.append(wm1[i])
+            if i < len(nih1):
+                interleaved.append(nih1[i])
+        interleaved.extend(wm2)
 
-    if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
-        queries = [manual_q] + topic_chips[:4]
+        for item in interleaved:
+            key = item.get("image_url") or item.get("id")
+            if key and key not in seen:
+                seen.add(key)
+                merged.append(item)
+                if len(merged) >= effective_limit:
+                    break
+        return _payload(queries, clean_primary, merged, "Open-i / NIH + Wikimedia")
+
+    if norm_source == "medical":
+        return _run_free_medical()
+
+    q_used, queries = _build_q(prefer_en=(norm_lang == "en"))
+
+    # Ordem de cascata: Serper -> SerpApi -> Google CSE (legado) -> Brave -> Open-i/NIH + Wikimedia
+    provider_order: list[str]
+    if norm_source == "serper":
+        provider_order = ["serper", "serpapi", "brave"]
+    elif norm_source == "serpapi":
+        provider_order = ["serpapi", "serper", "brave"]
+    elif norm_source == "brave":
+        provider_order = ["brave", "serper", "serpapi"]
+    elif norm_source == "google":
+        provider_order = ["serper", "serpapi", "google_cse"]
     else:
-        queries = suggest_medical_queries(frente, verso, user_query=manual_q, ai_call=ai_call)
+        provider_order = ["serper", "serpapi", "google_cse", "brave"]
 
-    primary_q = queries[0] if queries else "medical diagram"
-    secondary_q = queries[1] if len(queries) > 1 else ""
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        f_wm1 = pool.submit(_search_wikimedia_relaxed, primary_q, 12)
-        f_wm2 = pool.submit(_search_wikimedia_relaxed, secondary_q, 8) if secondary_q else None
-        wm1 = f_wm1.result()
-        wm2 = f_wm2.result() if f_wm2 else []
+    for prov in provider_order:
+        if prov == "serper" and serper_configured:
+            s_results = search_serper_images(q_used, limit=effective_limit, lang=norm_lang)
+            if s_results:
+                return _payload(queries, q_used, s_results, "Google Imagens (Serper)")
+        elif prov == "serpapi" and serpapi_configured:
+            sa_results = search_serpapi_images(q_used, limit=effective_limit, lang=norm_lang)
+            if sa_results:
+                return _payload(queries, q_used, sa_results, "Google Imagens (SerpApi)")
+        elif prov == "google_cse" and google_cse_configured:
+            g_results = search_google_images(q_used, limit=min(effective_limit, 10))
+            if g_results:
+                return _payload(queries, q_used, g_results, "Google Imagens (CSE legado)")
+        elif prov == "brave" and brave_configured:
+            b_results = search_brave_images(q_used, limit=effective_limit, lang=norm_lang)
+            if b_results:
+                return _payload(queries, q_used, b_results, "Brave Imagens")
 
-    seen: set[str] = set()
-    merged: list[dict[str, Any]] = []
-    for item in (wm1 + wm2):
-        key = item.get("image_url") or item.get("id")
-        if key and key not in seen:
-            seen.add(key)
-            merged.append(item)
-            if len(merged) >= effective_limit:
-                break
-
-    return {
-        "queries": queries,
-        "query_used": primary_q,
-        "results": merged,
-        "google_configured": brave_configured or serper_configured or google_configured,
-    }
+    return _run_free_medical()
 
 
 def mirror_image_to_supabase(image_url: str) -> str:
@@ -1065,6 +1170,139 @@ def restore_media_batch(files: list[dict[str, str]], repo: Any) -> dict[str, Any
     }
 
 
+def _short_domain(url: str) -> str:
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    try:
+        host = (urllib.parse.urlparse(raw).hostname or "").lower()
+    except Exception:
+        return ""
+    if host.startswith("www."):
+        host = host[4:]
+    return host[:40]
+
+
+def search_serper_images(query: str, limit: int = 24, lang: str = "pt-br") -> list[dict[str, Any]]:
+    api_key = (os.getenv("SERPER_API_KEY") or "").strip()
+    q = (query or "").strip()
+    if not api_key or not q:
+        return []
+    gl, hl = _lang_to_gl_hl(lang)
+    payload = json.dumps(
+        {
+            "q": q,
+            "num": min(max(int(limit or 24) + 12, 24), 40),
+            "gl": gl,
+            "hl": hl,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://google.serper.dev/images",
+        data=payload,
+        headers={
+            "X-API-KEY": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return []
+    items = data.get("images") or []
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for idx, it in enumerate(items):
+        img_url = str(it.get("imageUrl") or "").strip()
+        if not img_url or img_url in seen:
+            continue
+        page_url = str(it.get("link") or "").strip()
+        if _is_blocked_image_domain(img_url, page_url, str(it.get("domain") or "")):
+            continue
+        thumb_url = str(it.get("thumbnailUrl") or img_url).strip()
+        title = str(it.get("title") or "Imagem médica").strip()
+        domain = str(it.get("domain") or _short_domain(page_url or img_url)).strip()
+        if domain.startswith("www."):
+            domain = domain[4:]
+        source_label = f"Google · {domain}" if domain else "Google Imagens (Serper)"
+        seen.add(img_url)
+        out.append(
+            {
+                "id": f"serper_{idx}_{uuid.uuid4().hex[:6]}",
+                "source": source_label,
+                "title": title[:100],
+                "caption": title[:180],
+                "thumb_url": thumb_url,
+                "image_url": img_url,
+                "page_url": page_url,
+                "width": int(it.get("imageWidth") or 0),
+                "height": int(it.get("imageHeight") or 0),
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def search_serpapi_images(query: str, limit: int = 24, lang: str = "pt-br") -> list[dict[str, Any]]:
+    api_key = ((os.getenv("SERPAPI_KEY") or os.getenv("SERP_API_KEY")) or "").strip()
+    q = (query or "").strip()
+    if not api_key or not q:
+        return []
+    gl, hl = _lang_to_gl_hl(lang)
+    params = urllib.parse.urlencode(
+        {
+            "engine": "google_images",
+            "q": q,
+            "api_key": api_key,
+            "gl": gl,
+            "hl": hl,
+            "safe": "active",
+            "ijn": "0",
+        }
+    )
+    url = f"https://serpapi.com/search.json?{params}"
+    try:
+        data = _http_get_json(url, timeout=15)
+    except Exception:
+        return []
+    items = data.get("images_results") or data.get("image_results") or []
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for idx, it in enumerate(items):
+        img_url = str(it.get("original") or "").strip()
+        if not img_url or img_url in seen:
+            continue
+        page_url = str(it.get("link") or "").strip()
+        raw_source = str(it.get("source") or "").strip()
+        if _is_blocked_image_domain(img_url, page_url, raw_source):
+            continue
+        thumb_url = str(it.get("thumbnail") or img_url).strip()
+        title = str(it.get("title") or "Imagem médica").strip()
+        domain = _short_domain(page_url or img_url)
+        source_label = f"Google · {domain}" if domain else "Google Imagens (SerpApi)"
+        seen.add(img_url)
+        out.append(
+            {
+                "id": f"serpapi_{idx}_{uuid.uuid4().hex[:6]}",
+                "source": source_label,
+                "title": title[:100],
+                "caption": title[:180],
+                "thumb_url": thumb_url,
+                "image_url": img_url,
+                "page_url": page_url,
+                "width": int(it.get("original_width") or 0),
+                "height": int(it.get("original_height") or 0),
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
 def search_google_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
     api_key = (os.getenv("GOOGLE_CSE_KEY") or "").strip()
     cx = (os.getenv("GOOGLE_CSE_CX") or "").strip()
@@ -1094,17 +1332,21 @@ def search_google_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
         if not link:
             continue
         img_info = it.get("image") or {}
+        page_url = str(img_info.get("contextLink") or "")
+        if _is_blocked_image_domain(link, page_url):
+            continue
         thumb = str(img_info.get("thumbnailLink") or link).strip()
         title = str(it.get("title") or "Imagem médica").strip()
+        domain = _short_domain(page_url or link)
         out.append(
             {
                 "id": f"gcse_{idx}_{uuid.uuid4().hex[:6]}",
-                "source": "Google Imagens",
+                "source": f"Google · {domain}" if domain else "Google Imagens",
                 "title": title[:100],
                 "caption": title[:180],
                 "thumb_url": thumb,
                 "image_url": link,
-                "page_url": str(img_info.get("contextLink") or ""),
+                "page_url": page_url,
                 "width": int(img_info.get("width") or 0),
                 "height": int(img_info.get("height") or 0),
             }
@@ -1124,19 +1366,18 @@ def upload_pasted_image_to_supabase(raw_bytes: bytes, mime: str = "image/png") -
     return _upload_bytes_to_supabase_dedup(raw_bytes, f"paste.{ext}")
 
 
-def search_brave_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
-    import urllib.request
-
+def search_brave_images(query: str, limit: int = 8, lang: str = "pt-br") -> list[dict[str, Any]]:
     api_key = (os.getenv("BRAVE_API_KEY") or "").strip()
     q = (query or "").strip()
     if not api_key or not q:
         return []
+    search_lang = "en" if _normalize_search_lang(lang) == "en" else "pt-br"
     params = urllib.parse.urlencode(
         {
             "q": q,
-            "count": str(min(max(limit + 6, 24), 50)),
+            "count": str(min(max(limit + 12, 24), 50)),
             "safesearch": "strict",
-            "search_lang": "pt-br",
+            "search_lang": search_lang,
         }
     )
     req = urllib.request.Request(
@@ -1153,24 +1394,30 @@ def search_brave_images(query: str, limit: int = 8) -> list[dict[str, Any]]:
     except Exception:
         return []
     results = data.get("results") or []
+    seen: set[str] = set()
     out: list[dict[str, Any]] = []
     for idx, it in enumerate(results):
         props = it.get("properties") or {}
         thumb_obj = it.get("thumbnail") or {}
         img_url = str(props.get("url") or it.get("url") or "").strip()
-        thumb_url = str(thumb_obj.get("src") or img_url).strip()
-        if not img_url:
+        page_url = str(it.get("url") or "").strip()
+        if not img_url or img_url in seen:
             continue
+        if _is_blocked_image_domain(img_url, page_url):
+            continue
+        thumb_url = str(thumb_obj.get("src") or img_url).strip()
         title = str(it.get("title") or "Imagem médica").strip()
+        domain = _short_domain(page_url or img_url)
+        seen.add(img_url)
         out.append(
             {
                 "id": f"brave_{idx}_{uuid.uuid4().hex[:6]}",
-                "source": "Brave Imagens",
+                "source": f"Brave · {domain}" if domain else "Brave Imagens",
                 "title": title[:100],
                 "caption": title[:180],
                 "thumb_url": thumb_url,
                 "image_url": img_url,
-                "page_url": str(it.get("url") or ""),
+                "page_url": page_url,
                 "width": int(props.get("width") or 0),
                 "height": int(props.get("height") or 0),
             }

@@ -2673,6 +2673,8 @@ class MedicalImageSearchReq(BaseModel):
     verso: str = ""
     query: str = ""
     limit: int = 24
+    lang: str = "pt-br"
+    source: str = "auto"
 
 
 class MedicalImageApplyReq(BaseModel):
@@ -2727,7 +2729,9 @@ def anki_medical_images_search(req: MedicalImageSearchReq) -> dict[str, Any]:
         verso=req.verso,
         query=req.query,
         ai_call=_make_quick_text_ai_call(),
-        limit=max(2, min(int(req.limit or 8), 12)),
+        limit=max(2, min(int(req.limit or 24), 24)),
+        lang=req.lang,
+        source=req.source,
     )
 
 

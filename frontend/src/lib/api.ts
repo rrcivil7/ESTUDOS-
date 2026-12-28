@@ -752,8 +752,27 @@ export const api = {
       false,
       180_000
     ),
-  searchMedicalImages: (body: { frente: string; verso: string; query?: string; limit?: number }) =>
-    req<{ queries: string[]; query_used: string; results: MedicalImageItem[] }>("/api/anki/medical-images/search", {
+  searchMedicalImages: (body: {
+    frente: string;
+    verso: string;
+    query?: string;
+    limit?: number;
+    lang?: "pt-br" | "en";
+    source?: "auto" | "google" | "serper" | "serpapi" | "medical" | "brave";
+  }) =>
+    req<{
+      queries: string[];
+      query_used: string;
+      results: MedicalImageItem[];
+      provider_used?: string;
+      google_configured?: boolean;
+      configured_providers?: {
+        serper?: boolean;
+        serpapi?: boolean;
+        brave?: boolean;
+        google_cse?: boolean;
+      };
+    }>("/api/anki/medical-images/search", {
       method: "POST",
       body: JSON.stringify(body),
     }),

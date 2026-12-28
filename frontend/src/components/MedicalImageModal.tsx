@@ -18,27 +18,69 @@ const PLACEMENT_OPTIONS = [
   { id: "back_bottom", label: "Verso (final)" },
 ] as const;
 
+const SOURCE_OPTIONS = [
+  { id: "auto", label: "Google Imagens (Auto)" },
+  { id: "medical", label: "NIH / Wikimedia" },
+  { id: "brave", label: "Brave" },
+] as const;
+
+type SourceOption = (typeof SOURCE_OPTIONS)[number]["id"];
+type LangOption = "pt-br" | "en";
+
+const FOCUS_CHIPS = [
+  { label: "Esquema", token: "diagram", tokenPt: "esquema" },
+  { label: "Anatomia", token: "anatomy diagram", tokenPt: "anatomia diagrama" },
+  { label: "Radiopaedia", token: "site:radiopaedia.org", tokenPt: "site:radiopaedia.org" },
+  { label: "ECG (LITFL)", token: "site:litfl.com", tokenPt: "site:litfl.com" },
+  { label: "DermNet", token: "site:dermnetnz.org", tokenPt: "site:dermnetnz.org" },
+  { label: "StatPearls/NIH", token: "site:ncbi.nlm.nih.gov", tokenPt: "site:ncbi.nlm.nih.gov" },
+] as const;
+
 export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: Props) {
   const [query, setQuery] = useState("");
+  const [lastAutoQuery, setLastAutoQuery] = useState("");
   const [suggestedQueries, setSuggestedQueries] = useState<string[]>([]);
   const [results, setResults] = useState<MedicalImageItem[]>([]);
   const [selectedList, setSelectedList] = useState<SelectedImage[]>([]);
   const [placement, setPlacement] = useState<string>("back_bottom");
   const [instruction, setInstruction] = useState("");
+  const [lang, setLang] = useState<LangOption>("en");
+  const [source, setSource] = useState<SourceOption>("auto");
+  const [providerUsed, setProviderUsed] = useState("");
+  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
   const [searching, setSearching] = useState(false);
   const [applying, setApplying] = useState(false);
   const [applyProgress, setApplyProgress] = useState("");
   const [err, setErr] = useState("");
 
-  async function runSearch(customQuery?: string) {
+  async function runSearch(
+    customQuery?: string,
+    opts?: { lang?: LangOption; source?: SourceOption }
+  ) {
     setSearching(true);
     setErr("");
     try {
+      const nextLang = opts?.lang ?? lang;
+      const nextSource = opts?.source ?? source;
       const q = customQuery !== undefined ? customQuery : query;
-      const res = await api.searchMedicalImages({ frente, verso, query: q.trim(), limit: 24 });
+      const res = await api.searchMedicalImages({
+        frente,
+        verso,
+        query: q.trim(),
+        limit: 24,
+        lang: nextLang,
+        source: nextSource,
+      });
       setResults(res.results || []);
+      setProviderUsed(res.provider_used || "");
+      if (typeof res.google_configured === "boolean") {
+        setGoogleConfigured(res.google_configured);
+      }
       if (res.queries?.length) setSuggestedQueries(res.queries);
-      if (!q.trim() && res.query_used) setQuery(res.query_used);
+      if (!q.trim() && res.query_used) {
+        setQuery(res.query_used);
+        setLastAutoQuery(res.query_used);
+      }
     } catch (e) {
       setErr((e as Error).message || "Erro ao buscar imagens médicas.");
     } finally {
@@ -49,18 +91,56 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
   useEffect(() => {
     if (!open) return;
     setQuery("");
+    setLastAutoQuery("");
     setSuggestedQueries([]);
     setResults([]);
     setSelectedList([]);
     setPlacement("back_bottom");
     setInstruction("");
+    setLang("en");
+    setSource("auto");
+    setProviderUsed("");
+    setGoogleConfigured(null);
     setApplyProgress("");
     setErr("");
-    void runSearch("");
+    void runSearch("", { lang: "en", source: "auto" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   if (!open) return null;
+
+  function handleChangeLang(nextLang: LangOption) {
+    if (nextLang === lang) return;
+    setLang(nextLang);
+    // Se a query atual era a gerada automaticamente, limpa para gerar no novo idioma
+    const isAuto = !query.trim() || query.trim() === lastAutoQuery.trim();
+    const qToUse = isAuto ? "" : query;
+    if (isAuto) setQuery("");
+    void runSearch(qToUse, { lang: nextLang });
+  }
+
+  function handleChangeSource(nextSource: SourceOption) {
+    if (nextSource === source) return;
+    setSource(nextSource);
+    void runSearch(query, { source: nextSource });
+  }
+
+  function applyFocusChip(chip: (typeof FOCUS_CHIPS)[number]) {
+    const token = lang === "en" ? chip.token : chip.tokenPt;
+    const base = query.replace(/\bsite:[^\s]+/gi, "").replace(/\s+/g, " ").trim();
+    let nextQ = base;
+    if (token.startsWith("site:")) {
+      nextQ = base ? `${base} ${token}` : token;
+    } else if (!base.toLowerCase().includes(token.toLowerCase())) {
+      nextQ = base ? `${base} ${token}` : token;
+    }
+    setQuery(nextQ);
+    void runSearch(nextQ);
+  }
+
+  const externalGoogleUrl = `https://www.google.com/search?udm=2&q=${encodeURIComponent(
+    (query || lastAutoQuery || "").trim()
+  )}`;
 
   function toggleSelect(item: MedicalImageItem) {
     setSelectedList((prev) => {
@@ -145,7 +225,7 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
           <div>
             <h3 className="text-sm font-bold text-white">🖼️ Buscar imagem médica real</h3>
             <p className="text-[11px] text-slate-400">
-              Brave Imagens · até 24 resultados · clique para selecionar várias (mantém seleção entre buscas)
+              {providerUsed ? `${providerUsed}` : "Google Imagens (Serper / SerpApi) → NIH / Wikimedia"} · até 24 resultados · mantém seleção entre buscas
             </p>
           </div>
           <button
@@ -158,6 +238,64 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
+          {googleConfigured === false && source === "auto" && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-200">
+              Google Imagens (Serper/SerpApi) ainda não está configurado no servidor. Adicione{" "}
+              <code className="rounded bg-black/30 px-1">SERPER_API_KEY</code> ou{" "}
+              <code className="rounded bg-black/30 px-1">SERPAPI_KEY</code> nas variáveis de ambiente para ativar resultados diretos do Google — usando{" "}
+              <strong>{providerUsed || "fontes alternativas"}</strong> por enquanto.
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-xl border border-slate-700/80 bg-slate-900/70 p-0.5">
+              {SOURCE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleChangeSource(opt.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                    source === opt.id
+                      ? "bg-sky-600/30 text-sky-200"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex rounded-xl border border-slate-700/80 bg-slate-900/70 p-0.5">
+              <button
+                type="button"
+                onClick={() => handleChangeLang("en")}
+                className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                  lang === "en" ? "bg-emerald-600/30 text-emerald-200" : "text-slate-400 hover:text-slate-200"
+                }`}
+                title="Termos em inglês (acervo médico muito maior)"
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeLang("pt-br")}
+                className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                  lang === "pt-br" ? "bg-emerald-600/30 text-emerald-200" : "text-slate-400 hover:text-slate-200"
+                }`}
+                title="Termos em português"
+              >
+                PT-BR
+              </button>
+            </div>
+            <a
+              href={externalGoogleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ml-auto rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-1 text-[11px] text-slate-300 hover:border-sky-500 hover:text-sky-200"
+            >
+              Abrir no Google Imagens ↗
+            </a>
+          </div>
+
           <div className="flex gap-2">
             <input
               type="text"
@@ -166,7 +304,11 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !searching) void runSearch(query);
               }}
-              placeholder="Busque em português ou inglês (ex.: Billroth II esquema, Y de Roux cirurgia, ECG STEMI...)"
+              placeholder={
+                lang === "en"
+                  ? "Ex.: Billroth II reconstruction diagram, STEMI ECG, pleural effusion X-ray..."
+                  : "Ex.: Billroth II esquema, Y de Roux cirurgia, ECG supra ST..."
+              }
               className="flex-1 rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
             />
             <button
@@ -177,6 +319,20 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
             >
               {searching ? "Buscando..." : "Buscar"}
             </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-slate-400">Foco médico:</span>
+            {FOCUS_CHIPS.map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                onClick={() => applyFocusChip(chip)}
+                className="rounded-full border border-sky-500/35 bg-sky-950/35 px-2.5 py-0.5 text-[11px] text-sky-200 hover:border-sky-400 hover:bg-sky-900/50"
+              >
+                {chip.label}
+              </button>
+            ))}
           </div>
 
           {suggestedQueries.length > 1 && (
@@ -206,11 +362,15 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
 
           {searching ? (
             <div className="py-10 text-center text-xs text-slate-400">
-              Buscando imagens didáticas no Brave Imagens...
+              {source === "medical"
+                ? "Buscando esquemas e exames no Open-i/NIH e Wikimedia..."
+                : source === "brave"
+                ? "Buscando imagens didáticas no Brave Imagens..."
+                : "Buscando imagens didáticas no Google Imagens..."}
             </div>
           ) : results.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">
-              Nenhuma imagem encontrada para esse termo. Tente outro termo ou clique em um tópico acima.
+              Nenhuma imagem encontrada para esse termo. Tente outro termo, troque para EN/PT-BR ou clique em um foco médico acima.
             </div>
           ) : (
             <div className="grid max-h-[42vh] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-4">
@@ -243,7 +403,7 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
                     </div>
                     <div className="space-y-0.5 p-2">
                       <div className="line-clamp-2 text-[11px] font-medium text-slate-100">{item.title}</div>
-                      <div className="text-[10px] text-slate-400">{item.source}</div>
+                      <div className="truncate text-[10px] text-slate-400">{item.source}</div>
                     </div>
                   </button>
                 );
