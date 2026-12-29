@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -140,30 +141,32 @@ export function AnkiDeckHome({
           </div>
 
           {catchUpStatus && (
-            <div className="mt-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-950 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
+            <div className="mt-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <Flame className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                  <span className="truncate font-semibold tabular-nums">
-                    {catchUpStatus.isBacklogCleared ? (
-                      "Colocar em Dia concluído! Tudo em dia."
-                    ) : (
-                      <>
-                        Colocar em Dia · Dia {catchUpStatus.currentDayNumber}/{catchUpStatus.totalPlanDays} ·{" "}
-                        {catchUpStatus.strategyLabel} · meta {catchUpStatus.todayReviewTargetTotal} rev (~
-                        {catchUpStatus.todayEstimatedMinutes}min) · até{" "}
-                        {formatStudyDayShort(catchUpStatus.projectedClearDate)}
-                      </>
-                    )}
-                  </span>
+                  {catchUpStatus.isBacklogCleared ? (
+                    <span className="font-bold">Plano em Dia concluído! Tudo zerado.</span>
+                  ) : (
+                    <>
+                      <span className="font-bold tabular-nums">
+                        Plano em Dia · Dia {catchUpStatus.currentDayNumber} de {catchUpStatus.totalPlanDays}
+                      </span>
+                      <span className="rounded-full bg-amber-500/15 px-2 py-px text-[10px] font-bold tabular-nums text-amber-900 dark:bg-amber-400/20 dark:text-amber-200">
+                        Zera em {formatStudyDayShort(catchUpStatus.projectedClearDate)}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => onOpenLimitsModal(null, "catch_up")}
-                    className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold text-amber-900 transition hover:bg-amber-500/30 dark:bg-amber-400/20 dark:text-amber-200 dark:hover:bg-amber-400/30"
+                    title="Abrir calendário mensal e plano de Colocar em Dia"
+                    className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold text-amber-900 transition hover:bg-amber-500/30 dark:bg-amber-400/20 dark:text-amber-200 dark:hover:bg-amber-400/30"
                   >
-                    Ajustar
+                    <Calendar className="h-3 w-3" />
+                    <span>Calendário</span>
                   </button>
                   {onDisableCatchUp && (
                     <button
@@ -171,11 +174,18 @@ export function AnkiDeckHome({
                       onClick={onDisableCatchUp}
                       className="rounded-md border border-amber-400/50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900 transition hover:bg-amber-500/15 dark:border-amber-400/35 dark:text-amber-200"
                     >
-                      Desativar
+                      Sair
                     </button>
                   )}
                 </div>
               </div>
+              {!catchUpStatus.isBacklogCleared && (
+                <div className="mt-1 text-[11px] tabular-nums text-amber-900/90 dark:text-amber-200/85">
+                  Meta de hoje:{" "}
+                  <strong className="font-bold">{catchUpStatus.todayReviewTargetTotal} revisões</strong>{" "}
+                  (~{catchUpStatus.todayEstimatedMinutes} min)
+                </div>
+              )}
               {catchUpStatus.adaptationHeadline && !catchUpStatus.isBacklogCleared && (
                 <div
                   className={`mt-1 border-t border-amber-300/45 pt-1 text-[10.5px] font-medium dark:border-amber-400/20 ${

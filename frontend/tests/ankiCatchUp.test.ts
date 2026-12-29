@@ -3,13 +3,17 @@ import { describe, it } from "node:test";
 
 import {
   analyzeAnkiBacklog,
+  buildCatchUpCalendarMonth,
   buildCatchUpPlan,
+  buildCatchUpQuickPresets,
   createDefaultCatchUpConfig,
   estimateCardRetrievability,
   loadCatchUpLog,
+  parseYearMonthFromDayKey,
   prepareCatchUpForSave,
   recordCatchUpReviewOutcome,
   sanitizeCatchUpConfig,
+  shiftCalendarMonth,
   sortCatchUpReviewItems,
   syncCatchUpDailySnapshot,
   undoCatchUpReviewOutcome,
@@ -596,4 +600,116 @@ describe("ankiCatchUp — diagnóstico, estratégias e simulação multi-dia", (
     const sortedShield = sortCatchUpReviewItems(shieldItems, "smart_triage", null, "2026-12-28");
     assert.equal(sortedShield[0].card.card_id, 2);
   });
+
+  it("gera 3 cenários prontos (Tranquilo, Equilibrado, Intensivo) proporcionais ao backlog real", () => {
+    const routine = createDefaultRoutineConfig();
+    // Sem pendências retorna lista vazia
+    assert.deepEqual(buildCatchUpQuickPresets([], routine, {}, {}, { studyDayKey: "2026-12-28" }), []);
+
+    // Backlog médio (~300 cards) => 14d / 7d / 4d com carga diária crescente do Tranquilo ao Intensivo
+    const medCards: AgendaCard[] = Array.from({ length: 300 }, (_, i) => ({
+      card_id: 2000 + i,
+      deck: i % 2 === 0 ? "Clínica Médica" : "Cirurgia",
+      frente: `Q ${i}`,
+      verso: `A ${i}`,
+      type: 2,
+      queue: 2,
+      due: 500 - (i % 15),
+      overdue_days: i % 15,
+      ivl: 12,
+      factor: 2500,
+      lapses: 0,
+    }));
+
+    const presets = buildCatchUpQuickPresets(medCards, routine, {}, {}, { studyDayKey: "2026-12-28" });
+    assert.equal(presets.length, 3);
+    assert.deepEqual(
+      presets.map((p) => p.id),
+      ["light", "balanced", "intensive"]
+    );
+    assert.equal(presets[1].recommended, true);
+    assert.ok(presets[0].targetDays > presets[1].targetDays);
+    assert.ok(presets[1].targetDays > presets[2].targetDays);
+    assert.ok(presets[0].avgDailyReviews < presets[1].avgDailyReviews);
+    assert.ok(presets[1].avgDailyReviews < presets[2].avgDailyReviews);
+  });
+
+  it("monta calendário mensal atravessando virada de mês/ano e atualiza ao vivo conforme cards são feitos", () => {
+    const cards: AgendaCard[] = Array.from({ length: 70 }, (_, i) => ({
+      card_id: 3000 + i,
+      deck: "Clínica Médica",
+      frente: `Q ${i}`,
+      verso: `A ${i}`,
+      type: 2,
+      queue: 2,
+      due: 500 - (i % 10),
+      overdue_days: i % 10,
+      ivl: 14,
+      factor: 2500,
+      lapses: 0,
+    }));
+
+    const routine: AnkiRoutineConfig = {
+      ...createDefaultRoutineConfig(),
+      catch_up: {
+        ...createDefaultCatchUpConfig("2026-12-29"),
+        enabled: true,
+        target_mode: "by_days",
+        target_days: 7,
+        include_rebound: false,
+      },
+    };
+
+    // Dia 1: 2026-12-29 -> plano vai até 2027-01-04 (cruza Dez/2026 -> Jan/2027!)
+    // Simula 4 cards já feitos hoje + histórico de ontem (2026-12-28)
+    const doneKeys = { "Clínica Médica": ["cid:3000", "cid:3001", "cid:3002", "cid:3003"] };
+    const plan = buildCatchUpPlan(cards, routine, doneKeys, {}, { studyDayKey: "2026-12-29" });
+    const pastLog = [
+      {
+        date: "2026-12-28",
+        plannedReviews: 12,
+        doneReviews: 12,
+        reviewAnswers: 12,
+        reviewLapses: 1,
+        pendingAtEnd: 70,
+      },
+    ];
+
+    const startYm = parseYearMonthFromDayKey("2026-12-29");
+    assert.deepEqual(startYm, { year: 2026, month: 12 });
+    const nextYm = shiftCalendarMonth(startYm.year, startYm.month, 1);
+    assert.deepEqual(nextYm, { year: 2027, month: 1 });
+
+    // Dezembro 2026: tem hoje (29), 30, 31 planejados, ontem (28) no histórico, e continua em Jan/2027
+    const dec = buildCatchUpCalendarMonth(plan, 2026, 12, pastLog);
+    assert.equal(dec.cells.length % 7, 0);
+    assert.equal(dec.plannedDaysInMonth, 3); // 29, 30, 31
+    assert.equal(dec.hasNextPlanMonth, true);
+
+    const dec28 = dec.cells.find((c) => c.dateKey === "2026-12-28");
+    assert.ok(dec28?.pastLog);
+    assert.equal(dec28?.displayCardCount, 12);
+
+    const dec29 = dec.cells.find((c) => c.dateKey === "2026-12-29");
+    assert.equal(dec29?.isToday, true);
+    assert.equal(dec29?.todayDoneReviews, 4);
+    assert.equal(dec29?.todayRemainingCards, plan.todayTotalCards);
+    assert.equal(dec29?.todayRemainingCards, 6); // 10 meta - 4 feitos hoje = 6 restantes ao vivo
+
+    // Janeiro 2027: 4 dias planejados (01..04), dia 04 marcado como isClearDay e dia 05 como isAfterClear
+    const jan = buildCatchUpCalendarMonth(plan, 2027, 1, pastLog);
+    assert.equal(jan.plannedDaysInMonth, 4);
+    assert.equal(jan.hasPrevActivityMonth, true);
+    assert.equal(jan.hasNextPlanMonth, false);
+
+    const jan04 = jan.cells.find((c) => c.dateKey === "2027-01-04");
+    assert.equal(jan04?.isClearDay, true);
+    assert.equal(jan04?.scheduleItem?.remainingBacklogAfter, 0);
+
+    const jan05 = jan.cells.find((c) => c.dateKey === "2027-01-05");
+    assert.equal(jan05?.isAfterClear, true);
+    assert.equal(jan05?.scheduleItem, null);
+  });
 });
+
+

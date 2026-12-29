@@ -2779,7 +2779,9 @@ export function AnkiPage({
           onClick={() => setLimitsModalOpen(false)}
         >
           <div
-            className="flex max-h-[88dvh] w-full max-w-xl flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]"
+            className={`flex max-h-[88dvh] w-full flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl transition-[max-width] sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC] ${
+              limitsModalTab === "catch_up" ? "max-w-2xl" : "max-w-xl"
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="border-b border-slate-100 px-5 pt-4 pb-3 dark:border-[rgba(240,246,252,0.12)]">
@@ -2788,7 +2790,7 @@ export function AnkiPage({
                   <h3 className="text-base font-bold">Rotina de Flashcards</h3>
                   <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
                     {limitsModalTab === "catch_up"
-                      ? "Agenda personalizada para zerar cartões acumulados e atrasados"
+                      ? "Escolha um ritmo e veja dia a dia como zerar seus cards acumulados"
                       : "Limites separados por tipo de card e ordem de exibição na sessão"}
                   </p>
                 </div>
@@ -3167,36 +3169,59 @@ export function AnkiPage({
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
-              <button
-                type="button"
-                onClick={() => setLimitsModalOpen(false)}
-                className={`rounded-xl border px-4 py-2 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
-              >
-                Cancelar
-              </button>
-              {limitsModalTab === "catch_up" && !draftRoutine.catch_up?.enabled && !routineConfig.catch_up?.enabled ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
+              <div>
+                {limitsModalTab === "catch_up" && routineConfig.catch_up?.enabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleDisableCatchUp();
+                      setLimitsModalOpen(false);
+                      setFocusedLimitArea(null);
+                    }}
+                    className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 active:scale-[0.98] dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                  >
+                    Desativar plano
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => commitLimitsModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-2 text-xs font-bold text-slate-950 shadow-sm transition active:scale-[0.98] hover:from-amber-400 hover:to-orange-400"
+                  onClick={() => setLimitsModalOpen(false)}
+                  className={`rounded-xl border px-4 py-2 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
                 >
-                  <Flame className="h-3.5 w-3.5" />
-                  <span>Ativar e salvar plano</span>
+                  Cancelar
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSaveLimitsModal}
-                  className="rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-5 py-2 text-xs font-bold text-white shadow-sm transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
-                >
-                  {limitsModalTab === "catch_up"
-                    ? draftRoutine.catch_up?.enabled
-                      ? "Salvar plano"
-                      : "Desativar e salvar"
-                    : "Salvar rotina"}
-                </button>
-              )}
+                {limitsModalTab === "catch_up" ? (
+                  routineConfig.catch_up?.enabled ? (
+                    <button
+                      type="button"
+                      onClick={() => commitLimitsModal(true)}
+                      className="rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-5 py-2 text-xs font-bold text-white shadow-sm transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
+                    >
+                      Salvar alterações
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => commitLimitsModal(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-2 text-xs font-bold text-slate-950 shadow-sm transition active:scale-[0.98] hover:from-amber-400 hover:to-orange-400"
+                    >
+                      <Flame className="h-3.5 w-3.5" />
+                      <span>Ativar este plano</span>
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSaveLimitsModal}
+                    className="rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-5 py-2 text-xs font-bold text-white shadow-sm transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700"
+                  >
+                    Salvar rotina
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

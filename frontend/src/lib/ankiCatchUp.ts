@@ -1892,3 +1892,280 @@ export function prepareCatchUpForSave(
   }
   return clean;
 }
+
+export interface CatchUpQuickPreset {
+  id: "light" | "balanced" | "intensive";
+  label: string;
+  targetDays: number;
+  avgDailyReviews: number;
+  avgDailyMinutes: number;
+  projectedClearDate: string;
+  recommended?: boolean;
+}
+
+function choosePresetDaysForVolume(totalStartOfDayReviews: number): [number, number, number] {
+  if (totalStartOfDayReviews <= 35) return [3, 2, 1];
+  if (totalStartOfDayReviews <= 90) return [7, 4, 2];
+  if (totalStartOfDayReviews <= 220) return [12, 7, 3];
+  if (totalStartOfDayReviews <= 550) return [14, 7, 4];
+  if (totalStartOfDayReviews <= 1100) return [21, 14, 7];
+  return [30, 21, 10];
+}
+
+/**
+ * Gera 3 cenários prontos (Tranquilo, Equilibrado, Intensivo) proporcionais ao acúmulo real,
+ * simulando o plano de cada ritmo para exibir cards/dia, minutos/dia e data final exatos.
+ */
+export function buildCatchUpQuickPresets(
+  cards: AgendaCard[],
+  routine: AnkiRoutineConfig,
+  doneKeysByDeck: Record<string, string[]> = {},
+  extraAllowanceByDeck: Record<string, number> = {},
+  options?: CatchUpFilterOptions
+): CatchUpQuickPreset[] {
+  const baseConfig = sanitizeCatchUpConfig(routine.catch_up);
+  const basePlan = buildCatchUpPlan(cards, { ...routine, catch_up: baseConfig }, doneKeysByDeck, extraAllowanceByDeck, {
+    ...options,
+    ignoreSavedEndDate: true,
+  });
+
+  const activeStartVolume = basePlan.deckAllocations.reduce(
+    (acc, a) => (a.included ? acc + a.pendingReviews + a.doneReviewToday : acc),
+    0
+  );
+  if (activeStartVolume <= 0) return [];
+
+  const [lightDays, balancedDays, intensiveDays] = choosePresetDaysForVolume(activeStartVolume);
+  const specs: Array<{ id: CatchUpQuickPreset["id"]; label: string; days: number; recommended?: boolean }> = [
+    { id: "light", label: "Tranquilo", days: lightDays },
+    { id: "balanced", label: "Equilibrado", days: balancedDays, recommended: true },
+    { id: "intensive", label: "Intensivo", days: intensiveDays },
+  ];
+
+  return specs.map((spec) => {
+    const simConfig: AnkiCatchUpConfig = {
+      ...baseConfig,
+      target_mode: "by_days",
+      target_days: spec.days,
+      allow_intensive_cram: false,
+    };
+    const p = buildCatchUpPlan(cards, { ...routine, catch_up: simConfig }, doneKeysByDeck, extraAllowanceByDeck, {
+      ...options,
+      ignoreSavedEndDate: true,
+    });
+    const daysCount = Math.max(1, p.schedule.length);
+    const totalReviews = p.schedule.reduce((acc, d) => acc + d.totalPlannedReviews, 0);
+    const totalMinutes = p.schedule.reduce((acc, d) => acc + d.estimatedMinutes, 0);
+    return {
+      id: spec.id,
+      label: spec.label,
+      targetDays: spec.days,
+      avgDailyReviews: Math.max(1, Math.round(totalReviews / daysCount)),
+      avgDailyMinutes: Math.max(1, Math.round(totalMinutes / daysCount)),
+      projectedClearDate: p.projectedClearDate,
+      ...(spec.recommended ? { recommended: true } : {}),
+    };
+  });
+}
+
+export interface CatchUpCalendarCell {
+  dateKey: string;
+  dayOfMonth: number;
+  weekday: number;
+  inCurrentMonth: boolean;
+  isToday: boolean;
+  isPast: boolean;
+  isWeekend: boolean;
+  scheduleItem: CatchUpDayScheduleItem | null;
+  pastLog: CatchUpDayLogEntry | null;
+  todayDoneReviews: number;
+  todayRemainingCards: number;
+  /** Quantidade principal a exibir na célula (restantes hoje; total planejado no futuro; feitos no passado) */
+  displayCardCount: number | null;
+  /** Nível visual de intensidade da carga (0 = vazio, 1 = leve, 2 = médio, 3 = alto) */
+  intensity: 0 | 1 | 2 | 3;
+  isClearDay: boolean;
+  isAfterClear: boolean;
+}
+
+export interface CatchUpCalendarMonthData {
+  year: number;
+  month: number; // 1..12
+  monthKey: string; // YYYY-MM
+  cells: CatchUpCalendarCell[];
+  plannedDaysInMonth: number;
+  totalPlannedCardsInMonth: number;
+  completedDaysInMonth: number;
+  hasPrevActivityMonth: boolean;
+  hasNextPlanMonth: boolean;
+}
+
+export function parseYearMonthFromDayKey(dayKey: string): { year: number; month: number } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dayKey || "").trim());
+  if (!m) {
+    const fallback = getFallbackStudyDayKey();
+    const fm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fallback);
+    if (fm) return { year: Number(fm[1]), month: Number(fm[2]) };
+    return { year: 2026, month: 1 };
+  }
+  return { year: Number(m[1]), month: Number(m[2]) };
+}
+
+export function shiftCalendarMonth(year: number, month: number, deltaMonths: number): { year: number; month: number } {
+  const zeroBased = year * 12 + (month - 1) + Math.round(deltaMonths);
+  const nextYear = Math.floor(zeroBased / 12);
+  const nextMonth = ((zeroBased % 12) + 12) % 12 + 1;
+  return { year: nextYear, month: nextMonth };
+}
+
+function formatUtcDateKey(utcMs: number): string {
+  const dt = new Date(utcMs);
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${mo}-${d}`;
+}
+
+/**
+ * Monta a grade mensal completa (semanas Dom..Sáb) combinando:
+ * - Dias passados com histórico real concluído (catchUpLog)
+ * - Dia atual (studyDayKey) com contagem regressiva ao vivo conforme o usuário faz os cards
+ * - Dias futuros planejados até zerar o atraso
+ */
+export function buildCatchUpCalendarMonth(
+  plan: CatchUpPlan,
+  year: number,
+  month: number,
+  catchUpLog: readonly CatchUpDayLogEntry[] = []
+): CatchUpCalendarMonthData {
+  const safeYear = Math.max(2000, Math.min(2100, Math.round(year)));
+  const safeMonth = Math.max(1, Math.min(12, Math.round(month)));
+  const monthKey = `${safeYear}-${String(safeMonth).padStart(2, "0")}`;
+
+  const scheduleByDate = new Map<string, CatchUpDayScheduleItem>();
+  let maxPlannedCards = 0;
+  for (const item of plan.schedule) {
+    scheduleByDate.set(item.dateKey, item);
+    if (item.totalPlannedCards > maxPlannedCards) {
+      maxPlannedCards = item.totalPlannedCards;
+    }
+  }
+
+  const pastLogByDate = new Map<string, CatchUpDayLogEntry>();
+  for (const entry of catchUpLog) {
+    if (!entry || !isIsoDateKey(entry.date)) continue;
+    if (entry.date < plan.studyDayKey && entry.doneReviews > 0) {
+      pastLogByDate.set(entry.date, entry);
+    }
+  }
+
+  const activeDoneToday = plan.deckAllocations.reduce(
+    (acc, a) => (a.included ? acc + a.doneReviewToday : acc),
+    0
+  );
+
+  const firstOfMonthUtc = Date.UTC(safeYear, safeMonth - 1, 1);
+  const firstWeekday = new Date(firstOfMonthUtc).getUTCDay(); // 0=Dom .. 6=Sáb
+  const daysInMonth = new Date(Date.UTC(safeYear, safeMonth, 0)).getUTCDate();
+  const totalSlots = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+  const gridStartUtc = firstOfMonthUtc - firstWeekday * 86_400_000;
+
+  const clearDateKey = !plan.isBacklogCleared && !plan.cappedAtMaxDays ? plan.projectedClearDate : null;
+
+  const cells: CatchUpCalendarCell[] = [];
+  let plannedDaysInMonth = 0;
+  let totalPlannedCardsInMonth = 0;
+  let completedDaysInMonth = 0;
+
+  for (let i = 0; i < totalSlots; i++) {
+    const cellUtc = gridStartUtc + i * 86_400_000;
+    const dt = new Date(cellUtc);
+    const cellYear = dt.getUTCFullYear();
+    const cellMonth = dt.getUTCMonth() + 1;
+    const dayOfMonth = dt.getUTCDate();
+    const weekday = dt.getUTCDay();
+    const dateKey = formatUtcDateKey(cellUtc);
+    const inCurrentMonth = cellYear === safeYear && cellMonth === safeMonth;
+    const isToday = dateKey === plan.studyDayKey;
+    const isPast = dateKey < plan.studyDayKey;
+    const isWeekend = weekday === 0 || weekday === 6;
+
+    const scheduleItem = scheduleByDate.get(dateKey) ?? null;
+    const pastLog = isPast ? pastLogByDate.get(dateKey) ?? null : null;
+    const isClearDay = Boolean(
+      scheduleItem && scheduleItem.remainingBacklogAfter === 0 && !plan.isBacklogCleared
+    );
+    const isAfterClear = Boolean(clearDateKey && dateKey > clearDateKey);
+
+    let displayCardCount: number | null = null;
+    let intensity: 0 | 1 | 2 | 3 = 0;
+
+    if (isToday) {
+      if (!plan.isBacklogCleared || plan.todayTotalCards > 0 || activeDoneToday > 0) {
+        displayCardCount = plan.todayTotalCards;
+        if (plan.todayTotalCards > 0 && maxPlannedCards > 0) {
+          const ratio = plan.todayTotalCards / maxPlannedCards;
+          intensity = ratio > 0.85 ? 3 : ratio > 0.5 ? 2 : 1;
+        }
+      }
+    } else if (scheduleItem) {
+      displayCardCount = scheduleItem.totalPlannedCards;
+      if (scheduleItem.totalPlannedCards > 0 && maxPlannedCards > 0) {
+        const ratio = scheduleItem.totalPlannedCards / maxPlannedCards;
+        intensity = ratio > 0.88 ? 3 : ratio > 0.55 ? 2 : 1;
+      }
+    } else if (pastLog) {
+      displayCardCount = pastLog.doneReviews;
+    }
+
+    if (inCurrentMonth) {
+      if (scheduleItem) {
+        plannedDaysInMonth += 1;
+        totalPlannedCardsInMonth += isToday ? plan.todayTotalCards : scheduleItem.totalPlannedCards;
+      }
+      if (pastLog || (isToday && activeDoneToday > 0 && plan.todayTotalCards === 0)) {
+        completedDaysInMonth += 1;
+      }
+    }
+
+    cells.push({
+      dateKey,
+      dayOfMonth,
+      weekday,
+      inCurrentMonth,
+      isToday,
+      isPast,
+      isWeekend,
+      scheduleItem,
+      pastLog,
+      todayDoneReviews: isToday ? activeDoneToday : 0,
+      todayRemainingCards: isToday ? plan.todayTotalCards : 0,
+      displayCardCount,
+      intensity,
+      isClearDay,
+      isAfterClear,
+    });
+  }
+
+  const firstMonthKey = `${safeYear}-${String(safeMonth).padStart(2, "0")}-01`;
+  const lastMonthKey = `${safeYear}-${String(safeMonth).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
+
+  const hasNextPlanMonth = plan.schedule.some((d) => d.dateKey > lastMonthKey);
+  const hasPrevActivityMonth =
+    Array.from(pastLogByDate.keys()).some((d) => d < firstMonthKey) ||
+    plan.studyDayKey < firstMonthKey;
+
+  return {
+    year: safeYear,
+    month: safeMonth,
+    monthKey,
+    cells,
+    plannedDaysInMonth,
+    totalPlannedCardsInMonth,
+    completedDaysInMonth,
+    hasPrevActivityMonth,
+    hasNextPlanMonth,
+  };
+}
+
+
