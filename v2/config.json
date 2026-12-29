@@ -280,7 +280,27 @@
         }
       },
       "order_mode": "reviews_first",
-      "review_order": "due_first"
+      "review_order": "due_first",
+      "catch_up": {
+        "enabled": true,
+        "target_mode": "by_days",
+        "target_days": 10,
+        "daily_review_cap": 100,
+        "daily_minutes_budget": 35,
+        "seconds_per_card": 30,
+        "strategy": "smart_triage",
+        "pacing": "steady",
+        "new_cards_policy": "pause",
+        "deck_distribution": "proportional",
+        "included_decks": [],
+        "priority_decks": [],
+        "include_rebound": true,
+        "lighter_weekends": false,
+        "started_day": "2026-12-28",
+        "target_end_date": "2027-01-06",
+        "baseline_daily_target": 82,
+        "allow_intensive_cram": false
+      }
     }
   }
 }
