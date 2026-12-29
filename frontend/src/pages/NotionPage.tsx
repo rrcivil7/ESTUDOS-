@@ -182,6 +182,8 @@ function mergeDraftCatalogs(
 
 interface Props {
   dark?: boolean;
+  focusMode?: boolean;
+  onToggleFullscreen?: () => void;
   defaultParent: string;
   onSubChange: (sub: NotionSub) => void;
   onSendToAnki: (text: string, tag: string) => void;
@@ -447,7 +449,7 @@ function markdownToNotionDoc(title: string, markdown: string): NotionDoc {
   return { titulo: title || "Resumo Original", blocos };
 }
 
-export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToAnki }: Props) {
+export function NotionPage({ dark = false, focusMode = false, defaultParent, onSubChange, onSendToAnki }: Props) {
   const initialLive = useRef(loadSavedLive());
   const actionLockRef = useRef(false);
   const [showOriginal, setShowOriginal] = useState(true);
@@ -1487,37 +1489,39 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
     "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[rgba(240,246,252,0.14)] dark:bg-[#1F2630] dark:text-[#F0F6FC] dark:hover:bg-slate-700";
 
   return (
-    <div className={sub === "live" ? "mx-auto w-[96%] max-w-[1680px]" : ""}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight text-slate-950 sm:text-xl dark:text-[#F0F6FC]">Notion Studio</h1>
-          <p className="text-xs text-[#475569] dark:text-[#CBD5E1]">
-            Resumos estruturados, editor contínuo e auditoria
-          </p>
+    <div className={sub === "live" ? (focusMode ? "mx-auto w-full" : "mx-auto w-full sm:w-[96%] max-w-[1680px]") : ""}>
+      {!focusMode && (
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 sm:mb-4 sm:gap-3">
+          <div>
+            <h1 className="text-base font-bold tracking-tight text-slate-950 sm:text-xl dark:text-[#F0F6FC]">Notion Studio</h1>
+            <p className="hidden text-xs text-[#475569] sm:block dark:text-[#CBD5E1]">
+              Resumos estruturados, editor contínuo e auditoria
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
+            {(
+              [
+                ["live", "Ao vivo"],
+                ["optimize", "Editar / Otimizar"],
+                ["material", "Novo (Tema / PDF)"],
+              ] as Array<[NotionSub, string]>
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => changeSub(id)}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
+                  sub === id
+                    ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22]">
-          {(
-            [
-              ["live", "Ao vivo"],
-              ["optimize", "Editar / Otimizar"],
-              ["material", "Novo (Tema / PDF)"],
-            ] as Array<[NotionSub, string]>
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => changeSub(id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                sub === id
-                  ? "bg-slate-900 text-white dark:bg-sky-600 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-100 dark:text-[#9BA3B0] dark:hover:bg-[#1F2630] dark:hover:text-[#F0F6FC]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {wakingNotice && (loadingPageId || loadingList) && (
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900 dark:border-sky-500/35 dark:bg-sky-950/45 dark:text-sky-200">
@@ -1589,7 +1593,7 @@ export function NotionPage({ dark = false, defaultParent, onSubChange, onSendToA
       )}
 
       {sub === "live" && (
-        <div className="rounded-2xl bg-[#F1F5F9] p-3 sm:p-4 dark:bg-transparent dark:p-0">
+        <div className={`rounded-2xl bg-[#F1F5F9] dark:bg-transparent dark:p-0 ${focusMode ? "p-1.5 sm:p-2" : "p-2 sm:p-4"}`}>
           {/* Navegação da aba Ao vivo: Editor | Resumos anteriores (N) + Modo Foco */}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-xl border border-[#CBD5E1] bg-white p-1 shadow-2xs dark:border-[#334155] dark:bg-[#111827]">

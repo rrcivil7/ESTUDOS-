@@ -13,6 +13,8 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
+  Maximize2,
+  Minimize2,
   Moon,
   MoreHorizontal,
   PauseCircle,
@@ -133,6 +135,9 @@ const CONTEXTUALIZAR_INSTRUCTION =
 interface Props {
   isActive?: boolean;
   dark: boolean;
+  focusMode?: boolean;
+  onToggleFullscreen?: () => void;
+  onActiveSessionChange?: (active: boolean) => void;
   ankiUrl: string;
   prefillText: string;
   prefillTag: string;
@@ -202,6 +207,9 @@ function AiStatusLine({ meta, running, onCancel }: { meta: AiMeta | null; runnin
 export function AnkiPage({
   isActive = true,
   dark,
+  focusMode = false,
+  onToggleFullscreen,
+  onActiveSessionChange,
   ankiUrl,
   prefillText,
   prefillTag,
@@ -1961,6 +1969,10 @@ export function AnkiPage({
 
   const inActiveReviewSession = sub === "revisar" && reviewView === "session";
 
+  useEffect(() => {
+    onActiveSessionChange?.(inActiveReviewSession);
+  }, [inActiveReviewSession, onActiveSessionChange]);
+
   const modalAreaNames = useMemo(() => {
     const set = new Set<string>();
     areaSummaries.forEach((s) => set.add(s.deck));
@@ -1969,7 +1981,7 @@ export function AnkiPage({
   }, [areaSummaries, draftRoutine.by_deck]);
 
   return (
-    <div className="flex min-h-[calc(100dvh-4.5rem)] flex-col">
+    <div className={`flex flex-col ${focusMode ? "min-h-[calc(100dvh-0.75rem)]" : "min-h-[calc(100dvh-4.5rem)]"}`}>
       {/* Navegação superior — ocultada durante a sessão ativa para tela de revisão ultrafina */}
       {!inActiveReviewSession && (
         <div className="mx-auto mb-3 flex w-full max-w-2xl items-center justify-between gap-2">
@@ -2241,6 +2253,21 @@ export function AnkiPage({
                 >
                   {cardDark ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5" />}
                 </button>
+                {onToggleFullscreen && (
+                  <button
+                    type="button"
+                    aria-label={focusMode ? "Sair da tela cheia" : "Ativar tela cheia"}
+                    title={focusMode ? "Sair da tela cheia (Esc)" : "Tela cheia"}
+                    onClick={onToggleFullscreen}
+                    className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition active:scale-[0.95] ${
+                      focusMode
+                        ? "border-sky-400/60 bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 dark:border-sky-400/50 dark:bg-sky-500/20 dark:text-sky-300"
+                        : subtleBtn
+                    }`}
+                  >
+                    {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                  </button>
+                )}
               </div>
             </div>
 

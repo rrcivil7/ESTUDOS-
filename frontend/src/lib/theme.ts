@@ -74,6 +74,16 @@ export function applyThemeToDocument(
   const isDark = theme === "dark";
   root.classList.toggle("dark", isDark);
   root.style.colorScheme = isDark ? "dark" : "light";
+  try {
+    if (typeof document !== "undefined" && typeof document.querySelector === "function") {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) {
+        meta.setAttribute("content", isDark ? "#0D1117" : "#F3F5F9");
+      }
+    }
+  } catch {
+    // ignora ambiente sem DOM completo
+  }
 }
 
 export function toggleThemeMode(

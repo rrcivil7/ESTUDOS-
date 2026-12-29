@@ -61,6 +61,18 @@
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
   }
+  button, a, [role="button"] {
+    touch-action: manipulation;
+  }
+  html.app-focus-mode,
+  html.app-focus-mode body {
+    overscroll-behavior-y: contain;
+  }
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    html, body {
+      overscroll-behavior-y: contain;
+    }
+  }
   * {
     scrollbar-color: var(--border-subtle) transparent;
   }
