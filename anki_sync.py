@@ -221,7 +221,8 @@ def puxar_agenda_hoje_anki(
             nid = ci.get("note")
             if nid is not None:
                 note_ids.append(int(nid))
-            cards_extraidos.append({
+            ivl_val = ci.get("interval", 0)
+            card_obj = {
                 "card_id": ci.get("cardId"),
                 "note_id": nid,
                 "deck": ci.get("deckName", "Anki"),
@@ -229,7 +230,8 @@ def puxar_agenda_hoje_anki(
                 "frente": frente,
                 "verso": verso,
                 "tags": [],
-                "interval": ci.get("interval", 0),
+                "interval": ivl_val,
+                "ivl": ivl_val,
                 "reps": ci.get("reps", 0),
                 "lapses": ci.get("lapses", 0),
                 "factor": ci.get("factor", 0),
@@ -237,7 +239,12 @@ def puxar_agenda_hoje_anki(
                 "queue": ci.get("queue", 0),
                 "next_reviews": ci.get("nextReviews") or [],
                 "origem": f"Agenda Anki ({ci.get('deckName', 'Hoje')})",
-            })
+            }
+            if ci.get("due") is not None:
+                card_obj["due"] = ci.get("due")
+            if ci.get("left") is not None:
+                card_obj["left"] = ci.get("left")
+            cards_extraidos.append(card_obj)
 
     # Enriquecimento com tags reais das notas via notesInfo
     tags_por_nota: dict[int, list[str]] = {}

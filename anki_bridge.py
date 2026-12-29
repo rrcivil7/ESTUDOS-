@@ -1028,11 +1028,14 @@ def render_anki_pull_today_widget(
                 verso,
                 tags: tagsByNote[ci.note] || [],
                 interval: ci.interval || 0,
+                ivl: ci.interval || 0,
                 reps: ci.reps || 0,
                 lapses: ci.lapses || 0,
                 factor: ci.factor || 0,
                 type: ci.type || 0,
                 queue: ci.queue || 0,
+                ...(typeof ci.due === 'number' ? {{ due: ci.due }} : {{}}),
+                ...(typeof ci.left === 'number' ? {{ left: ci.left }} : {{}}),
                 next_reviews: ci.nextReviews || [],
                 origem: 'Agenda Anki (' + (ci.deckName || 'Hoje') + ')'
               }});
