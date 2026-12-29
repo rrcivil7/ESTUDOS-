@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Calendar,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -66,7 +65,6 @@ export function AnkiDeckHome({
   catchUpStatus,
   onOpenAreaReview,
   onOpenLimitsModal,
-  onDisableCatchUp,
   onMoveDeckOrder,
   onReloadAgenda,
   onGoToSync,
@@ -86,9 +84,9 @@ export function AnkiDeckHome({
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-3 pb-6">
-      {/* Resumo Diário Compacto + CTA Principal */}
+      {/* Resumo Diário + CTA Principal em destaque */}
       <section className="overflow-hidden rounded-2xl border border-slate-200/95 bg-white shadow-[0_4px_16px_-10px_rgba(15,23,42,0.14)] dark:border-white/[0.12] dark:bg-[#161B22] dark:shadow-[0_10px_24px_-12px_rgba(0,0,0,0.6)]">
-        <div className="p-3 sm:p-3.5">
+        <div className="p-3.5 sm:p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <h2 className="truncate text-[15px] font-extrabold tracking-tight text-slate-950 sm:text-base dark:text-[#F0F6FC]">
@@ -140,70 +138,8 @@ export function AnkiDeckHome({
             </div>
           </div>
 
-          {catchUpStatus && (
-            <div className="mt-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <Flame className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                  {catchUpStatus.isBacklogCleared ? (
-                    <span className="font-bold">Plano em Dia concluído! Tudo zerado.</span>
-                  ) : (
-                    <>
-                      <span className="font-bold tabular-nums">
-                        Plano em Dia · Dia {catchUpStatus.currentDayNumber} de {catchUpStatus.totalPlanDays}
-                      </span>
-                      <span className="rounded-full bg-amber-500/15 px-2 py-px text-[10px] font-bold tabular-nums text-amber-900 dark:bg-amber-400/20 dark:text-amber-200">
-                        Zera em {formatStudyDayShort(catchUpStatus.projectedClearDate)}
-                      </span>
-                    </>
-                  )}
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onOpenLimitsModal(null, "catch_up")}
-                    title="Abrir calendário mensal e plano de Colocar em Dia"
-                    className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold text-amber-900 transition hover:bg-amber-500/30 dark:bg-amber-400/20 dark:text-amber-200 dark:hover:bg-amber-400/30"
-                  >
-                    <Calendar className="h-3 w-3" />
-                    <span>Calendário</span>
-                  </button>
-                  {onDisableCatchUp && (
-                    <button
-                      type="button"
-                      onClick={onDisableCatchUp}
-                      className="rounded-md border border-amber-400/50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900 transition hover:bg-amber-500/15 dark:border-amber-400/35 dark:text-amber-200"
-                    >
-                      Sair
-                    </button>
-                  )}
-                </div>
-              </div>
-              {!catchUpStatus.isBacklogCleared && (
-                <div className="mt-1 text-[11px] tabular-nums text-amber-900/90 dark:text-amber-200/85">
-                  Meta de hoje:{" "}
-                  <strong className="font-bold">{catchUpStatus.todayReviewTargetTotal} revisões</strong>{" "}
-                  (~{catchUpStatus.todayEstimatedMinutes} min)
-                </div>
-              )}
-              {catchUpStatus.adaptationHeadline && !catchUpStatus.isBacklogCleared && (
-                <div
-                  className={`mt-1 border-t border-amber-300/45 pt-1 text-[10.5px] font-medium dark:border-amber-400/20 ${
-                    catchUpStatus.adaptationTone === "good"
-                      ? "text-emerald-800 dark:text-emerald-300"
-                      : catchUpStatus.adaptationTone === "warn"
-                        ? "text-rose-800 dark:text-rose-300"
-                        : "text-amber-900/90 dark:text-amber-200/90"
-                  }`}
-                >
-                  {catchUpStatus.adaptationHeadline}
-                </div>
-              )}
-            </div>
-          )}
-
           {agendaCardsCount === 0 && (
-            <p className="mt-1 text-xs text-slate-600 dark:text-[#9BA3B0]">
+            <p className="mt-1.5 text-xs text-slate-600 dark:text-[#9BA3B0]">
               Sincronize seus baralhos do Anki Desktop para estudar no celular.
             </p>
           )}
@@ -217,7 +153,7 @@ export function AnkiDeckHome({
           {agendaCardsCount > 0 && (
             <>
               {/* Faixa horizontal compacta de métricas */}
-              <div className="mt-2 flex items-center justify-between gap-2 text-xs tabular-nums">
+              <div className="mt-2.5 flex items-center justify-between gap-2 text-xs tabular-nums">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                   <span>
                     <strong className="font-extrabold text-sky-700 dark:text-sky-400">
@@ -251,22 +187,22 @@ export function AnkiDeckHome({
                 </span>
               </div>
 
-              {/* CTA Principal compacto */}
+              {/* CTA Principal em maior destaque */}
               <button
                 type="button"
                 disabled={!canStudyAll}
                 onClick={() => onOpenAreaReview("ALL")}
-                className="mt-2.5 flex h-10 w-full items-center justify-between gap-2 rounded-xl bg-slate-950 px-3.5 text-[13px] font-bold text-white shadow-xs transition hover:bg-slate-800 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                className="mt-2.5 flex h-12 w-full items-center justify-between gap-2.5 rounded-xl bg-slate-950 px-4 text-[14.5px] font-extrabold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
               >
-                <span className="flex min-w-0 items-center gap-2">
-                  <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <Play className="h-4 w-4 shrink-0 fill-current" />
                   <span className="truncate">
                     {totalDoneToday > 0 && totalPendingInGoals > 0
                       ? "Continuar revisão"
                       : "Estudar todas as áreas"}
                   </span>
                 </span>
-                <span className="shrink-0 whitespace-nowrap rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold tabular-nums dark:bg-slate-950/15">
+                <span className="shrink-0 whitespace-nowrap rounded-lg bg-white/15 px-2.5 py-1 text-[11.5px] font-bold tabular-nums dark:bg-slate-950/15">
                   {totalPendingInGoals > 0
                     ? `${totalPendingInGoals} na meta`
                     : totalPendingAgendaAll > 0
@@ -277,6 +213,39 @@ export function AnkiDeckHome({
             </>
           )}
         </div>
+
+        {/* Barra discreta de 1 linha do Plano em Dia (detalhes e calendário no modal) */}
+        {catchUpStatus && (
+          <button
+            type="button"
+            onClick={() => onOpenLimitsModal(null, "catch_up")}
+            title={
+              catchUpStatus.isBacklogCleared
+                ? "Plano em Dia concluído! Toque para abrir o calendário ou sair do plano."
+                : `Meta de hoje: ${catchUpStatus.todayReviewTargetTotal} revisões (~${catchUpStatus.todayEstimatedMinutes} min)${
+                    catchUpStatus.adaptationHeadline ? ` · ${catchUpStatus.adaptationHeadline}` : ""
+                  }`
+            }
+            className="flex w-full items-center justify-between gap-2 border-t border-amber-200/75 bg-amber-50/60 px-3.5 py-1.5 text-left text-[11px] text-amber-900/90 transition hover:bg-amber-100/60 active:bg-amber-100/80 dark:border-amber-500/20 dark:bg-amber-500/[0.07] dark:text-amber-200/90 dark:hover:bg-amber-500/[0.12]"
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Flame className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+              {catchUpStatus.isBacklogCleared ? (
+                <span className="truncate font-semibold">Plano em Dia concluído! Tudo zerado.</span>
+              ) : (
+                <span className="truncate tabular-nums">
+                  <strong className="font-bold">Plano em Dia</strong>
+                  {" · "}Dia {catchUpStatus.currentDayNumber}/{catchUpStatus.totalPlanDays}
+                  {" · "}Zera {formatStudyDayShort(catchUpStatus.projectedClearDate)}
+                </span>
+              )}
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] font-bold text-amber-800/85 dark:text-amber-300/90">
+              <span>Calendário</span>
+              <ChevronRight className="h-3 w-3" />
+            </span>
+          </button>
+        )}
 
         {/* Barra fina de progresso global ancorada na base do resumo */}
         {agendaCardsCount > 0 && (
@@ -395,27 +364,27 @@ export function AnkiDeckHome({
                       onOpenAreaReview(area.deck);
                     }
                   }}
-                  className={`group relative flex items-center gap-2 py-2.5 pr-2 pl-3.5 transition sm:gap-3 sm:py-2.5 sm:pr-3 sm:pl-4 ${
+                  className={`group relative flex items-center gap-2.5 py-3 pr-2.5 pl-4 transition sm:gap-3 sm:py-3.5 sm:pr-3.5 sm:pl-4 ${
                     reorderMode
                       ? ""
                       : "cursor-pointer hover:bg-slate-50/90 active:bg-slate-100/80 dark:hover:bg-white/[0.035] dark:active:bg-white/[0.06]"
                   }`}
                 >
-                  {/* Indicador lateral fino da área */}
+                  {/* Indicador lateral da área */}
                   <span
                     aria-hidden="true"
-                    className={`absolute inset-y-2 left-0 w-[3px] rounded-r-full ${
+                    className={`absolute inset-y-2.5 left-0 w-[3.5px] rounded-r-full ${
                       area.goalReached ? "bg-emerald-500" : visual.accentBar
                     }`}
                   />
 
                   {/* Nome + métricas compactas em 2 linhas enxutas */}
                   <div className="min-w-0 flex-1">
-                    <h4 className="truncate text-[13.5px] font-bold leading-snug tracking-tight text-slate-950 sm:text-[14px] dark:text-[#F0F6FC]">
+                    <h4 className="truncate text-[14.5px] font-bold leading-snug tracking-tight text-slate-950 sm:text-[15px] dark:text-[#F0F6FC]">
                       {area.deck}
                     </h4>
 
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-tight tabular-nums">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-tight tabular-nums">
                       <span className="inline-flex items-center gap-1 whitespace-nowrap text-slate-500 dark:text-[#8B949E]">
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400" />
                         <span>Nov</span>
@@ -497,16 +466,16 @@ export function AnkiDeckHome({
                       {area.goalReached ? (
                         <span
                           title={area.pendingTotal > 0 ? `Meta feita · +${area.pendingTotal} extras` : "Tudo revisado por hoje"}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/12 px-2 py-1 text-[11px] font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/12 px-2.5 py-1.5 text-[11.5px] font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
                         >
-                          <CheckCircle2 className="h-3 w-3" />
+                          <CheckCircle2 className="h-3.5 w-3.5" />
                           <span>Feito</span>
                         </span>
                       ) : (
                         <span
                           title={`${primaryDueCount} ${area.pendingInGoal > 0 ? "na meta" : "disponíveis"}`}
                           aria-label={`${primaryDueCount} ${area.pendingInGoal > 0 ? "cards na meta" : "cards disponíveis"}`}
-                          className="min-w-[32px] rounded-lg bg-slate-100 px-2 py-1 text-center text-[13px] font-extrabold leading-none tabular-nums text-slate-950 dark:bg-white/[0.09] dark:text-white"
+                          className="min-w-[36px] rounded-lg bg-slate-900/[0.07] px-2.5 py-1.5 text-center text-[13.5px] font-extrabold leading-none tabular-nums text-slate-950 dark:bg-white/[0.11] dark:text-white"
                         >
                           {primaryDueCount}
                         </span>
