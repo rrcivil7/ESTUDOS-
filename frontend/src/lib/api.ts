@@ -68,18 +68,18 @@ const LEGACY_SESSION_KEY = "estudos_v2_session_creds";
 const LOCAL_CONSOLE_KEY = "estudos_v2_console_config";
 
 export function loadSessionCreds(): SessionCreds {
-  let appPassword = "";
+  const appPassword = "";
   let geminiKeys = "";
   let notionToken = "";
   let notionParent = "";
   let ankiUrl = "http://127.0.0.1:8765";
 
   try {
-    appPassword = sessionStorage.getItem(SESSION_PWD_KEY) || "";
+    sessionStorage.removeItem(SESSION_PWD_KEY);
+    localStorage.removeItem(SESSION_PWD_KEY);
     const legacyRaw = sessionStorage.getItem(LEGACY_SESSION_KEY);
     if (legacyRaw) {
       const p = JSON.parse(legacyRaw);
-      if (!appPassword) appPassword = String(p.appPassword || "");
       geminiKeys = String(p.geminiKeys || "");
       notionToken = String(p.notionToken || "");
       notionParent = String(p.notionParent || "");
@@ -107,8 +107,8 @@ export function loadSessionCreds(): SessionCreds {
 
 export function saveSessionCreds(creds: SessionCreds): void {
   try {
-    if (creds.appPassword) sessionStorage.setItem(SESSION_PWD_KEY, creds.appPassword);
-    else sessionStorage.removeItem(SESSION_PWD_KEY);
+    sessionStorage.removeItem(SESSION_PWD_KEY);
+    localStorage.removeItem(SESSION_PWD_KEY);
     sessionStorage.removeItem(LEGACY_SESSION_KEY);
   } catch {
     // ignora
@@ -148,7 +148,6 @@ function authHeaders(isJson = true, bearerToken?: string): Record<string, string
     return h;
   }
   const c = loadSessionCreds();
-  if (c.appPassword) h["X-App-Password"] = c.appPassword;
   if (c.geminiKeys) h["X-Gemini-Keys"] = c.geminiKeys;
   if (c.notionToken) h["X-Notion-Token"] = c.notionToken;
   if (c.notionParent) h["X-Notion-Parent"] = c.notionParent;
@@ -429,13 +428,21 @@ async function req<T>(
 
   const isPublicRoute = path === "/api/health" || path.startsWith("/api/auth/check");
   const bearer = isPublicRoute ? "" : await getValidAccessToken();
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
+  const doFetch = (tok: string) =>
+    fetch(`${API_BASE}${path}`, {
       ...init,
       signal: controller.signal,
-      headers: { ...authHeaders(isJson, bearer), ...(init?.headers as Record<string, string> | undefined) },
+      headers: { ...authHeaders(isJson, tok), ...(init?.headers as Record<string, string> | undefined) },
     });
+  let res: Response;
+  try {
+    res = await doFetch(bearer);
+    if (!isPublicRoute && res.status === 401 && getStoredSession()?.refresh_token) {
+      const refreshed = await getValidAccessToken({ forceRefresh: true, failedToken: bearer });
+      if (refreshed && refreshed !== bearer) {
+        res = await doFetch(refreshed);
+      }
+    }
   } catch (err) {
     window.clearTimeout(timer);
     if (err instanceof Error && err.name === "AbortError") {
@@ -1054,9 +1061,7 @@ export const api = {
     }>("/api/notion/drafts"),
   liveDraftsEventsUrl: () => {
     const supa = getStoredSession()?.access_token?.trim();
-    if (supa) return `/api/live-drafts/events?token=${encodeURIComponent(supa)}`;
-    const pw = loadSessionCreds().appPassword?.trim();
-    return pw ? `/api/live-drafts/events?token=${encodeURIComponent(pw)}` : "/api/live-drafts/events";
+    return supa ? `/api/live-drafts/events?token=${encodeURIComponent(supa)}` : "/api/live-drafts/events";
   },
   notionSaveDraft: (
     doc: NotionDoc,
@@ -1091,14 +1096,23 @@ export const api = {
       ...(deviceId ? { headers: { "X-Device-Id": deviceId } } : {}),
     }),
   notionExportPdf: async (title: string, markdown: string): Promise<Blob> => {
-    const res = await fetch("/api/notion/export-pdf", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...authHeaders(),
-      },
-      body: JSON.stringify({ title, markdown }),
-    });
+    const bearer = await getValidAccessToken();
+    const doFetch = (tok: string) =>
+      fetch(`${API_BASE}/api/notion/export-pdf`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders(true, tok),
+        },
+        body: JSON.stringify({ title, markdown }),
+      });
+    let res = await doFetch(bearer);
+    if (res.status === 401 && getStoredSession()?.refresh_token) {
+      const refreshed = await getValidAccessToken({ forceRefresh: true, failedToken: bearer });
+      if (refreshed && refreshed !== bearer) {
+        res = await doFetch(refreshed);
+      }
+    }
     if (!res.ok) {
       const txt = await res.text().catch(() => "");
       throw new Error(txt || `Erro ao gerar PDF (${res.status})`);

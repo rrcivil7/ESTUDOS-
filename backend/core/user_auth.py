@@ -47,9 +47,27 @@ def _supabase_service_key() -> str:
     return (get_secret("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")).strip()
 
 
+DEFAULT_ADMIN_EMAIL = "rrcivil7@gmail.com"
+
+
 def _admin_emails() -> set[str]:
     raw = get_secret("ADMIN_EMAILS") or os.getenv("ADMIN_EMAILS", "")
-    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+    emails = {e.strip().lower() for e in raw.split(",") if e.strip()}
+    primary = (get_secret("PRIMARY_OWNER_EMAIL") or os.getenv("PRIMARY_OWNER_EMAIL", DEFAULT_ADMIN_EMAIL)).strip().lower()
+    if primary:
+        emails.add(primary)
+    emails.add(DEFAULT_ADMIN_EMAIL)
+    return emails
+
+
+def is_admin_email(email: str | None) -> bool:
+    clean = str(email or "").strip().lower()
+    return bool(clean and clean in _admin_emails())
+
+
+def is_legacy_password_enabled() -> bool:
+    """Senha legada só fica ativa se Supabase não estiver configurado."""
+    return bool(get_app_password() and not is_supabase_configured())
 
 
 def _require_fernet() -> Any:
@@ -188,7 +206,7 @@ def verify_bearer_token(authorization: str) -> AuthUser | None:
     email = str(data.get("email") or "").strip().lower()
     if not uid:
         return None
-    plan = "admin" if email in _admin_emails() else "free"
+    plan = "admin" if is_admin_email(email) else "free"
     return AuthUser(user_id=uid, email=email, plan=plan, access_token=token)
 
 
@@ -196,9 +214,10 @@ def verify_request_auth(authorization: str = "", x_app_password: str = "") -> Au
     user = verify_bearer_token(authorization)
     if user is not None:
         return user
-    expected = get_app_password()
-    if expected and x_app_password and hmac.compare_digest(x_app_password.strip(), expected):
-        return AuthUser(user_id="legacy-admin", email="admin@local", plan="admin", is_legacy_admin=True)
+    if is_legacy_password_enabled():
+        expected = get_app_password()
+        if expected and x_app_password and hmac.compare_digest(x_app_password.strip(), expected):
+            return AuthUser(user_id="legacy-admin", email="admin@local", plan="admin", is_legacy_admin=True)
     return None
 
 
@@ -266,7 +285,7 @@ def get_user_vault(user: AuthUser) -> dict[str, Any]:
         raise RuntimeError(f"Erro ao ler chaves no Supabase (HTTP {resp.status_code}).")
     rows = resp.json()
     row = rows[0] if isinstance(rows, list) and rows else {}
-    raw_plan = "admin" if (user.email and user.email in _admin_emails()) else str(row.get("plan") or "free")
+    raw_plan = "admin" if is_admin_email(user.email) else str(row.get("plan") or "free")
     expires_at = row.get("plan_expires_at")
     active = _is_pro_active(raw_plan, expires_at)
     effective_plan = raw_plan if active else "free"

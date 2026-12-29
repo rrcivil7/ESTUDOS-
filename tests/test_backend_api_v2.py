@@ -30,11 +30,65 @@ class TestBackendApiV2(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "ok")
 
-        with patch.dict(os.environ, {"APP_SENHA": "segredo123"}):
+        with patch.dict(os.environ, {"APP_SENHA": "segredo123", "SUPABASE_URL": "", "SUPABASE_ANON_KEY": "", "SUPABASE_SERVICE_ROLE_KEY": ""}):
             self.assertEqual(self.client.get("/api/config").status_code, 401)
             self.assertEqual(self.client.post("/api/auth/check", json={"password": "errada"}).status_code, 401)
             self.assertEqual(self.client.post("/api/auth/check", json={"password": "segredo123"}).status_code, 200)
             self.assertEqual(self.client.get("/api/config", headers={"X-App-Password": "segredo123"}).status_code, 200)
+
+    def test_supabase_disables_legacy_password_and_auto_admin(self) -> None:
+        from unittest.mock import MagicMock
+        import backend.core.user_auth as ua
+
+        supa_env = {
+            "APP_SENHA": "segredo123",
+            "SUPABASE_URL": "https://example.supabase.co",
+            "SUPABASE_ANON_KEY": "anon-test-key",
+            "ADMIN_EMAILS": "",
+            "PRIMARY_OWNER_EMAIL": "",
+        }
+        with patch.dict(os.environ, supa_env, clear=False):
+            h = self.client.get("/api/health").json()
+            self.assertTrue(h["auth_required"])
+            self.assertTrue(h["supabase_configured"])
+            self.assertFalse(h["legacy_password_enabled"])
+
+            self.assertEqual(self.client.post("/api/auth/check", json={"password": "segredo123"}).status_code, 403)
+            self.assertEqual(self.client.get("/api/config", headers={"X-App-Password": "segredo123"}).status_code, 401)
+
+            self.assertTrue(ua.is_admin_email("rrcivil7@gmail.com"))
+            self.assertTrue(ua.is_admin_email("  RRCIVIL7@GMAIL.COM "))
+            self.assertFalse(ua.is_admin_email("outro@gmail.com"))
+
+            fake_user_resp = MagicMock()
+            fake_user_resp.status_code = 200
+            fake_user_resp.json.return_value = {"id": "uid-owner", "email": "RRCIVIL7@GMAIL.COM"}
+            fake_vault_resp = MagicMock()
+            fake_vault_resp.status_code = 200
+            fake_vault_resp.json.return_value = [{"plan": "free", "gemini_keys": []}]
+
+            with patch("backend.core.user_auth.httpx.get", side_effect=[fake_user_resp, fake_vault_resp]):
+                me = self.client.get("/api/auth/me", headers={"Authorization": "Bearer fake.jwt.token"})
+            self.assertEqual(me.status_code, 200)
+            body = me.json()
+            self.assertEqual(body["email"], "rrcivil7@gmail.com")
+            self.assertEqual(body["plan"], "admin")
+            self.assertTrue(body["plan_active"])
+            self.assertTrue(body["can_use_server_keys"])
+            self.assertFalse(body["is_legacy_admin"])
+
+            fake_other_resp = MagicMock()
+            fake_other_resp.status_code = 200
+            fake_other_resp.json.return_value = {"id": "uid-other", "email": "aluno@gmail.com"}
+            fake_other_vault = MagicMock()
+            fake_other_vault.status_code = 200
+            fake_other_vault.json.return_value = [{"plan": "free", "gemini_keys": []}]
+
+            with patch("backend.core.user_auth.httpx.get", side_effect=[fake_other_resp, fake_other_vault]):
+                other_me = self.client.get("/api/auth/me", headers={"Authorization": "Bearer other.jwt.token"})
+            self.assertEqual(other_me.status_code, 200)
+            self.assertEqual(other_me.json()["plan"], "free")
+            self.assertFalse(other_me.json()["can_use_server_keys"])
 
     def test_queue_granular_ack_and_agenda_one_click(self) -> None:
         self.assertEqual(self.client.post("/api/anki/queue/answer", json={"card_id": 11, "ease": 3}).status_code, 200)

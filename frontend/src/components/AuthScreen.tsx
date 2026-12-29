@@ -7,28 +7,24 @@ import {
   updateSupabasePassword,
 } from "../lib/supabaseAuth";
 
-type Mode = "login" | "signup" | "reset" | "legacy";
+type Mode = "login" | "signup" | "reset";
 
 interface AuthScreenProps {
   supabaseReady: boolean;
-  legacyPasswordEnabled: boolean;
   recoveryMode: boolean;
   initialError?: string;
   onAuthenticated: () => void;
-  onLegacyPasswordLogin: (password: string) => Promise<void>;
   onRecoveryComplete: () => void;
 }
 
 export function AuthScreen({
   supabaseReady,
-  legacyPasswordEnabled,
   recoveryMode,
   initialError = "",
   onAuthenticated,
-  onLegacyPasswordLogin,
   onRecoveryComplete,
 }: AuthScreenProps) {
-  const [mode, setMode] = useState<Mode>(supabaseReady ? "login" : "legacy");
+  const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPwd, setConfirmPwd] = useState("");
@@ -62,9 +58,8 @@ export function AuthScreen({
         return;
       }
 
-      if (mode === "legacy") {
-        await onLegacyPasswordLogin(password);
-        return;
+      if (!supabaseReady) {
+        throw new Error("Autenticação de conta (Supabase) não configurada neste servidor.");
       }
 
       if (!email.trim()) {
@@ -118,14 +113,22 @@ export function AuthScreen({
             <p className="text-xs text-slate-500 dark:text-[#9BA3B0]">
               {recoveryMode
                 ? "Defina sua nova senha"
-                : mode === "legacy"
-                ? "Acesso administrativo por senha"
                 : "Mesma conta do APP-HUUFMA · cofre de estudos separado"}
             </p>
           </div>
         </div>
 
-        {!recoveryMode && supabaseReady && mode !== "legacy" && (
+        {!recoveryMode && !supabaseReady && (
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              A autenticação de contas (Supabase) não está configurada neste servidor. Verifique as variáveis{" "}
+              <code className="font-mono">SUPABASE_URL</code> e <code className="font-mono">SUPABASE_ANON_KEY</code>.
+            </span>
+          </div>
+        )}
+
+        {!recoveryMode && supabaseReady && (
           <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-[rgba(240,246,252,0.12)] dark:bg-[#0D1117]">
             <button
               type="button"
@@ -166,80 +169,80 @@ export function AuthScreen({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3">
-          {!recoveryMode && mode !== "legacy" && (
-            <div>
-              <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#9BA3B0]">
-                <Mail className="h-3.5 w-3.5" />
-                E-mail
-              </label>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="voce@exemplo.com"
-                className={inputCls}
-              />
-            </div>
-          )}
+        {(recoveryMode || supabaseReady) && (
+          <form onSubmit={handleSubmit} className="space-y-3">
+            {!recoveryMode && (
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#9BA3B0]">
+                  <Mail className="h-3.5 w-3.5" />
+                  E-mail
+                </label>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="voce@exemplo.com"
+                  className={inputCls}
+                />
+              </div>
+            )}
 
-          {(recoveryMode || mode === "login" || mode === "signup" || mode === "legacy") && (
-            <div>
-              <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#9BA3B0]">
-                <Lock className="h-3.5 w-3.5" />
-                {recoveryMode ? "Nova senha" : mode === "legacy" ? "Senha de acesso" : "Senha"}
-              </label>
-              <input
-                type="password"
-                required
-                autoComplete={mode === "signup" || recoveryMode ? "new-password" : "current-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === "signup" || recoveryMode ? "Mínimo de 6 caracteres" : "Sua senha"}
-                className={inputCls}
-              />
-            </div>
-          )}
+            {(recoveryMode || mode === "login" || mode === "signup") && (
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#9BA3B0]">
+                  <Lock className="h-3.5 w-3.5" />
+                  {recoveryMode ? "Nova senha" : "Senha"}
+                </label>
+                <input
+                  type="password"
+                  required
+                  autoComplete={mode === "signup" || recoveryMode ? "new-password" : "current-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === "signup" || recoveryMode ? "Mínimo de 6 caracteres" : "Sua senha"}
+                  className={inputCls}
+                />
+              </div>
+            )}
 
-          {(recoveryMode || mode === "signup") && (
-            <div>
-              <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#9BA3B0]">
-                <Lock className="h-3.5 w-3.5" />
-                Confirmar senha
-              </label>
-              <input
-                type="password"
-                required
-                autoComplete="new-password"
-                value={confirmPwd}
-                onChange={(e) => setConfirmPwd(e.target.value)}
-                placeholder="Repita a senha"
-                className={inputCls}
-              />
-            </div>
-          )}
+            {(recoveryMode || mode === "signup") && (
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#9BA3B0]">
+                  <Lock className="h-3.5 w-3.5" />
+                  Confirmar senha
+                </label>
+                <input
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  value={confirmPwd}
+                  onChange={(e) => setConfirmPwd(e.target.value)}
+                  placeholder="Repita a senha"
+                  className={inputCls}
+                />
+              </div>
+            )}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-700 disabled:opacity-60"
-          >
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            {recoveryMode
-              ? "Salvar nova senha"
-              : mode === "login"
-              ? "Entrar"
-              : mode === "signup"
-              ? "Criar conta grátis"
-              : mode === "reset"
-              ? "Enviar link de recuperação"
-              : "Entrar como admin"}
-          </button>
-        </form>
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-700 disabled:opacity-60"
+            >
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+              {recoveryMode
+                ? "Salvar nova senha"
+                : mode === "login"
+                ? "Entrar"
+                : mode === "signup"
+                ? "Criar conta grátis"
+                : "Enviar link de recuperação"}
+            </button>
+          </form>
+        )}
 
-        {!recoveryMode && supabaseReady && mode !== "legacy" && (
+        {!recoveryMode && supabaseReady && (
           <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600 dark:border-[rgba(240,246,252,0.08)] dark:bg-[#0D1117]/70 dark:text-[#9BA3B0]">
             <div className="mb-0.5 flex items-center gap-1.5 font-semibold text-slate-700 dark:text-[#E6EDF3]">
               <KeyRound className="h-3.5 w-3.5 text-sky-500" />
@@ -254,9 +257,9 @@ export function AuthScreen({
           </div>
         )}
 
-        {!recoveryMode && (
+        {!recoveryMode && supabaseReady && (mode === "login" || mode === "reset") && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-[#9BA3B0]">
-            {supabaseReady && mode === "login" && (
+            {mode === "login" ? (
               <button
                 type="button"
                 onClick={() => switchMode("reset")}
@@ -264,32 +267,13 @@ export function AuthScreen({
               >
                 Esqueci minha senha
               </button>
-            )}
-            {supabaseReady && mode === "reset" && (
+            ) : (
               <button
                 type="button"
                 onClick={() => switchMode("login")}
                 className="font-medium text-sky-600 hover:underline dark:text-sky-400"
               >
                 Voltar para login
-              </button>
-            )}
-            {legacyPasswordEnabled && supabaseReady && mode !== "legacy" && (
-              <button
-                type="button"
-                onClick={() => switchMode("legacy")}
-                className="ml-auto text-slate-500 hover:text-slate-800 hover:underline dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
-              >
-                Senha admin
-              </button>
-            )}
-            {supabaseReady && mode === "legacy" && (
-              <button
-                type="button"
-                onClick={() => switchMode("login")}
-                className="font-medium text-sky-600 hover:underline dark:text-sky-400"
-              >
-                Entrar com conta de usuário
               </button>
             )}
           </div>

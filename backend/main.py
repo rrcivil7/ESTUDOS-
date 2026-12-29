@@ -22,6 +22,7 @@ from pathlib import Path
 
 from backend.core.ai_router import AVAILABLE_MODELS, MODEL_CASCADE, AIRouterError, classify_token_usage, get_active_openrouter_config, get_openrouter_config, router as ai_router
 from backend.core.user_auth import (
+    DEFAULT_ADMIN_EMAIL,
     AuthUser,
     RequestVaultContext,
     build_request_context,
@@ -29,6 +30,7 @@ from backend.core.user_auth import (
     get_current_context,
     get_user_vault,
     get_public_supabase_config,
+    is_legacy_password_enabled,
     is_supabase_configured,
     reset_current_context,
     save_user_vault,
@@ -188,7 +190,7 @@ app.add_middleware(
 )
 
 _STATE_LOCK = threading.RLock()
-_PRIMARY_OWNER_EMAIL = (os.getenv("PRIMARY_OWNER_EMAIL", "rrcivil7@gmail.com") or "rrcivil7@gmail.com").strip().lower()
+_PRIMARY_OWNER_EMAIL = (os.getenv("PRIMARY_OWNER_EMAIL", DEFAULT_ADMIN_EMAIL) or DEFAULT_ADMIN_EMAIL).strip().lower()
 _REPOS: dict[str, StudyRepository] = {}
 _INJECTED_REPO: StudyRepository | None = None
 _MIGRATION_INFO: dict[str, Any] = {}
@@ -481,7 +483,7 @@ def health() -> dict[str, Any]:
         "supabase_configured": is_supabase_configured(),
         "supabase_url": supa_pub["url"],
         "supabase_anon_key": supa_pub["anon_key"],
-        "legacy_password_enabled": bool(get_app_password()),
+        "legacy_password_enabled": is_legacy_password_enabled(),
         "gemini_keys_total": len(pool),
         "gemini_keys_active": active_keys,
         "ai": snap,
@@ -491,6 +493,11 @@ def health() -> dict[str, Any]:
 
 @app.post("/api/auth/check")
 def auth_check(body: AuthCheckIn) -> dict[str, bool]:
+    if is_supabase_configured():
+        raise HTTPException(
+            status_code=403,
+            detail="Login por senha de administrador desativado. Entre com sua conta (e-mail e senha).",
+        )
     expected = get_app_password()
     if not expected:
         return {"ok": True}

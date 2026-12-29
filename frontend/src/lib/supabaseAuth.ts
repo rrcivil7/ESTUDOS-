@@ -7,12 +7,37 @@ export interface SupabaseSession {
   access_token: string;
   refresh_token: string;
   expires_at: number; // unix epoch em segundos
+  created_at?: number; // unix epoch em segundos do login inicial
   user: SupabaseUser;
 }
 
 const SUPA_SESSION_KEY = "estudos_v2_supabase_session";
 const LEGACY_PWD_KEY = "estudos_v2_session_pwd";
 const LOCAL_CONSOLE_KEY = "estudos_v2_console_config";
+const REFRESH_LOCK_NAME = "estudos_supabase_auth_refresh";
+const KEEP_ALIVE_INTERVAL_MS = 10 * 60 * 1000; // 10 min
+const DEFAULT_MIN_TTL_S = 120;
+const PROACTIVE_MIN_TTL_S = 300; // renova quando faltar <= 5 min
+
+function resolveMaxSessionDays(): number {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const raw = env?.VITE_SESSION_MAX_DAYS;
+  if (!raw) return 0; // 0 = tempo indeterminado (até sair manualmente ou o Supabase revogar)
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+export const SESSION_MAX_DAYS = resolveMaxSessionDays();
+
+export function getSessionStorageKey(): string {
+  return SUPA_SESSION_KEY;
+}
+
+export function isSessionExpiredByPolicy(session: SupabaseSession, nowSec = Math.floor(Date.now() / 1000)): boolean {
+  if (SESSION_MAX_DAYS <= 0) return false;
+  if (!session.created_at || session.created_at <= 0) return false;
+  return nowSec - session.created_at > SESSION_MAX_DAYS * 86400;
+}
 
 let supaUrl = "";
 let supaAnonKey = "";
@@ -46,10 +71,20 @@ function translateAuthError(raw: string): string {
   return raw || "Não foi possível concluir a autenticação.";
 }
 
-function wipeLegacyCreds(): void {
+export function wipeLegacyCreds(): void {
   try {
     sessionStorage.removeItem(LEGACY_PWD_KEY);
+    localStorage.removeItem(LEGACY_PWD_KEY);
     localStorage.removeItem(LOCAL_CONSOLE_KEY);
+  } catch {
+    // ignora indisponibilidade de storage
+  }
+}
+
+export function clearLegacyPasswordStorage(): void {
+  try {
+    sessionStorage.removeItem(LEGACY_PWD_KEY);
+    localStorage.removeItem(LEGACY_PWD_KEY);
   } catch {
     // ignora indisponibilidade de storage
   }
@@ -61,15 +96,21 @@ export function getStoredSession(): SupabaseSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SupabaseSession>;
     if (!parsed.access_token || !parsed.refresh_token || !parsed.user?.id) return null;
-    return {
+    const session: SupabaseSession = {
       access_token: String(parsed.access_token),
       refresh_token: String(parsed.refresh_token),
       expires_at: Number(parsed.expires_at || 0),
+      created_at: parsed.created_at ? Number(parsed.created_at) : undefined,
       user: {
         id: String(parsed.user.id),
         email: String(parsed.user.email || ""),
       },
     };
+    if (isSessionExpiredByPolicy(session)) {
+      clearStoredSession();
+      return null;
+    }
+    return session;
   } catch {
     return null;
   }
@@ -77,17 +118,19 @@ export function getStoredSession(): SupabaseSession | null {
 
 function saveSession(session: SupabaseSession): void {
   const prev = getStoredSession();
-  if (!prev || prev.user.id !== session.user.id) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const sameUser = Boolean(prev && prev.user.id === session.user.id);
+  const toStore: SupabaseSession = {
+    ...session,
+    created_at: sameUser ? prev?.created_at || session.created_at || nowSec : session.created_at || nowSec,
+  };
+  if (!sameUser) {
     wipeLegacyCreds();
   } else {
-    try {
-      sessionStorage.removeItem(LEGACY_PWD_KEY);
-    } catch {
-      // ignora
-    }
+    clearLegacyPasswordStorage();
   }
   try {
-    localStorage.setItem(SUPA_SESSION_KEY, JSON.stringify(session));
+    localStorage.setItem(SUPA_SESSION_KEY, JSON.stringify(toStore));
   } catch {
     // ignora
   }
@@ -248,11 +291,96 @@ export async function handleAuthCallbackFromUrl(): Promise<{
   return { handled: true, isRecovery: type === "recovery", error: "" };
 }
 
-export async function getValidAccessToken(): Promise<string> {
+export interface AccessTokenOptions {
+  forceRefresh?: boolean;
+  minTtlSeconds?: number;
+  failedToken?: string;
+}
+
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    const locks = typeof navigator !== "undefined" ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+    if (locks && typeof locks.request === "function") {
+      return await locks.request(REFRESH_LOCK_NAME, fn);
+    }
+  } catch {
+    // Fallback sem Web Locks API
+  }
+  return await fn();
+}
+
+async function refreshStoredSession(options: AccessTokenOptions = {}): Promise<string> {
+  const { forceRefresh = false, minTtlSeconds = DEFAULT_MIN_TTL_S, failedToken = "" } = options;
+  const latest = getStoredSession();
+  if (!latest) return "";
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  if (!forceRefresh && latest.expires_at > nowSec + minTtlSeconds) {
+    return latest.access_token;
+  }
+  if (forceRefresh && failedToken && latest.access_token !== failedToken && latest.expires_at > nowSec + 30) {
+    return latest.access_token;
+  }
+  if (!isSupabaseAuthReady()) {
+    return latest.access_token;
+  }
+
+  try {
+    const resp = await fetch(`${supaUrl}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: {
+        apikey: supaAnonKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ refresh_token: latest.refresh_token }),
+    });
+    if (!resp.ok) {
+      if (resp.status === 400 || resp.status === 401) {
+        let rawErr = "";
+        try {
+          rawErr = (await resp.text()).toLowerCase();
+        } catch {
+          rawErr = "";
+        }
+        // Nunca desloga por limite de taxa temporário.
+        if (rawErr.includes("rate limit") || rawErr.includes("too many")) {
+          return latest.access_token;
+        }
+        // Proteção contra corrida entre múltiplas abas (refresh_token rotation):
+        // se outra aba já renovou e gravou um refresh_token mais novo, mantém a sessão ativa.
+        const after = getStoredSession();
+        if (after && after.refresh_token !== latest.refresh_token) {
+          return after.access_token;
+        }
+        clearStoredSession();
+        return "";
+      }
+      // 429 / 5xx: erro transitório — preserva a sessão para tentar depois.
+      return latest.access_token;
+    }
+    const data = (await resp.json()) as Record<string, unknown>;
+    const updated = parseTokenPayload(data);
+    if (!updated) {
+      const after = getStoredSession();
+      if (after && after.refresh_token !== latest.refresh_token) {
+        return after.access_token;
+      }
+      return latest.access_token;
+    }
+    saveSession(updated);
+    return updated.access_token;
+  } catch {
+    // Falha de rede/offline: nunca apaga a sessão salva.
+    return latest.access_token;
+  }
+}
+
+export async function getValidAccessToken(options: AccessTokenOptions = {}): Promise<string> {
+  const { forceRefresh = false, minTtlSeconds = DEFAULT_MIN_TTL_S } = options;
   const current = getStoredSession();
   if (!current) return "";
   const nowSec = Math.floor(Date.now() / 1000);
-  if (current.expires_at > nowSec + 60) {
+  if (!forceRefresh && current.expires_at > nowSec + minTtlSeconds) {
     return current.access_token;
   }
   if (!isSupabaseAuthReady()) {
@@ -261,38 +389,50 @@ export async function getValidAccessToken(): Promise<string> {
   if (refreshInFlight) {
     return refreshInFlight;
   }
-  refreshInFlight = (async () => {
-    try {
-      const resp = await fetch(`${supaUrl}/auth/v1/token?grant_type=refresh_token`, {
-        method: "POST",
-        headers: {
-          apikey: supaAnonKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ refresh_token: current.refresh_token }),
-      });
-      if (!resp.ok) {
-        if (resp.status === 400 || resp.status === 401) {
-          clearStoredSession();
-          return "";
-        }
-        return current.access_token;
-      }
-      const data = (await resp.json()) as Record<string, unknown>;
-      const updated = parseTokenPayload(data);
-      if (!updated) {
-        clearStoredSession();
-        return "";
-      }
-      saveSession(updated);
-      return updated.access_token;
-    } catch {
-      return current.access_token;
-    } finally {
-      refreshInFlight = null;
-    }
-  })();
+  refreshInFlight = withRefreshLock(() => refreshStoredSession(options)).finally(() => {
+    refreshInFlight = null;
+  });
   return refreshInFlight;
+}
+
+export function startSessionKeepAlive(onSessionLost?: () => void): () => void {
+  const check = () => {
+    if (!isSupabaseAuthReady()) return;
+    if (!getStoredSession()) return;
+    void getValidAccessToken({ minTtlSeconds: PROACTIVE_MIN_TTL_S }).then((tok) => {
+      if (!tok && !getStoredSession()) {
+        onSessionLost?.();
+      }
+    });
+  };
+
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") check();
+  };
+  const onFocus = () => check();
+  const onOnline = () => check();
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === SUPA_SESSION_KEY && !e.newValue) {
+      onSessionLost?.();
+    }
+  };
+
+  const timer = window.setInterval(check, KEEP_ALIVE_INTERVAL_MS);
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("focus", onFocus);
+  window.addEventListener("online", onOnline);
+  window.addEventListener("storage", onStorage);
+
+  // Checa imediatamente ao iniciar o keep-alive.
+  check();
+
+  return () => {
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("focus", onFocus);
+    window.removeEventListener("online", onOnline);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 export async function signOutSupabase(): Promise<void> {

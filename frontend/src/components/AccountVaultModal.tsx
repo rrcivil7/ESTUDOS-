@@ -284,7 +284,7 @@ export function AccountVaultModal({ open, vault, onClose, onVaultUpdated }: Acco
             </div>
           ) : isLegacy ? (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
-              Você entrou com a <strong>senha local de administrador</strong>. Para testar o cofre criptografado na nuvem, saia e entre com sua conta Supabase (e-mail e senha).
+              Modo local sem nuvem Supabase. Entre com sua conta Supabase (e-mail e senha) para gerenciar o cofre criptografado na nuvem.
             </div>
           ) : (
             <>

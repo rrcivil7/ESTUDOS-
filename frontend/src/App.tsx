@@ -5,13 +5,16 @@ import { AuthScreen } from "./components/AuthScreen";
 import { ConsoleDevDrawer } from "./components/ConsoleDevDrawer";
 import { TokenUsageBadge } from "./components/TokenUsageBadge";
 import { checkAnkiLocal } from "./lib/ankiLocal";
-import { api, clearLocalConsoleCreds, loadSessionCreds, saveSessionCreds, type UserVault } from "./lib/api";
+import { api, ApiError, clearLocalConsoleCreds, loadSessionCreds, saveSessionCreds, type UserVault } from "./lib/api";
 import {
+  clearLegacyPasswordStorage,
   clearStoredSession,
   configureSupabaseAuth,
+  getStoredSession,
   getValidAccessToken,
   handleAuthCallbackFromUrl,
   signOutSupabase,
+  startSessionKeepAlive,
 } from "./lib/supabaseAuth";
 import { applyThemeToDocument, resolveInitialTheme, toggleThemeMode, type ThemeMode } from "./lib/theme";
 import type { AppConfig } from "./lib/types";
@@ -28,10 +31,10 @@ const DEFAULT_CFG: AppConfig = {
 
 export function App() {
   const [booting, setBooting] = useState(true);
+  const [bootError, setBootError] = useState("");
   const [locked, setLocked] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [supabaseReady, setSupabaseReady] = useState(false);
-  const [legacyPasswordEnabled, setLegacyPasswordEnabled] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [authError, setAuthError] = useState("");
   const [vault, setVault] = useState<UserVault | null>(null);
@@ -69,7 +72,9 @@ export function App() {
 
   const boot = useCallback(async () => {
     setBooting(true);
+    setBootError("");
     setAuthError("");
+    clearLegacyPasswordStorage();
     try {
       const h = await api.health();
       const supaUrl = h.supabase_url || "";
@@ -77,7 +82,6 @@ export function App() {
       const supaReady = Boolean(supaUrl && supaAnon);
       configureSupabaseAuth(supaUrl, supaAnon);
       setSupabaseReady(supaReady);
-      setLegacyPasswordEnabled(Boolean(h.legacy_password_enabled));
       setAuthRequired(h.auth_required);
 
       if (supaReady) {
@@ -105,17 +109,6 @@ export function App() {
           }
         }
         if (!authenticated) {
-          const saved = loadSessionCreds().appPassword;
-          if (saved) {
-            try {
-              await api.checkAuth(saved);
-              authenticated = true;
-            } catch {
-              authenticated = false;
-            }
-          }
-        }
-        if (!authenticated) {
           setVault(null);
           setLocked(true);
           setBooting(false);
@@ -128,26 +121,68 @@ export function App() {
         setVault(me);
       } catch (err) {
         if (h.auth_required) {
-          clearStoredSession();
-          setVault(null);
-          setAuthError((err as Error).message);
-          setLocked(true);
-          setBooting(false);
-          return;
+          const status = err instanceof ApiError ? err.status : 0;
+          if (status === 401) {
+            if (supaReady && getStoredSession()?.refresh_token) {
+              const refreshed = await getValidAccessToken({ forceRefresh: true });
+              if (refreshed) {
+                try {
+                  const meRetry = await api.getAuthMe();
+                  setVault(meRetry);
+                } catch (retryErr) {
+                  const retryStatus = retryErr instanceof ApiError ? retryErr.status : 0;
+                  if (retryStatus === 401) {
+                    clearStoredSession();
+                    setVault(null);
+                    setAuthError((retryErr as Error).message);
+                    setLocked(true);
+                    setBooting(false);
+                    return;
+                  }
+                  setBootError((retryErr as Error).message || "Não foi possível reconectar ao servidor.");
+                  setBooting(false);
+                  return;
+                }
+              } else {
+                clearStoredSession();
+                setVault(null);
+                setAuthError((err as Error).message);
+                setLocked(true);
+                setBooting(false);
+                return;
+              }
+            } else {
+              clearStoredSession();
+              setVault(null);
+              setAuthError((err as Error).message);
+              setLocked(true);
+              setBooting(false);
+              return;
+            }
+          } else {
+            // Erro transitório (cold start, 502/503/504, sem rede): preserva a sessão salva.
+            setBootError((err as Error).message || "Servidor temporariamente indisponível. Sua conta continua conectada.");
+            setBooting(false);
+            return;
+          }
         }
       }
 
       setLocked(false);
-      const cfg = await api.getConfig();
-      const resolvedTheme = resolveInitialTheme();
-      setConfig({
-        ...DEFAULT_CFG,
-        ...cfg,
-        tema: resolvedTheme,
-      });
+      try {
+        const cfg = await api.getConfig();
+        const resolvedTheme = resolveInitialTheme();
+        setConfig({
+          ...DEFAULT_CFG,
+          ...cfg,
+          tema: resolvedTheme,
+        });
+      } catch {
+        setConfig((c) => ({ ...DEFAULT_CFG, ...c, tema: resolveInitialTheme() }));
+      }
       await refreshMeta();
     } catch (e) {
-      setAuthError((e as Error).message);
+      setBootError((e as Error).message || "Sem conexão com o servidor. Sua conta continua conectada.");
     } finally {
       setBooting(false);
     }
@@ -156,6 +191,14 @@ export function App() {
   useEffect(() => {
     void boot();
   }, [boot]);
+
+  useEffect(() => {
+    if (booting || locked || recoveryMode || !supabaseReady) return;
+    return startSessionKeepAlive(() => {
+      setVault(null);
+      setLocked(true);
+    });
+  }, [booting, locked, recoveryMode, supabaseReady]);
 
   useEffect(() => {
     if (!gearOpen) return;
@@ -184,14 +227,6 @@ export function App() {
     }
   };
 
-  const handleLegacyPasswordLogin = async (password: string) => {
-    clearStoredSession();
-    await api.checkAuth(password);
-    saveSessionCreds({ ...loadSessionCreds(), appPassword: password });
-    setAuthError("");
-    await boot();
-  };
-
   const handleLogout = async () => {
     setGearOpen(false);
     setVaultOpen(false);
@@ -217,6 +252,7 @@ export function App() {
     });
     setVault(null);
     setRecoveryMode(false);
+    setBootError("");
     setTab("home");
     setVisitedTabs({ home: true, notion: false, anki: false });
     setLocked(true);
@@ -230,15 +266,36 @@ export function App() {
     );
   }
 
+  if (bootError && !recoveryMode && (!locked || Boolean(getStoredSession()))) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#F3F5F9] px-4 dark:bg-[#0D1117]">
+        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-lg dark:border-[rgba(240,246,252,0.12)] dark:bg-[#161B22] dark:text-[#F0F6FC]">
+          <div className="mb-3 flex items-center gap-2.5 text-sm font-bold">
+            <AlertTriangle className="h-5 w-5 text-amber-500" />
+            <span>Reconectando ao servidor</span>
+          </div>
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-[#9BA3B0]">
+            {bootError} Sua sessão permanece salva neste dispositivo.
+          </p>
+          <button
+            type="button"
+            onClick={() => void boot()}
+            className="mt-4 w-full rounded-xl bg-sky-600 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-700"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (locked || recoveryMode) {
     return (
       <AuthScreen
         supabaseReady={supabaseReady}
-        legacyPasswordEnabled={legacyPasswordEnabled}
         recoveryMode={recoveryMode}
-        initialError={authError}
+        initialError={authError || bootError}
         onAuthenticated={() => void boot()}
-        onLegacyPasswordLogin={handleLegacyPasswordLogin}
         onRecoveryComplete={() => {
           setRecoveryMode(false);
           void boot();
