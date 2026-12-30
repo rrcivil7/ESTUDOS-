@@ -1866,7 +1866,10 @@ export function applyCardOptimizationToAgenda(
   updated: Pick<V4Card, "frente" | "verso"> & Partial<V4Card>
 ): AgendaCard[] {
   return cards.map((item, idx) => {
-    const sameByIdx = idx === origIdx;
+    const hasUpdatedId =
+      (typeof updated.card_id === "number" && updated.card_id > 0) ||
+      (typeof updated.note_id === "number" && updated.note_id > 0);
+    const sameByIdx = !hasUpdatedId && idx === origIdx;
     const sameByCardId =
       typeof updated.card_id === "number" &&
       typeof item.card_id === "number" &&

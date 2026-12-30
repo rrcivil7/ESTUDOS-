@@ -2555,6 +2555,7 @@ export function AnkiPage({
                                 enqueue_edit: true,
                               });
                               if (saved.card) savedCard = { ...updatedCard, ...saved.card };
+                              if (saved.enqueued_edit) onQueueChange();
                             } catch (saveErr) {
                               if (isTransientNetworkError(saveErr)) {
                                 enqueueOfflineCardSave({

@@ -1176,7 +1176,13 @@ def save_anki_agenda_card(body: AnkiAgendaCardSaveIn) -> dict[str, Any]:
                     if isinstance(item, dict) and _safe_int(item.get("note_id")) == target_nid_int:
                         match_idx = i
                         break
-            if match_idx is None and body.index is not None and 0 <= body.index < len(cards):
+            if (
+                match_idx is None
+                and target_cid_int is None
+                and target_nid_int is None
+                and body.index is not None
+                and 0 <= body.index < len(cards)
+            ):
                 match_idx = body.index
             if match_idx is None or not isinstance(cards[match_idx], dict):
                 return False

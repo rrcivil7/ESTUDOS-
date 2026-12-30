@@ -19,6 +19,7 @@ import { ConsoleDevDrawer } from "./components/ConsoleDevDrawer";
 import { FullscreenGuideModal, type BeforeInstallPromptEvent } from "./components/FullscreenGuideModal";
 import { TokenUsageBadge } from "./components/TokenUsageBadge";
 import { checkAnkiLocal } from "./lib/ankiLocal";
+import { OFFLINE_CARD_SAVES_KEY, OFFLINE_OUTBOX_KEY } from "./lib/ankiReview";
 import { api, ApiError, clearLocalConsoleCreds, loadSessionCreds, saveSessionCreds, type UserVault } from "./lib/api";
 import {
   applyFocusModeToDocument,
@@ -389,9 +390,11 @@ export function App() {
     await signOutSupabase();
     clearLocalConsoleCreds();
     try {
+      // Preserva filas offline pendentes para evitar perda de respostas/edições ao sair sem rede.
+      const preserveKeys = new Set([OFFLINE_OUTBOX_KEY, OFFLINE_CARD_SAVES_KEY]);
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
-        if (k && (k.startsWith("estudos_v2_") || k.startsWith("estudos_"))) {
+        if (k && !preserveKeys.has(k) && (k.startsWith("estudos_v2_") || k.startsWith("estudos_"))) {
           localStorage.removeItem(k);
         }
       }
