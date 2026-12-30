@@ -18,15 +18,18 @@ import { normalizeDeckPath, normalizeTagList } from "../lib/ankiLocal";
 import { formatAnkiHistoryBadge, sanitizeCardHtml, stripCardHtml } from "../lib/ankiReview";
 import { api, extractAiMeta, type AiMeta, type StudyMode } from "../lib/api";
 import type { AgendaCard, AnkiCollectionItem, V4Card } from "../lib/types";
-import { AiTelemetryDetails } from "./AiTelemetryDetails";
-import { CardAiChat } from "./CardAiChat";
+import { CardAiStudioPanel } from "./CardAiStudioPanel";
 import { CardMediaField } from "./CardMediaField";
-import { FlashcardV4Compare, FlashcardV4Preview } from "./FlashcardV4Preview";
+import { FlashcardV4Preview } from "./FlashcardV4Preview";
 import { MedicalImageModal } from "./MedicalImageModal";
 import { SplitCardModal } from "./SplitCardModal";
 import { VisualCardField } from "./VisualCardField";
 
 type EditorTab = "visual" | "ai" | "html";
+
+const CONTEXTUALIZAR_INSTRUCTION =
+  "Contextualize este card no padrão Flashcard V4 para quem está revisando o tema do zero: " +
+  "preserve a pergunta e a resposta direta no topo, adicione a trilha 📍 na frente (sem spoiler) e acrescente no rodapé do verso a gaveta recolhível <details> '🧭 Entender do zero (contexto & mapa do tema)' situando onde o assunto entra no quadro geral, o porquê fisiopatológico e o diferencial rápido.";
 
 interface CollectionCardEditorModalProps {
   item: AnkiCollectionItem;
@@ -75,13 +78,13 @@ export function CollectionCardEditorModal({
   const [metaExpanded, setMetaExpanded] = useState(false);
   const [discardWarnTarget, setDiscardWarnTarget] = useState<"close" | -1 | 1 | null>(null);
 
-  // IA integrada (Otimizar V4 + Trecho cirúrgico + Chat + Split + Imagem Médica)
+  // IA integrada (Otimizar V4 + Entender do zero + Trecho cirúrgico + Chat + Split + Imagem Médica)
   const [aiOptimizing, setAiOptimizing] = useState(false);
+  const [aiContextualizing, setAiContextualizing] = useState(false);
   const [aiRefining, setAiRefining] = useState(false);
   const [aiInstr, setAiInstr] = useState("");
   const [aiSnippet, setAiSnippet] = useState("");
   const [aiSnippetMode, setAiSnippetMode] = useState(false);
-  const [aiRefineInstr, setAiRefineInstr] = useState("");
   const [aiDraft, setAiDraft] = useState<V4Card | null>(null);
   const [aiMeta, setAiMeta] = useState<AiMeta | null>(null);
   const [aiNote, setAiNote] = useState("");
@@ -117,7 +120,6 @@ export function CollectionCardEditorModal({
     setAiInstr("");
     setAiSnippet("");
     setAiSnippetMode(false);
-    setAiRefineInstr("");
     setAiNote("");
     setAiNoteSeq(0);
     setDiscardWarnTarget(null);
@@ -215,7 +217,8 @@ export function CollectionCardEditorModal({
         setAiDraft(null);
         setAiSnippet("");
         setAiSnippetMode(false);
-        setAiRefineInstr("");
+        setAiInstr("");
+        setAiNote("");
         onSaved(res.card, item);
         setInfoMsg("Salvo na nuvem e enfileirado para o Anki Desktop!");
       } catch (e) {
@@ -289,15 +292,17 @@ export function CollectionCardEditorModal({
     setAiDraft(null);
     setAiSnippet("");
     setAiSnippetMode(false);
-    setAiRefineInstr("");
+    setAiInstr("");
+    setAiNote("");
     if (switchToVisual) {
       setTab("visual");
     }
     setInfoMsg("Rascunho aplicado ao editor manual! Ajuste se quiser e clique em Salvar alterações.");
   };
 
-  const handleRunAiOptimize = async () => {
-    if (aiOptimizing || aiRefining) return;
+  const handleRunAiOptimize = async (extraOverride?: string) => {
+    if (aiOptimizing || aiContextualizing || aiRefining) return;
+    const instrText = extraOverride !== undefined ? extraOverride : aiInstr.trim();
     setAiOptimizing(true);
     setAiError("");
     setAiMeta(null);
@@ -308,7 +313,7 @@ export function CollectionCardEditorModal({
         frente: base.frente,
         verso: base.verso,
         objetivo: "equilibrar",
-        instrucao_extra: aiInstr.trim(),
+        instrucao_extra: instrText,
         trecho_selecionado: aiSnippet.trim() || undefined,
         forcar_continuar: true,
         study_mode: studyMode,
@@ -324,6 +329,9 @@ export function CollectionCardEditorModal({
         deck: editDeck || item.card.deck,
         tags: updated.tags?.length ? updated.tags : tagsList,
       });
+      setAiInstr("");
+      setAiSnippet("");
+      setAiSnippetMode(false);
       const note = (env.dados?.nota_ia || "").trim();
       if (note) {
         setAiNote(note);
@@ -338,11 +346,65 @@ export function CollectionCardEditorModal({
     }
   };
 
-  const handleRunAiRefine = async () => {
-    if (aiRefining || aiOptimizing) return;
-    const instr = aiRefineInstr.trim();
+  const handleRunAiContextualize = async () => {
+    if (aiOptimizing || aiContextualizing || aiRefining) return;
+    setAiContextualizing(true);
+    setAiError("");
+    setAiMeta(null);
+    try {
+      const base = activePreviewCard;
+      const extra = aiInstr.trim();
+      const combinedInstr = extra
+        ? `${CONTEXTUALIZAR_INSTRUCTION}\n\nInstrução adicional do aluno: ${extra}`
+        : CONTEXTUALIZAR_INSTRUCTION;
+      const env = await api.optimizeCard({
+        card: base,
+        frente: base.frente,
+        verso: base.verso,
+        objetivo: "contextualizar",
+        instrucao_extra: combinedInstr,
+        forcar_continuar: true,
+        study_mode: "estrategica",
+      });
+      const updated = env.dados?.card;
+      if (!updated) {
+        throw new Error(env.avisos?.[0] || "Não foi possível contextualizar este card.");
+      }
+      setAiDraft({
+        ...updated,
+        card_id: item.card.card_id,
+        note_id: item.card.note_id,
+        deck: editDeck || item.card.deck,
+        tags: updated.tags?.length ? updated.tags : tagsList,
+      });
+      setAiInstr("");
+      setAiSnippet("");
+      setAiSnippetMode(false);
+      const note = (env.dados?.nota_ia || "").trim();
+      if (note) {
+        setAiNote(note);
+        setAiNoteSeq((s) => s + 1);
+      }
+      const m = extractAiMeta(env);
+      if (m) setAiMeta(m);
+    } catch (e) {
+      setAiError((e as Error).message);
+    } finally {
+      setAiContextualizing(false);
+    }
+  };
+
+  const handleSubmitAiInstruction = async (rawInstr: string) => {
+    if (aiRefining || aiOptimizing || aiContextualizing) return;
+    const instr = rawInstr.trim();
     const snippet = aiSnippet.trim();
     if (!instr && !snippet) return;
+
+    if (!aiDraft) {
+      await handleRunAiOptimize(instr);
+      return;
+    }
+
     setAiRefining(true);
     setAiError("");
     setAiMeta(null);
@@ -367,9 +429,14 @@ export function CollectionCardEditorModal({
         deck: editDeck || item.card.deck,
         tags: updated.tags?.length ? updated.tags : tagsList,
       });
-      setAiRefineInstr("");
+      setAiInstr("");
       setAiSnippet("");
       setAiSnippetMode(false);
+      const note = (env.dados?.nota_ia || "").trim();
+      if (note) {
+        setAiNote(note);
+        setAiNoteSeq((s) => s + 1);
+      }
       const m = extractAiMeta(env);
       if (m) setAiMeta(m);
     } catch (e) {
@@ -379,7 +446,7 @@ export function CollectionCardEditorModal({
     }
   };
 
-  const aiBusy = aiOptimizing || aiRefining;
+  const aiBusy = aiOptimizing || aiContextualizing || aiRefining;
 
   const inputSurface =
     "border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-[rgba(240,246,252,0.14)] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:placeholder:text-[#7D8590] dark:focus:border-sky-400";
@@ -783,187 +850,30 @@ export function CollectionCardEditorModal({
             )}
 
             {/* MODO ASSISTENTE IA — mantido montado via CSS para preservar histórico do chat ao alternar abas */}
-            <div className={tab === "ai" ? "space-y-3" : "hidden"}>
-              {/* Barra de ações 1-clique idêntica ao fluxo da aba de revisão */}
-              <div className="space-y-2 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3 dark:border-indigo-500/30 dark:bg-indigo-950/20">
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={aiBusy || saving}
-                    onClick={() => void handleRunAiOptimize()}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
-                  >
-                    {aiOptimizing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                    <span>{aiOptimizing ? "Melhorando card..." : "✨ Melhorar o card (V4)"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={aiBusy}
-                    onClick={() => setAiSnippetMode((v) => !v)}
-                    className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                      aiSnippetMode || aiSnippet.trim()
-                        ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
-                        : subtleBtn
-                    }`}
-                  >
-                    ✂️ Alterar trecho específico
-                  </button>
-                  <button
-                    type="button"
-                    disabled={aiBusy}
-                    onClick={() => setMedImgOpen(true)}
-                    className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${subtleBtn}`}
-                  >
-                    🖼️ Imagem médica
-                  </button>
-                </div>
-
-                {aiSnippet.trim() && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
-                    <span className="truncate font-medium">
-                      Trecho alvo: <strong>&ldquo;{aiSnippet.trim()}&rdquo;</strong>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setAiSnippet("")}
-                      className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
-                      aria-label="Limpar trecho alvo"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                )}
-
-                {aiSnippetMode && (
-                  <input
-                    className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                    value={aiSnippet}
-                    onChange={(e) => setAiSnippet(e.target.value)}
-                    placeholder="Cole ou selecione no card abaixo o trecho exato a alterar..."
-                  />
-                )}
-
-                <input
-                  value={aiInstr}
-                  disabled={aiBusy}
-                  onChange={(e) => setAiInstr(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !aiBusy) {
-                      e.preventDefault();
-                      void handleRunAiOptimize();
-                    }
-                  }}
-                  placeholder="Instrução adicional para Melhorar V4 (opcional — Enter executa)..."
-                  className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputSurface}`}
-                />
-
-                {aiError && <p className="text-xs text-red-600 dark:text-red-400">{aiError}</p>}
-              </div>
-
-              {/* Preview SEMPRE VISÍVEL do card (Antes × Depois quando há rascunho da IA, ou card atual antes) */}
-              {aiDraft ? (
-                <div className="space-y-3 rounded-2xl border border-indigo-200/80 bg-slate-50/50 p-3 dark:border-indigo-500/30 dark:bg-[#0D1117]/50">
-                  {aiMeta && (
-                    <AiTelemetryDetails
-                      meta={aiMeta}
-                      prefix="IA: "
-                      className="text-indigo-700 dark:text-indigo-300"
-                    />
-                  )}
-
-                  <FlashcardV4Compare
-                    original={currentWorkingCard}
-                    updated={activePreviewCard}
-                    dark={dark}
-                    onTextSelect={(txt) => setAiSnippet(txt)}
-                  />
-
-                  {/* Refino rápido direto sobre o rascunho */}
-                  <div className="flex gap-2">
-                    <input
-                      className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                      value={aiRefineInstr}
-                      disabled={aiBusy}
-                      onChange={(e) => setAiRefineInstr(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey && !aiBusy) {
-                          e.preventDefault();
-                          void handleRunAiRefine();
-                        }
-                      }}
-                      placeholder="Refinar trecho selecionado ou ajustar este rascunho..."
-                    />
-                    <button
-                      type="button"
-                      disabled={aiBusy || (!aiRefineInstr.trim() && !aiSnippet.trim())}
-                      onClick={() => void handleRunAiRefine()}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${subtleBtn}`}
-                    >
-                      {aiRefining && <Loader2 className="h-3 w-3 animate-spin" />}
-                      <span>{aiRefining ? "Refinando..." : "Refinar"}</span>
-                    </button>
-                  </div>
-
-                  {/* Ações claras: Salvar direto em 1 clique, levar ao Visual ou descartar */}
-                  <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      disabled={saving || aiBusy}
-                      onClick={() => void handleSave(activePreviewCard)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-sky-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition active:scale-[0.98] hover:from-emerald-700 hover:to-sky-700 disabled:opacity-50"
-                    >
-                      {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                      <span>{saving ? "Salvando..." : "Aplicar e salvar alteração"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving || aiBusy}
-                      onClick={() => applyDraftToManualEditor(activePreviewCard, true)}
-                      className={`rounded-xl border px-3 py-2 text-xs font-semibold disabled:opacity-50 ${subtleBtn}`}
-                    >
-                      Editar no Visual
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving || aiBusy}
-                      onClick={() => {
-                        setAiDraft(null);
-                        setAiRefineInstr("");
-                        setAiSnippet("");
-                        setAiSnippetMode(false);
-                      }}
-                      className={`rounded-xl border px-3 py-2 text-xs font-medium disabled:opacity-50 ${subtleBtn}`}
-                    >
-                      Descartar
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <FlashcardV4Preview
-                    card={currentWorkingCard}
-                    dark={dark}
-                    showBack
-                    onTextSelect={(txt) => setAiSnippet(txt)}
-                  />
-                  <p className="text-center text-[10px] text-slate-400 dark:text-[#7D8590]">
-                    Dica: selecione qualquer texto no card acima para editar cirurgicamente ou converse com a IA abaixo.
-                  </p>
-                </div>
-              )}
-
-              {/* Chat cirúrgico sempre sincronizado com activePreviewCard (V4 ou atual) e atualizando aiDraft ao vivo */}
-              <CardAiChat
+            <div className={tab === "ai" ? "block" : "hidden"}>
+              <CardAiStudioPanel
                 cardKey={cardIdentityKey}
                 cardOriginal={currentWorkingCard}
-                cardAtual={activePreviewCard}
-                trechoSelecionado={aiSnippet.trim()}
+                draft={aiDraft}
                 studyMode={studyMode}
-                initialNote={aiNote}
-                initialNoteSeq={aiNoteSeq}
-                defaultOpen
                 dark={dark}
-                onCardDraft={(nextCard) => {
+                collapsible={false}
+                showBasePreviewWhenNoDraft
+                onMedicalImage={() => setMedImgOpen(true)}
+                onFragment={() => setSplitOpen(true)}
+                onImprove={() => void handleRunAiOptimize()}
+                onContextualize={() => void handleRunAiContextualize()}
+                onSubmitInstruction={(instr) => void handleSubmitAiInstruction(instr)}
+                onApplyDraft={() => void handleSave(activePreviewCard)}
+                onEditDraftInVisual={() => applyDraftToManualEditor(activePreviewCard, true)}
+                onDiscardDraft={() => {
+                  setAiDraft(null);
+                  setAiInstr("");
+                  setAiSnippet("");
+                  setAiSnippetMode(false);
+                  setAiNote("");
+                }}
+                onChatDraft={(nextCard) => {
                   setAiDraft({
                     ...nextCard,
                     card_id: item.card.card_id,
@@ -972,6 +882,19 @@ export function CollectionCardEditorModal({
                     tags: nextCard.tags?.length ? nextCard.tags : activePreviewCard.tags || tagsList,
                   });
                 }}
+                busy={aiBusy}
+                contextualizing={aiContextualizing}
+                saving={saving}
+                aiMeta={aiMeta}
+                aiNote={aiNote}
+                aiNoteSeq={aiNoteSeq}
+                error={aiError}
+                instruction={aiInstr}
+                onInstructionChange={setAiInstr}
+                snippet={aiSnippet}
+                onSnippetChange={setAiSnippet}
+                snippetMode={aiSnippetMode}
+                onSnippetModeChange={setAiSnippetMode}
               />
             </div>
 

@@ -930,7 +930,7 @@ export const api = {
     trecho_selecionado?: string;
     study_mode?: StudyMode;
   }, opts?: { signal?: AbortSignal }) =>
-    req<AiEnvelope<{ card: V4Card }>>(
+    req<AiEnvelope<{ card: V4Card; nota_ia?: string }>>(
       "/api/anki/edit-spec",
       {
         method: "POST",

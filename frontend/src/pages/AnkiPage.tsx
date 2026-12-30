@@ -10,16 +10,13 @@ import {
   CheckCircle2,
   CloudOff,
   Code2,
-  Edit3,
   Eye,
   Image as ImageIcon,
-  Layers,
   Loader2,
   Maximize2,
   Minimize2,
   Moon,
   MoreHorizontal,
-  PauseCircle,
   Plus,
   Flame,
   RefreshCw,
@@ -30,15 +27,13 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { AiTelemetryDetails } from "../components/AiTelemetryDetails";
 import { AnkiCardStudio } from "../components/AnkiCardStudio";
 import { AnkiCatchUpPanel } from "../components/AnkiCatchUpPanel";
 import { AnkiCollectionBrowser } from "../components/AnkiCollectionBrowser";
 import { AnkiDeckHome, type ActiveCatchUpBannerInfo } from "../components/AnkiDeckHome";
-import { CardAiChat } from "../components/CardAiChat";
+import { CardAiStudioPanel } from "../components/CardAiStudioPanel";
 import { CardMediaField } from "../components/CardMediaField";
-import { FlashcardV4Compare, FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
-import { PerguntasCard } from "../components/PerguntasCard";
+import { FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
 import { VisualCardField } from "../components/VisualCardField";
 import {
   buildCatchUpPlan,
@@ -173,41 +168,6 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
-
-function StudyModeSelector({
-  value,
-  onChange,
-  disabled = false,
-}: {
-  value: StudyMode;
-  onChange: (mode: StudyMode) => void;
-  disabled?: boolean;
-}) {
-  return null;
-}
-
-
-function AiStatusLine({ meta, running, onCancel }: { meta: AiMeta | null; running: boolean; onCancel: () => void }) {
-  if (!meta && !running) return null;
-  return (
-    <AiTelemetryDetails
-      meta={meta}
-      className="mt-1.5"
-      trailing={
-        running ? (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="underline decoration-dotted underline-offset-2 hover:text-slate-700 dark:hover:text-slate-200"
-          >
-            Cancelar
-          </button>
-        ) : undefined
-      }
-    />
-  );
-}
-
 export function AnkiPage({
   isActive = true,
   dark,
@@ -231,7 +191,7 @@ export function AnkiPage({
   const [collectionRefreshSeq, setCollectionRefreshSeq] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const [cardDark, setCardDark] = useState(dark);
-  const [studyMode, setStudyMode] = useState<StudyMode>(() => {
+  const [studyMode] = useState<StudyMode>(() => {
     try {
       return localStorage.getItem(STUDY_MODE_KEY) === "estrategica" ? "estrategica" : "rapida";
     } catch {
@@ -264,14 +224,6 @@ export function AnkiPage({
     });
   }, [syncedDeckOrder]);
 
-  const updateStudyMode = useCallback((mode: StudyMode) => {
-    setStudyMode(mode);
-    try {
-      localStorage.setItem(STUDY_MODE_KEY, mode);
-    } catch {
-      // ignora localStorage indisponivel
-    }
-  }, []);
   const [contextualizing, setContextualizing] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
@@ -326,6 +278,7 @@ export function AnkiPage({
   const [undoToast, setUndoToast] = useState("");
   const undoToastTimerRef = useRef<number | null>(null);
 
+  const [revAiPanelOpen, setRevAiPanelOpen] = useState(false);
   const [revOptInstr, setRevOptInstr] = useState("");
   const [revOptDraft, setRevOptDraft] = useState<V4Card | null>(null);
   const [revAiNote, setRevAiNote] = useState("");
@@ -333,9 +286,6 @@ export function AnkiPage({
   const [revPerguntas, setRevPerguntas] = useState<PerguntaPendente[]>([]);
   const [revSnippetMode, setRevSnippetMode] = useState(false);
   const [revSnippet, setRevSnippet] = useState("");
-  const [revDraftRefineInstr, setRevDraftRefineInstr] = useState("");
-  const [revDraftSnippetMode, setRevDraftSnippetMode] = useState(false);
-  const [revDraftSnippet, setRevDraftSnippet] = useState("");
   const [revEditOpen, setRevEditOpen] = useState(false);
   const [revEditMode, setRevEditMode] = useState<"visual" | "html">("visual");
   const [revEditSyncVer, setRevEditSyncVer] = useState(1);
@@ -352,17 +302,38 @@ export function AnkiPage({
   const [recFiltro, setRecFiltro] = useState("todos");
   const [recItems, setRecItems] = useState<Array<{ index: number; total_len: number; has_image: boolean; preview: string; card: V4Card }>>([]);
   const [recSelIdx, setRecSelIdx] = useState<number | null>(null);
+  const [recAiPanelOpen, setRecAiPanelOpen] = useState(false);
+  const [recMedImgOpen, setRecMedImgOpen] = useState(false);
   const [recInstr, setRecInstr] = useState("");
   const [recCand, setRecCand] = useState<V4Card | null>(null);
   const [recAiNote, setRecAiNote] = useState("");
   const [recAiNoteSeq, setRecAiNoteSeq] = useState(0);
-  const [recRefino, setRecRefino] = useState("");
   const [recPerguntas, setRecPerguntas] = useState<PerguntaPendente[]>([]);
   const [recSnippetMode, setRecSnippetMode] = useState(false);
   const [recSnippet, setRecSnippet] = useState("");
-  const [recDraftSnippetMode, setRecDraftSnippetMode] = useState(false);
-  const [recDraftSnippet, setRecDraftSnippet] = useState("");
   const [dups, setDups] = useState<Array<{ index_a: number; index_b: number; similarity: number; preview_a: string; preview_b: string }>>([]);
+
+  const resetReviewCardUiState = useCallback(() => {
+    setRevAiPanelOpen(false);
+    setRevOptInstr("");
+    setRevOptDraft(null);
+    setRevAiNote("");
+    setRevPerguntas([]);
+    setRevSnippet("");
+    setRevSnippetMode(false);
+    setAiMeta(null);
+  }, []);
+
+  const resetRecycleCardUiState = useCallback(() => {
+    setRecAiPanelOpen(false);
+    setRecInstr("");
+    setRecCand(null);
+    setRecAiNote("");
+    setRecPerguntas([]);
+    setRecSnippet("");
+    setRecSnippetMode(false);
+    setAiMeta(null);
+  }, []);
 
   // Sync
   const [queue, setQueue] = useState<AnkiQueue | null>(null);
@@ -793,14 +764,7 @@ export function AnkiPage({
     setStreak(0);
     setSessionRandomSeed(Date.now());
     setRevealed(false);
-    setRevOptInstr("");
-    setRevOptDraft(null);
-    setRevPerguntas([]);
-    setRevSnippet("");
-    setRevSnippetMode(false);
-    setRevDraftRefineInstr("");
-    setRevDraftSnippet("");
-    setRevDraftSnippetMode(false);
+    resetReviewCardUiState();
     setFeedbackFlash(null);
     setReviewView("session");
   };
@@ -1036,14 +1000,7 @@ export function AnkiPage({
 
         setPinnedUndoKey(null);
         setRevealed(false);
-        setRevOptInstr("");
-        setRevOptDraft(null);
-        setRevPerguntas([]);
-        setRevSnippet("");
-        setRevSnippetMode(false);
-        setRevDraftRefineInstr("");
-        setRevDraftSnippet("");
-        setRevDraftSnippetMode(false);
+        resetReviewCardUiState();
 
         let enqueuedOnServer = false;
         let outboxId: string | undefined;
@@ -1134,7 +1091,7 @@ export function AnkiPage({
         setBusy(false);
       }
     },
-    [curEntry, flushOfflineOutbox, futureScheduled, lapsedState, onQueueChange, routineConfig.catch_up?.enabled, streak]
+    [curEntry, flushOfflineOutbox, futureScheduled, lapsedState, onQueueChange, resetReviewCardUiState, routineConfig.catch_up?.enabled, streak]
   );
 
   const undoLastAnswer = useCallback(async () => {
@@ -1173,14 +1130,7 @@ export function AnkiPage({
       );
       setPinnedUndoKey(last.reviewKey);
       setRevealed(false);
-      setRevOptInstr("");
-      setRevOptDraft(null);
-      setRevPerguntas([]);
-      setRevSnippet("");
-      setRevSnippetMode(false);
-      setRevDraftRefineInstr("");
-      setRevDraftSnippet("");
-      setRevDraftSnippetMode(false);
+      resetReviewCardUiState();
       setFeedbackFlash(null);
 
       // Reverte na outbox offline ou no backend
@@ -1206,7 +1156,7 @@ export function AnkiPage({
       undoLockRef.current = false;
       setBusy(false);
     }
-  }, [undoStack, onQueueChange, routineConfig.catch_up?.enabled, showUndoToastMessage]);
+  }, [undoStack, onQueueChange, resetReviewCardUiState, routineConfig.catch_up?.enabled, showUndoToastMessage]);
 
   const skipCurrentCard = useCallback(() => {
     if (!curEntry || busy) return;
@@ -1214,15 +1164,8 @@ export function AnkiPage({
     setPinnedUndoKey(null);
     setSkippedKeys((prev) => [...prev.filter((k) => k !== rk), rk]);
     setRevealed(false);
-    setRevOptInstr("");
-    setRevOptDraft(null);
-    setRevPerguntas([]);
-    setRevSnippet("");
-    setRevSnippetMode(false);
-    setRevDraftRefineInstr("");
-    setRevDraftSnippet("");
-    setRevDraftSnippetMode(false);
-  }, [curEntry, busy]);
+    resetReviewCardUiState();
+  }, [curEntry, busy, resetReviewCardUiState]);
 
   useEffect(() => {
     if (sub === "criar") setCreateVisited(true);
@@ -1301,32 +1244,42 @@ export function AnkiPage({
   const [mediaBusy, setMediaBusy] = useState(false);
   const [mediaProgress, setMediaProgress] = useState("");
 
-  async function runRevOptimize(respostas?: Record<string, string>, forcar = false) {
+  async function runRevOptimize(
+    respostas?: Record<string, string>,
+    forcar = false,
+    extraOverride?: string
+  ) {
     if (!curEntry) return;
+    const instrText = extraOverride !== undefined ? extraOverride : revOptInstr;
     await runGuarded(async () => {
       clearFeedback();
       try {
-        const env = await api.optimizeCard({
-          card: { ...curEntry.card, tags: curEntry.card.tags || [] },
-          frente: curEntry.card.frente,
-          verso: curEntry.card.verso,
-          objetivo: "equilibrar",
-          trecho_selecionado: revSnippet.trim(),
-          instrucao_extra: revOptInstr,
-          study_mode: studyMode,
-          respostas_usuario: respostas,
-          forcar_continuar: forcar,
-        }, aiOpts());
+        const baseCard = { ...curEntry.card, tags: curEntry.card.tags || [] };
+        const env = await api.optimizeCard(
+          {
+            card: baseCard,
+            frente: baseCard.frente,
+            verso: baseCard.verso,
+            objetivo: "equilibrar",
+            trecho_selecionado: revSnippet.trim(),
+            instrucao_extra: instrText,
+            study_mode: studyMode,
+            respostas_usuario: respostas,
+            forcar_continuar: forcar,
+          },
+          aiOpts()
+        );
         setRevPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setRevOptDraft(env.dados.card);
         if (env.dados.nota_ia?.trim()) {
           setRevAiNote(env.dados.nota_ia.trim());
           setRevAiNoteSeq((s) => s + 1);
         }
-        setRevDraftSnippet("");
-        setRevDraftSnippetMode(false);
+        setRevOptInstr("");
+        setRevSnippet("");
+        setRevSnippetMode(false);
         const lbl = aiLabel(env);
-        if (env.dados.card) setOkMsg(`Card melhorado${lbl}`);
+        if (env.dados.card) setOkMsg(`Rascunho pronto para revisão${lbl}`);
       } catch (e) {
         setError(aiErrMsg(e));
       }
@@ -1336,6 +1289,24 @@ export function AnkiPage({
   async function handleContextualizeCurrentCard() {
     if (!curEntry) return;
     const targetEntry = curEntry;
+    const baseCard: V4Card = revOptDraft
+      ? {
+          ...revOptDraft,
+          card_id: targetEntry.card.card_id,
+          note_id: targetEntry.card.note_id,
+          deck: targetEntry.card.deck,
+          tags: revOptDraft.tags?.length ? revOptDraft.tags : targetEntry.card.tags || [],
+        }
+      : {
+          ...targetEntry.card,
+          deck: targetEntry.card.deck,
+          tags: targetEntry.card.tags || [],
+        };
+    const extraInstr = revOptInstr.trim();
+    const combinedInstr = extraInstr
+      ? `${CONTEXTUALIZAR_INSTRUCTION}\n\nInstrução adicional do aluno: ${extraInstr}`
+      : CONTEXTUALIZAR_INSTRUCTION;
+
     setContextualizing(true);
     try {
       await runGuarded(async () => {
@@ -1343,15 +1314,11 @@ export function AnkiPage({
         try {
           const env = await api.optimizeCard(
             {
-              card: {
-                ...targetEntry.card,
-                deck: targetEntry.card.deck,
-                tags: targetEntry.card.tags || [],
-              },
-              frente: targetEntry.card.frente,
-              verso: targetEntry.card.verso,
+              card: baseCard,
+              frente: baseCard.frente,
+              verso: baseCard.verso,
               objetivo: "contextualizar",
-              instrucao_extra: CONTEXTUALIZAR_INSTRUCTION,
+              instrucao_extra: combinedInstr,
               forcar_continuar: true,
               study_mode: "estrategica",
             },
@@ -1362,80 +1329,22 @@ export function AnkiPage({
             setError(env.avisos?.[0] || "Não foi possível contextualizar este card.");
             return;
           }
-          const mergedCard: V4Card = {
+          setRevOptDraft({
             ...updatedV4,
             card_id: targetEntry.card.card_id,
             note_id: targetEntry.card.note_id,
             deck: targetEntry.card.deck,
             tags: updatedV4.tags?.length ? updatedV4.tags : targetEntry.card.tags || [],
-          };
-
-          let savedCard: V4Card | AgendaCard = mergedCard;
-          let savedOffline = false;
-          let enqueuedEdit = false;
-          try {
-            const res = await api.saveAgendaCard({
-              index: targetEntry.origIdx,
-              card_id: targetEntry.card.card_id,
-              note_id: targetEntry.card.note_id,
-              card: mergedCard,
-              enqueue_edit: true,
-            });
-            savedCard = res.card || mergedCard;
-            enqueuedEdit = Boolean(res.enqueued_edit);
-          } catch (saveErr) {
-            if (isTransientNetworkError(saveErr)) {
-              enqueueOfflineCardSave({
-                index: targetEntry.origIdx,
-                card_id: targetEntry.card.card_id,
-                note_id: targetEntry.card.note_id,
-                card: mergedCard,
-                enqueue_edit: true,
-              });
-              savedOffline = true;
-              setAgendaOffline(true);
-            } else {
-              setError((saveErr as Error).message);
-              return;
-            }
-          }
-
-          setAgendaCards((prev) => {
-            const next = applyCardOptimizationToAgenda(prev, targetEntry.origIdx, savedCard);
-            saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
-            return next;
           });
-          setUndoStack((prev) =>
-            prev.map((u) =>
-              u.origIdx === targetEntry.origIdx ||
-              (targetEntry.card.card_id && u.card.card_id === targetEntry.card.card_id)
-                ? {
-                    ...u,
-                    card: {
-                      ...u.card,
-                      frente: savedCard.frente,
-                      verso: savedCard.verso,
-                      spec: savedCard.spec,
-                      rodape: savedCard.rodape,
-                      origem: savedCard.origem,
-                    },
-                  }
-                : u
-            )
-          );
-          if (enqueuedEdit) onQueueChange();
-          setRevOptDraft(null);
           setRevPerguntas([]);
+          setRevOptInstr("");
+          setRevSnippet("");
+          setRevSnippetMode(false);
           if (env.dados?.nota_ia?.trim()) {
             setRevAiNote(env.dados.nota_ia.trim());
             setRevAiNoteSeq((s) => s + 1);
           }
-          const lbl = aiLabel(env);
-          setOkMsg(
-            savedOffline
-              ? `Card contextualizado no cache local${lbl}`
-              : `Card contextualizado com Trilha e Entender do zero${lbl}`
-          );
+          setOkMsg(`Contexto “Entender do zero” pronto — revise e salve${aiLabel(env)}`);
         } catch (e) {
           setError(aiErrMsg(e));
         }
@@ -1445,35 +1354,49 @@ export function AnkiPage({
     }
   }
 
-  async function runRevDraftRefine() {
-    if (!revOptDraft) return;
-    const instr = revDraftRefineInstr.trim();
-    const snippet = revDraftSnippet.trim();
+  async function runRevInstruction(rawInstr: string) {
+    if (!curEntry) return;
+    const instr = rawInstr.trim();
+    const snippet = revSnippet.trim();
     if (!instr && !snippet) return;
-    await runGuarded(async () => {
-      clearFeedback();
-      try {
-        const env = await api.editCardSpec({
-          card: revOptDraft,
-          frente: revOptDraft.frente,
-          verso: revOptDraft.verso,
-          trecho_selecionado: snippet,
-          instruction: instr || "Aprimorar cirurgicamente este trecho",
-          study_mode: studyMode,
-        }, aiOpts());
-        const updatedCard = env.dados.card;
-        if (!updatedCard) {
-          throw new Error("O servidor não retornou o card atualizado.");
+
+    // Se já há um rascunho aberto (ou trecho alvo sem rascunho), aplica ajuste cirúrgico direto
+    if (revOptDraft) {
+      await runGuarded(async () => {
+        clearFeedback();
+        try {
+          const env = await api.editCardSpec(
+            {
+              card: revOptDraft,
+              frente: revOptDraft.frente,
+              verso: revOptDraft.verso,
+              trecho_selecionado: snippet,
+              instruction: instr || "Aprimorar cirurgicamente este trecho",
+              study_mode: studyMode,
+            },
+            aiOpts()
+          );
+          const updatedCard = env.dados.card;
+          if (!updatedCard) {
+            throw new Error("O servidor não retornou o card atualizado.");
+          }
+          setRevOptDraft(updatedCard);
+          setRevOptInstr("");
+          setRevSnippet("");
+          setRevSnippetMode(false);
+          if (env.dados.nota_ia?.trim()) {
+            setRevAiNote(env.dados.nota_ia.trim());
+            setRevAiNoteSeq((s) => s + 1);
+          }
+          setOkMsg(`Rascunho refinado${aiLabel(env)}`);
+        } catch (e) {
+          setError(aiErrMsg(e));
         }
-        setRevOptDraft(updatedCard);
-        setRevDraftRefineInstr("");
-        setRevDraftSnippet("");
-        setRevDraftSnippetMode(false);
-        setOkMsg(`Trecho ajustado${aiLabel(env)}`);
-      } catch (e) {
-        setError(aiErrMsg(e));
-      }
-    });
+      });
+      return;
+    }
+
+    await runRevOptimize(undefined, false, instr);
   }
 
   const handleCollectionCardsUpdated = useCallback(
@@ -1589,7 +1512,7 @@ export function AnkiPage({
         setCollectionRefreshSeq((s) => s + 1);
         onQueueChange();
         setRevealed(false);
-        setRevOptDraft(null);
+        resetReviewCardUiState();
         setOkMsg("Card suspenso e removido imediatamente da fila de revisão.");
       } catch (e) {
         setError((e as Error).message);
@@ -1670,9 +1593,8 @@ export function AnkiPage({
       setRevOptInstr("");
       setRevSnippet("");
       setRevSnippetMode(false);
-      setRevDraftRefineInstr("");
-      setRevDraftSnippet("");
-      setRevDraftSnippetMode(false);
+      setRevAiNote("");
+      setRevAiPanelOpen(false);
     });
   }
 
@@ -1696,12 +1618,7 @@ export function AnkiPage({
         });
         setRecItems(mergedItems);
         setRecSelIdx(mergedItems.length ? mergedItems[0].index : null);
-        setRecCand(null);
-        setRecPerguntas([]);
-        setRecSnippet("");
-        setRecSnippetMode(false);
-        setRecDraftSnippet("");
-        setRecDraftSnippetMode(false);
+        resetRecycleCardUiState();
       } catch (e) {
         setError((e as Error).message);
       }
@@ -1710,35 +1627,143 @@ export function AnkiPage({
 
   const selectedRec = recItems.find((it) => it.index === recSelIdx) || null;
 
-  async function runRecOptimize(respostas?: Record<string, string>, forcar = false) {
+  async function runRecOptimize(
+    respostas?: Record<string, string>,
+    forcar = false,
+    extraOverride?: string
+  ) {
     if (!selectedRec) return;
+    const instrText = extraOverride !== undefined ? extraOverride : recInstr;
     await runGuarded(async () => {
       clearFeedback();
       try {
-        const env = await api.optimizeCard({
-          card: selectedRec.card,
-          frente: selectedRec.card.frente,
-          verso: selectedRec.card.verso,
-          objetivo: "equilibrar",
-          trecho_selecionado: recSnippet.trim(),
-          instrucao_extra: recInstr,
-          study_mode: studyMode,
-          respostas_usuario: respostas,
-          forcar_continuar: forcar,
-        }, aiOpts());
+        const env = await api.optimizeCard(
+          {
+            card: selectedRec.card,
+            frente: selectedRec.card.frente,
+            verso: selectedRec.card.verso,
+            objetivo: "equilibrar",
+            trecho_selecionado: recSnippet.trim(),
+            instrucao_extra: instrText,
+            study_mode: studyMode,
+            respostas_usuario: respostas,
+            forcar_continuar: forcar,
+          },
+          aiOpts()
+        );
         setRecPerguntas(env.aguardando_respostas ? env.perguntas_pendentes : []);
         setRecCand(env.dados.card);
         if (env.dados.nota_ia?.trim()) {
           setRecAiNote(env.dados.nota_ia.trim());
           setRecAiNoteSeq((s) => s + 1);
         }
-        setRecDraftSnippet("");
-        setRecDraftSnippetMode(false);
-        if (env.dados.card) setOkMsg(`Card melhorado${aiLabel(env)}`);
+        setRecInstr("");
+        setRecSnippet("");
+        setRecSnippetMode(false);
+        if (env.dados.card) setOkMsg(`Rascunho pronto para revisão${aiLabel(env)}`);
       } catch (e) {
         setError(aiErrMsg(e));
       }
     });
+  }
+
+  async function handleContextualizeRecCard() {
+    if (!selectedRec) return;
+    const baseCard = recCand ?? selectedRec.card;
+    const extraInstr = recInstr.trim();
+    const combinedInstr = extraInstr
+      ? `${CONTEXTUALIZAR_INSTRUCTION}\n\nInstrução adicional do aluno: ${extraInstr}`
+      : CONTEXTUALIZAR_INSTRUCTION;
+
+    setContextualizing(true);
+    try {
+      await runGuarded(async () => {
+        clearFeedback();
+        try {
+          const env = await api.optimizeCard(
+            {
+              card: baseCard,
+              frente: baseCard.frente,
+              verso: baseCard.verso,
+              objetivo: "contextualizar",
+              instrucao_extra: combinedInstr,
+              forcar_continuar: true,
+              study_mode: "estrategica",
+            },
+            aiOpts()
+          );
+          const updatedV4 = env.dados?.card;
+          if (!updatedV4) {
+            setError(env.avisos?.[0] || "Não foi possível contextualizar este card.");
+            return;
+          }
+          setRecCand({
+            ...updatedV4,
+            card_id: selectedRec.card.card_id,
+            note_id: selectedRec.card.note_id,
+            deck: selectedRec.card.deck,
+            tags: updatedV4.tags?.length ? updatedV4.tags : selectedRec.card.tags || [],
+          });
+          setRecPerguntas([]);
+          setRecInstr("");
+          setRecSnippet("");
+          setRecSnippetMode(false);
+          if (env.dados?.nota_ia?.trim()) {
+            setRecAiNote(env.dados.nota_ia.trim());
+            setRecAiNoteSeq((s) => s + 1);
+          }
+          setOkMsg(`Contexto “Entender do zero” pronto — revise e salve${aiLabel(env)}`);
+        } catch (e) {
+          setError(aiErrMsg(e));
+        }
+      });
+    } finally {
+      setContextualizing(false);
+    }
+  }
+
+  async function runRecInstruction(rawInstr: string) {
+    if (!selectedRec) return;
+    const instr = rawInstr.trim();
+    const snippet = recSnippet.trim();
+    if (!instr && !snippet) return;
+
+    if (recCand) {
+      await runGuarded(async () => {
+        clearFeedback();
+        try {
+          const env = await api.editCardSpec(
+            {
+              card: recCand,
+              frente: recCand.frente,
+              verso: recCand.verso,
+              trecho_selecionado: snippet,
+              instruction: instr || "Aprimorar cirurgicamente este trecho",
+              study_mode: studyMode,
+            },
+            aiOpts()
+          );
+          const updatedCard = env.dados.card;
+          if (!updatedCard) {
+            throw new Error("O servidor não retornou o card atualizado.");
+          }
+          setRecCand(updatedCard);
+          setRecInstr("");
+          setRecSnippet("");
+          setRecSnippetMode(false);
+          if (env.dados.nota_ia?.trim()) {
+            setRecAiNote(env.dados.nota_ia.trim());
+            setRecAiNoteSeq((s) => s + 1);
+          }
+          setOkMsg(`Rascunho refinado${aiLabel(env)}`);
+        } catch (e) {
+          setError(aiErrMsg(e));
+        }
+      });
+      return;
+    }
+
+    await runRecOptimize(undefined, false, instr);
   }
 
   async function approveRec() {
@@ -1761,12 +1786,7 @@ export function AnkiPage({
         }
 
         const r = await api.acervoReplace(selectedRec.index, updatedRecCard, true);
-        setRecCand(null);
-        setRecInstr("");
-        setRecSnippet("");
-        setRecSnippetMode(false);
-        setRecDraftSnippet("");
-        setRecDraftSnippetMode(false);
+        resetRecycleCardUiState();
         if (r.enqueued_edit) onQueueChange();
         setOkMsg(
           r.enqueued_edit
@@ -2192,8 +2212,7 @@ export function AnkiPage({
                   onClick={() => {
                     setReviewView("decks");
                     setRevealed(false);
-                    setRevOptInstr("");
-                    setRevOptDraft(null);
+                    resetReviewCardUiState();
                   }}
                   className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${subtleBtn}`}
                 >
@@ -2383,7 +2402,7 @@ export function AnkiPage({
           ) : (
             <>
               {/* Card vertical centralizado mobile-first */}
-              <div className="flex-1 pb-4">
+              <div className="flex-1 pb-24 sm:pb-8">
                 <FlashcardV4Preview
                   card={curEntry.card}
                   dark={cardDark}
@@ -2393,29 +2412,6 @@ export function AnkiPage({
                   onFlipRequest={() => setRevealed(true)}
                   onTextSelect={(txt) => setRevSnippet(txt)}
                 />
-
-                {revealed && (
-                  <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={openRevCardEditor}
-                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
-                    >
-                      <Edit3 className="h-3 w-3 text-sky-500" />
-                      <span>Editar / Baralho / Tags</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={suspendCurrentReviewCard}
-                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
-                    >
-                      <PauseCircle className="h-3 w-3 text-amber-500" />
-                      <span>Suspender</span>
-                    </button>
-                  </div>
-                )}
 
                 {revEditOpen && (
                   <div
@@ -2556,289 +2552,45 @@ export function AnkiPage({
                   </div>
                 )}
 
-                {/* Melhoria 1-clique para V4 + Edição Cirúrgica por Trecho */}
+                {/* Barra minimalista + gaveta sob demanda de IA / Ações do card */}
                 {revealed && (
-                  <div className={`mt-3 rounded-2xl border p-3.5 sm:p-4 ${cardSurface}`}>
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={busy || contextualizing}
-                          onClick={() => runRevOptimize()}
-                          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
-                        >
-                          {busy && !contextualizing ? "Melhorando card..." : "✨ Melhorar o card"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || contextualizing}
-                          onClick={() => setRevSnippetMode((v) => !v)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                            revSnippetMode || revSnippet.trim()
-                              ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
-                              : subtleBtn
-                          }`}
-                        >
-                          ✂️ Alterar trecho específico
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || contextualizing || !curEntry}
-                          onClick={() => {
-                            if (!curEntry) return;
-                            const base = revOptDraft ? { ...curEntry.card, frente: revOptDraft.frente, verso: revOptDraft.verso, tags: revOptDraft.tags?.length ? revOptDraft.tags : curEntry.card.tags || [] } : curEntry.card;
-                            setSplitTarget({ mode: "review", card: { ...base, tags: base.tags ?? [] }, origIdx: curEntry.origIdx });
-                          }}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                            "border-violet-500/45 bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 dark:border-violet-400/40 dark:text-violet-200"
-                          }`}
-                        >
-                          <Layers className="h-3.5 w-3.5" />
-                          Fragmentar card
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || contextualizing}
-                          onClick={() => setMedImgOpen(true)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${subtleBtn}`}
-                        >
-                          🖼️ Imagem médica
-                        </button>
-                      </div>
-                      {(() => {
-                        const hasContextDrawer = /Entender do zero/i.test(curEntry.card.verso || "");
-                        return (
-                          <button
-                            type="button"
-                            disabled={busy || contextualizing}
-                            onClick={() => handleContextualizeCurrentCard()}
-                            className="flex w-full items-center justify-between gap-2.5 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-3 py-2 text-left transition hover:bg-indigo-500/15 active:scale-[0.99] disabled:opacity-50 dark:border-indigo-400/35 dark:bg-indigo-950/35 dark:hover:bg-indigo-950/55"
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              {contextualizing ? (
-                                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-500" />
-                              ) : (
-                                <span className="shrink-0 text-sm">🧭</span>
-                              )}
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
-                                  {contextualizing
-                                    ? "Gerando trilha e mapa do tema..."
-                                    : hasContextDrawer
-                                    ? "Atualizar contexto “Entender do zero”"
-                                    : "Contextualizar do zero (trilha + mapa)"}
-                                </div>
-                                <div className="truncate text-[10.5px] text-indigo-700/80 dark:text-indigo-300/80">
-                                  {hasContextDrawer
-                                    ? "Já tem gaveta explicativa — clique para refazer com IA"
-                                    : "Adiciona trilha 📍 na frente e gaveta explicativa no verso"}
-                                </div>
-                              </div>
-                            </div>
-                            <span className="shrink-0 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
-                              IA
-                            </span>
-                          </button>
-                        );
-                      })()}
-                      {curEntry && (
-                        <MedicalImageModal
-                          open={medImgOpen}
-                          frente={curEntry.card.frente}
-                          verso={curEntry.card.verso}
-                          onClose={() => setMedImgOpen(false)}
-                          onApplied={async (res) => {
-                            const updatedCard: V4Card = {
-                              ...curEntry.card,
-                              frente: res.frente,
-                              verso: res.verso,
-                              tags: curEntry.card.tags ?? [],
-                            };
-                            let savedCard = updatedCard;
-                            try {
-                              const saved = await api.saveAgendaCard({
-                                index: curEntry.origIdx,
-                                card_id: curEntry.card.card_id,
-                                note_id: curEntry.card.note_id,
-                                card: updatedCard,
-                                enqueue_edit: true,
-                              });
-                              if (saved.card) savedCard = { ...updatedCard, ...saved.card };
-                              if (saved.enqueued_edit) onQueueChange();
-                            } catch (saveErr) {
-                              if (isTransientNetworkError(saveErr)) {
-                                enqueueOfflineCardSave({
-                                  index: curEntry.origIdx,
-                                  card_id: curEntry.card.card_id,
-                                  note_id: curEntry.card.note_id,
-                                  card: updatedCard,
-                                  enqueue_edit: true,
-                                });
-                                setAgendaOffline(true);
-                              } else {
-                                setError((saveErr as Error).message);
-                                return;
-                              }
-                            }
-                            setAgendaCards((prev) => {
-                              const next = applyCardOptimizationToAgenda(prev, curEntry.origIdx, savedCard);
-                              saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
-                              return next;
-                            });
-                          }}
-                        />
-                      )}
-                      <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
-
-                      {revSnippet.trim() && (
-                        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
-                          <span className="truncate font-medium">
-                            Trecho alvo: <strong>&ldquo;{revSnippet.trim()}&rdquo;</strong>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setRevSnippet("")}
-                            className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
-                            aria-label="Limpar trecho alvo"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      )}
-
-                      {revSnippetMode && (
-                        <input
-                          className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                          value={revSnippet}
-                          onChange={(e) => setRevSnippet(e.target.value)}
-                          placeholder="Cole ou selecione no card o trecho exato a alterar..."
-                        />
-                      )}
-
-                      <textarea rows={1}
-                        className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
-                        value={revOptInstr}
-                        onChange={(e) => setRevOptInstr(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey && !busy) runRevOptimize();
-                        }}
-                        placeholder="Instrução adicional (opcional)"
-                      />
-                    </div>
-                    <div className="mt-3">
-                      <PerguntasCard
-                        perguntas={revPerguntas}
-                        loading={busy}
-                        onSubmit={(r) => runRevOptimize(r, false)}
-                        onSkip={() => runRevOptimize({}, true)}
-                      />
-                    </div>
-                    {revOptDraft && (
-                      <div className="mt-3 space-y-3">
-                        <FlashcardV4Compare
-                          original={curEntry.card}
-                          updated={revOptDraft}
-                          dark={cardDark}
-                          onTextSelect={(txt) => setRevDraftSnippet(txt)}
-                        />
-
-                        <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0D1117]/60">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setRevDraftSnippetMode((v) => !v)}
-                              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                                revDraftSnippetMode || revDraftSnippet.trim()
-                                  ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
-                                  : subtleBtn
-                              }`}
-                            >
-                              ✂️ Alterar trecho específico
-                            </button>
-                            <span className="text-[10px] text-slate-500 dark:text-[#9BA3B0]">
-                              Selecione texto no preview ou digite o ajuste
-                            </span>
-                          </div>
-
-                          {revDraftSnippet.trim() && (
-                            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
-                              <span className="truncate font-medium">
-                                Trecho alvo: <strong>&ldquo;{revDraftSnippet.trim()}&rdquo;</strong>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setRevDraftSnippet("")}
-                                className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
-                                aria-label="Limpar trecho alvo do preview"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </div>
-                          )}
-
-                          {revDraftSnippetMode && (
-                            <textarea rows={1}
-                              className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                              value={revDraftSnippet}
-                              onChange={(e) => setRevDraftSnippet(e.target.value)}
-                              placeholder="Cole ou selecione em 'Depois (V4)' o trecho a refinar..."
-                            />
-                          )}
-
-                          <div className="flex gap-2">
-                            <textarea rows={1}
-                              className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                              value={revDraftRefineInstr}
-                              onChange={(e) => setRevDraftRefineInstr(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.shiftKey && !busy) runRevDraftRefine();
-                              }}
-                              placeholder="Refinar trecho ou card..."
-                            />
-                            <button
-                              type="button"
-                              disabled={busy || (!revDraftRefineInstr.trim() && !revDraftSnippet.trim())}
-                              onClick={runRevDraftRefine}
-                              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${subtleBtn}`}
-                            >
-                              Refinar
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap justify-center gap-2">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={approveRevOptimize}
-                            className="rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
-                          >
-                            Aplicar / Salvar alteração
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRevOptDraft(null);
-                              setRevDraftRefineInstr("");
-                              setRevDraftSnippet("");
-                              setRevDraftSnippetMode(false);
-                            }}
-                            className={`rounded-lg border px-3 py-2 text-xs font-medium ${subtleBtn}`}
-                          >
-                            Descartar
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    <CardAiChat
+                  <>
+                    <CardAiStudioPanel
+                      className="mt-2.5"
                       cardKey={`rev-${curEntry.card.card_id ?? curEntry.card.note_id ?? curEntry.origIdx}`}
                       cardOriginal={{ ...curEntry.card, tags: curEntry.card.tags || [] }}
-                      cardAtual={revOptDraft ?? { ...curEntry.card, tags: curEntry.card.tags || [] }}
-                      trechoSelecionado={revDraftSnippet.trim() || revSnippet.trim()}
+                      draft={revOptDraft}
                       studyMode={studyMode}
-                      initialNote={revAiNote}
-                      initialNoteSeq={revAiNoteSeq}
-                      onCardDraft={(newCard) =>
+                      dark={cardDark}
+                      collapsible
+                      open={revAiPanelOpen}
+                      onOpenChange={setRevAiPanelOpen}
+                      onEditManual={openRevCardEditor}
+                      onSuspend={suspendCurrentReviewCard}
+                      onMedicalImage={() => setMedImgOpen(true)}
+                      onFragment={() => {
+                        const base = revOptDraft
+                          ? {
+                              ...curEntry.card,
+                              frente: revOptDraft.frente,
+                              verso: revOptDraft.verso,
+                              tags: revOptDraft.tags?.length ? revOptDraft.tags : curEntry.card.tags || [],
+                            }
+                          : curEntry.card;
+                        setSplitTarget({ mode: "review", card: { ...base, tags: base.tags ?? [] }, origIdx: curEntry.origIdx });
+                      }}
+                      onImprove={() => void runRevOptimize()}
+                      onContextualize={() => void handleContextualizeCurrentCard()}
+                      onSubmitInstruction={(instr) => void runRevInstruction(instr)}
+                      onApplyDraft={() => void approveRevOptimize()}
+                      onDiscardDraft={() => {
+                        setRevOptDraft(null);
+                        setRevOptInstr("");
+                        setRevSnippet("");
+                        setRevSnippetMode(false);
+                        setRevAiNote("");
+                      }}
+                      onChatDraft={(newCard) =>
                         setRevOptDraft({
                           ...newCard,
                           card_id: curEntry.card.card_id,
@@ -2847,8 +2599,70 @@ export function AnkiPage({
                           tags: newCard.tags?.length ? newCard.tags : curEntry.card.tags || [],
                         })
                       }
+                      busy={busy}
+                      contextualizing={contextualizing}
+                      aiRunning={aiRunning}
+                      onCancelAi={cancelAi}
+                      aiMeta={aiMeta}
+                      aiNote={revAiNote}
+                      aiNoteSeq={revAiNoteSeq}
+                      perguntas={revPerguntas}
+                      onSubmitPerguntas={(r) => void runRevOptimize(r, false)}
+                      onSkipPerguntas={() => void runRevOptimize({}, true)}
+                      instruction={revOptInstr}
+                      onInstructionChange={setRevOptInstr}
+                      snippet={revSnippet}
+                      onSnippetChange={setRevSnippet}
+                      snippetMode={revSnippetMode}
+                      onSnippetModeChange={setRevSnippetMode}
                     />
-                  </div>
+
+                    <MedicalImageModal
+                      open={medImgOpen}
+                      frente={(revOptDraft ?? curEntry.card).frente}
+                      verso={(revOptDraft ?? curEntry.card).verso}
+                      onClose={() => setMedImgOpen(false)}
+                      onApplied={async (res) => {
+                        const updatedCard: V4Card = {
+                          ...curEntry.card,
+                          frente: res.frente,
+                          verso: res.verso,
+                          tags: curEntry.card.tags ?? [],
+                        };
+                        let savedCard = updatedCard;
+                        try {
+                          const saved = await api.saveAgendaCard({
+                            index: curEntry.origIdx,
+                            card_id: curEntry.card.card_id,
+                            note_id: curEntry.card.note_id,
+                            card: updatedCard,
+                            enqueue_edit: true,
+                          });
+                          if (saved.card) savedCard = { ...updatedCard, ...saved.card };
+                          if (saved.enqueued_edit) onQueueChange();
+                        } catch (saveErr) {
+                          if (isTransientNetworkError(saveErr)) {
+                            enqueueOfflineCardSave({
+                              index: curEntry.origIdx,
+                              card_id: curEntry.card.card_id,
+                              note_id: curEntry.card.note_id,
+                              card: updatedCard,
+                              enqueue_edit: true,
+                            });
+                            setAgendaOffline(true);
+                          } else {
+                            setError((saveErr as Error).message);
+                            return;
+                          }
+                        }
+                        setAgendaCards((prev) => {
+                          const next = applyCardOptimizationToAgenda(prev, curEntry.origIdx, savedCard);
+                          saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
+                          return next;
+                        });
+                      }}
+                    />
+                  </>
                 )}
               </div>
 
@@ -3454,12 +3268,7 @@ export function AnkiPage({
                           type="button"
                           onClick={() => {
                             setRecSelIdx(it.index);
-                            setRecCand(null);
-                            setRecPerguntas([]);
-                            setRecSnippet("");
-                            setRecSnippetMode(false);
-                            setRecDraftSnippet("");
-                            setRecDraftSnippetMode(false);
+                            resetRecycleCardUiState();
                           }}
                           className={`rounded-xl border p-3.5 text-left transition ${
                             active
@@ -3517,195 +3326,8 @@ export function AnkiPage({
               </details>
 
               {selectedRec && (
-                <div className={`rounded-2xl border p-3.5 sm:p-4 shadow-2xs ${cardSurface}`}>
-                  <div className="mb-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-500 dark:text-[#9BA3B0]">Modo de geração</span>
-                      <StudyModeSelector value={studyMode} onChange={updateStudyMode} disabled={busy} />
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => runRecOptimize()}
-                        className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-sky-700 disabled:opacity-50"
-                      >
-                        {busy ? "Melhorando card..." : "✨ Melhorar o card"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRecSnippetMode((v) => !v)}
-                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                          recSnippetMode || recSnippet.trim()
-                            ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
-                            : subtleBtn
-                        }`}
-                      >
-                        ✂️ Alterar trecho específico
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || !selectedRec}
-                        onClick={() => {
-                          if (!selectedRec) return;
-                          const base = recCand ? { ...selectedRec.card, frente: recCand.frente, verso: recCand.verso, tags: recCand.tags?.length ? recCand.tags : selectedRec.card.tags || [] } : selectedRec.card;
-                          setSplitTarget({ mode: "recycle", card: base, origIdx: selectedRec.index });
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                          "border-violet-500/45 bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 dark:border-violet-400/40 dark:text-violet-200"
-                        }`}
-                      >
-                        <Layers className="h-3.5 w-3.5" />
-                        Fragmentar card
-                      </button>
-                    </div>
-                    <AiStatusLine meta={aiMeta} running={aiRunning} onCancel={cancelAi} />
-
-                    {recSnippet.trim() && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
-                        <span className="truncate font-medium">
-                          Trecho alvo: <strong>&ldquo;{recSnippet.trim()}&rdquo;</strong>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setRecSnippet("")}
-                          className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
-                          aria-label="Limpar trecho alvo"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
-
-                    {recSnippetMode && (
-                      <input
-                        className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                        value={recSnippet}
-                        onChange={(e) => setRecSnippet(e.target.value)}
-                        placeholder="Cole ou selecione no card o trecho exato a alterar..."
-                      />
-                    )}
-
-                    <textarea rows={1}
-                      className={`w-full rounded-lg border px-3 py-2 text-xs ${inputSurface}`}
-                      value={recInstr}
-                      onChange={(e) => setRecInstr(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey && !busy) runRecOptimize();
-                      }}
-                      placeholder="Instrução adicional (opcional)"
-                    />
-                  </div>
-
-                  <PerguntasCard perguntas={recPerguntas} loading={busy} onSubmit={(r) => runRecOptimize(r, false)} onSkip={() => runRecOptimize({}, true)} />
-
-                  {recCand ? (
-                    <div className="space-y-3">
-                      <FlashcardV4Compare
-                        original={selectedRec.card}
-                        updated={recCand}
-                        dark={cardDark}
-                        onTextSelect={(txt) => setRecDraftSnippet(txt)}
-                      />
-
-                      <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-[rgba(240,246,252,0.1)] dark:bg-[#0D1117]/60">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setRecDraftSnippetMode((v) => !v)}
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                              recDraftSnippetMode || recDraftSnippet.trim()
-                                ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
-                                : subtleBtn
-                            }`}
-                          >
-                            ✂️ Alterar trecho específico
-                          </button>
-                          <span className="text-[10px] text-slate-500 dark:text-[#9BA3B0]">
-                            Selecione texto no preview ou digite o ajuste
-                          </span>
-                        </div>
-
-                        {recDraftSnippet.trim() && (
-                          <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1 text-[11px] text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200">
-                            <span className="truncate font-medium">
-                              Trecho alvo: <strong>&ldquo;{recDraftSnippet.trim()}&rdquo;</strong>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setRecDraftSnippet("")}
-                              className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
-                              aria-label="Limpar trecho alvo do preview"
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          </div>
-                        )}
-
-                        {recDraftSnippetMode && (
-                          <textarea rows={1}
-                            className={`w-full rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                            value={recDraftSnippet}
-                            onChange={(e) => setRecDraftSnippet(e.target.value)}
-                            placeholder="Cole ou selecione em 'Depois (V4)' o trecho a refinar..."
-                          />
-                        )}
-
-                        <div className="flex gap-2">
-                          <input
-                            className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${inputSurface}`}
-                            value={recRefino}
-                            onChange={(e) => setRecRefino(e.target.value)}
-                            placeholder="Refino fino..."
-                          />
-                          <button
-                            type="button"
-                            disabled={busy || (!recRefino.trim() && !recDraftSnippet.trim())}
-                            onClick={() =>
-                              runGuarded(async () => {
-                                try {
-                                  const env = await api.editCardSpec({
-                                    card: recCand,
-                                    frente: recCand.frente,
-                                    verso: recCand.verso,
-                                    trecho_selecionado: recDraftSnippet.trim(),
-                                    instruction: recRefino.trim() || "Aprimorar cirurgicamente este trecho",
-                                    study_mode: studyMode,
-                                  }, aiOpts());
-                                  setRecCand(env.dados.card);
-                                  setRecRefino("");
-                                  setRecDraftSnippet("");
-                                  setRecDraftSnippetMode(false);
-                                } catch (e) {
-                                  setError((e as Error).message);
-                                }
-                              })
-                            }
-                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${subtleBtn}`}
-                          >
-                            Refinar
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <button type="button" disabled={busy} onClick={approveRec} className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
-                          Aplicar / Salvar alteração
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRecCand(null);
-                            setRecDraftSnippet("");
-                            setRecDraftSnippetMode(false);
-                          }}
-                          className={`rounded-xl border px-3.5 py-2 text-xs font-medium ${subtleBtn}`}
-                        >
-                          Descartar
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
+                <div className="mx-auto max-w-2xl space-y-2.5">
+                  {!recCand && (
                     <FlashcardV4Preview
                       card={selectedRec.card}
                       dark={cardDark}
@@ -3713,15 +3335,40 @@ export function AnkiPage({
                       onTextSelect={(txt) => setRecSnippet(txt)}
                     />
                   )}
-                  <CardAiChat
+
+                  <CardAiStudioPanel
                     cardKey={`rec-${selectedRec.index}-${selectedRec.card.note_id ?? selectedRec.card.card_id ?? ""}`}
                     cardOriginal={selectedRec.card}
-                    cardAtual={recCand ?? selectedRec.card}
-                    trechoSelecionado={recDraftSnippet.trim() || recSnippet.trim()}
+                    draft={recCand}
                     studyMode={studyMode}
-                    initialNote={recAiNote}
-                    initialNoteSeq={recAiNoteSeq}
-                    onCardDraft={(newCard) =>
+                    dark={cardDark}
+                    collapsible
+                    open={recAiPanelOpen}
+                    onOpenChange={setRecAiPanelOpen}
+                    onMedicalImage={() => setRecMedImgOpen(true)}
+                    onFragment={() => {
+                      const base = recCand
+                        ? {
+                            ...selectedRec.card,
+                            frente: recCand.frente,
+                            verso: recCand.verso,
+                            tags: recCand.tags?.length ? recCand.tags : selectedRec.card.tags || [],
+                          }
+                        : selectedRec.card;
+                      setSplitTarget({ mode: "recycle", card: base, origIdx: selectedRec.index });
+                    }}
+                    onImprove={() => void runRecOptimize()}
+                    onContextualize={() => void handleContextualizeRecCard()}
+                    onSubmitInstruction={(instr) => void runRecInstruction(instr)}
+                    onApplyDraft={() => void approveRec()}
+                    onDiscardDraft={() => {
+                      setRecCand(null);
+                      setRecInstr("");
+                      setRecSnippet("");
+                      setRecSnippetMode(false);
+                      setRecAiNote("");
+                    }}
+                    onChatDraft={(newCard) =>
                       setRecCand({
                         ...newCard,
                         card_id: selectedRec.card.card_id,
@@ -3730,6 +3377,41 @@ export function AnkiPage({
                         tags: newCard.tags?.length ? newCard.tags : selectedRec.card.tags || [],
                       })
                     }
+                    busy={busy}
+                    contextualizing={contextualizing}
+                    aiRunning={aiRunning}
+                    onCancelAi={cancelAi}
+                    aiMeta={aiMeta}
+                    aiNote={recAiNote}
+                    aiNoteSeq={recAiNoteSeq}
+                    perguntas={recPerguntas}
+                    onSubmitPerguntas={(r) => void runRecOptimize(r, false)}
+                    onSkipPerguntas={() => void runRecOptimize({}, true)}
+                    instruction={recInstr}
+                    onInstructionChange={setRecInstr}
+                    snippet={recSnippet}
+                    onSnippetChange={setRecSnippet}
+                    snippetMode={recSnippetMode}
+                    onSnippetModeChange={setRecSnippetMode}
+                  />
+
+                  <MedicalImageModal
+                    open={recMedImgOpen}
+                    frente={(recCand ?? selectedRec.card).frente}
+                    verso={(recCand ?? selectedRec.card).verso}
+                    onClose={() => setRecMedImgOpen(false)}
+                    onApplied={async (res) => {
+                      const updatedCard: V4Card = {
+                        ...(recCand ?? selectedRec.card),
+                        frente: res.frente,
+                        verso: res.verso,
+                        note_id: selectedRec.card.note_id,
+                        tags: (recCand ?? selectedRec.card).tags ?? [],
+                      };
+                      setRecCand(updatedCard);
+                      setRecAiPanelOpen(true);
+                      setOkMsg("Imagem médica inserida no rascunho — revise e salve.");
+                    }}
                   />
                 </div>
               )}

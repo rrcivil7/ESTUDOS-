@@ -55,6 +55,7 @@ export interface AiTelemetryDetailsProps {
   meta: Partial<AiMeta> | null | undefined;
   prefix?: string;
   compact?: boolean;
+  minimal?: boolean;
   className?: string;
   trailing?: React.ReactNode;
 }
@@ -63,6 +64,7 @@ export function AiTelemetryDetails({
   meta,
   prefix = "IA: ",
   compact = false,
+  minimal = false,
   className = "",
   trailing,
 }: AiTelemetryDetailsProps) {
@@ -85,30 +87,59 @@ export function AiTelemetryDetails({
     Number(meta.prompt_tokens ?? 0) + Number(meta.completion_tokens ?? 0);
   const canExpand =
     etapas.length > 0 || breakdownRows.length > 0 || hasServerClientGap || totalTokens > 0;
+  const displayElapsed =
+    typeof meta.client_elapsed_s === "number" && Number.isFinite(meta.client_elapsed_s)
+      ? meta.client_elapsed_s
+      : meta.elapsed_s;
+  const minimalLabel = `${shortModel(meta.model_used) || "IA"}${
+    typeof displayElapsed === "number" && displayElapsed > 0 ? ` · ${fmtSecs(displayElapsed)}` : ""
+  }`;
 
   return (
-    <div className={`${compact ? "text-[10px]" : "text-[11px]"} text-slate-500 dark:text-slate-400 ${className}`}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span
-          className="break-words"
-          title={meta.fallback_used ? "Fallback automático ativado" : undefined}
-        >
-          {prefix}
-          {summary}
-        </span>
-        {canExpand && (
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-medium text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+    <div className={`${compact || minimal ? "text-[10.5px]" : "text-[11px]"} text-slate-500 dark:text-slate-400 ${className}`}>
+      {minimal ? (
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {canExpand ? (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              title={summary}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:text-[#7D8590] dark:hover:bg-white/[0.06] dark:hover:text-[#D1D9E0]"
+            >
+              <span>{minimalLabel}</span>
+              {open ? <ChevronUp className="h-2.5 w-2.5" /> : <ChevronDown className="h-2.5 w-2.5" />}
+            </button>
+          ) : (
+            <span className="font-mono text-[10px] text-slate-400 dark:text-[#7D8590]" title={summary}>
+              {minimalLabel}
+            </span>
+          )}
+          {trailing}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span
+            className="break-words"
+            title={meta.fallback_used ? "Fallback automático ativado" : undefined}
           >
-            <span>{open ? "Ocultar" : "Detalhes"}</span>
-            {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-          </button>
-        )}
-        {trailing}
-      </div>
+            {prefix}
+            {summary}
+          </span>
+          {canExpand && (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-medium text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            >
+              <span>{open ? "Ocultar" : "Detalhes"}</span>
+              {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            </button>
+          )}
+          {trailing}
+        </div>
+      )}
 
       {open && (
         <div className="mt-1.5 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/90 p-2 text-left text-[11px] text-slate-700 dark:border-[#30363D] dark:bg-[#0D1117]/90 dark:text-slate-200">

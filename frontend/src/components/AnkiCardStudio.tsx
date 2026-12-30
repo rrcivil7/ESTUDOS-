@@ -24,8 +24,10 @@ import {
   FileText,
   Folder,
   Image as ImageIcon,
+  ImagePlus,
   Layers,
   Loader2,
+  MoreHorizontal,
   Paperclip,
   Plus,
   RefreshCw,
@@ -172,12 +174,25 @@ export function AnkiCardStudio({
   const [editHtmlMode, setEditHtmlMode] = useState(false);
   const [editSyncVer, setEditSyncVer] = useState(1);
   const [aiPanelDraftId, setAiPanelDraftId] = useState<string | null>(null);
+  const [draftMenuId, setDraftMenuId] = useState<string | null>(null);
   const [aiInstrById, setAiInstrById] = useState<Record<string, string>>({});
   const [snippetById, setSnippetById] = useState<Record<string, string>>({});
   const [busyCardId, setBusyCardId] = useState<string | null>(null);
   const [medImgDraftId, setMedImgDraftId] = useState<string | null>(null);
   const [batchImgOpen, setBatchImgOpen] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  useEffect(() => {
+    if (!draftMenuId) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-draft-menu]")) {
+        setDraftMenuId(null);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [draftMenuId]);
 
   // Envio & Exportação
   const [dispatching, setDispatching] = useState(false);
@@ -1396,7 +1411,7 @@ export function AnkiCardStudio({
             {/* Rodapé discreto com atalho e telemetria */}
             <div className="mt-2 flex flex-wrap items-start justify-between gap-2 text-[11px] text-slate-400 dark:text-[#7D8590]">
               <span>Aceita Ctrl+V de imagem, arrastar arquivo e Ctrl+Enter para gerar</span>
-              {aiMeta && <AiTelemetryDetails meta={aiMeta} className="text-right" />}
+              {aiMeta && <AiTelemetryDetails meta={aiMeta} minimal />}
             </div>
           </div>
         </section>
@@ -1740,8 +1755,22 @@ export function AnkiCardStudio({
                       </span>
                     </div>
 
-                    {/* Ações diretas por card */}
-                    <div className="flex flex-wrap items-center gap-1">
+                    {/* Ações minimalistas por card */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isCardBusy}
+                        onClick={() => setAiPanelDraftId(isAiOpen ? null : item.id)}
+                        className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          isAiOpen || snippet
+                            ? "border-indigo-500/60 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400/50 dark:bg-indigo-500/15 dark:text-indigo-200"
+                            : subtleBtnCls
+                        }`}
+                      >
+                        <Sparkles className="h-3 w-3 text-indigo-500 dark:text-indigo-400" />
+                        <span>IA</span>
+                      </button>
+
                       <button
                         type="button"
                         disabled={isCardBusy}
@@ -1754,39 +1783,14 @@ export function AnkiCardStudio({
                             setEditSyncVer((v) => v + 1);
                           }
                         }}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                        className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition ${
                           isEditing
-                            ? "border-sky-500 bg-sky-50 text-sky-800 dark:border-sky-400/60 dark:bg-sky-950/50 dark:text-sky-200"
+                            ? "border-sky-500/60 bg-sky-500/10 text-sky-700 dark:border-sky-400/50 dark:bg-sky-500/15 dark:text-sky-200"
                             : subtleBtnCls
                         }`}
                       >
-                        <Edit3 className="h-3 w-3" />
+                        <Edit3 className="h-3 w-3 text-sky-500" />
                         <span>{isEditing ? "Fechar" : "Editar"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isCardBusy}
-                        onClick={() => setAiPanelDraftId(isAiOpen ? null : item.id)}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                          isAiOpen || snippet
-                            ? "border-indigo-500 bg-indigo-50 text-indigo-800 dark:border-indigo-400/60 dark:bg-indigo-950/50 dark:text-indigo-200"
-                            : subtleBtnCls
-                        }`}
-                      >
-                        <Wand2 className="h-3 w-3 text-indigo-500" />
-                        <span>Ajustar IA</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isCardBusy}
-                        onClick={() => setMedImgDraftId(item.id)}
-                        title="Buscar e adicionar imagem médica"
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${subtleBtnCls}`}
-                      >
-                        <Stethoscope className="h-3 w-3 text-emerald-500" />
-                        <span className="hidden sm:inline">Img</span>
                       </button>
 
                       {!isSaved && (
@@ -1795,30 +1799,62 @@ export function AnkiCardStudio({
                           disabled={dispatching || isCardBusy}
                           onClick={() => void handleSaveSingleDraft(item)}
                           title={ankiOnline ? "Enviar este card ao Anki" : "Salvar este card na Fila da Nuvem"}
-                          className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-sky-700 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-xl bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-sky-700 disabled:opacity-50"
                         >
                           <Check className="h-3 w-3" />
                           <span>Salvar</span>
                         </button>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => duplicateDraft(item)}
-                        title="Duplicar card"
-                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-[#1F2630] dark:hover:text-slate-200"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => removeDraft(item.id)}
-                        title="Remover card da bancada"
-                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="relative" data-draft-menu>
+                        <button
+                          type="button"
+                          disabled={isCardBusy}
+                          onClick={() => setDraftMenuId(draftMenuId === item.id ? null : item.id)}
+                          aria-label="Mais ações do rascunho"
+                          className={`inline-flex h-[26px] w-[26px] items-center justify-center rounded-xl border transition disabled:opacity-50 ${subtleBtnCls}`}
+                        >
+                          <MoreHorizontal className="h-3.5 w-3.5" />
+                        </button>
+                        {draftMenuId === item.id && (
+                          <div className="absolute right-0 top-8 z-30 w-44 rounded-2xl border border-slate-200/95 bg-white p-1.5 shadow-xl dark:border-white/[0.14] dark:bg-[#161B22]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDraftMenuId(null);
+                                setMedImgDraftId(item.id);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:text-[#E6EDF3] dark:hover:bg-[#1F2630]"
+                            >
+                              <ImagePlus className="h-3.5 w-3.5 text-emerald-500" />
+                              <span>Imagem médica</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDraftMenuId(null);
+                                duplicateDraft(item);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:text-[#E6EDF3] dark:hover:bg-[#1F2630]"
+                            >
+                              <Copy className="h-3.5 w-3.5 text-slate-400" />
+                              <span>Duplicar</span>
+                            </button>
+                            <div className="my-1 border-t border-slate-100 dark:border-white/[0.08]" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDraftMenuId(null);
+                                removeDraft(item.id);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Remover</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -1972,13 +2008,13 @@ export function AnkiCardStudio({
                       />
                     )}
 
-                    {/* Gaveta sob demanda de Ajuste com IA */}
+                    {/* Gaveta minimalista sob demanda de Ajuste com IA */}
                     {(isAiOpen || snippet) && !isEditing && (
-                      <div className="mt-3 space-y-2 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 dark:border-indigo-500/30 dark:bg-indigo-950/20">
+                      <div className="mt-3 space-y-2 rounded-2xl border border-slate-200/90 bg-slate-50/60 p-3 dark:border-white/[0.1] dark:bg-[#0D1117]/75">
                         {snippet && (
-                          <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/80 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200">
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200">
                             <span className="truncate">
-                              Trecho selecionado: <strong>&ldquo;{snippet}&rdquo;</strong>
+                              Alvo: <strong>&ldquo;{snippet}&rdquo;</strong>
                             </span>
                             <button
                               type="button"
@@ -1990,21 +2026,21 @@ export function AnkiCardStudio({
                           </div>
                         )}
 
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                           {AI_QUICK_REFINEMENTS.map((preset) => (
                             <button
                               key={preset}
                               type="button"
                               disabled={isCardBusy}
                               onClick={() => void handleRefineDraft(item, preset)}
-                              className="rounded-lg border border-indigo-200/90 bg-white px-2 py-1 text-[11px] font-medium text-indigo-800 transition hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-500/30 dark:bg-[#161B22] dark:text-indigo-200 dark:hover:bg-indigo-950/50"
+                              className="shrink-0 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50 dark:border-white/[0.1] dark:bg-[#161B22] dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-200"
                             >
                               {preset}
                             </button>
                           ))}
                         </div>
 
-                        <div className="flex gap-2">
+                        <div className="flex items-center gap-1.5">
                           <input
                             value={aiInstrById[item.id] || ""}
                             disabled={isCardBusy}
@@ -2017,21 +2053,25 @@ export function AnkiCardStudio({
                                 void handleRefineDraft(item);
                               }
                             }}
-                            placeholder="Descreva o ajuste desejado (ex.: incluir valor de corte de PA, simplificar tabela)..."
-                            className={`flex-1 rounded-xl border px-3 py-1.5 text-xs ${inputCls}`}
+                            placeholder={
+                              snippet
+                                ? "O que mudar neste trecho?"
+                                : "Descreva o ajuste desejado neste card..."
+                            }
+                            className={`h-[36px] flex-1 rounded-xl border px-3 py-1.5 text-xs ${inputCls}`}
                           />
                           <button
                             type="button"
                             disabled={isCardBusy || (!(aiInstrById[item.id] || "").trim() && !snippet)}
                             onClick={() => void handleRefineDraft(item)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-45"
+                            className="inline-flex h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
                           >
                             {isCardBusy ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
-                              <Sparkles className="h-3.5 w-3.5" />
+                              <Send className="h-3.5 w-3.5" />
                             )}
-                            <span>{isCardBusy ? "Ajustando..." : "Aplicar"}</span>
+                            <span>{isCardBusy ? "Ajustando..." : snippet ? "Alterar" : "Aplicar"}</span>
                           </button>
                         </div>
                       </div>
