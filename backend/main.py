@@ -1152,17 +1152,28 @@ def save_anki_agenda_card(body: AnkiAgendaCardSaveIn) -> dict[str, Any]:
         target_nid = body.note_id or body.card.get("note_id")
         holder: dict[str, Any] = {"card": None}
 
+        def _safe_int(val: Any) -> int | None:
+            if val is None or isinstance(val, bool) or val == "":
+                return None
+            try:
+                return int(val)
+            except (TypeError, ValueError):
+                return None
+
+        target_cid_int = _safe_int(target_cid)
+        target_nid_int = _safe_int(target_nid)
+
         def _mutate_ag(agenda: dict[str, Any]) -> bool:
             cards = list(agenda.get("cards") or [])
             match_idx: int | None = None
-            if target_cid is not None:
+            if target_cid_int is not None:
                 for i, item in enumerate(cards):
-                    if isinstance(item, dict) and item.get("card_id") is not None and int(item["card_id"]) == int(target_cid):
+                    if isinstance(item, dict) and _safe_int(item.get("card_id")) == target_cid_int:
                         match_idx = i
                         break
-            if match_idx is None and target_nid is not None:
+            if match_idx is None and target_nid_int is not None:
                 for i, item in enumerate(cards):
-                    if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(target_nid):
+                    if isinstance(item, dict) and _safe_int(item.get("note_id")) == target_nid_int:
                         match_idx = i
                         break
             if match_idx is None and body.index is not None and 0 <= body.index < len(cards):
@@ -1177,31 +1188,44 @@ def save_anki_agenda_card(body: AnkiAgendaCardSaveIn) -> dict[str, Any]:
             return True
 
         repo.mutate_agenda(_mutate_ag)
-        if holder["card"] is None:
-            raise HTTPException(status_code=404, detail="Card não encontrado na agenda.")
-
         saved_card = holder["card"]
-        nid = saved_card.get("note_id") or target_nid
-        cid = saved_card.get("card_id") or target_cid
+        nid = _safe_int((saved_card or {}).get("note_id")) or target_nid_int
+        cid = _safe_int((saved_card or {}).get("card_id")) or target_cid_int
 
         acervo_updated = False
-        if nid is not None:
+        acervo_holder: dict[str, Any] = {"card": None}
+        if nid is not None or cid is not None:
             def _mutate_ac(acervo: list[dict[str, Any]]) -> bool:
                 changed = False
+                source_card = saved_card if saved_card is not None else body.card
                 for i, item in enumerate(acervo):
-                    if isinstance(item, dict) and item.get("note_id") is not None and int(item["note_id"]) == int(nid):
-                        acervo[i] = _merge_card_content(item, saved_card, default_origem="Reciclado V4")
+                    if not isinstance(item, dict):
+                        continue
+                    item_nid = _safe_int(item.get("note_id"))
+                    item_cid = _safe_int(item.get("card_id"))
+                    matched = (nid is not None and item_nid == nid) or (
+                        nid is None and cid is not None and item_cid == cid
+                    )
+                    if matched:
+                        merged = _merge_card_content(item, source_card, default_origem="Reciclado V4")
+                        acervo[i] = merged
+                        if acervo_holder["card"] is None or (cid is not None and item_cid == cid):
+                            acervo_holder["card"] = merged
                         changed = True
                 return changed
 
             updated_acervo = repo.mutate_acervo(_mutate_ac)
-            acervo_updated = any(
-                isinstance(it, dict) and it.get("note_id") is not None and int(it["note_id"]) == int(nid)
-                and str(it.get("frente", "")) == saved_card["frente"]
-                for it in updated_acervo
-            )
-            if acervo_updated:
+            if acervo_holder["card"] is not None:
+                acervo_updated = True
                 _invalidate_acervo_cache(updated_acervo)
+
+        if saved_card is None:
+            if acervo_holder["card"] is not None:
+                saved_card = acervo_holder["card"]
+                nid = _safe_int(saved_card.get("note_id")) or nid
+                cid = _safe_int(saved_card.get("card_id")) or cid
+            else:
+                raise HTTPException(status_code=404, detail="Card não encontrado na agenda.")
 
         enqueued = False
         if body.enqueue_edit and nid:
