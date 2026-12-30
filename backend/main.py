@@ -2783,9 +2783,9 @@ def _make_quick_text_ai_call():
                 if "temperature" in sig.parameters:
                     kw["temperature"] = 0.0
                 if "max_output_tokens" in sig.parameters:
-                    kw["max_output_tokens"] = 250
+                    kw["max_output_tokens"] = 600
                 if "timeout_s" in sig.parameters:
-                    kw["timeout_s"] = 12.0
+                    kw["timeout_s"] = 14.0
                 res = fn(prompt, **kw)
                 if hasattr(res, "text"):
                     return str(res.text or "")

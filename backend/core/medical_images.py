@@ -246,50 +246,206 @@ def _deterministic_pt_to_en_queries(text: str) -> list[str]:
     return dedup[:4]
 
 
-def suggest_medical_queries(
+_VISUAL_CUE_RE = re.compile(
+    r"\b("
+    r"ducto|arteria|artéria|veia|nervo|musculo|músculo|ligamento|valva|valvula|válvula|"
+    r"lobo|segmento|triangulo|triângulo|canal|orificio|orifício|anastomose|fistula|fístula|"
+    r"hernia|hérnia|massa|tumor|lesao|lesão|ulcera|úlcera|dilatad[oa]|estenose|obstrucao|obstrução|"
+    r"derrame|pneumotorax|pneumotórax|fratura|luxacao|luxação|hematoma|abscesso|edema|"
+    r"ecg|rx|radiografia|tomografia|tc|rm|ressonancia|ressonância|usg|ultrassom|endoscopia|"
+    r"cirurgia|tecnica|técnica|reconstrucao|reconstrução|manobra|sinal|achado|padrao|padrão|"
+    r"wirsung|pancreas|pâncreas|biliar|coledoco|colédoco|esofago|esôfago|duodeno|jejuno|colon|cólon"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _sanitize_visual_idea(raw: Any, max_query_len: int = 64) -> dict[str, str] | None:
+    if isinstance(raw, str):
+        q = re.sub(r"\s+", " ", raw).strip()
+        if len(q) < 3:
+            return None
+        return {"label": _truncate_at_word(q, 34), "reason": "", "query": _truncate_at_word(q, max_query_len)}
+    if not isinstance(raw, dict):
+        return None
+    query = re.sub(r"\s+", " ", str(raw.get("query") or "")).strip()
+    label = re.sub(r"\s+", " ", str(raw.get("label") or "")).strip()
+    reason = re.sub(r"\s+", " ", str(raw.get("reason") or "")).strip()
+    if len(query) < 3:
+        return None
+    if not label:
+        label = _truncate_at_word(query, 34)
+    return {
+        "label": _truncate_at_word(label, 36),
+        "reason": _truncate_at_word(reason, 110),
+        "query": _truncate_at_word(query, max_query_len),
+    }
+
+
+def _build_fallback_visual_ideas(frente: str, verso: str, lang: str = "pt-br") -> list[dict[str, str]]:
+    """Fallback determinístico focado em trechos com apelo visual (anatomia, exame, cirurgia, diferencial)."""
+    norm_lang = _normalize_search_lang(lang)
+    base_topic, _ = _extract_card_topic_chips(frente, verso)
+    raw_html = f"{frente or ''}\n{verso or ''}"
+    bold_spans = re.findall(r"<(?:b|strong|h[1-4])[^>]*>(.*?)</(?:b|strong|h[1-4])>", raw_html, flags=re.IGNORECASE | re.DOTALL)
+
+    ideas: list[dict[str, str]] = []
+    seen_q: set[str] = set()
+
+    def _push(label: str, reason: str, query: str) -> None:
+        item = _sanitize_visual_idea({"label": label, "reason": reason, "query": query})
+        if not item:
+            return
+        key = _normalize_ascii(item["query"])
+        if key and key not in seen_q:
+            seen_q.add(key)
+            ideas.append(item)
+
+    if norm_lang == "en":
+        en_terms = _deterministic_pt_to_en_queries(f"{_strip_html(frente, 300)} {_strip_html(verso, 300)}")
+        for idx, t in enumerate(en_terms[:3]):
+            _push(
+                t,
+                "Suggested visual diagram for this card" if idx == 0 else "Related anatomy or exam",
+                f"{t} diagram" if "diagram" not in t.lower() else t,
+            )
+        return ideas[:4]
+
+    # 1) Procura destaques em negrito/titulo que contenham pistas visuais (ex.: "ducto de Wirsung dilatado")
+    visual_highlights: list[str] = []
+    other_highlights: list[str] = []
+    seen_hl: set[str] = set()
+    for span in bold_spans:
+        txt = _clean_phrase(_strip_html(span, 90), 42)
+        txt = re.sub(r"\s*[<>]=?\s*\d+(?:[.,]\d+)?\s*(?:mm|cm|m|%|h|dias?)?\s*$", "", txt, flags=re.IGNORECASE).strip(" :;-–—")
+        low = _normalize_ascii(txt)
+        if not _is_clean_topic_chip(txt) or low in seen_hl:
+            continue
+        seen_hl.add(low)
+        if _VISUAL_CUE_RE.search(txt):
+            visual_highlights.append(txt)
+        else:
+            other_highlights.append(txt)
+
+    if base_topic and _normalize_ascii(base_topic) != "medicina":
+        _push(
+            base_topic,
+            "Esquema principal para fixar a anatomia/conceito central do card",
+            f"{base_topic} esquema",
+        )
+
+    for hl in visual_highlights:
+        if _normalize_ascii(hl) == _normalize_ascii(base_topic):
+            continue
+        _push(
+            hl,
+            "Ponto visual citado no card que costuma gerar dúvida sem imagem",
+            f"{hl} esquema",
+        )
+        if len(ideas) >= 3:
+            break
+
+    # Se houver diferencial/comparação (ex.: "técnica de Frey", "Billroth II")
+    for hl in other_highlights:
+        if len(ideas) >= 4:
+            break
+        if _normalize_ascii(hl) == _normalize_ascii(base_topic):
+            continue
+        if _normalize_ascii(base_topic) in _normalize_ascii(hl):
+            continue
+        _push(
+            f"{base_topic} vs {hl}" if re.search(r"diferencial|prefere-se|vs\.?", _strip_html(verso, 500), flags=re.I) else hl,
+            "Ajuda a comparar visualmente o diferencial citado no card",
+            f"{base_topic} {hl} esquema" if re.search(r"diferencial|prefere-se|vs\.?", _strip_html(verso, 500), flags=re.I) else f"{hl} esquema",
+        )
+
+    return ideas[:4]
+
+
+def suggest_visual_search_ideas(
     frente: str,
     verso: str,
     user_query: str = "",
+    lang: str = "pt-br",
     ai_call: Callable[[str], str] | None = None,
-) -> list[str]:
-    f_txt = _strip_html(frente, 400)
-    v_txt = _strip_html(verso, 500)
+) -> list[dict[str, str]]:
+    """Usa a IA para identificar o que no card mais gera dúvida sem imagem e sugere buscas focadas."""
+    f_txt = _strip_html(frente, 500)
+    v_txt = _strip_html(verso, 650)
     uq = (user_query or "").strip()
+    norm_lang = _normalize_search_lang(lang)
+    lang_label = "INGLES" if norm_lang == "en" else "PORTUGUES DO BRASIL"
 
-    ai_queries: list[str] = []
+    ai_ideas: list[dict[str, str]] = []
     if ai_call is not None:
         if uq:
             prompt = (
-                "Converta o pedido abaixo em 3 termos curtos de busca em INGLES (2 a 3 palavras cada) "
-                "para encontrar diagramas medicos/cirurgicos ou exames reais no Wikimedia Commons e PubMed Open-i. "
-                'Retorne APENAS JSON valido: {"queries": ["termo 1", "termo 2", "termo 3"]}.\n\n'
+                f"Você ajuda estudantes de medicina a encontrar imagens didáticas para flashcards.\n"
+                f"Transforme o pedido abaixo em até 3 buscas curtas e objetivas em {lang_label} "
+                f"(para Google Imagens) que realmente mostrem o conceito graficamente.\n"
+                f"Regras:\n"
+                f"- Cada item tem: label (2 a 4 palavras), reason (1 frase curta explicando o que a imagem esclarece), query (3 a 6 palavras em {lang_label}).\n"
+                f"- Retorne APENAS JSON válido: "
+                f'{{"ideas": [{{"label": "...", "reason": "...", "query": "..."}}]}}.\n\n'
                 f"PEDIDO: {uq}\n"
-                f"CONTEXTO DO CARD: {f_txt[:220]}\n"
+                f"CONTEXTO DO CARD: {f_txt[:220]} | {v_txt[:220]}\n"
             )
         else:
             prompt = (
-                "Leia o flashcard medico abaixo e retorne APENAS JSON valido no formato "
-                '{"queries": ["termo 1", "termo 2", "termo 3"]} com 3 termos curtos em INGLES '
-                "(2 a 3 palavras cada) ideais para buscar diagramas anatomicos/cirurgicos, RX, TC, ECG ou endoscopia "
-                "no Wikimedia Commons e PubMed Open-i.\n\n"
-                f"FRENTE: {f_txt}\nVERSO: {v_txt}\n"
+                f"Você é um tutor médico revisando um flashcard SEM imagem.\n"
+                f"Analise o card e pense: quais conceitos, estruturas anatômicas, achados de exame, "
+                f"técnicas cirúrgicas ou diferenciais citados nesse card mais provavelmente geram DÚVIDA "
+                f"ou são difíceis de visualizar apenas lendo texto?\n\n"
+                f"Retorne de 3 a 4 sugestões de busca em ordem de maior utilidade visual, usando termos em {lang_label} "
+                f"ideais para Google Imagens (ex.: para um card de Puestow, sugerir mostrar 'ducto de Wirsung dilatado' "
+                f"em imagem/esquema, o esquema da 'cirurgia de Puestow', e a comparação 'Puestow vs Frey').\n\n"
+                f"Regras obrigatórias:\n"
+                f"- label: título curto (2 a 5 palavras) em PORTUGUÊS para o chip na tela.\n"
+                f"- reason: 1 frase curta em PORTUGUÊS explicando qual dúvida do card essa imagem resolve.\n"
+                f"- query: termo de busca limpo e específico em {lang_label} (3 a 6 palavras, sem frases de pergunta).\n"
+                f"- Evite repetir a mesma busca duas vezes.\n"
+                f"- Retorne APENAS JSON válido:\n"
+                f'{{"ideas": [{{"label": "...", "reason": "...", "query": "..."}}]}}\n\n'
+                f"FRENTE: {f_txt}\n"
+                f"VERSO: {v_txt}\n"
             )
         try:
             raw = ai_call(prompt) or ""
             m = re.search(r"\{[\s\S]*\}", raw)
             if m:
                 parsed = json.loads(m.group(0))
-                ai_queries = [str(x).strip() for x in (parsed.get("queries") or []) if str(x).strip()]
+                raw_list = parsed.get("ideas") or parsed.get("suggestions") or parsed.get("queries") or []
+                for entry in raw_list:
+                    clean = _sanitize_visual_idea(entry)
+                    if clean:
+                        ai_ideas.append(clean)
         except Exception:
-            ai_queries = []
+            ai_ideas = []
 
-    det_queries = _deterministic_pt_to_en_queries(uq if uq else f"{f_txt} {v_txt}")
-    merged: list[str] = []
-    for q in (ai_queries + det_queries):
-        qq = q.strip()
-        if qq and qq.lower() not in {x.lower() for x in merged}:
-            merged.append(qq)
-    return merged[:4] if merged else ["human anatomy diagram"]
+    fallback_ideas = _build_fallback_visual_ideas(frente, verso, lang=norm_lang)
+    merged: list[dict[str, str]] = []
+    seen_q: set[str] = set()
+    for item in (ai_ideas + fallback_ideas):
+        key = _normalize_ascii(item["query"])
+        if key and key not in seen_q:
+            seen_q.add(key)
+            merged.append(item)
+        if len(merged) >= 4:
+            break
+    if not merged:
+        default_q = "human anatomy diagram" if norm_lang == "en" else "anatomia humana esquema"
+        return [{"label": "Esquema anatômico", "reason": "Visualização geral do tema do card", "query": default_q}]
+    return merged
+
+
+def suggest_medical_queries(
+    frente: str,
+    verso: str,
+    user_query: str = "",
+    ai_call: Callable[[str], str] | None = None,
+) -> list[str]:
+    ideas = suggest_visual_search_ideas(frente, verso, user_query=user_query, lang="en", ai_call=ai_call)
+    return [x["query"] for x in ideas if x.get("query")][:4] or ["human anatomy diagram"]
 
 
 def _search_wikimedia_relaxed(query: str, limit: int = 6) -> list[dict[str, Any]]:
@@ -547,48 +703,74 @@ def search_medical_images(
     google_any_configured = serper_configured or serpapi_configured or google_cse_configured
 
     base_topic, topic_chips = _extract_card_topic_chips(frente, verso)
-    en_queries_cache: list[str] | None = None
+    en_ideas_cache: list[dict[str, str]] | None = None
+    pt_ideas_cache: list[dict[str, str]] | None = None
 
-    def _get_en_queries() -> list[str]:
-        nonlocal en_queries_cache
-        if en_queries_cache is not None:
-            return en_queries_cache
+    def _get_en_ideas() -> list[dict[str, str]]:
+        nonlocal en_ideas_cache
+        if en_ideas_cache is not None:
+            return en_ideas_cache
         if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
-            en_queries_cache = [manual_q]
+            en_ideas_cache = [{"label": _truncate_at_word(manual_q, 34), "reason": "", "query": manual_q}]
         else:
-            # Preserva operadores site: se o usuario clicou em chip de site medico
             site_ops = re.findall(r"\bsite:[^\s]+", manual_q, flags=re.IGNORECASE)
             clean_manual = re.sub(r"\bsite:[^\s]+", "", manual_q, flags=re.IGNORECASE).strip()
-            suggested = suggest_medical_queries(frente, verso, user_query=clean_manual, ai_call=ai_call)
-            if site_ops and suggested:
+            ideas = suggest_visual_search_ideas(frente, verso, user_query=clean_manual, lang="en", ai_call=ai_call)
+            if site_ops and ideas:
                 ops_str = " ".join(site_ops)
-                suggested = [f"{suggested[0]} {ops_str}".strip()] + suggested[1:]
-            en_queries_cache = suggested
-        return en_queries_cache
+                first = dict(ideas[0])
+                first["query"] = f"{first['query']} {ops_str}".strip()
+                ideas = [first] + ideas[1:]
+            en_ideas_cache = ideas
+        return en_ideas_cache
+
+    def _get_en_queries() -> list[str]:
+        return [x["query"] for x in _get_en_ideas() if x.get("query")]
+
+    def _get_pt_ideas(allow_ai: bool) -> list[dict[str, str]]:
+        nonlocal pt_ideas_cache
+        if pt_ideas_cache is not None:
+            return pt_ideas_cache
+        if allow_ai:
+            pt_ideas_cache = suggest_visual_search_ideas(frente, verso, user_query="", lang="pt-br", ai_call=ai_call)
+        else:
+            pt_ideas_cache = _build_fallback_visual_ideas(frente, verso, lang="pt-br")
+        return pt_ideas_cache
+
+    active_suggestions: list[dict[str, str]] = []
 
     def _build_q(prefer_en: bool = False) -> tuple[str, list[str]]:
+        nonlocal active_suggestions
         if prefer_en:
-            en_qs = _get_en_queries()
-            # Se o usuario digitou algo ja curto/ingles (ou com site:), usa direto
+            en_ideas = _get_en_ideas()
+            en_qs = [x["query"] for x in en_ideas if x.get("query")]
+            active_suggestions = en_ideas[:4]
             if manual_q and (not _looks_like_portuguese_or_sentence(manual_q) or "site:" in manual_q.lower()):
                 return manual_q, [manual_q] + [c for c in en_qs if _normalize_ascii(c) != _normalize_ascii(manual_q)][:4]
             primary = en_qs[0] if en_qs else "medical diagram"
-            # Nao polui sugestoes curtas em ingles com chips longos em portugues
             if len(en_qs) >= 2:
                 return primary, en_qs[:5]
             chips = en_qs + [c for c in topic_chips if _normalize_ascii(c) not in {_normalize_ascii(x) for x in en_qs}]
             return primary, chips[:5]
 
         if manual_q:
+            active_suggestions = _get_pt_ideas(allow_ai=False)[:4]
             if _is_generic_refinement(manual_q):
                 combined = f"{base_topic} {manual_q}".strip()
                 return combined, [combined] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(combined)][:4]
-            return manual_q, [manual_q] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(manual_q)][:4]
-        return topic_chips[0], topic_chips
+            return manual_q, [manual_q] + [x["query"] for x in active_suggestions if _normalize_ascii(x["query"]) != _normalize_ascii(manual_q)][:4]
+
+        pt_ideas = _get_pt_ideas(allow_ai=True)
+        active_suggestions = pt_ideas[:4]
+        pt_qs = [x["query"] for x in pt_ideas if x.get("query")]
+        primary = pt_qs[0] if pt_qs else topic_chips[0]
+        return primary, pt_qs[:5] if pt_qs else topic_chips
 
     def _payload(queries: list[str], query_used: str, results: list[dict[str, Any]], provider_used: str) -> dict[str, Any]:
+        suggs = active_suggestions if active_suggestions else _get_en_ideas()[:4]
         return {
             "queries": queries,
+            "suggestions": suggs,
             "query_used": query_used,
             "results": results,
             "provider_used": provider_used,

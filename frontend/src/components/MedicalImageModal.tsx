@@ -19,14 +19,17 @@ import {
   FOCUS_CHIPS,
   PLACEMENT_OPTIONS,
   SOURCE_OPTIONS,
-  filterSuggestedQueries,
   formatCleanSource,
   formatProviderBadge,
+  isDerivedFromAutoQuery,
   isFocusChipActive,
+  normalizeVisualSuggestions,
+  stripFocusTokens,
   toggleFocusChip,
   type FocusChip,
   type ImageSearchLang,
   type ImageSearchSource,
+  type VisualSuggestionChip,
 } from "../lib/medicalImageSearch";
 
 interface Props {
@@ -43,12 +46,12 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
   const [query, setQuery] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
   const [lastAutoQuery, setLastAutoQuery] = useState("");
-  const [suggestedQueries, setSuggestedQueries] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<VisualSuggestionChip[]>([]);
   const [results, setResults] = useState<MedicalImageItem[]>([]);
   const [selectedList, setSelectedList] = useState<SelectedImage[]>([]);
   const [placement, setPlacement] = useState<string>("back_bottom");
   const [instruction, setInstruction] = useState("");
-  const [lang, setLang] = useState<ImageSearchLang>("en");
+  const [lang, setLang] = useState<ImageSearchLang>("pt-br");
   const [source, setSource] = useState<ImageSearchSource>("auto");
   const [providerUsed, setProviderUsed] = useState("");
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
@@ -95,9 +98,10 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
         setQuery(res.query_used);
         setLastAutoQuery(res.query_used);
       }
-      if (res.queries?.length) {
-        setSuggestedQueries((prev) =>
-          opts?.replaceSuggestions || prev.length === 0 || !trimmed ? res.queries : prev
+      const nextSuggs = normalizeVisualSuggestions(res.suggestions, res.queries, 4);
+      if (nextSuggs.length > 0) {
+        setSuggestions((prev) =>
+          opts?.replaceSuggestions || prev.length === 0 || !trimmed ? nextSuggs : prev
         );
       }
     } catch (e) {
@@ -114,12 +118,12 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
     setQuery("");
     setAppliedQuery("");
     setLastAutoQuery("");
-    setSuggestedQueries([]);
+    setSuggestions([]);
     setResults([]);
     setSelectedList([]);
     setPlacement("back_bottom");
     setInstruction("");
-    setLang("en");
+    setLang("pt-br");
     setSource("auto");
     setProviderUsed("");
     setGoogleConfigured(null);
@@ -128,7 +132,7 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
     setFiltersOpen(false);
     setCaptionsOpen(false);
     setPreviewItem(null);
-    void runSearch("", { lang: "en", source: "auto", replaceSuggestions: true });
+    void runSearch("", { lang: "pt-br", source: "auto", replaceSuggestions: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -146,10 +150,11 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
     return () => document.removeEventListener("keydown", onKey);
   }, [open, previewItem, onClose]);
 
-  const visibleSuggestions = useMemo(
-    () => filterSuggestedQueries(suggestedQueries, appliedQuery || query, 5),
-    [suggestedQueries, appliedQuery, query]
-  );
+  const activeSuggestion = useMemo(() => {
+    const base = stripFocusTokens(appliedQuery || query).toLowerCase();
+    if (!base) return null;
+    return suggestions.find((s) => stripFocusTokens(s.query).toLowerCase() === base) ?? null;
+  }, [suggestions, appliedQuery, query]);
 
   if (!open) return null;
 
@@ -161,10 +166,13 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
   function handleChangeLang(nextLang: ImageSearchLang) {
     if (nextLang === lang) return;
     setLang(nextLang);
-    const isAuto = !query.trim() || query.trim() === lastAutoQuery.trim();
-    const qToUse = isAuto ? "" : query;
-    if (isAuto) setQuery("");
-    void runSearch(qToUse, { lang: nextLang, replaceSuggestions: isAuto });
+    const shouldRefreshAuto = isDerivedFromAutoQuery(query, lastAutoQuery, suggestions);
+    const qToUse = shouldRefreshAuto ? "" : query;
+    if (shouldRefreshAuto) {
+      setQuery("");
+      setAppliedQuery("");
+    }
+    void runSearch(qToUse, { lang: nextLang, replaceSuggestions: shouldRefreshAuto });
   }
 
   function handleChangeSource(nextSource: ImageSearchSource) {
@@ -461,29 +469,44 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
             })}
           </div>
 
-          {/* Linha 3: Sugestões curtas e distintas em linha única com rolagem horizontal */}
-          {visibleSuggestions.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span
-                className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-slate-400 dark:text-[#7D8590]"
-                title="Sugestões relacionadas ao card"
-              >
-                <Sparkles className="h-3 w-3" />
-              </span>
-              {visibleSuggestions.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  title={q}
-                  onClick={() => {
-                    setQuery(q);
-                    void runSearch(q);
-                  }}
-                  className="max-w-[230px] shrink-0 truncate whitespace-nowrap rounded-full bg-slate-200/70 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 transition hover:bg-sky-100 hover:text-sky-800 dark:bg-[#1F2630] dark:text-[#C9D1D9] dark:hover:bg-sky-500/20 dark:hover:text-sky-300"
+          {/* Linha 3: Sugestões de dúvida visual (rótulos curtos + motivo em 1 linha) */}
+          {suggestions.length > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-sky-600 dark:text-sky-400"
+                  title="Possíveis dúvidas visuais identificadas neste card"
                 >
-                  {q}
-                </button>
-              ))}
+                  <Sparkles className="h-3 w-3" />
+                </span>
+                {suggestions.map((s) => {
+                  const isActive = activeSuggestion?.query === s.query;
+                  return (
+                    <button
+                      key={s.query}
+                      type="button"
+                      title={s.reason ? `${s.reason} (${s.query})` : s.query}
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setQuery(s.query);
+                        void runSearch(s.query);
+                      }}
+                      className={`max-w-[230px] shrink-0 truncate whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                        isActive
+                          ? "border-sky-500/70 bg-sky-500/15 text-sky-800 dark:border-sky-400/70 dark:bg-sky-500/20 dark:text-sky-200"
+                          : "border-transparent bg-slate-200/75 text-slate-700 hover:bg-sky-100 hover:text-sky-800 dark:bg-[#1F2630] dark:text-[#C9D1D9] dark:hover:bg-sky-500/20 dark:hover:text-sky-300"
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {activeSuggestion?.reason && (
+                <p className="truncate pl-0.5 text-[10.5px] text-slate-500 dark:text-[#9BA3B0]">
+                  {activeSuggestion.reason}
+                </p>
+              )}
             </div>
           )}
 
@@ -527,7 +550,7 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
                   key={i}
                   className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-[rgba(240,246,252,0.08)] dark:bg-[#0D1117]"
                 >
-                  <div className="aspect-[4/3] w-full animate-pulse bg-slate-200/80 dark:bg-[#1F2630]" />
+                  <div className="h-32 w-full animate-pulse bg-slate-200/80 sm:h-36 dark:bg-[#1F2630]" />
                   <div className="space-y-1.5 p-2">
                     <div className="h-2.5 w-4/5 animate-pulse rounded bg-slate-200 dark:bg-[#1F2630]" />
                     <div className="h-2 w-1/2 animate-pulse rounded bg-slate-200/70 dark:bg-[#1F2630]/70" />
@@ -618,18 +641,18 @@ export function MedicalImageModal({ open, frente, verso, onClose, onApplied }: P
                       type="button"
                       onClick={() => toggleSelect(item)}
                       aria-pressed={isSel}
-                      className="flex flex-1 flex-col text-left focus:outline-none"
+                      className="flex min-w-0 flex-1 flex-col text-left focus:outline-none"
                     >
-                      {/* Fundo claro garante leitura de diagramas médicos em dark mode */}
-                      <div className="flex aspect-[4/3] w-full items-center justify-center border-b border-slate-100 bg-white p-1.5 dark:border-slate-200/20 dark:bg-slate-100">
+                      {/* Altura fixa + overflow-hidden impede que imagens verticais estiquem o card */}
+                      <div className="relative h-32 w-full shrink-0 overflow-hidden border-b border-slate-100 bg-white sm:h-36 dark:border-slate-200/20 dark:bg-slate-100">
                         <img
                           src={item.thumb_url}
                           alt={item.title}
                           loading="lazy"
-                          className="max-h-full max-w-full rounded object-contain"
+                          className="absolute inset-0 m-auto max-h-[calc(100%-10px)] max-w-[calc(100%-10px)] rounded object-contain"
                         />
                       </div>
-                      <div className="space-y-0.5 px-2 py-1.5">
+                      <div className="w-full space-y-0.5 px-2 py-1.5">
                         <div className="truncate text-[11px] font-semibold text-slate-800 dark:text-[#F0F6FC]">
                           {item.title}
                         </div>

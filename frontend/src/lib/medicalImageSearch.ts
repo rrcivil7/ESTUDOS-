@@ -11,7 +11,7 @@ export interface FocusChip {
 
 export const FOCUS_CHIPS: readonly FocusChip[] = [
   { id: "diagram", label: "Esquema", token: "diagram", tokenPt: "esquema", kind: "type" },
-  { id: "anatomy", label: "Anatomia", token: "anatomy diagram", tokenPt: "anatomia", kind: "type" },
+  { id: "anatomy", label: "Anatomia", token: "anatomy", tokenPt: "anatomia", kind: "type" },
   { id: "radiopaedia", label: "Radiopaedia", token: "site:radiopaedia.org", tokenPt: "site:radiopaedia.org", kind: "site" },
   { id: "litfl", label: "ECG", token: "site:litfl.com", tokenPt: "site:litfl.com", kind: "site" },
   { id: "dermnet", label: "DermNet", token: "site:dermnetnz.org", tokenPt: "site:dermnetnz.org", kind: "site" },
@@ -127,4 +127,68 @@ export function formatProviderBadge(providerUsed: string, source: ImageSearchSou
   if (source === "medical") return "NIH / Wikimedia";
   if (source === "brave") return "Brave Imagens";
   return "Google Imagens";
+}
+
+export interface VisualSuggestionChip {
+  label: string;
+  reason: string;
+  query: string;
+}
+
+export function normalizeVisualSuggestions(
+  suggestions: readonly Partial<VisualSuggestionChip>[] | undefined,
+  fallbackQueries: readonly string[] | undefined,
+  maxItems = 4
+): VisualSuggestionChip[] {
+  const seen = new Set<string>();
+  const out: VisualSuggestionChip[] = [];
+
+  for (const s of suggestions || []) {
+    const query = String(s?.query || "").replace(/\s+/g, " ").trim();
+    const label = String(s?.label || query).replace(/\s+/g, " ").trim();
+    const reason = String(s?.reason || "").replace(/\s+/g, " ").trim();
+    if (!query || query.length < 3 || query.length > 72) continue;
+    const key = normalizeCmp(query);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label: label.slice(0, 42), reason: reason.slice(0, 120), query });
+    if (out.length >= maxItems) return out;
+  }
+
+  for (const raw of fallbackQueries || []) {
+    const query = String(raw || "").replace(/\s+/g, " ").trim();
+    if (!query || query.length < 3 || query.length > 64) continue;
+    const key = normalizeCmp(query);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label: query.slice(0, 42), reason: "", query });
+    if (out.length >= maxItems) break;
+  }
+
+  return out;
+}
+
+export function stripFocusTokens(query: string): string {
+  let out = String(query || "").replace(/\bsite:[^\s]+/gi, " ");
+  for (const chip of FOCUS_CHIPS) {
+    if (chip.kind !== "type") continue;
+    for (const tok of [chip.token, chip.tokenPt]) {
+      const re = new RegExp(`(^|\\s)${escapeRegExp(tok)}(?=\\s|$)`, "gi");
+      out = out.replace(re, " ");
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+export function isDerivedFromAutoQuery(
+  currentQuery: string,
+  lastAutoQuery: string,
+  suggestions: readonly VisualSuggestionChip[]
+): boolean {
+  const curBase = normalizeCmp(stripFocusTokens(currentQuery));
+  if (!curBase) return true;
+  if (lastAutoQuery && curBase === normalizeCmp(stripFocusTokens(lastAutoQuery))) {
+    return true;
+  }
+  return suggestions.some((s) => curBase === normalizeCmp(stripFocusTokens(s.query)));
 }

@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from backend.core.medical_images import (
+    _build_fallback_visual_ideas,
     _clean_phrase,
     _extract_card_topic_chips,
     _is_blocked_image_domain,
@@ -10,6 +11,7 @@ from backend.core.medical_images import (
     search_medical_images,
     search_serpapi_images,
     search_serper_images,
+    suggest_visual_search_ideas,
 )
 
 
@@ -211,6 +213,68 @@ class TestMedicalImagesProviders(unittest.TestCase):
         self.assertEqual(res["query_used"], "Puestow procedure surgery")
         self.assertFalse(any("pancreatite" in q.lower() for q in res["queries"]))
         self.assertFalse(any("esquema" in q.lower() for q in res["queries"]))
+
+    def test_visual_doubt_fallback_identifies_wirsung_and_puestow(self):
+        frente = (
+            "<div>Na pancreatite crônica com dor refratária e "
+            "<b>ducto de Wirsung dilatado &gt; 7 mm</b>, qual é a cirurgia de escolha?</div>"
+        )
+        verso = (
+            "<h2>Cirurgia de Puestow</h2>"
+            "<p>Pancreatojejunostomia longitudinal em Y de Roux. "
+            "Diferencial: com massa na cabeça prefere-se a <b>técnica de Frey</b>.</p>"
+        )
+        ideas = _build_fallback_visual_ideas(frente, verso, lang="pt-br")
+        queries = [i["query"].lower() for i in ideas]
+        self.assertTrue(any("puestow" in q for q in queries))
+        self.assertTrue(any("wirsung" in q for q in queries))
+        self.assertTrue(all(i["label"] and i["reason"] for i in ideas))
+
+    def test_pt_br_search_uses_ai_visual_doubt_ideas(self):
+        frente = "Na pancreatite crônica com <b>ducto de Wirsung dilatado > 7 mm</b>, qual a cirurgia?"
+        verso = "<h2>Cirurgia de Puestow</h2>"
+        captured_prompts: list[str] = []
+
+        def fake_ai(prompt: str) -> str:
+            captured_prompts.append(prompt)
+            return json.dumps({
+                "ideas": [
+                    {
+                        "label": "Wirsung dilatado",
+                        "reason": "Mostra como fica a dilatação ductal > 7 mm na imagem",
+                        "query": "ducto de Wirsung dilatado pancreatite crônica esquema",
+                    },
+                    {
+                        "label": "Cirurgia de Puestow",
+                        "reason": "Esquema da pancreatojejunostomia longitudinal em Y de Roux",
+                        "query": "cirurgia de Puestow pancreatojejunostomia esquema",
+                    },
+                ]
+            })
+
+        item = [{
+            "id": "s_pt",
+            "source": "Google · example.com.br",
+            "title": "Ducto de Wirsung",
+            "caption": "Ducto de Wirsung",
+            "thumb_url": "https://example.com.br/t.jpg",
+            "image_url": "https://example.com.br/i.jpg",
+            "page_url": "https://example.com.br/wirsung",
+            "width": 600,
+            "height": 400,
+        }]
+        with patch.dict("os.environ", {"SERPER_API_KEY": "k1"}, clear=False):
+            with patch("backend.core.medical_images.search_serper_images", return_value=item):
+                res = search_medical_images(frente, verso, query="", ai_call=fake_ai, lang="pt-br")
+
+        self.assertEqual(len(captured_prompts), 1)
+        self.assertIn("PORTUGUES DO BRASIL", captured_prompts[0])
+        self.assertIn("DÚVIDA", captured_prompts[0])
+        self.assertEqual(res["query_used"], "ducto de Wirsung dilatado pancreatite crônica esquema")
+        self.assertEqual(res["suggestions"][0]["label"], "Wirsung dilatado")
+        self.assertIn("7 mm", res["suggestions"][0]["reason"])
+        ideas_from_helper = suggest_visual_search_ideas(frente, verso, lang="pt-br", ai_call=fake_ai)
+        self.assertEqual(len(ideas_from_helper) >= 2, True)
 
 
 if __name__ == "__main__":

@@ -36,6 +36,12 @@ export interface MedicalImageItem {
   height: number;
 }
 
+export interface MedicalImageSuggestion {
+  label: string;
+  reason: string;
+  query: string;
+}
+
 import { recordTokenUsage } from "./tokenUsageStore.ts";
 import type { AiStageMeta, UsageBreakdown } from "./tokenUsageStore.ts";
 export type { AiStageMeta, UsageBreakdown };
@@ -769,6 +775,7 @@ export const api = {
   }) =>
     req<{
       queries: string[];
+      suggestions?: MedicalImageSuggestion[];
       query_used: string;
       results: MedicalImageItem[];
       provider_used?: string;
