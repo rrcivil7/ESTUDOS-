@@ -59,6 +59,7 @@ import type { PerguntaPendente, V4Card } from "../lib/types";
 import { AiTelemetryDetails } from "./AiTelemetryDetails";
 import { CardMediaField } from "./CardMediaField";
 import { FlashcardV4Preview } from "./FlashcardV4Preview";
+import { BatchMedicalImageModal } from "./BatchMedicalImageModal";
 import { MedicalImageModal } from "./MedicalImageModal";
 import { PerguntasCard } from "./PerguntasCard";
 import { VisualCardField } from "./VisualCardField";
@@ -175,6 +176,7 @@ export function AnkiCardStudio({
   const [snippetById, setSnippetById] = useState<Record<string, string>>({});
   const [busyCardId, setBusyCardId] = useState<string | null>(null);
   const [medImgDraftId, setMedImgDraftId] = useState<string | null>(null);
+  const [batchImgOpen, setBatchImgOpen] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // Envio & Exportação
@@ -1617,6 +1619,22 @@ export function AnkiCardStudio({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              {(() => {
+                const pendingWithoutImg = drafts.filter(
+                  (d) => d.status === "pending" && !/<img\b/i.test(`${d.card.frente} ${d.card.verso}`)
+                ).length;
+                if (pendingWithoutImg === 0) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setBatchImgOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/45 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-500/20 dark:border-emerald-400/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+                    title="Triagem + pré-busca verificada por IA para ilustrar vários cards em sequência"
+                  >
+                    <span>🖼️ Ilustrar lote ({pendingWithoutImg})</span>
+                  </button>
+                );
+              })()}
               {summary.pending > 1 && (
                 <button
                   type="button"
@@ -2251,6 +2269,36 @@ export function AnkiCardStudio({
           }}
         />
       )}
+
+      {/* === MODAL ILUSTRAR LOTE (PRODUÇÃO EM ESCALA) === */}
+      <BatchMedicalImageModal
+        open={batchImgOpen}
+        cards={drafts
+          .filter((d) => d.status === "pending")
+          .map((d) => ({
+            id: d.id,
+            frente: d.card.frente,
+            verso: d.card.verso,
+            tags: d.card.tags || [],
+          }))}
+        onClose={() => setBatchImgOpen(false)}
+        onApplyCardImage={(cardId, res) => {
+          updateDraft(cardId, (d) => ({
+            ...d,
+            status: "pending",
+            selected: true,
+            card: {
+              ...d.card,
+              frente: res.frente,
+              verso: res.verso,
+              export_line: `${res.frente} | ${res.verso}`,
+            },
+          }));
+          setEditSyncVer((v) => v + 1);
+          setOkMsg("Imagem aplicada ao card do lote.");
+        }}
+        onOpenFullModalForCard={(cardId) => setMedImgDraftId(cardId)}
+      />
     </div>
   );
 }

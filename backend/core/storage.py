@@ -24,6 +24,7 @@ PATH_ANKI_QUEUE = "v2/anki_queue.json"
 PATH_AGENDA = "v2/agenda_hoje.json"
 PATH_ACERVO = "acervo_anki.json"
 PATH_ANKI_MEDIA_MAP = "v2/anki_media_map.json"
+PATH_MEDICAL_IMAGE_LIBRARY = "v2/medical_image_library.json"
 PATH_LEGACY_DADOS = "dados_estudos.json"
 PATH_SNAPSHOT_PREFIX = "v2/notion_snapshots/"
 
@@ -983,6 +984,111 @@ class StudyRepository:
                         return merged
                     continue
             return self.load_anki_media_map(force_refresh=True)
+
+    def load_medical_image_library(self, *, force_refresh: bool = False) -> list[dict[str, Any]]:
+        raw = self.backend.read_json(PATH_MEDICAL_IMAGE_LIBRARY, force_refresh=force_refresh)
+        if not isinstance(raw, list):
+            return []
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for it in raw:
+            if not isinstance(it, dict):
+                continue
+            url = str(it.get("image_url") or "").strip()
+            if not url.startswith(("http://", "https://")) or url in seen:
+                continue
+            seen.add(url)
+            out.append(dict(it))
+        return out
+
+    def save_medical_image_library(self, items: list[dict[str, Any]], *, raise_on_conflict: bool = False) -> bool:
+        clean: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for it in (items or [])[:500]:
+            if not isinstance(it, dict):
+                continue
+            url = str(it.get("image_url") or "").strip()
+            if not url.startswith(("http://", "https://")) or url in seen:
+                continue
+            seen.add(url)
+            clean.append(dict(it))
+        with self._write_lock:
+            try:
+                ok = self.backend.write_json(
+                    PATH_MEDICAL_IMAGE_LIBRARY,
+                    clean,
+                    f"sync(v2): biblioteca visual médica ({len(clean)} imagens)",
+                    raise_on_conflict=raise_on_conflict,
+                )
+            except TypeError:
+                ok = self.backend.write_json(
+                    PATH_MEDICAL_IMAGE_LIBRARY,
+                    clean,
+                    f"sync(v2): biblioteca visual médica ({len(clean)} imagens)",
+                )
+            if ok:
+                self._bump_version()
+            return ok
+
+    def record_medical_image_library_item(self, item: dict[str, Any]) -> list[dict[str, Any]]:
+        url = str((item or {}).get("image_url") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            return self.load_medical_image_library()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with self._write_lock:
+            for attempt in range(4):
+                current = self.load_medical_image_library(force_refresh=(attempt > 0))
+                existing_idx = next((i for i, x in enumerate(current) if str(x.get("image_url") or "").strip() == url), -1)
+                if existing_idx >= 0:
+                    prev = dict(current.pop(existing_idx))
+                    prev["uses"] = int(prev.get("uses") or 1) + 1
+                    prev["last_used_at"] = now_iso
+                    if item.get("caption"):
+                        prev["caption"] = str(item["caption"])[:160]
+                    if item.get("title") and (not prev.get("title") or prev.get("title") == "Imagem do acervo"):
+                        prev["title"] = str(item["title"])[:100]
+                    if item.get("card_topic"):
+                        prev["card_topic"] = str(item["card_topic"])[:90]
+                    tags_prev = [str(t) for t in (prev.get("tags") or []) if str(t).strip()]
+                    tags_new = [str(t) for t in (item.get("tags") or []) if str(t).strip()]
+                    merged_tags = list(dict.fromkeys(tags_prev + tags_new))[:8]
+                    prev["tags"] = merged_tags
+                    entry = prev
+                else:
+                    entry = {
+                        "id": str(item.get("id") or f"lib_{hashlib.sha1(url.encode('utf-8')).hexdigest()[:12]}"),
+                        "image_url": url,
+                        "thumb_url": str(item.get("thumb_url") or url).strip(),
+                        "title": str(item.get("title") or item.get("caption") or "Imagem médica").strip()[:100],
+                        "caption": str(item.get("caption") or "").strip()[:160],
+                        "source": str(item.get("source") or "Meu Acervo").strip()[:60],
+                        "tags": [str(t).strip() for t in (item.get("tags") or []) if str(t).strip()][:8],
+                        "card_topic": str(item.get("card_topic") or "").strip()[:90],
+                        "uses": 1,
+                        "created_at": now_iso,
+                        "last_used_at": now_iso,
+                    }
+                updated = [entry] + current[:499]
+                try:
+                    self.save_medical_image_library(updated, raise_on_conflict=True)
+                    return updated
+                except GitHubConflictError:
+                    if attempt == 3:
+                        self.save_medical_image_library(updated, raise_on_conflict=False)
+                        return updated
+                    continue
+            return self.load_medical_image_library(force_refresh=True)
+
+    def delete_medical_image_library_item(self, item_id: str) -> list[dict[str, Any]]:
+        target = str(item_id or "").strip()
+        if not target:
+            return self.load_medical_image_library()
+        with self._write_lock:
+            current = self.load_medical_image_library(force_refresh=True)
+            updated = [x for x in current if str(x.get("id") or "") != target and str(x.get("image_url") or "") != target]
+            if len(updated) != len(current):
+                self.save_medical_image_library(updated, raise_on_conflict=False)
+            return updated
 
     def upsert_anki_edit(self, edit_entry: dict[str, Any]) -> dict[str, Any]:
         """Mescla edição pendente do mesmo note_id/card_id preservando alterações anteriores."""

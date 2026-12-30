@@ -276,6 +276,189 @@ class TestMedicalImagesProviders(unittest.TestCase):
         ideas_from_helper = suggest_visual_search_ideas(frente, verso, lang="pt-br", ai_call=fake_ai)
         self.assertEqual(len(ideas_from_helper) >= 2, True)
 
+    def test_never_pads_ai_ideas_with_template_detalhes_fallback(self):
+        frente = "<div>Qual o tratamento cirúrgico do <b>pseudocisto pancreático</b>?</div>"
+        verso = (
+            "<div><b>Detalhes</b>: derivação interna.</div>"
+            "<div><b>Cistojejunostomia em Y de Roux</b> e <b>Cistogastrostomia</b>.</div>"
+        )
+
+        # Mesmo no fallback puro sem IA, "Detalhes" NUNCA pode virar tópico nem query!
+        fb = _build_fallback_visual_ideas(frente, verso, lang="pt-br")
+        self.assertFalse(any("detalhes" in (i["query"] + " " + i["label"]).lower() for i in fb))
+
+        # Quando a IA devolve 2 ideias, o código NUNCA pode completar até 4 com fallback regex
+        ai_resp = json.dumps({
+            "ideas": [
+                {
+                    "label": "Cistojejunostomia em Y de Roux",
+                    "reason": "Mostra a anastomose do pseudocisto pancreático com o jejuno",
+                    "query_en": "Roux-en-Y cystojejunostomy pancreatic pseudocyst diagram",
+                    "query_pt": "cistojejunostomia pseudocisto pancreático esquema",
+                    "exclude_terms": ["bariatric", "gastric bypass"],
+                    "modality": "surgical_diagram",
+                },
+                {
+                    "label": "Cistogastrostomia endoscópica",
+                    "reason": "Drenagem transmural do pseudocisto para o estômago",
+                    "query_en": "endoscopic cystogastrostomy pancreatic pseudocyst",
+                    "query_pt": "cistogastrostomia endoscópica pseudocisto pancreático",
+                    "modality": "surgical_diagram",
+                },
+            ]
+        })
+        ideas = suggest_visual_search_ideas(frente, verso, lang="auto", ai_call=lambda _: ai_resp)
+        self.assertEqual(len(ideas), 2)
+        self.assertEqual(ideas[0]["query_en"], "Roux-en-Y cystojejunostomy pancreatic pseudocyst diagram")
+        self.assertFalse(any("detalhes" in i["label"].lower() for i in ideas))
+
+    def test_collision_filter_rejects_bariatric_and_promotes_medical_authority(self):
+        from backend.core.medical_images import rerank_and_filter_results
+
+        frente = "Qual o tratamento cirúrgico do pseudocisto pancreático não aderido ao estômago?"
+        verso = "<b>Cistojejunostomia em Y de Roux</b>"
+        ai_resp = json.dumps({
+            "ideas": [
+                {
+                    "label": "Cistojejunostomia em Y de Roux",
+                    "reason": "Mostra derivação do pseudocisto para alça jejunal",
+                    "query_en": "Roux-en-Y cystojejunostomy pancreatic pseudocyst diagram",
+                    "query_pt": "cistojejunostomia pseudocisto pancreático esquema",
+                    "exclude_terms": ["bariatric", "gastric bypass", "bariátrica", "gastroplastia"],
+                    "must_match_any": ["pseudocyst", "cystojejunostomy", "pancreas"],
+                    "modality": "surgical_diagram",
+                }
+            ]
+        })
+        raw_serper = [
+            {
+                "id": "bad_1",
+                "source": "Google · enfermagemilustrada.com",
+                "title": "Gastroplastia em Y de Roux - Cirurgia Bariátrica",
+                "caption": "Gastroplastia em Y de Roux",
+                "thumb_url": "https://enfermagemilustrada.com/t1.jpg",
+                "image_url": "https://enfermagemilustrada.com/bariatrica.jpg",
+                "page_url": "https://enfermagemilustrada.com/gastroplastia-y-de-roux/",
+                "width": 800,
+                "height": 800,
+            },
+            {
+                "id": "bad_2",
+                "source": "Google · embarcados.com.br",
+                "title": "Diagrama esquemático eletrônico",
+                "caption": "Circuito",
+                "thumb_url": "https://embarcados.com.br/t.png",
+                "image_url": "https://embarcados.com.br/c.png",
+                "page_url": "https://embarcados.com.br/diagrama",
+                "width": 600,
+                "height": 400,
+            },
+            {
+                "id": "good_1",
+                "source": "Google · pmc.ncbi.nlm.nih.gov",
+                "title": "Roux-en-Y cystojejunostomy for pancreatic pseudocyst",
+                "caption": "Surgical diagram of pancreatic pseudocyst drainage",
+                "thumb_url": "https://pmc.ncbi.nlm.nih.gov/t.jpg",
+                "image_url": "https://pmc.ncbi.nlm.nih.gov/fig1.jpg",
+                "page_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12345/",
+                "width": 900,
+                "height": 700,
+            },
+        ]
+        captured_queries: list[str] = []
+
+        def fake_serper(q, limit=24, lang="en"):
+            captured_queries.append(q)
+            return raw_serper if lang == "en" else []
+
+        with patch.dict("os.environ", {"SERPER_API_KEY": "k1"}, clear=False):
+            with patch("backend.core.medical_images.search_serper_images", side_effect=fake_serper):
+                res = search_medical_images(frente, verso, query="", ai_call=lambda _: ai_resp, lang="auto")
+
+        self.assertTrue(any("-bariatric" in q for q in captured_queries))
+        self.assertEqual(len(res["results"]), 1)
+        self.assertEqual(res["results"][0]["id"], "good_1")
+        self.assertEqual(res["results"][0]["trust_tier"], "high")
+        self.assertEqual(len(res["rejected_results"]), 1)
+        self.assertEqual(res["rejected_results"][0]["id"], "bad_1")
+
+        # Também testa rerank_and_filter_results direto
+        kept, rej = rerank_and_filter_results(raw_serper, query="cystojejunostomy", exclude_terms=["gastroplastia"])
+        self.assertEqual([x["id"] for x in kept], ["good_1"])
+        self.assertEqual([x["id"] for x in rej], ["bad_1"])
+
+    def test_vlm_vision_verification_promotes_exact_and_rejects_wrong(self):
+        from backend.core.medical_images import verify_results_with_vision
+
+        cands = [
+            {"id": "c1", "title": "Bypass", "source": "Blog", "thumb_url": "https://x.test/1.jpg", "image_url": "https://x.test/1.jpg", "page_url": "https://x.test/1"},
+            {"id": "c2", "title": "Cystojejunostomy", "source": "NIH", "thumb_url": "https://x.test/2.jpg", "image_url": "https://x.test/2.jpg", "page_url": "https://x.test/2"},
+            {"id": "c3", "title": "Pancreas anatomy", "source": "Wiki", "thumb_url": "https://x.test/3.jpg", "image_url": "https://x.test/3.jpg", "page_url": "https://x.test/3"},
+        ]
+
+        fake_vision_resp = json.dumps({
+            "evaluations": [
+                {"index": 1, "verdict": "reject", "reason": "Mostra cirurgia bariátrica (tema errado)"},
+                {"index": 2, "verdict": "exact", "reason": "Mostra cistojejunostomia em Y de Roux"},
+                {"index": 3, "verdict": "related", "reason": "Anatomia geral do pâncreas"},
+            ]
+        })
+        with patch("backend.core.medical_images._download_image_bytes", return_value=(b"\xff\xd8\xff\xe0fake", "image/jpeg")):
+            ordered, rejected, verified = verify_results_with_vision(
+                "Pseudocisto pancreático",
+                "Cistojejunostomia em Y de Roux",
+                query="cystojejunostomy diagram",
+                candidates=cands,
+                vision_call=lambda _parts: fake_vision_resp,
+            )
+
+        self.assertTrue(verified)
+        self.assertEqual([x["id"] for x in ordered], ["c2", "c3"])
+        self.assertEqual(ordered[0]["ai_verdict"], "exact")
+        self.assertEqual(ordered[1]["ai_verdict"], "related")
+        self.assertEqual([x["id"] for x in rejected], ["c1"])
+        self.assertEqual(rejected[0]["ai_verdict"], "reject")
+
+    def test_batch_triage_and_personal_library_ranking(self):
+        from backend.core.medical_images import (
+            extract_seed_library_from_cards,
+            filter_and_rank_library_items,
+            triage_batch_cards_for_images,
+        )
+
+        cards = [
+            {"id": "d1", "frente": "Qual a dose de amoxicilina?", "verso": "50 mg/kg/dia"},
+            {"id": "d2", "frente": "Qual o achado no ECG do IAM com supra?", "verso": "Supradesnivelamento ST"},
+        ]
+        triaged = triage_batch_cards_for_images(cards, ai_call=None)
+        self.assertEqual(triaged[0]["id"], "d2")
+        self.assertEqual(triaged[0]["needs_image"], "high")
+        self.assertEqual(triaged[1]["id"], "d1")
+        self.assertEqual(triaged[1]["needs_image"], "low")
+
+        seed_cards = [
+            {
+                "frente": "<b>Pseudocisto pancreático</b>",
+                "verso": '<img src="https://cdn.example.com/p1.jpg" alt="Cistojejunostomia em Y de Roux" />',
+                "tags": ["Cirurgia::Pancreas"],
+            },
+            {
+                "frente": "<b>ECG IAM</b>",
+                "verso": '<img src="https://cdn.example.com/ecg.png" alt="Supra ST anterior" />',
+                "tags": ["Cardio::ECG"],
+            },
+        ]
+        seeded = extract_seed_library_from_cards(seed_cards)
+        self.assertEqual(len(seeded), 2)
+        ranked = filter_and_rank_library_items(
+            seeded,
+            query="",
+            frente="Tratamento do pseudocisto pancreático",
+            verso="Cistojejunostomia",
+        )
+        self.assertEqual(ranked[0]["image_url"], "https://cdn.example.com/p1.jpg")
+        self.assertTrue(ranked[0]["context_match"])
+
 
 if __name__ == "__main__":
     unittest.main()

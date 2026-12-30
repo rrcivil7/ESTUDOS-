@@ -2782,25 +2782,55 @@ class MedicalImageSearchReq(BaseModel):
     verso: str = ""
     query: str = ""
     limit: int = 24
-    lang: str = "pt-br"
+    lang: str = "auto"
     source: str = "auto"
+    verify: bool = True
+    exclude_terms: list[str] = Field(default_factory=list)
 
 
 class MedicalImageApplyReq(BaseModel):
     frente: str = ""
     verso: str = ""
     image_url: str
+    thumb_url: str = ""
+    page_url: str = ""
+    title: str = ""
+    source: str = ""
     caption: str = ""
     placement: str = "auto"  # auto | front | back_top | back_bottom
     instruction: str = ""
+    tags: list[str] = Field(default_factory=list)
+    save_to_library: bool = True
 
 
-def _make_quick_text_ai_call():
+class MedicalImageImportUrlReq(BaseModel):
+    image_url: str
+
+
+class MedicalImageBatchCardIn(BaseModel):
+    id: str
+    frente: str = ""
+    verso: str = ""
+
+
+class MedicalImageBatchTriageReq(BaseModel):
+    cards: list[MedicalImageBatchCardIn] = Field(default_factory=list)
+
+
+class MedicalImageLibrarySearchReq(BaseModel):
+    query: str = ""
+    frente: str = ""
+    verso: str = ""
+    limit: int = 40
+
+
+def _make_quick_text_ai_call(*, max_output_tokens: int = 1600):
     import inspect
     from backend.core.ai_router import AIRouter
 
+    router = AIRouter()
+
     def _call(prompt: str) -> str:
-        router = AIRouter()
         for method_name in ("generate_text", "call_text", "complete_text", "generate"):
             fn = getattr(router, method_name, None)
             if callable(fn):
@@ -2813,9 +2843,11 @@ def _make_quick_text_ai_call():
                 if "temperature" in sig.parameters:
                     kw["temperature"] = 0.0
                 if "max_output_tokens" in sig.parameters:
-                    kw["max_output_tokens"] = 600
+                    kw["max_output_tokens"] = max_output_tokens
+                if "response_mime_type" in sig.parameters:
+                    kw["response_mime_type"] = "application/json"
                 if "timeout_s" in sig.parameters:
-                    kw["timeout_s"] = 14.0
+                    kw["timeout_s"] = 16.0
                 res = fn(prompt, **kw)
                 if hasattr(res, "text"):
                     return str(res.text or "")
@@ -2825,6 +2857,49 @@ def _make_quick_text_ai_call():
                     return str(res.get("text") or res.get("raw") or "")
                 return str(res or "")
         return ""
+
+    return _call
+
+
+def _make_quick_vision_ai_call():
+    from backend.core.ai_router import AIRouter
+
+    router = AIRouter()
+
+    def _call(parts: list[Any]) -> str:
+        try:
+            from google.genai import types as genai_types
+        except Exception:
+            genai_types = None
+
+        formatted_parts: list[Any] = []
+        for p in parts:
+            if isinstance(p, dict) and "mime_type" in p and "data" in p:
+                if genai_types is not None and hasattr(genai_types.Part, "from_bytes"):
+                    formatted_parts.append(
+                        genai_types.Part.from_bytes(
+                            data=bytes(p["data"]),
+                            mime_type=str(p["mime_type"] or "image/jpeg"),
+                        )
+                    )
+                else:
+                    formatted_parts.append(p)
+            else:
+                formatted_parts.append(p)
+
+        res = router.generate(
+            formatted_parts,
+            task_profile="mechanical_fast",
+            prefer_openrouter=False,
+            use_openrouter=False,
+            fast=True,
+            temperature=0.0,
+            max_output_tokens=1100,
+            response_mime_type="application/json",
+            timeout_s=13.0,
+            gemini_budget_s=15.0,
+        )
+        return str(getattr(res, "text", "") or "")
 
     return _call
 
@@ -2841,16 +2916,19 @@ def anki_medical_images_search(req: MedicalImageSearchReq) -> dict[str, Any]:
         limit=max(2, min(int(req.limit or 24), 24)),
         lang=req.lang,
         source=req.source,
+        verify=bool(req.verify),
+        vision_call=_make_quick_vision_ai_call() if req.verify else None,
+        exclude_terms=list(req.exclude_terms or []),
     )
 
 
 @app.post("/api/anki/medical-images/apply", dependencies=[Depends(require_auth)])
 def anki_medical_images_apply(req: MedicalImageApplyReq) -> dict[str, Any]:
-    from backend.core.medical_images import place_image_in_card
+    from backend.core.medical_images import _extract_card_topic_chips, place_image_in_card
 
     if not (req.image_url or "").strip():
         raise HTTPException(status_code=400, detail="URL da imagem é obrigatória.")
-    return place_image_in_card(
+    res = place_image_in_card(
         frente=req.frente,
         verso=req.verso,
         image_url=req.image_url,
@@ -2858,7 +2936,94 @@ def anki_medical_images_apply(req: MedicalImageApplyReq) -> dict[str, Any]:
         placement=req.placement,
         instruction=req.instruction,
         ai_call=_make_quick_text_ai_call(),
+        thumb_url=req.thumb_url,
+        page_url=req.page_url,
     )
+    if req.save_to_library and res.get("image_url"):
+        try:
+            repo = get_repo()
+            if hasattr(repo, "record_medical_image_library_item"):
+                topic, _ = _extract_card_topic_chips(req.frente, req.verso)
+                repo.record_medical_image_library_item(
+                    {
+                        "image_url": res["image_url"],
+                        "thumb_url": res["image_url"],
+                        "title": req.title or req.caption or topic or "Imagem médica",
+                        "caption": req.caption,
+                        "source": req.source or "Meu Acervo",
+                        "tags": list(req.tags or []),
+                        "card_topic": topic,
+                    }
+                )
+        except Exception:
+            pass
+    return res
+
+
+@app.post("/api/anki/medical-images/import-url", dependencies=[Depends(require_auth)])
+def anki_medical_images_import_url(req: MedicalImageImportUrlReq) -> dict[str, Any]:
+    from backend.core.medical_images import import_image_from_url
+
+    try:
+        return import_image_from_url(req.image_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/anki/medical-images/batch-triage", dependencies=[Depends(require_auth)])
+def anki_medical_images_batch_triage(req: MedicalImageBatchTriageReq) -> dict[str, Any]:
+    from backend.core.medical_images import triage_batch_cards_for_images
+
+    items = triage_batch_cards_for_images(
+        [c.model_dump() for c in req.cards],
+        ai_call=_make_quick_text_ai_call(max_output_tokens=2800),
+    )
+    return {"items": items}
+
+
+@app.post("/api/anki/medical-images/library/search", dependencies=[Depends(require_auth)])
+def anki_medical_images_library_search(req: MedicalImageLibrarySearchReq) -> dict[str, Any]:
+    from backend.core.medical_images import extract_seed_library_from_cards, filter_and_rank_library_items
+
+    repo = get_repo()
+    items = repo.load_medical_image_library() if hasattr(repo, "load_medical_image_library") else []
+    if not items:
+        try:
+            seed_cards: list[dict[str, Any]] = []
+            ag = repo.load_agenda()
+            if isinstance(ag, dict):
+                seed_cards.extend(list(ag.get("cards") or []))
+            ac = repo.load_acervo()
+            if isinstance(ac, list):
+                seed_cards.extend(ac[-250:])
+            seeded = extract_seed_library_from_cards(seed_cards, max_items=100)
+            if seeded:
+                items = seeded
+                if hasattr(repo, "save_medical_image_library"):
+                    try:
+                        repo.save_medical_image_library(seeded, raise_on_conflict=False)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    filtered = filter_and_rank_library_items(
+        items,
+        query=req.query,
+        frente=req.frente,
+        verso=req.verso,
+        limit=max(4, min(int(req.limit or 40), 80)),
+    )
+    return {"items": filtered, "total": len(items)}
+
+
+@app.delete("/api/anki/medical-images/library/{item_id}", dependencies=[Depends(require_auth)])
+def anki_medical_images_library_delete(item_id: str) -> dict[str, Any]:
+    repo = get_repo()
+    if hasattr(repo, "delete_medical_image_library_item"):
+        remaining = repo.delete_medical_image_library_item(item_id)
+        return {"ok": True, "total": len(remaining)}
+    return {"ok": False, "total": 0}
 
 
 

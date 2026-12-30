@@ -34,12 +34,48 @@ export interface MedicalImageItem {
   page_url: string;
   width: number;
   height: number;
+  trust_tier?: "high" | "medium" | "standard";
+  ai_verdict?: "exact" | "related" | "reject" | "";
+  ai_reason?: string;
+  relevance_score?: number;
 }
 
 export interface MedicalImageSuggestion {
   label: string;
   reason: string;
   query: string;
+  query_en?: string;
+  query_pt?: string;
+  exclude_terms?: string[];
+  must_match_any?: string[];
+  modality?: string;
+}
+
+export interface MedicalImageLibraryItem {
+  id: string;
+  image_url: string;
+  thumb_url: string;
+  title: string;
+  caption: string;
+  source: string;
+  tags: string[];
+  card_topic: string;
+  uses: number;
+  context_match?: boolean;
+  last_used_at?: string;
+}
+
+export interface MedicalImageBatchTriageItem {
+  id: string;
+  has_image: boolean;
+  needs_image: "high" | "medium" | "low";
+  reason: string;
+  label: string;
+  query_en: string;
+  query_pt: string;
+  exclude_terms: string[];
+  must_match_any?: string[];
+  modality: string;
 }
 
 import { recordTokenUsage } from "./tokenUsageStore.ts";
@@ -770,14 +806,20 @@ export const api = {
     verso: string;
     query?: string;
     limit?: number;
-    lang?: "pt-br" | "en";
+    lang?: "auto" | "pt-br" | "en";
     source?: "auto" | "google" | "serper" | "serpapi" | "medical" | "brave";
+    verify?: boolean;
+    exclude_terms?: string[];
   }) =>
     req<{
       queries: string[];
       suggestions?: MedicalImageSuggestion[];
       query_used: string;
       results: MedicalImageItem[];
+      rejected_results?: MedicalImageItem[];
+      ai_verified?: boolean;
+      exclude_terms_used?: string[];
+      lang_used?: string;
       provider_used?: string;
       google_configured?: boolean;
       configured_providers?: {
@@ -786,22 +828,71 @@ export const api = {
         brave?: boolean;
         google_cse?: boolean;
       };
-    }>("/api/anki/medical-images/search", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    }>(
+      "/api/anki/medical-images/search",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      true,
+      45_000
+    ),
   applyMedicalImage: (body: {
     frente: string;
     verso: string;
     image_url: string;
+    thumb_url?: string;
+    page_url?: string;
+    title?: string;
+    source?: string;
     caption?: string;
     placement?: string;
     instruction?: string;
+    tags?: string[];
+    save_to_library?: boolean;
   }) =>
-    req<{ frente: string; verso: string; image_url: string; placed_by: string }>("/api/anki/medical-images/apply", {
+    req<{
+      frente: string;
+      verso: string;
+      image_url: string;
+      placed_by: string;
+      mirrored?: boolean;
+      mirror_warning?: string;
+    }>("/api/anki/medical-images/apply", {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  uploadMedicalImage: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<{ image_url: string }>("/api/anki/medical-images/upload", { method: "POST", body: fd }, false, 30_000);
+  },
+  importMedicalImageUrl: (image_url: string) =>
+    req<{ url: string; mirrored: boolean; mime?: string; bytes?: number }>(
+      "/api/anki/medical-images/import-url",
+      { method: "POST", body: JSON.stringify({ image_url }) },
+      true,
+      30_000
+    ),
+  triageBatchMedicalImages: (cards: { id: string; frente: string; verso: string }[]) =>
+    req<{ items: MedicalImageBatchTriageItem[] }>(
+      "/api/anki/medical-images/batch-triage",
+      { method: "POST", body: JSON.stringify({ cards }) },
+      true,
+      45_000
+    ),
+  searchMedicalImageLibrary: (body: { query?: string; frente?: string; verso?: string; limit?: number }) =>
+    req<{ items: MedicalImageLibraryItem[]; total: number }>(
+      "/api/anki/medical-images/library/search",
+      { method: "POST", body: JSON.stringify(body) },
+      true,
+      20_000
+    ),
+  deleteMedicalImageLibraryItem: (itemId: string) =>
+    req<{ ok: boolean; total: number }>(
+      `/api/anki/medical-images/library/${encodeURIComponent(itemId)}`,
+      { method: "DELETE" }
+    ),
   optimizeCard: (body: {
     card: V4Card;
     frente?: string;

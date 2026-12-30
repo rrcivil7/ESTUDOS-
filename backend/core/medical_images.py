@@ -260,40 +260,188 @@ _VISUAL_CUE_RE = re.compile(
 )
 
 
-def _sanitize_visual_idea(raw: Any, max_query_len: int = 64) -> dict[str, str] | None:
+_VALID_MODALITIES = {
+    "surgical_diagram",
+    "anatomy",
+    "radiology",
+    "ecg",
+    "dermatology",
+    "histology",
+    "clinical_photo",
+    "flowchart",
+}
+
+_EN_ONLY_SITES = (
+    "radiopaedia.org",
+    "litfl.com",
+    "dermnetnz.org",
+    "ncbi.nlm.nih.gov",
+    "pmc.ncbi.nlm.nih.gov",
+    "teachmeanatomy.info",
+    "kenhub.com",
+)
+
+
+def _clean_term_list(raw: Any, max_items: int = 6, max_len: int = 36) -> list[str]:
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        t = re.sub(r"\s+", " ", str(item or "")).strip(" ,;.-–—\"'")
+        if len(t) < 2 or len(t) > max_len:
+            continue
+        key = _normalize_ascii(t)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append(t)
+        if len(out) >= max_items:
+            break
+    return out
+
+
+def _infer_auto_exclude_terms(frente: str, verso: str, query: str = "") -> list[str]:
+    """Gera exclusões determinísticas para colisões médicas clássicas (ex.: Y de Roux não-bariátrico)."""
+    full = _normalize_ascii(f"{_strip_html(frente, 500)} {_strip_html(verso, 600)} {query}")
+    out: list[str] = []
+
+    is_bariatric_card = any(
+        k in full
+        for k in ("bariatric", "obesidad", "gastroplastia", "bypass gastrico", "gastric bypass", "sleeve", "capella", "fobi")
+    )
+    mentions_roux_non_bariatric = any(
+        k in full
+        for k in (
+            "cistojejun",
+            "cystojejun",
+            "pseudocist",
+            "pseudocyst",
+            "puestow",
+            "partington",
+            "frey",
+            "hepaticojejun",
+            "biliodigest",
+            "whipple",
+            "pancreatojejun",
+            "colangiojejun",
+            "kasai",
+            "cistogastro",
+            "cystogastro",
+            "y de roux",
+            "roux-en-y",
+            "roux en y",
+        )
+    )
+    if mentions_roux_non_bariatric and not is_bariatric_card:
+        out.extend(["bariatric", "gastric bypass", "bariátrica", "gastroplastia", "emagrecimento", "sleeve"])
+
+    if "esquema" in full and not any(k in full for k in ("eletric", "circuito", "arquitet")):
+        out.extend(["elétrico", "tomada", "circuito", "arquitetura"])
+
+    dedup: list[str] = []
+    seen: set[str] = set()
+    for t in out:
+        k = _normalize_ascii(t)
+        if k and k not in seen:
+            seen.add(k)
+            dedup.append(t)
+    return dedup[:6]
+
+
+def _sanitize_visual_idea(
+    raw: Any,
+    max_query_len: int = 84,
+    prefer_lang: str = "auto",
+) -> dict[str, Any] | None:
     if isinstance(raw, str):
         q = re.sub(r"\s+", " ", raw).strip()
         if len(q) < 3:
             return None
-        return {"label": _truncate_at_word(q, 34), "reason": "", "query": _truncate_at_word(q, max_query_len)}
+        q_clean = _truncate_at_word(q, max_query_len)
+        return {
+            "label": _truncate_at_word(q_clean, 36),
+            "reason": "",
+            "query": q_clean,
+            "query_en": q_clean if not _looks_like_portuguese_or_sentence(q_clean) else "",
+            "query_pt": q_clean if _looks_like_portuguese_or_sentence(q_clean) else "",
+            "exclude_terms": [],
+            "must_match_any": [],
+            "modality": "anatomy",
+        }
     if not isinstance(raw, dict):
         return None
-    query = re.sub(r"\s+", " ", str(raw.get("query") or "")).strip()
+
+    raw_q = re.sub(r"\s+", " ", str(raw.get("query") or "")).strip()
+    query_en = re.sub(r"\s+", " ", str(raw.get("query_en") or "")).strip()
+    query_pt = re.sub(r"\s+", " ", str(raw.get("query_pt") or "")).strip()
     label = re.sub(r"\s+", " ", str(raw.get("label") or "")).strip()
     reason = re.sub(r"\s+", " ", str(raw.get("reason") or "")).strip()
-    if len(query) < 3:
+    modality = str(raw.get("modality") or "").strip().lower()
+    if modality not in _VALID_MODALITIES:
+        modality = "anatomy"
+
+    if not query_en and raw_q and not _looks_like_portuguese_or_sentence(raw_q):
+        query_en = raw_q
+    if not query_pt and raw_q and _looks_like_portuguese_or_sentence(raw_q):
+        query_pt = raw_q
+
+    norm_pref = _normalize_search_lang(prefer_lang)
+    if norm_pref == "en":
+        effective_q = query_en or raw_q or query_pt
+    elif norm_pref == "pt-br":
+        effective_q = query_pt or raw_q or query_en
+    else:
+        # Modo "auto": prioriza termo técnico em EN para maior precisão cirúrgica/radiológica
+        effective_q = query_en or raw_q or query_pt
+
+    if len(effective_q) < 3:
         return None
+    if _normalize_ascii(label) in _TEMPLATE_NOISE_EXACT or _normalize_ascii(effective_q) in _TEMPLATE_NOISE_EXACT:
+        return None
+
+    effective_q = _truncate_at_word(effective_q, max_query_len)
+    query_en = _truncate_at_word(query_en, max_query_len) if query_en else ""
+    query_pt = _truncate_at_word(query_pt, max_query_len) if query_pt else ""
     if not label:
-        label = _truncate_at_word(query, 34)
+        label = _truncate_at_word(query_pt or effective_q, 36)
+
     return {
-        "label": _truncate_at_word(label, 36),
-        "reason": _truncate_at_word(reason, 110),
-        "query": _truncate_at_word(query, max_query_len),
+        "label": _truncate_at_word(label, 38),
+        "reason": _truncate_at_word(reason, 120),
+        "query": effective_q,
+        "query_en": query_en,
+        "query_pt": query_pt,
+        "exclude_terms": _clean_term_list(raw.get("exclude_terms"), max_items=6),
+        "must_match_any": _clean_term_list(raw.get("must_match_any"), max_items=6),
+        "modality": modality,
     }
 
 
-def _build_fallback_visual_ideas(frente: str, verso: str, lang: str = "pt-br") -> list[dict[str, str]]:
-    """Fallback determinístico focado em trechos com apelo visual (anatomia, exame, cirurgia, diferencial)."""
+def _build_fallback_visual_ideas(frente: str, verso: str, lang: str = "pt-br") -> list[dict[str, Any]]:
+    """Fallback determinístico focado em trechos médicos reais (nunca rótulos genéricos de template V4)."""
     norm_lang = _normalize_search_lang(lang)
     base_topic, _ = _extract_card_topic_chips(frente, verso)
     raw_html = f"{frente or ''}\n{verso or ''}"
     bold_spans = re.findall(r"<(?:b|strong|h[1-4])[^>]*>(.*?)</(?:b|strong|h[1-4])>", raw_html, flags=re.IGNORECASE | re.DOTALL)
+    auto_excl = _infer_auto_exclude_terms(frente, verso)
 
-    ideas: list[dict[str, str]] = []
+    ideas: list[dict[str, Any]] = []
     seen_q: set[str] = set()
 
-    def _push(label: str, reason: str, query: str) -> None:
-        item = _sanitize_visual_idea({"label": label, "reason": reason, "query": query})
+    def _push(label: str, reason: str, query_pt: str, query_en: str = "") -> None:
+        item = _sanitize_visual_idea(
+            {
+                "label": label,
+                "reason": reason,
+                "query": query_en if norm_lang in ("en", "auto") and query_en else query_pt,
+                "query_en": query_en,
+                "query_pt": query_pt,
+                "exclude_terms": auto_excl,
+                "must_match_any": [w for w in re.findall(r"[a-zà-ÿ]{5,}", f"{label} {query_en}", flags=re.I)][:4],
+            },
+            prefer_lang=norm_lang,
+        )
         if not item:
             return
         key = _normalize_ascii(item["query"])
@@ -301,13 +449,15 @@ def _build_fallback_visual_ideas(frente: str, verso: str, lang: str = "pt-br") -
             seen_q.add(key)
             ideas.append(item)
 
+    en_terms = _deterministic_pt_to_en_queries(f"{_strip_html(frente, 300)} {_strip_html(verso, 300)}")
     if norm_lang == "en":
-        en_terms = _deterministic_pt_to_en_queries(f"{_strip_html(frente, 300)} {_strip_html(verso, 300)}")
         for idx, t in enumerate(en_terms[:3]):
+            q_en = f"{t} diagram" if "diagram" not in t.lower() else t
             _push(
                 t,
                 "Suggested visual diagram for this card" if idx == 0 else "Related anatomy or exam",
-                f"{t} diagram" if "diagram" not in t.lower() else t,
+                query_pt="",
+                query_en=q_en,
             )
         return ideas[:4]
 
@@ -327,11 +477,13 @@ def _build_fallback_visual_ideas(frente: str, verso: str, lang: str = "pt-br") -
         else:
             other_highlights.append(txt)
 
-    if base_topic and _normalize_ascii(base_topic) != "medicina":
+    if base_topic and _normalize_ascii(base_topic) != "medicina" and _is_clean_topic_chip(base_topic):
+        q_en0 = f"{en_terms[0]} medical diagram" if en_terms else ""
         _push(
             base_topic,
             "Esquema principal para fixar a anatomia/conceito central do card",
             f"{base_topic} esquema",
+            q_en0,
         )
 
     for hl in visual_highlights:
@@ -353,10 +505,11 @@ def _build_fallback_visual_ideas(frente: str, verso: str, lang: str = "pt-br") -
             continue
         if _normalize_ascii(base_topic) in _normalize_ascii(hl):
             continue
+        is_diff = bool(re.search(r"diferencial|prefere-se|vs\.?", _strip_html(verso, 500), flags=re.I))
         _push(
-            f"{base_topic} vs {hl}" if re.search(r"diferencial|prefere-se|vs\.?", _strip_html(verso, 500), flags=re.I) else hl,
+            f"{base_topic} vs {hl}" if is_diff else hl,
             "Ajuda a comparar visualmente o diferencial citado no card",
-            f"{base_topic} {hl} esquema" if re.search(r"diferencial|prefere-se|vs\.?", _strip_html(verso, 500), flags=re.I) else f"{hl} esquema",
+            f"{base_topic} {hl} esquema" if is_diff else f"{hl} esquema",
         )
 
     return ideas[:4]
@@ -366,46 +519,55 @@ def suggest_visual_search_ideas(
     frente: str,
     verso: str,
     user_query: str = "",
-    lang: str = "pt-br",
+    lang: str = "auto",
     ai_call: Callable[[str], str] | None = None,
-) -> list[dict[str, str]]:
-    """Usa a IA para identificar o que no card mais gera dúvida sem imagem e sugere buscas focadas."""
-    f_txt = _strip_html(frente, 500)
-    v_txt = _strip_html(verso, 650)
+) -> list[dict[str, Any]]:
+    """Usa a IA para identificar dúvidas visuais reais do card e gera buscas bilíngues desambiguadas."""
+    f_txt = _strip_html(frente, 550)
+    v_txt = _strip_html(verso, 700)
     uq = (user_query or "").strip()
     norm_lang = _normalize_search_lang(lang)
     lang_label = "INGLES" if norm_lang == "en" else "PORTUGUES DO BRASIL"
+    auto_excl = _infer_auto_exclude_terms(frente, verso, uq)
 
-    ai_ideas: list[dict[str, str]] = []
+    ai_ideas: list[dict[str, Any]] = []
     if ai_call is not None:
         if uq:
             prompt = (
-                f"Você ajuda estudantes de medicina a encontrar imagens didáticas para flashcards.\n"
-                f"Transforme o pedido abaixo em até 3 buscas curtas e objetivas em {lang_label} "
-                f"(para Google Imagens) que realmente mostrem o conceito graficamente.\n"
-                f"Regras:\n"
-                f"- Cada item tem: label (2 a 4 palavras), reason (1 frase curta explicando o que a imagem esclarece), query (3 a 6 palavras em {lang_label}).\n"
-                f"- Retorne APENAS JSON válido: "
-                f'{{"ideas": [{{"label": "...", "reason": "...", "query": "..."}}]}}.\n\n'
+                f"Você é um tutor médico especialista em busca de imagens didáticas para flashcards de Residência.\n"
+                f"Transforme o pedido abaixo em 1 a 3 buscas precisas e SEM ambiguidade para Google Imagens ({lang_label} e INGLÊS).\n"
+                f"Regras obrigatórias:\n"
+                f"- label: título curto (2 a 5 palavras) em PORTUGUÊS.\n"
+                f"- reason: 1 frase curta em PORTUGUÊS explicando o que a imagem esclarece.\n"
+                f"- query_en: termo médico técnico exato em INGLÊS (3 a 7 palavras) com contexto anatômico desambiguador.\n"
+                f"- query_pt: termo médico técnico em PORTUGUÊS (3 a 7 palavras) com contexto anatômico desambiguador.\n"
+                f"- exclude_terms: lista de 0 a 5 termos que causam falsos positivos (ex.: se o pedido for cistojejunostomia em Y de Roux, excluir ['bariatric', 'gastric bypass', 'bariátrica', 'gastroplastia']).\n"
+                f"- must_match_any: lista de 2 a 5 palavras-chave (EN/PT) que o título/legenda da imagem deveria mencionar.\n"
+                f"- modality: um de surgical_diagram | anatomy | radiology | ecg | dermatology | histology | clinical_photo | flowchart.\n"
+                f"- Retorne APENAS JSON válido:\n"
+                f'{{"ideas": [{{"label": "...", "reason": "...", "query_en": "...", "query_pt": "...", "exclude_terms": [...], "must_match_any": [...], "modality": "..."}}]}}\n\n'
                 f"PEDIDO: {uq}\n"
-                f"CONTEXTO DO CARD: {f_txt[:220]} | {v_txt[:220]}\n"
+                f"CONTEXTO DO CARD: {f_txt[:260]} | {v_txt[:260]}\n"
             )
         else:
             prompt = (
-                f"Você é um tutor médico revisando um flashcard SEM imagem.\n"
+                f"Você é um tutor médico revisando um flashcard SEM imagem (Residência Médica).\n"
                 f"Analise o card e pense: quais conceitos, estruturas anatômicas, achados de exame, "
                 f"técnicas cirúrgicas ou diferenciais citados nesse card mais provavelmente geram DÚVIDA "
                 f"ou são difíceis de visualizar apenas lendo texto?\n\n"
-                f"Retorne de 3 a 4 sugestões de busca em ordem de maior utilidade visual, usando termos em {lang_label} "
-                f"ideais para Google Imagens (ex.: para um card de Puestow, sugerir mostrar 'ducto de Wirsung dilatado' "
-                f"em imagem/esquema, o esquema da 'cirurgia de Puestow', e a comparação 'Puestow vs Frey').\n\n"
+                f"Retorne de 2 a 4 sugestões de busca em ordem de maior utilidade visual, com termos precisos em INGLÊS e {lang_label} "
+                f"ideais para Google Imagens (inclua sempre o órgão/patologia para desambiguar; NUNCA gere rótulos genéricos como 'Detalhes', 'Resumo' ou 'Conduta').\n\n"
                 f"Regras obrigatórias:\n"
                 f"- label: título curto (2 a 5 palavras) em PORTUGUÊS para o chip na tela.\n"
                 f"- reason: 1 frase curta em PORTUGUÊS explicando qual dúvida do card essa imagem resolve.\n"
-                f"- query: termo de busca limpo e específico em {lang_label} (3 a 6 palavras, sem frases de pergunta).\n"
+                f"- query_en: busca médica técnica exata em INGLÊS (3 a 7 palavras, ex.: 'Roux-en-Y cystojejunostomy pancreatic pseudocyst diagram').\n"
+                f"- query_pt: busca médica técnica exata em PORTUGUÊS (3 a 7 palavras, ex.: 'cistojejunostomia pseudocisto pancreático esquema').\n"
+                f"- exclude_terms: lista de 0 a 5 termos que geram falsos positivos na web (ex.: ['bariatric', 'gastric bypass', 'bariátrica', 'gastroplastia'] quando Y de Roux NÃO for bariátrica).\n"
+                f"- must_match_any: 2 a 5 termos obrigatórios de relevância (EN e PT).\n"
+                f"- modality: um de surgical_diagram | anatomy | radiology | ecg | dermatology | histology | clinical_photo | flowchart.\n"
                 f"- Evite repetir a mesma busca duas vezes.\n"
                 f"- Retorne APENAS JSON válido:\n"
-                f'{{"ideas": [{{"label": "...", "reason": "...", "query": "..."}}]}}\n\n'
+                f'{{"ideas": [{{"label": "...", "reason": "...", "query_en": "...", "query_pt": "...", "exclude_terms": [...], "must_match_any": [...], "modality": "..."}}]}}\n\n'
                 f"FRENTE: {f_txt}\n"
                 f"VERSO: {v_txt}\n"
             )
@@ -416,16 +578,22 @@ def suggest_visual_search_ideas(
                 parsed = json.loads(m.group(0))
                 raw_list = parsed.get("ideas") or parsed.get("suggestions") or parsed.get("queries") or []
                 for entry in raw_list:
-                    clean = _sanitize_visual_idea(entry)
+                    clean = _sanitize_visual_idea(entry, prefer_lang=norm_lang)
                     if clean:
+                        if auto_excl:
+                            merged_excl = _clean_term_list(list(clean.get("exclude_terms") or []) + auto_excl, max_items=6)
+                            clean["exclude_terms"] = merged_excl
                         ai_ideas.append(clean)
         except Exception:
             ai_ideas = []
 
-    fallback_ideas = _build_fallback_visual_ideas(frente, verso, lang=norm_lang)
-    merged: list[dict[str, str]] = []
+    # CRÍTICO: se a IA já retornou >= 1 sugestão válida, NUNCA completar com fallback regex burro
+    # (isso causava chips lixo como "Detalhes esquema"!).
+    source_list = ai_ideas if ai_ideas else _build_fallback_visual_ideas(frente, verso, lang=norm_lang)
+
+    merged: list[dict[str, Any]] = []
     seen_q: set[str] = set()
-    for item in (ai_ideas + fallback_ideas):
+    for item in source_list:
         key = _normalize_ascii(item["query"])
         if key and key not in seen_q:
             seen_q.add(key)
@@ -433,8 +601,19 @@ def suggest_visual_search_ideas(
         if len(merged) >= 4:
             break
     if not merged:
-        default_q = "human anatomy diagram" if norm_lang == "en" else "anatomia humana esquema"
-        return [{"label": "Esquema anatômico", "reason": "Visualização geral do tema do card", "query": default_q}]
+        default_q = "human anatomy diagram" if norm_lang in ("en", "auto") else "anatomia humana esquema"
+        return [
+            {
+                "label": "Esquema anatômico",
+                "reason": "Visualização geral do tema do card",
+                "query": default_q,
+                "query_en": "human anatomy diagram",
+                "query_pt": "anatomia humana esquema",
+                "exclude_terms": auto_excl,
+                "must_match_any": [],
+                "modality": "anatomy",
+            }
+        ]
     return merged
 
 
@@ -511,7 +690,28 @@ _CARD_NOISE_PREFIXES = (
     "quadro clinico", "quadro clínico", "fisiopatologia", "pegadinha de prova",
     "definicao", "definição", "classificacao", "classificação", "resumo",
     "conduta pre-operatoria", "conduta pré-operatória", "manejo",
+    "detalhes", "detalhe", "atencao", "atenção", "alerta", "observacao",
+    "observação", "dica", "dica de prova", "base teorica", "base teórica",
 )
+
+_TEMPLATE_NOISE_EXACT = {
+    "detalhes", "detalhe", "caso", "caso clinico", "resumo", "atencao", "alerta",
+    "pegadinha", "pegadinha de prova", "dica", "dica de prova", "observacao",
+    "observacoes", "obs", "nota", "notas", "criterios", "criterio", "exames",
+    "exame", "volume", "controle", "publico-alvo", "publico alvo", "periodicidade",
+    "base teorica", "interpretacao", "vantagem", "vantagens", "desvantagem",
+    "desvantagens", "esquema", "esquemas", "exemplo", "exemplos", "referencia",
+    "referencias", "fonte", "fontes", "passo", "passos", "etapa", "etapas",
+    "conduta", "tratamento", "diagnostico", "classificacao", "definicao",
+    "fisiopatologia", "quadro clinico", "etiologia", "manejo", "particularidade",
+    "particularidades", "indicacao", "indicacoes", "contraindicacao",
+    "contraindicacoes", "complicacao", "complicacoes", "prognostico",
+    "seguimento", "rastreamento", "prevencao", "mecanismo", "fisiologia",
+    "anatomia", "cirurgia", "clinica", "medicina", "pergunta", "resposta",
+    "frente", "verso", "importante", "lembrar", "objetivo", "conclusao",
+    "sintomas", "sinais", "causas", "fatores de risco", "diferencial",
+    "diagnostico diferencial", "detalhes esquema", "resumo esquema",
+}
 
 _GENERIC_REFINEMENT_WORDS = {
     "imagem", "imagens", "foto", "fotos", "figura", "figuras", "esquema", "esquemas",
@@ -521,6 +721,7 @@ _GENERIC_REFINEMENT_WORDS = {
     "simples", "bonita", "bonitas", "clara", "claras", "visual", "visuais",
     "cirurgia", "cirurgias", "cirurgico", "cirurgica", "anatomia", "anatomico",
     "exame", "exames", "tabela", "fluxograma", "resumo", "colorido", "colorida",
+    "detalhes", "detalhe", "caso", "conduta", "tratamento", "diagnostico",
     "em", "de", "da", "do", "das", "dos", "para", "com", "sobre", "por", "favor",
 }
 
@@ -536,7 +737,8 @@ def _truncate_at_word(text: str, max_len: int) -> str:
 
 
 def _clean_phrase(text: str, max_len: int = 44) -> str:
-    t = re.sub(r"\s+", " ", str(text or "")).strip(" :;-–—?!.,•▸►")
+    t = re.sub(r"^[^\wÀ-ÿ]+", "", str(text or "")).strip()
+    t = re.sub(r"\s+", " ", t).strip(" :;-–—?!.,•▸►")
     for pref in _CARD_NOISE_PREFIXES:
         t = re.sub(rf"^{re.escape(pref)}\b[\s:;-]*", "", t, flags=re.IGNORECASE).strip()
     t = re.sub(r"\b(qual|quais|como|onde|quando|por que)\b.*$", "", t, flags=re.IGNORECASE).strip(" :;-–—?!.,")
@@ -545,16 +747,19 @@ def _clean_phrase(text: str, max_len: int = 44) -> str:
 
 
 def _is_clean_topic_chip(text: str) -> bool:
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    t = re.sub(r"\s+", " ", str(text or "")).strip(" :;-–—?!.,•▸►")
     if not t or len(t) < 4 or len(t) > 48:
         return False
     words = t.split()
     if len(words) > 6:
         return False
     low = _normalize_ascii(t)
-    if low in _CARD_NOISE_PREFIXES:
+    if low in _CARD_NOISE_PREFIXES or low in _TEMPLATE_NOISE_EXACT:
         return False
-    if any(low.startswith(p) for p in ("pegadinha", "conduta", "quando a resposta", "a logica", "por que ")):
+    alpha_tokens = re.findall(r"[a-z]+", low)
+    if not alpha_tokens or all(tok in _GENERIC_REFINEMENT_WORDS or tok in _TEMPLATE_NOISE_EXACT for tok in alpha_tokens):
+        return False
+    if any(low.startswith(p) for p in ("pegadinha", "conduta", "quando a resposta", "a logica", "por que ", "detalhe", "atencao", "alerta")):
         return False
     if any(w in low for w in ("particularidade", "sem vagotomia", "obrigatoria", "normo ou")):
         return False
@@ -586,15 +791,15 @@ def _extract_card_topic_chips(frente: str, verso: str) -> tuple[str, list[str]]:
     f_topic = _clean_phrase(f_plain, 42)
     f_word_count = len(f_plain.split())
     # Se a frente for uma pergunta longa (caso clinico), prefere o titulo/destaque curto do verso
-    if clean_highlights and (f_word_count > 6 or len(f_topic) < 4):
+    if clean_highlights and (f_word_count > 6 or len(f_topic) < 4 or not _is_clean_topic_chip(f_topic)):
         base_topic = clean_highlights[0]
-    elif len(f_topic) >= 4 and len(f_topic.split()) <= 6:
+    elif len(f_topic) >= 4 and len(f_topic.split()) <= 6 and _is_clean_topic_chip(f_topic):
         base_topic = f_topic
     elif clean_highlights:
         base_topic = clean_highlights[0]
     else:
         v_topic = _clean_phrase(_strip_html(verso, 120), 42)
-        base_topic = v_topic if len(v_topic) >= 4 else (f_topic or "medicina")
+        base_topic = v_topic if (len(v_topic) >= 4 and _is_clean_topic_chip(v_topic)) else (f_topic if _is_clean_topic_chip(f_topic) else "medicina")
 
     chips: list[str] = []
 
@@ -643,7 +848,96 @@ _BLOCKED_IMAGE_DOMAINS = (
     "canstockphoto.com",
     "pinterest.com",
     "pinimg.com",
+    "freepik.com",
+    "embarcados.com.br",
+    "vitruvius.com.br",
+    "coursebox.ai",
+    "mercadolivre.com.br",
+    "shopee.com.br",
+    "aliexpress.com",
+    "etsy.com",
+    "brainly.com.br",
+    "tiktok.com",
+    "instagram.com",
+    "facebook.com",
 )
+
+_TIER1_MEDICAL_DOMAINS = (
+    "radiopaedia.org",
+    "litfl.com",
+    "dermnetnz.org",
+    "ncbi.nlm.nih.gov",
+    "pmc.ncbi.nlm.nih.gov",
+    "openi.nlm.nih.gov",
+    "commons.wikimedia.org",
+    "upload.wikimedia.org",
+    "teachmeanatomy.info",
+    "kenhub.com",
+    "msdmanuals.com",
+    "merckmanuals.com",
+    "nejm.org",
+    "bmj.com",
+    "thelancet.com",
+    "nature.com",
+    "springer.com",
+    "link.springer.com",
+    "sciencedirect.com",
+    "scielo.br",
+    "uptodate.com",
+    "amboss.com",
+    "osmosis.org",
+    "statpearls.com",
+    "mayoclinic.org",
+    "clevelandclinic.org",
+    "hopkinsmedicine.org",
+    "radiologyassistant.nl",
+    "radiologykey.com",
+    "thoracickey.com",
+    "abdominalkey.com",
+    "entokey.com",
+    "musculoskeletalkey.com",
+    "basicmedicalkey.com",
+    "clinicalgate.com",
+    "pathologyoutlines.com",
+    "webpathology.com",
+)
+
+_TIER2_MEDICAL_DOMAINS = (
+    "medscape.com",
+    "emedicine.medscape.com",
+    "sanarmed.com",
+    "medway.com.br",
+    "estrategiamed.com.br",
+    "grupomedcof.com.br",
+    "medcel.com.br",
+    "wikipedia.org",
+    "researchgate.net",
+    "cbc.org.br",
+    "sbp.com.br",
+    "sbcp.org.br",
+    "amb.org.br",
+    "endoscopiaterapeutica.net",
+    "semanticscholar.org",
+    "mdpi.com",
+    "frontiersin.org",
+    "wiley.com",
+    "onlinelibrary.wiley.com",
+    "lww.com",
+    "jama.jamanetwork.com",
+    "jamanetwork.com",
+    "surgicalcore.org",
+    "sages.org",
+)
+
+
+def _domain_matches_list(host: str, domain_list: tuple[str, ...]) -> bool:
+    h = (host or "").strip().lower()
+    if not h:
+        return False
+    for dom in domain_list:
+        if h == dom or h.endswith(f".{dom}"):
+            return True
+    return False
 
 
 def _is_blocked_image_domain(*urls: str) -> bool:
@@ -657,23 +951,350 @@ def _is_blocked_image_domain(*urls: str) -> bool:
             host = raw
         if not host:
             continue
-        for dom in _BLOCKED_IMAGE_DOMAINS:
-            if host == dom or host.endswith(f".{dom}"):
-                return True
+        if _domain_matches_list(host, _BLOCKED_IMAGE_DOMAINS):
+            return True
     return False
 
 
 def _normalize_search_lang(lang: str) -> str:
-    l = (lang or "pt-br").strip().lower()
+    l = (lang or "auto").strip().lower()
+    if l in ("auto", "smart", "inteligente", "both", "bilingual", "en+pt"):
+        return "auto"
     if l in ("en", "en-us", "en-gb", "english", "ingles"):
         return "en"
     return "pt-br"
 
 
 def _lang_to_gl_hl(lang: str) -> tuple[str, str]:
-    if _normalize_search_lang(lang) == "en":
+    if _normalize_search_lang(lang) in ("en", "auto"):
         return "us", "en"
     return "br", "pt-br"
+
+
+def _query_has_en_only_site(query: str) -> bool:
+    low = (query or "").lower()
+    return any(f"site:{dom}" in low for dom in _EN_ONLY_SITES)
+
+
+def _apply_exclude_operators(query: str, exclude_terms: list[str] | None, *, lang_hint: str = "en") -> str:
+    """Anexa operadores -termo na query enviada ao Google/Serper sem poluir o input visível."""
+    base = re.sub(r"\s+", " ", (query or "")).strip()
+    if not base or not exclude_terms:
+        return base
+    base_norm = _normalize_ascii(base)
+    ops: list[str] = []
+    seen: set[str] = set()
+    for raw_t in exclude_terms:
+        t = re.sub(r"[\"'`]+", "", str(raw_t or "")).strip()
+        if not t or len(t) < 3:
+            continue
+        norm = _normalize_ascii(t)
+        if not norm or norm in seen or norm in base_norm:
+            continue
+        # Evita colocar termos em PT numa query EN pura e vice-versa quando já há muitos
+        has_pt_accent = any(ch in t.lower() for ch in "áàâãéêíóôõúç")
+        if lang_hint == "en" and has_pt_accent:
+            continue
+        seen.add(norm)
+        ops.append(f'-"{t}"' if " " in t else f"-{t}")
+        if len(ops) >= 4:
+            break
+    if not ops:
+        return base
+    return f"{base} {' '.join(ops)}".strip()
+
+
+def _item_matches_exclude_term(item: dict[str, Any], exclude_terms: list[str]) -> str:
+    if not exclude_terms:
+        return ""
+    haystack = _normalize_ascii(
+        f"{item.get('title') or ''} {item.get('caption') or ''} {item.get('page_url') or ''} {item.get('image_url') or ''}"
+    )
+    for raw_t in exclude_terms:
+        t_norm = _normalize_ascii(raw_t)
+        if len(t_norm) < 3:
+            continue
+        if " " in t_norm:
+            if t_norm in haystack:
+                return raw_t
+        else:
+            # Prefixo para pegar variações morfológicas (bariatric / bariatrica / bariatrico)
+            stem = t_norm[:7] if len(t_norm) >= 8 else t_norm
+            if re.search(rf"\b{re.escape(stem)}", haystack):
+                return raw_t
+    return ""
+
+
+def rerank_and_filter_results(
+    results: list[dict[str, Any]],
+    *,
+    query: str = "",
+    exclude_terms: list[str] | None = None,
+    must_match_any: list[str] | None = None,
+    limit: int = 24,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Ranqueia por autoridade médica, relevância de título e filtra colisões/dimensões inválidas."""
+    excl = list(exclude_terms or [])
+    must = [_normalize_ascii(t) for t in (must_match_any or []) if len(_normalize_ascii(t)) >= 3]
+    q_tokens = [
+        tok
+        for tok in re.findall(r"[a-z0-9]{4,}", _normalize_ascii(re.sub(r"\bsite:[^\s]+", "", query)))
+        if tok not in _PT_STOPWORDS and tok not in _GENERIC_REFINEMENT_WORDS and tok not in {"diagram", "anatomy", "medical", "image"}
+    ]
+
+    kept: list[tuple[float, int, dict[str, Any]]] = []
+    rejected: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+
+    for idx, raw_item in enumerate(results or []):
+        item = dict(raw_item)
+        img_url = str(item.get("image_url") or "").strip()
+        if not img_url or img_url in seen_urls:
+            continue
+        seen_urls.add(img_url)
+
+        page_url = str(item.get("page_url") or "")
+        if _is_blocked_image_domain(img_url, page_url, str(item.get("source") or "")):
+            continue
+
+        w = int(item.get("width") or 0)
+        h = int(item.get("height") or 0)
+        if w > 0 and h > 0 and (w < 200 or h < 160):
+            continue
+
+        host = _short_domain(page_url or img_url)
+        if _domain_matches_list(host, _TIER1_MEDICAL_DOMAINS):
+            trust_tier = "high"
+            score = 38.0
+        elif _domain_matches_list(host, _TIER2_MEDICAL_DOMAINS):
+            trust_tier = "medium"
+            score = 18.0
+        else:
+            trust_tier = "standard"
+            score = 0.0
+
+        item["trust_tier"] = trust_tier
+
+        # Penalidade para banners extremos
+        if w > 0 and h > 0:
+            ratio = w / float(h)
+            if ratio > 3.5 or ratio < 0.28:
+                score -= 22.0
+            elif w >= 500 and h >= 350:
+                score += 6.0
+
+        # Preserva ligeiramente a ordem do ranking original do Google
+        score += max(0.0, 12.0 - idx * 0.45)
+
+        haystack = _normalize_ascii(f"{item.get('title') or ''} {item.get('caption') or ''} {page_url}")
+
+        # Checagem de colisão semântica (ex.: bariátrica em card de pseudocisto pancreático)
+        hit_excl = _item_matches_exclude_term(item, excl)
+        if hit_excl:
+            item["ai_verdict"] = "reject"
+            item["ai_reason"] = f"Tema divergente detectado ({hit_excl})"
+            item["relevance_score"] = round(score - 90.0, 1)
+            rejected.append(item)
+            continue
+
+        # Bônus de relevância semântica no título/URL
+        must_hits = 0
+        for m in must:
+            stem = m[:7] if len(m) >= 8 else m
+            if stem and stem in haystack:
+                must_hits += 1
+        score += min(44.0, must_hits * 22.0)
+
+        q_hits = sum(1 for tok in q_tokens if tok[:6] in haystack)
+        score += min(24.0, q_hits * 8.0)
+
+        item.setdefault("ai_verdict", "")
+        item.setdefault("ai_reason", "")
+        item["relevance_score"] = round(score, 1)
+        kept.append((score, idx, item))
+
+    kept.sort(key=lambda pair: (-pair[0], pair[1]))
+    final_kept = [x[2] for x in kept[:limit]]
+    return final_kept, rejected[:12]
+
+
+_BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def _download_image_bytes(
+    url: str,
+    *,
+    referer: str = "",
+    timeout: float = 5.0,
+    max_bytes: int = 8 * 1024 * 1024,
+) -> tuple[bytes, str] | None:
+    u = (url or "").strip()
+    if not u.startswith(("http://", "https://")):
+        return None
+    headers = {
+        "User-Agent": _BROWSER_UA,
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    if referer and referer.startswith(("http://", "https://")):
+        try:
+            p = urllib.parse.urlparse(referer)
+            if p.scheme and p.netloc:
+                headers["Referer"] = f"{p.scheme}://{p.netloc}/"
+        except Exception:
+            pass
+    try:
+        req = urllib.request.Request(u, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(max_bytes + 1)
+            ctype = (resp.headers.get("Content-Type") or "").lower().split(";")[0].strip()
+    except Exception:
+        return None
+
+    if not raw or len(raw) > max_bytes:
+        return None
+    head = raw[:512].lstrip()
+    if head.startswith((b"<!", b"<html", b"<HTML", b"<?xml", b"{")):
+        if not (b"<svg" in head.lower() and ctype == "image/svg+xml"):
+            return None
+    _ext, mime = _detect_image_ext_and_mime(raw, u)
+    if ctype.startswith("image/") and ctype != "image/svg+xml":
+        mime = ctype
+    if not mime.startswith("image/") or mime == "image/svg+xml":
+        return None
+    return raw, mime
+
+
+def verify_results_with_vision(
+    frente: str,
+    verso: str,
+    *,
+    query: str,
+    intent_label: str = "",
+    intent_reason: str = "",
+    candidates: list[dict[str, Any]],
+    vision_call: Callable[[list[Any]], str] | None = None,
+    max_candidates: int = 8,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Usa VLM (Gemini Flash Vision) para inspecionar os pixels dos top candidatos e rejeitar falsos positivos."""
+    if not vision_call or not candidates:
+        return candidates, [], False
+
+    to_inspect = candidates[: max(1, min(int(max_candidates), 10))]
+    rest = candidates[len(to_inspect) :]
+
+    def _fetch_one(idx_item: tuple[int, dict[str, Any]]) -> tuple[int, bytes, str] | None:
+        i, it = idx_item
+        thumb = str(it.get("thumb_url") or it.get("image_url") or "").strip()
+        if not thumb:
+            return None
+        res = _download_image_bytes(
+            thumb,
+            referer=str(it.get("page_url") or ""),
+            timeout=3.5,
+            max_bytes=1_500_000,
+        )
+        if not res and it.get("image_url") and it.get("image_url") != thumb:
+            res = _download_image_bytes(
+                str(it.get("image_url")),
+                referer=str(it.get("page_url") or ""),
+                timeout=3.5,
+                max_bytes=1_500_000,
+            )
+        if not res:
+            return None
+        return (i, res[0], res[1])
+
+    downloaded: list[tuple[int, bytes, str]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(to_inspect))) as pool:
+        for res in pool.map(_fetch_one, list(enumerate(to_inspect, start=1))):
+            if res is not None:
+                downloaded.append(res)
+
+    if not downloaded:
+        return candidates, [], False
+
+    f_txt = _strip_html(frente, 320)
+    v_txt = _strip_html(verso, 420)
+    target_desc = intent_label or query
+    reason_line = f"Objetivo visual: {intent_reason}\n" if intent_reason else ""
+
+    intro = (
+        "Você é um revisor médico rigoroso validando imagens para um flashcard de Residência Médica.\n"
+        "Inspecione CADA imagem numerada abaixo (pixels reais, não apenas o título!) e julgue se ela corresponde "
+        "clinicamente ao conceito pedido.\n\n"
+        f"CONCEITO PEDIDO: {target_desc} (busca: {query})\n"
+        f"{reason_line}"
+        f"FRENTE DO CARD: {f_txt}\n"
+        f"VERSO DO CARD: {v_txt}\n\n"
+        "Regras estritas de veredito:\n"
+        "- 'exact': mostra EXATAMENTE a estrutura, técnica cirúrgica, exame ou achado pedido, de forma legível e clinicamente correta.\n"
+        "- 'related': está no mesmo órgão/doença e ajuda didaticamente como contexto, mas não mostra o detalhe principal.\n"
+        "- 'reject': tema/cirurgia ERRADA (ex.: cirurgia bariátrica quando o card é pseudocisto pancreático!), "
+        "imagem não-médica, marca d'água pesada, texto ilegível ou banner promocional.\n\n"
+        "Retorne APENAS JSON válido no formato:\n"
+        '{"evaluations": [{"index": 1, "verdict": "exact|related|reject", "reason": "motivo curto em PT-BR (max 65 chars)"}]}'
+    )
+
+    parts: list[Any] = [intro]
+    for idx, raw_bytes, mime in downloaded:
+        it = to_inspect[idx - 1]
+        title = str(it.get("title") or "")[:80]
+        src = str(it.get("source") or "")[:50]
+        parts.append(f"\n[Imagem #{idx}] Título: {title} | Fonte: {src}")
+        parts.append({"mime_type": mime, "data": raw_bytes})
+
+    try:
+        raw_out = vision_call(parts) or ""
+        m = re.search(r"\{[\s\S]*\}", raw_out)
+        if not m:
+            return candidates, [], False
+        parsed = json.loads(m.group(0))
+        evals = parsed.get("evaluations") or parsed.get("results") or []
+    except Exception:
+        return candidates, [], False
+
+    eval_map: dict[int, tuple[str, str]] = {}
+    for ev in evals:
+        if not isinstance(ev, dict):
+            continue
+        try:
+            idx = int(ev.get("index"))
+        except Exception:
+            continue
+        verdict = str(ev.get("verdict") or "").strip().lower()
+        if verdict not in ("exact", "related", "reject"):
+            continue
+        reason = _truncate_at_word(str(ev.get("reason") or ""), 75)
+        eval_map[idx] = (verdict, reason)
+
+    if not eval_map:
+        return candidates, [], False
+
+    exact_list: list[dict[str, Any]] = []
+    related_list: list[dict[str, Any]] = []
+    unverified_list: list[dict[str, Any]] = []
+    rejected_list: list[dict[str, Any]] = []
+
+    for idx, orig in enumerate(to_inspect, start=1):
+        it = dict(orig)
+        if idx in eval_map:
+            v, r = eval_map[idx]
+            it["ai_verdict"] = v
+            it["ai_reason"] = r
+            if v == "exact":
+                exact_list.append(it)
+            elif v == "related":
+                related_list.append(it)
+            else:
+                rejected_list.append(it)
+        else:
+            unverified_list.append(it)
+
+    ordered = exact_list + related_list + unverified_list + [dict(x) for x in rest]
+    return ordered, rejected_list, True
 
 
 def search_medical_images(
@@ -682,8 +1303,11 @@ def search_medical_images(
     query: str = "",
     ai_call: Callable[[str], str] | None = None,
     limit: int = 24,
-    lang: str = "pt-br",
+    lang: str = "auto",
     source: str = "auto",
+    verify: bool = False,
+    vision_call: Callable[[list[Any]], str] | None = None,
+    exclude_terms: list[str] | None = None,
 ) -> dict[str, Any]:
     manual_q = (query or "").strip()
     effective_limit = max(2, min(int(limit or 24), 24))
@@ -703,83 +1327,172 @@ def search_medical_images(
     google_any_configured = serper_configured or serpapi_configured or google_cse_configured
 
     base_topic, topic_chips = _extract_card_topic_chips(frente, verso)
-    en_ideas_cache: list[dict[str, str]] | None = None
-    pt_ideas_cache: list[dict[str, str]] | None = None
+    auto_excl_card = _infer_auto_exclude_terms(frente, verso, manual_q)
+    extra_excl = _clean_term_list(exclude_terms or [], max_items=6)
 
-    def _get_en_ideas() -> list[dict[str, str]]:
-        nonlocal en_ideas_cache
-        if en_ideas_cache is not None:
-            return en_ideas_cache
-        if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
-            en_ideas_cache = [{"label": _truncate_at_word(manual_q, 34), "reason": "", "query": manual_q}]
-        else:
-            site_ops = re.findall(r"\bsite:[^\s]+", manual_q, flags=re.IGNORECASE)
-            clean_manual = re.sub(r"\bsite:[^\s]+", "", manual_q, flags=re.IGNORECASE).strip()
-            ideas = suggest_visual_search_ideas(frente, verso, user_query=clean_manual, lang="en", ai_call=ai_call)
+    ideas_cache: dict[str, list[dict[str, Any]]] = {}
+
+    def _get_ideas(target_lang: str, *, allow_ai: bool = True, for_manual: str = "") -> list[dict[str, Any]]:
+        key = f"{target_lang}:{int(allow_ai)}:{for_manual}"
+        if key in ideas_cache:
+            return ideas_cache[key]
+        if allow_ai and ai_call is not None:
+            site_ops = re.findall(r"\bsite:[^\s]+", for_manual, flags=re.IGNORECASE)
+            clean_manual = re.sub(r"\bsite:[^\s]+", "", for_manual, flags=re.IGNORECASE).strip()
+            ideas = suggest_visual_search_ideas(frente, verso, user_query=clean_manual, lang=target_lang, ai_call=ai_call)
             if site_ops and ideas:
                 ops_str = " ".join(site_ops)
                 first = dict(ideas[0])
                 first["query"] = f"{first['query']} {ops_str}".strip()
+                if first.get("query_en"):
+                    first["query_en"] = f"{first['query_en']} {ops_str}".strip()
                 ideas = [first] + ideas[1:]
-            en_ideas_cache = ideas
-        return en_ideas_cache
-
-    def _get_en_queries() -> list[str]:
-        return [x["query"] for x in _get_en_ideas() if x.get("query")]
-
-    def _get_pt_ideas(allow_ai: bool) -> list[dict[str, str]]:
-        nonlocal pt_ideas_cache
-        if pt_ideas_cache is not None:
-            return pt_ideas_cache
-        if allow_ai:
-            pt_ideas_cache = suggest_visual_search_ideas(frente, verso, user_query="", lang="pt-br", ai_call=ai_call)
+            ideas_cache[key] = ideas
         else:
-            pt_ideas_cache = _build_fallback_visual_ideas(frente, verso, lang="pt-br")
-        return pt_ideas_cache
+            ideas_cache[key] = _build_fallback_visual_ideas(frente, verso, lang=target_lang)
+        return ideas_cache[key]
 
-    active_suggestions: list[dict[str, str]] = []
+    active_suggestions: list[dict[str, Any]] = []
+    active_idea: dict[str, Any] = {}
 
-    def _build_q(prefer_en: bool = False) -> tuple[str, list[str]]:
-        nonlocal active_suggestions
-        if prefer_en:
-            en_ideas = _get_en_ideas()
-            en_qs = [x["query"] for x in en_ideas if x.get("query")]
+    def _resolve_plan() -> tuple[str, str, list[str], list[str], list[str]]:
+        """Retorna (query_primary, query_secondary_pt, queries_list, exclude_list, must_match_list)."""
+        nonlocal active_suggestions, active_idea
+        has_en_site = _query_has_en_only_site(manual_q)
+
+        # Caso 1: busca explícita em EN
+        if norm_lang == "en":
+            if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
+                en_ideas = [{"label": _truncate_at_word(manual_q, 36), "reason": "", "query": manual_q, "query_en": manual_q, "query_pt": "", "exclude_terms": auto_excl_card, "must_match_any": [], "modality": "anatomy"}]
+                active_suggestions = en_ideas
+                active_idea = en_ideas[0]
+                return manual_q, "", [manual_q], _clean_term_list(extra_excl + auto_excl_card), []
+            en_ideas = _get_ideas("en", allow_ai=True, for_manual=manual_q)
             active_suggestions = en_ideas[:4]
-            if manual_q and (not _looks_like_portuguese_or_sentence(manual_q) or "site:" in manual_q.lower()):
-                return manual_q, [manual_q] + [c for c in en_qs if _normalize_ascii(c) != _normalize_ascii(manual_q)][:4]
+            active_idea = en_ideas[0] if en_ideas else {}
+            en_qs = [x["query"] for x in en_ideas if x.get("query")]
+            if manual_q and ("site:" in manual_q.lower() and not _looks_like_portuguese_or_sentence(re.sub(r"\bsite:[^\s]+", "", manual_q))):
+                q_list = [manual_q] + [c for c in en_qs if _normalize_ascii(c) != _normalize_ascii(manual_q)][:4]
+                return manual_q, "", q_list, _clean_term_list(extra_excl + auto_excl_card + list(active_idea.get("exclude_terms") or [])), list(active_idea.get("must_match_any") or [])
             primary = en_qs[0] if en_qs else "medical diagram"
-            if len(en_qs) >= 2:
-                return primary, en_qs[:5]
-            chips = en_qs + [c for c in topic_chips if _normalize_ascii(c) not in {_normalize_ascii(x) for x in en_qs}]
-            return primary, chips[:5]
+            excl = _clean_term_list(extra_excl + auto_excl_card + list(active_idea.get("exclude_terms") or []))
+            return primary, "", en_qs[:5] or [primary], excl, list(active_idea.get("must_match_any") or [])
 
+        # Caso 2: busca explícita em PT-BR
+        if norm_lang == "pt-br":
+            if manual_q:
+                if _is_generic_refinement(manual_q):
+                    combined = f"{base_topic} {manual_q}".strip()
+                    active_suggestions = _get_ideas("pt-br", allow_ai=False)[:4]
+                    return combined, "", [combined] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(combined)][:4], _clean_term_list(extra_excl + auto_excl_card), []
+                active_suggestions = _get_ideas("pt-br", allow_ai=False)[:4]
+                q_list = [manual_q] + [x["query"] for x in active_suggestions if _normalize_ascii(x["query"]) != _normalize_ascii(manual_q)][:4]
+                return manual_q, "", q_list, _clean_term_list(extra_excl + auto_excl_card), []
+            pt_ideas = _get_ideas("pt-br", allow_ai=True)
+            active_suggestions = pt_ideas[:4]
+            active_idea = pt_ideas[0] if pt_ideas else {}
+            pt_qs = [x["query"] for x in pt_ideas if x.get("query")]
+            primary = pt_qs[0] if pt_qs else topic_chips[0]
+            excl = _clean_term_list(extra_excl + auto_excl_card + list(active_idea.get("exclude_terms") or []))
+            return primary, "", pt_qs[:5] if pt_qs else topic_chips, excl, list(active_idea.get("must_match_any") or [])
+
+        # Caso 3: Modo "auto" (Inteligente bilíngue: EN técnico principal + PT desambiguado em paralelo)
         if manual_q:
-            active_suggestions = _get_pt_ideas(allow_ai=False)[:4]
             if _is_generic_refinement(manual_q):
                 combined = f"{base_topic} {manual_q}".strip()
-                return combined, [combined] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(combined)][:4]
-            return manual_q, [manual_q] + [x["query"] for x in active_suggestions if _normalize_ascii(x["query"]) != _normalize_ascii(manual_q)][:4]
+                ideas = _get_ideas("auto", allow_ai=True, for_manual=combined)
+            elif has_en_site and _looks_like_portuguese_or_sentence(re.sub(r"\bsite:[^\s]+", "", manual_q)):
+                # Usuário clicou em Radiopaedia/LITFL/DermNet/NIH com query em PT -> traduz automaticamente para EN!
+                ideas = _get_ideas("en", allow_ai=True, for_manual=manual_q)
+            elif _looks_like_portuguese_or_sentence(manual_q) and ai_call is not None:
+                # Usuário digitou em português no modo Auto -> IA gera query_en técnica + exclusões e buscamos EN + PT!
+                ideas = _get_ideas("auto", allow_ai=True, for_manual=manual_q)
+            else:
+                # Query manual limpa em inglês
+                excl = _clean_term_list(extra_excl + auto_excl_card)
+                active_suggestions = _get_ideas("auto", allow_ai=False)[:4]
+                return manual_q, "", [manual_q], excl, []
 
-        pt_ideas = _get_pt_ideas(allow_ai=True)
-        active_suggestions = pt_ideas[:4]
-        pt_qs = [x["query"] for x in pt_ideas if x.get("query")]
-        primary = pt_qs[0] if pt_qs else topic_chips[0]
-        return primary, pt_qs[:5] if pt_qs else topic_chips
+            active_suggestions = ideas[:4]
+            active_idea = ideas[0] if ideas else {}
+            q_en = str(active_idea.get("query_en") or active_idea.get("query") or manual_q).strip()
+            q_pt = "" if has_en_site else str(active_idea.get("query_pt") or (manual_q if _looks_like_portuguese_or_sentence(manual_q) else "")).strip()
+            if _normalize_ascii(q_pt) == _normalize_ascii(q_en):
+                q_pt = ""
+            excl = _clean_term_list(extra_excl + auto_excl_card + list(active_idea.get("exclude_terms") or []))
+            q_list = [x["query"] for x in ideas if x.get("query")][:5] or [q_en]
+            return q_en, q_pt, q_list, excl, list(active_idea.get("must_match_any") or [])
 
-    def _payload(queries: list[str], query_used: str, results: list[dict[str, Any]], provider_used: str) -> dict[str, Any]:
-        suggs = active_suggestions if active_suggestions else _get_en_ideas()[:4]
+        # Auto sem query manual -> IA gera sugestões bilíngues ricas
+        ideas = _get_ideas("auto", allow_ai=True)
+        active_suggestions = ideas[:4]
+        active_idea = ideas[0] if ideas else {}
+        q_en = str(active_idea.get("query_en") or active_idea.get("query") or "medical diagram").strip()
+        q_pt = str(active_idea.get("query_pt") or "").strip()
+        if _normalize_ascii(q_pt) == _normalize_ascii(q_en):
+            q_pt = ""
+        # Modalidades onde PT quase só traz ruído (ECG, Radiologia, Dermato, Histologia): foca 100% EN técnico
+        if str(active_idea.get("modality") or "") in ("radiology", "ecg", "dermatology", "histology"):
+            q_pt = ""
+        excl = _clean_term_list(extra_excl + auto_excl_card + list(active_idea.get("exclude_terms") or []))
+        q_list = [x["query"] for x in ideas if x.get("query")][:5] or [q_en]
+        return q_en, q_pt, q_list, excl, list(active_idea.get("must_match_any") or [])
+
+    def _finalize_payload(
+        queries: list[str],
+        query_used: str,
+        raw_results: list[dict[str, Any]],
+        provider_used: str,
+        *,
+        excl: list[str],
+        must_match: list[str],
+        effective_lang_used: str,
+    ) -> dict[str, Any]:
+        ranked, rejected_semantic = rerank_and_filter_results(
+            raw_results,
+            query=query_used,
+            exclude_terms=excl,
+            must_match_any=must_match,
+            limit=effective_limit,
+        )
+        ai_verified = False
+        rejected_vlm: list[dict[str, Any]] = []
+        if verify and vision_call is not None and ranked:
+            ranked, rejected_vlm, ai_verified = verify_results_with_vision(
+                frente,
+                verso,
+                query=query_used,
+                intent_label=str(active_idea.get("label") or ""),
+                intent_reason=str(active_idea.get("reason") or ""),
+                candidates=ranked,
+                vision_call=vision_call,
+                max_candidates=8,
+            )
+
+        all_rejected = (rejected_vlm + rejected_semantic)[:12]
+        suggs = active_suggestions if active_suggestions else _get_ideas("en", allow_ai=False)[:4]
         return {
             "queries": queries,
             "suggestions": suggs,
             "query_used": query_used,
-            "results": results,
+            "results": ranked[:effective_limit],
+            "rejected_results": all_rejected,
+            "ai_verified": ai_verified,
+            "exclude_terms_used": excl,
+            "lang_used": effective_lang_used,
             "provider_used": provider_used,
             "configured_providers": configured_providers,
             "google_configured": google_any_configured,
         }
 
-    def _run_free_medical() -> dict[str, Any]:
-        queries = _get_en_queries()
+    def _run_free_medical(excl: list[str], must_match: list[str]) -> dict[str, Any]:
+        en_ideas = _get_ideas("en", allow_ai=True, for_manual=manual_q)
+        nonlocal active_suggestions, active_idea
+        if not active_suggestions:
+            active_suggestions = en_ideas[:4]
+        if not active_idea and en_ideas:
+            active_idea = en_ideas[0]
+        queries = [x["query"] for x in en_ideas if x.get("query")]
         clean_primary = re.sub(r"\bsite:[^\s]+", "", queries[0] if queries else "medical diagram", flags=re.IGNORECASE).strip() or "medical diagram"
         clean_secondary = re.sub(r"\bsite:[^\s]+", "", queries[1] if len(queries) > 1 else "", flags=re.IGNORECASE).strip()
         with ThreadPoolExecutor(max_workers=3) as pool:
@@ -790,9 +1503,6 @@ def search_medical_images(
             nih1 = f_nih1.result()
             wm2 = f_wm2.result() if f_wm2 else []
 
-        seen: set[str] = set()
-        merged: list[dict[str, Any]] = []
-        # Intercala Wikimedia e Open-i/NIH para misturar esquemas vetoriais + exames clinicos reais
         interleaved: list[dict[str, Any]] = []
         max_len = max(len(wm1), len(nih1))
         for i in range(max_len):
@@ -802,19 +1512,20 @@ def search_medical_images(
                 interleaved.append(nih1[i])
         interleaved.extend(wm2)
 
-        for item in interleaved:
-            key = item.get("image_url") or item.get("id")
-            if key and key not in seen:
-                seen.add(key)
-                merged.append(item)
-                if len(merged) >= effective_limit:
-                    break
-        return _payload(queries, clean_primary, merged, "Open-i / NIH + Wikimedia")
+        return _finalize_payload(
+            queries,
+            clean_primary,
+            interleaved,
+            "Open-i / NIH + Wikimedia",
+            excl=excl,
+            must_match=must_match,
+            effective_lang_used="en",
+        )
+
+    q_primary, q_secondary_pt, queries, excl_list, must_match_list = _resolve_plan()
 
     if norm_source == "medical":
-        return _run_free_medical()
-
-    q_used, queries = _build_q(prefer_en=(norm_lang == "en"))
+        return _run_free_medical(excl_list, must_match_list)
 
     # Ordem de cascata: Serper -> SerpApi -> Google CSE (legado) -> Brave -> Open-i/NIH + Wikimedia
     provider_order: list[str]
@@ -829,73 +1540,126 @@ def search_medical_images(
     else:
         provider_order = ["serper", "serpapi", "google_cse", "brave"]
 
-    for prov in provider_order:
+    primary_lang_for_api = "pt-br" if norm_lang == "pt-br" else "en"
+    outbound_primary = _apply_exclude_operators(q_primary, excl_list, lang_hint=primary_lang_for_api)
+    outbound_secondary_pt = (
+        _apply_exclude_operators(q_secondary_pt, excl_list, lang_hint="pt-br")
+        if (norm_lang == "auto" and q_secondary_pt and not _query_has_en_only_site(q_primary))
+        else ""
+    )
+
+    def _run_provider(prov: str, q_main: str, q_sec_pt: str) -> tuple[list[dict[str, Any]], str]:
         if prov == "serper" and serper_configured:
-            s_results = search_serper_images(q_used, limit=effective_limit, lang=norm_lang)
-            if s_results:
-                return _payload(queries, q_used, s_results, "Google Imagens (Serper)")
-        elif prov == "serpapi" and serpapi_configured:
-            sa_results = search_serpapi_images(q_used, limit=effective_limit, lang=norm_lang)
-            if sa_results:
-                return _payload(queries, q_used, sa_results, "Google Imagens (SerpApi)")
-        elif prov == "google_cse" and google_cse_configured:
-            g_results = search_google_images(q_used, limit=min(effective_limit, 10))
-            if g_results:
-                return _payload(queries, q_used, g_results, "Google Imagens (CSE legado)")
-        elif prov == "brave" and brave_configured:
-            b_results = search_brave_images(q_used, limit=effective_limit, lang=norm_lang)
-            if b_results:
-                return _payload(queries, q_used, b_results, "Brave Imagens")
+            if q_sec_pt:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    f1 = pool.submit(search_serper_images, q_main, max(16, effective_limit), "en")
+                    f2 = pool.submit(search_serper_images, q_sec_pt, 8, "pt-br")
+                    r1, r2 = f1.result(), f2.result()
+                return (r1 + r2), "Google Imagens (Serper)"
+            return search_serper_images(q_main, limit=effective_limit, lang=primary_lang_for_api), "Google Imagens (Serper)"
 
-    return _run_free_medical()
+        if prov == "serpapi" and serpapi_configured:
+            if q_sec_pt:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    f1 = pool.submit(search_serpapi_images, q_main, max(16, effective_limit), "en")
+                    f2 = pool.submit(search_serpapi_images, q_sec_pt, 8, "pt-br")
+                    r1, r2 = f1.result(), f2.result()
+                return (r1 + r2), "Google Imagens (SerpApi)"
+            return search_serpapi_images(q_main, limit=effective_limit, lang=primary_lang_for_api), "Google Imagens (SerpApi)"
+
+        if prov == "google_cse" and google_cse_configured:
+            return search_google_images(q_main, limit=min(effective_limit, 10)), "Google Imagens (CSE legado)"
+
+        if prov == "brave" and brave_configured:
+            # Brave não lida bem com muitos operadores -termo; usa query limpa
+            return search_brave_images(q_primary, limit=effective_limit, lang=primary_lang_for_api), "Brave Imagens"
+
+        return [], ""
+
+    for prov in provider_order:
+        raw_res, prov_label = _run_provider(prov, outbound_primary, outbound_secondary_pt)
+        if raw_res:
+            return _finalize_payload(
+                queries,
+                q_primary,
+                raw_res,
+                prov_label,
+                excl=excl_list,
+                must_match=must_match_list,
+                effective_lang_used="en+pt" if outbound_secondary_pt else primary_lang_for_api,
+            )
+
+    return _run_free_medical(excl_list, must_match_list)
 
 
-def mirror_image_to_supabase(image_url: str) -> str:
+def mirror_image_to_supabase_detailed(
+    image_url: str,
+    *,
+    fallback_url: str = "",
+    referer: str = "",
+) -> tuple[str, bool, str]:
+    """Baixa imagem externa com headers realistas e espelha no Supabase. Retorna (final_url, mirrored, warning)."""
     url = (image_url or "").strip()
     if not url.startswith(("http://", "https://")):
-        return url
+        return url, False, ""
 
     supabase_url = (os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
     supabase_key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY") or "").strip()
     if not supabase_url or not supabase_key:
-        return url
+        return url, False, ""
 
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT}, method="GET")
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            raw_bytes = resp.read()
-            ctype = (resp.headers.get("Content-Type") or "").lower().split(";")[0].strip()
-    except Exception:
-        return url
+    # Se já está no nosso bucket Supabase, não precisa re-subir
+    if url.startswith(f"{supabase_url}/storage/v1/object/public/"):
+        return url, True, ""
 
-    if not raw_bytes or len(raw_bytes) > 8 * 1024 * 1024:
-        return url
+    downloaded = _download_image_bytes(url, referer=referer or url, timeout=12.0)
+    used_fallback = False
+    if downloaded is None and fallback_url and fallback_url.strip() != url:
+        downloaded = _download_image_bytes(fallback_url.strip(), referer=referer or url, timeout=12.0)
+        used_fallback = downloaded is not None
 
-    ext_map = {
-        "image/png": ("png", "image/png"),
-        "image/jpeg": ("jpg", "image/jpeg"),
-        "image/jpg": ("jpg", "image/jpeg"),
-        "image/webp": ("webp", "image/webp"),
-    }
-    ext, final_mime = ext_map.get(ctype, ("jpg", "image/jpeg"))
-    bucket = "live-images"
-    filename = f"med_{uuid.uuid4().hex}.{ext}"
-    headers_base = {
-        "Authorization": f"Bearer {supabase_key}",
-        "apikey": supabase_key,
-    }
-    try:
-        upload_req = urllib.request.Request(
-            f"{supabase_url}/storage/v1/object/{bucket}/{filename}",
-            data=raw_bytes,
-            headers={**headers_base, "Content-Type": final_mime, "x-upsert": "true"},
-            method="POST",
-        )
-        with urllib.request.urlopen(upload_req, timeout=15):
-            pass
-        return f"{supabase_url}/storage/v1/object/public/{bucket}/{filename}"
-    except Exception:
-        return url
+    if downloaded is None:
+        return url, False, "Site original bloqueou o download (hotlink/403). Usando URL direta (pode falhar no Anki)."
+
+    raw_bytes, final_mime = downloaded
+    ext, detected_mime = _detect_image_ext_and_mime(raw_bytes, url)
+    final_mime = detected_mime or final_mime or "image/jpeg"
+    if ext == "svg":
+        return url, False, "SVG não espelhado automaticamente."
+
+    pub_url = _upload_bytes_to_supabase_dedup(raw_bytes, f"med.{ext}")
+    if pub_url:
+        warn = "Imagem espelhada via miniatura (original bloqueado pelo site)." if used_fallback else ""
+        return pub_url, True, warn
+    return url, False, "Falha ao enviar para o storage. Usando URL externa."
+
+
+def mirror_image_to_supabase(image_url: str) -> str:
+    final_url, _mirrored, _warn = mirror_image_to_supabase_detailed(image_url)
+    return final_url
+
+
+def import_image_from_url(image_url: str) -> dict[str, Any]:
+    """Baixa uma imagem de URL colada pelo usuário, valida os bytes reais e hospeda no Supabase."""
+    url = (image_url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("Informe uma URL http:// ou https:// válida.")
+
+    downloaded = _download_image_bytes(url, referer=url, timeout=15.0)
+    if downloaded is None:
+        raise ValueError("Não foi possível baixar uma imagem válida desta URL (site bloqueou ou o link não aponta diretamente para uma imagem).")
+
+    raw_bytes, mime = downloaded
+    ext, det_mime = _detect_image_ext_and_mime(raw_bytes, url)
+    pub_url = _upload_bytes_to_supabase_dedup(raw_bytes, f"url_{uuid.uuid4().hex[:8]}.{ext}")
+    if not pub_url:
+        # Se Supabase não configurado em dev local, retorna a própria URL validada
+        supabase_url = (os.getenv("SUPABASE_URL") or "").strip()
+        if supabase_url:
+            raise ValueError("Imagem baixada, mas falhou ao salvar no Supabase Storage.")
+        return {"url": url, "mirrored": False, "mime": det_mime or mime, "bytes": len(raw_bytes)}
+
+    return {"url": pub_url, "mirrored": True, "mime": det_mime or mime, "bytes": len(raw_bytes)}
 
 
 def _build_media_block(image_url: str, caption: str = "") -> str:
@@ -921,17 +1685,33 @@ def place_image_in_card(
     placement: str = "auto",
     instruction: str = "",
     ai_call: Callable[[str], str] | None = None,
+    thumb_url: str = "",
+    page_url: str = "",
 ) -> dict[str, Any]:
-    final_url = mirror_image_to_supabase(image_url)
+    final_url, mirrored, mirror_warning = mirror_image_to_supabase_detailed(
+        image_url,
+        fallback_url=thumb_url,
+        referer=page_url,
+    )
     block = _build_media_block(final_url, caption)
     mode = (placement or "auto").strip().lower()
 
+    def _res(f_out: str, v_out: str, placed_by: str) -> dict[str, Any]:
+        return {
+            "frente": f_out,
+            "verso": v_out,
+            "image_url": final_url,
+            "placed_by": placed_by,
+            "mirrored": mirrored,
+            "mirror_warning": mirror_warning,
+        }
+
     if mode == "front":
-        return {"frente": f"{frente}\n{block}".strip(), "verso": verso, "image_url": final_url, "placed_by": "front"}
+        return _res(f"{frente}\n{block}".strip(), verso, "front")
     if mode == "back_top":
-        return {"frente": frente, "verso": f"{block}\n{verso}".strip(), "image_url": final_url, "placed_by": "back_top"}
+        return _res(frente, f"{block}\n{verso}".strip(), "back_top")
     if mode == "back_bottom":
-        return {"frente": frente, "verso": f"{verso}\n{block}".strip(), "image_url": final_url, "placed_by": "back_bottom"}
+        return _res(frente, f"{verso}\n{block}".strip(), "back_bottom")
 
     # Modo "auto" ou com instrução livre: IA escolhe exatamente onde inserir [[MEDICAL_IMAGE_HERE]]
     if ai_call is not None:
@@ -955,23 +1735,214 @@ def place_image_in_card(
                 nf = str(parsed.get("frente") or frente)
                 nv = str(parsed.get("verso") or verso)
                 if _IMG_PLACEHOLDER in nf:
-                    return {
-                        "frente": nf.replace(_IMG_PLACEHOLDER, block, 1),
-                        "verso": nv.replace(_IMG_PLACEHOLDER, ""),
-                        "image_url": final_url,
-                        "placed_by": "ai",
-                    }
+                    return _res(nf.replace(_IMG_PLACEHOLDER, block, 1), nv.replace(_IMG_PLACEHOLDER, ""), "ai")
                 if _IMG_PLACEHOLDER in nv:
-                    return {
-                        "frente": nf.replace(_IMG_PLACEHOLDER, ""),
-                        "verso": nv.replace(_IMG_PLACEHOLDER, block, 1),
-                        "image_url": final_url,
-                        "placed_by": "ai",
-                    }
+                    return _res(nf.replace(_IMG_PLACEHOLDER, ""), nv.replace(_IMG_PLACEHOLDER, block, 1), "ai")
         except Exception:
             pass
 
-    return {"frente": frente, "verso": f"{verso}\n{block}".strip(), "image_url": final_url, "placed_by": "back_bottom"}
+    return _res(frente, f"{verso}\n{block}".strip(), "back_bottom")
+
+
+def triage_batch_cards_for_images(
+    cards: list[dict[str, Any]],
+    ai_call: Callable[[str], str] | None = None,
+) -> list[dict[str, Any]]:
+    """Triagem em lote (1 chamada IA) para produção em escala: decide quais cards ganham com imagem e já gera queries."""
+    clean_cards: list[dict[str, Any]] = []
+    for idx, c in enumerate((cards or [])[:25]):
+        cid = str(c.get("id") or f"card_{idx}")
+        frente = str(c.get("frente") or "")
+        verso = str(c.get("verso") or "")
+        has_img = bool(re.search(r"<img\b", f"{frente} {verso}", flags=re.I))
+        clean_cards.append(
+            {
+                "id": cid,
+                "frente": frente,
+                "verso": verso,
+                "frente_txt": _strip_html(frente, 220),
+                "verso_txt": _strip_html(verso, 280),
+                "has_image": has_img,
+            }
+        )
+    if not clean_cards:
+        return []
+
+    ai_map: dict[str, dict[str, Any]] = {}
+    if ai_call is not None:
+        lines = []
+        for idx, c in enumerate(clean_cards, start=1):
+            lines.append(
+                f"[{idx}] id={c['id']} | FRENTE: {c['frente_txt']} | VERSO: {c['verso_txt']}"
+            )
+        prompt = (
+            "Você é um tutor de Residência Médica triando um LOTE de flashcards para ilustração visual em escala.\n"
+            "Para cada card abaixo, decida o ganho didático REAL de adicionar uma imagem:\n"
+            "- 'high': anatomia, técnica cirúrgica, exame de imagem (RX/TC/RM/USG), ECG, lesão dermatológica, sinal clínico ou classificação visual.\n"
+            "- 'medium': fisiopatologia, mecanismo ou algoritmo onde um diagrama ajuda mas não é indispensável.\n"
+            "- 'low': decoreba pura de dose, lei/SUS, número, lista textual simples (imagem só poluiria o card).\n\n"
+            "Para cada card, devolva também a melhor busca médica bilíngue desambiguada e termos de exclusão de falsos positivos.\n"
+            "Retorne APENAS JSON válido:\n"
+            '{"items": [{"id": "...", "needs_image": "high|medium|low", "reason": "frase curta PT-BR", '
+            '"label": "2-5 palavras PT-BR", "query_en": "3-7 palavras EN técnicas", "query_pt": "3-7 palavras PT", '
+            '"exclude_terms": [...], "modality": "surgical_diagram|anatomy|radiology|ecg|dermatology|histology|clinical_photo|flowchart"}]}\n\n'
+            + "\n".join(lines)
+        )
+        try:
+            raw = ai_call(prompt) or ""
+            m = re.search(r"\{[\s\S]*\}", raw)
+            if m:
+                parsed = json.loads(m.group(0))
+                for entry in (parsed.get("items") or []):
+                    if not isinstance(entry, dict):
+                        continue
+                    eid = str(entry.get("id") or "").strip()
+                    if not eid:
+                        continue
+                    needs = str(entry.get("needs_image") or "medium").strip().lower()
+                    if needs not in ("high", "medium", "low"):
+                        needs = "medium"
+                    idea = _sanitize_visual_idea(entry, prefer_lang="auto")
+                    ai_map[eid] = {
+                        "needs_image": needs,
+                        "reason": _truncate_at_word(str(entry.get("reason") or (idea or {}).get("reason") or ""), 110),
+                        "label": (idea or {}).get("label") or "",
+                        "query_en": (idea or {}).get("query_en") or (idea or {}).get("query") or "",
+                        "query_pt": (idea or {}).get("query_pt") or "",
+                        "exclude_terms": (idea or {}).get("exclude_terms") or [],
+                        "must_match_any": (idea or {}).get("must_match_any") or [],
+                        "modality": (idea or {}).get("modality") or "anatomy",
+                    }
+        except Exception:
+            ai_map = {}
+
+    out: list[dict[str, Any]] = []
+    for c in clean_cards:
+        cid = c["id"]
+        auto_excl = _infer_auto_exclude_terms(c["frente"], c["verso"])
+        if cid in ai_map:
+            info = dict(ai_map[cid])
+            info["exclude_terms"] = _clean_term_list(list(info.get("exclude_terms") or []) + auto_excl, max_items=6)
+        else:
+            full_txt = f"{c['frente_txt']} {c['verso_txt']}"
+            has_cue = bool(_VISUAL_CUE_RE.search(full_txt))
+            fb = _build_fallback_visual_ideas(c["frente"], c["verso"], lang="auto")
+            first = fb[0] if fb else {}
+            info = {
+                "needs_image": "high" if has_cue else "low",
+                "reason": "Conceito com forte apelo visual (anatomia/exame/cirurgia)" if has_cue else "Card predominantemente textual",
+                "label": str(first.get("label") or _truncate_at_word(c["frente_txt"], 34)),
+                "query_en": str(first.get("query_en") or first.get("query") or ""),
+                "query_pt": str(first.get("query_pt") or first.get("query") or ""),
+                "exclude_terms": auto_excl,
+                "must_match_any": list(first.get("must_match_any") or []),
+                "modality": str(first.get("modality") or "anatomy"),
+            }
+        out.append(
+            {
+                "id": cid,
+                "has_image": c["has_image"],
+                **info,
+            }
+        )
+
+    priority = {"high": 0, "medium": 1, "low": 2}
+    out.sort(key=lambda x: (1 if x["has_image"] else 0, priority.get(x["needs_image"], 1)))
+    return out
+
+
+def extract_seed_library_from_cards(cards: list[dict[str, Any]], max_items: int = 120) -> list[dict[str, Any]]:
+    """Extrai imagens HTTPS já usadas nos cards do usuário para popular inicialmente o Meu Acervo Visual."""
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for card in reversed(cards or []):
+        if not isinstance(card, dict):
+            continue
+        frente = str(card.get("frente") or "")
+        verso = str(card.get("verso") or "")
+        combined = f"{frente}\n{verso}"
+        if "<img" not in combined.lower():
+            continue
+        topic, _ = _extract_card_topic_chips(frente, verso)
+        raw_tags = card.get("tags")
+        tags: list[str] = []
+        if isinstance(raw_tags, list):
+            tags = [str(t).strip() for t in raw_tags if str(t).strip()][:5]
+        elif isinstance(raw_tags, str) and raw_tags.strip():
+            tags = [t.strip() for t in re.split(r"[\s,;]+", raw_tags) if t.strip()][:5]
+
+        for m in _IMG_SRC_RE.finditer(combined):
+            src = _extract_img_src_from_match(m)
+            if not src.startswith("https://") or src in seen:
+                continue
+            seen.add(src)
+            alt_m = re.search(r'\balt\s*=\s*"([^"]+)"', m.group(0), flags=re.I)
+            alt = html.unescape(alt_m.group(1)).strip() if alt_m else ""
+            title = alt if (alt and alt.lower() not in ("imagem médica do flashcard", "imagem do flashcard")) else topic
+            out.append(
+                {
+                    "id": f"seed_{uuid.uuid5(uuid.NAMESPACE_URL, src).hex[:10]}",
+                    "image_url": src,
+                    "thumb_url": src,
+                    "title": _truncate_at_word(title or "Imagem do acervo", 90),
+                    "caption": _truncate_at_word(alt or title or "", 140),
+                    "source": "Meu Acervo",
+                    "tags": tags,
+                    "card_topic": _truncate_at_word(topic, 70),
+                    "uses": 1,
+                }
+            )
+            if len(out) >= max_items:
+                return out
+    return out
+
+
+def filter_and_rank_library_items(
+    items: list[dict[str, Any]],
+    *,
+    query: str = "",
+    frente: str = "",
+    verso: str = "",
+    limit: int = 40,
+) -> list[dict[str, Any]]:
+    """Filtra e ranqueia itens do Meu Acervo Visual por busca manual e/ou relevância com o card atual."""
+    q_norm = _normalize_ascii(query)
+    q_tokens = [t for t in re.findall(r"[a-z0-9]{2,}", q_norm) if t not in _PT_STOPWORDS]
+    ctx_norm = _normalize_ascii(f"{_strip_html(frente, 260)} {_strip_html(verso, 320)}")
+    ctx_tokens = [
+        t
+        for t in re.findall(r"[a-z0-9]{4,}", ctx_norm)
+        if t not in _PT_STOPWORDS and t not in _GENERIC_REFINEMENT_WORDS and t not in _TEMPLATE_NOISE_EXACT
+    ][:12]
+
+    scored: list[tuple[float, int, dict[str, Any]]] = []
+    for idx, it in enumerate(items or []):
+        if not isinstance(it, dict) or not str(it.get("image_url") or "").startswith(("http://", "https://")):
+            continue
+        hay = _normalize_ascii(
+            f"{it.get('title') or ''} {it.get('caption') or ''} {it.get('card_topic') or ''} {' '.join(it.get('tags') or [])}"
+        )
+        if q_tokens:
+            if not all(tok in hay for tok in q_tokens):
+                # Permite match parcial se acertar >= metade dos termos
+                hits = sum(1 for tok in q_tokens if tok in hay)
+                if hits == 0 or (len(q_tokens) >= 2 and hits < (len(q_tokens) + 1) // 2):
+                    continue
+                score = hits * 15.0
+            else:
+                score = 40.0 + len(q_tokens) * 10.0
+        else:
+            score = 0.0
+
+        ctx_hits = sum(1 for tok in ctx_tokens if tok[:6] in hay)
+        score += min(36.0, ctx_hits * 12.0)
+        score += min(10.0, float(it.get("uses") or 1) * 1.5)
+        item_copy = dict(it)
+        item_copy["context_match"] = ctx_hits > 0
+        scored.append((score, idx, item_copy))
+
+    scored.sort(key=lambda pair: (-pair[0], pair[1]))
+    return [x[2] for x in scored[:limit]]
 
 
 _IMG_SRC_RE = re.compile(

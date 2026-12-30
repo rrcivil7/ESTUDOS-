@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   FOCUS_CHIPS,
+  buildCleanCaption,
   filterSuggestedQueries,
   formatCleanSource,
   formatProviderBadge,
@@ -14,25 +15,29 @@ import {
 } from "../src/lib/medicalImageSearch.ts";
 
 describe("medicalImageSearch helpers", () => {
-  it("alterna chips de foco de tipo adicionando e removendo o token sem duplicar", () => {
+  it("alterna chips de foco de tipo de forma mutuamente exclusiva sem empilhar esquema + anatomia", () => {
     const diagram = FOCUS_CHIPS.find((c) => c.id === "diagram")!;
     const anatomy = FOCUS_CHIPS.find((c) => c.id === "anatomy")!;
     const q1 = toggleFocusChip("Puestow procedure", diagram, "en");
     assert.equal(q1, "Puestow procedure diagram");
     assert.equal(isFocusChipActive(q1, diagram, "en"), true);
 
-    const qWithBoth = toggleFocusChip(q1, anatomy, "en");
-    assert.equal(qWithBoth, "Puestow procedure diagram anatomy");
-    assert.equal(qWithBoth.match(/\bdiagram\b/g)?.length, 1);
+    // Clicar em Anatomia substitui diagram em vez de empilhar "diagram anatomy"
+    const qSwitched = toggleFocusChip(q1, anatomy, "en");
+    assert.equal(qSwitched, "Puestow procedure anatomy");
+    assert.equal(isFocusChipActive(qSwitched, diagram, "en"), false);
+    assert.equal(isFocusChipActive(qSwitched, anatomy, "en"), true);
 
-    const q2 = toggleFocusChip(q1, diagram, "en");
+    const q2 = toggleFocusChip(qSwitched, anatomy, "en");
     assert.equal(q2, "Puestow procedure");
-    assert.equal(isFocusChipActive(q2, diagram, "en"), false);
+    assert.equal(isFocusChipActive(q2, anatomy, "en"), false);
   });
 
-  it("substitui ou remove operadores site: corretamente", () => {
+  it("substitui ou remove operadores site: corretamente e marca fontes internacionais como forceEn", () => {
     const rad = FOCUS_CHIPS.find((c) => c.id === "radiopaedia")!;
     const ecg = FOCUS_CHIPS.find((c) => c.id === "litfl")!;
+    assert.equal(rad.forceEn, true);
+    assert.equal(ecg.forceEn, true);
 
     const q1 = toggleFocusChip("pneumothorax", rad, "en");
     assert.equal(q1, "pneumothorax site:radiopaedia.org");
@@ -71,29 +76,46 @@ describe("medicalImageSearch helpers", () => {
     assert.equal(formatProviderBadge("Open-i / NIH + Wikimedia", "auto"), "NIH / Wikimedia");
   });
 
-  it("normaliza sugestões de dúvida visual e reconhece busca automática modificada por chips", () => {
+  it("normaliza sugestões bilíngues e gera legendas limpas sem lixo SEO", () => {
     const suggs = normalizeVisualSuggestions(
       [
         {
-          label: "Wirsung dilatado",
-          reason: "Mostra dilatação ductal > 7 mm",
-          query: "ducto de Wirsung dilatado esquema",
+          label: "Cistojejunostomia em Y de Roux",
+          reason: "Mostra derivação do pseudocisto pancreático",
+          query: "Roux-en-Y cystojejunostomy pancreatic pseudocyst diagram",
+          query_en: "Roux-en-Y cystojejunostomy pancreatic pseudocyst diagram",
+          query_pt: "cistojejunostomia pseudocisto pancreático esquema",
+          exclude_terms: ["bariatric", "bariátrica"],
+          modality: "surgical_diagram",
         },
         {
           label: "Duplicada",
           reason: "Ignorar",
-          query: "ducto de wirsung dilatado esquema",
+          query: "roux-en-y cystojejunostomy pancreatic pseudocyst diagram",
         },
       ],
       ["cirurgia de Puestow esquema"],
       4
     );
     assert.equal(suggs.length, 2);
-    assert.equal(suggs[0].label, "Wirsung dilatado");
+    assert.equal(suggs[0].label, "Cistojejunostomia em Y de Roux");
+    assert.deepEqual(suggs[0].exclude_terms, ["bariatric", "bariátrica"]);
     assert.equal(suggs[1].label, "cirurgia de Puestow esquema");
 
-    assert.equal(stripFocusTokens("Puestow procedure diagram anatomy site:radiopaedia.org"), "Puestow procedure");
-    assert.equal(isDerivedFromAutoQuery("Puestow procedure diagram anatomy", "Puestow procedure", suggs), true);
+    assert.equal(stripFocusTokens("Puestow procedure diagram site:radiopaedia.org"), "Puestow procedure");
+    assert.equal(
+      isDerivedFromAutoQuery("cistojejunostomia pseudocisto pancreático esquema", "", suggs),
+      true
+    );
     assert.equal(isDerivedFromAutoQuery("fístula pancreática pós-op", "Puestow procedure", suggs), false);
+
+    assert.equal(
+      buildCleanCaption("Cistojejunostomia em Y de Roux", "Epônimos #2: Y-de-Roux | MedicoNerd"),
+      "Cistojejunostomia em Y de Roux"
+    );
+    assert.equal(
+      buildCleanCaption(undefined, "Cistojejunostomia | Blog de Cirurgia"),
+      "Cistojejunostomia"
+    );
   });
 });

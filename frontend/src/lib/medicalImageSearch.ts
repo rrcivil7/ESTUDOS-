@@ -1,4 +1,4 @@
-export type ImageSearchLang = "pt-br" | "en";
+export type ImageSearchLang = "auto" | "pt-br" | "en";
 export type ImageSearchSource = "auto" | "medical" | "brave";
 
 export interface FocusChip {
@@ -7,15 +7,17 @@ export interface FocusChip {
   token: string;
   tokenPt: string;
   kind: "type" | "site";
+  forceEn?: boolean;
 }
 
 export const FOCUS_CHIPS: readonly FocusChip[] = [
   { id: "diagram", label: "Esquema", token: "diagram", tokenPt: "esquema", kind: "type" },
   { id: "anatomy", label: "Anatomia", token: "anatomy", tokenPt: "anatomia", kind: "type" },
-  { id: "radiopaedia", label: "Radiopaedia", token: "site:radiopaedia.org", tokenPt: "site:radiopaedia.org", kind: "site" },
-  { id: "litfl", label: "ECG", token: "site:litfl.com", tokenPt: "site:litfl.com", kind: "site" },
-  { id: "dermnet", label: "DermNet", token: "site:dermnetnz.org", tokenPt: "site:dermnetnz.org", kind: "site" },
-  { id: "nih", label: "NIH", token: "site:ncbi.nlm.nih.gov", tokenPt: "site:ncbi.nlm.nih.gov", kind: "site" },
+  { id: "clinical", label: "Exame / Foto", token: "clinical", tokenPt: "exame", kind: "type" },
+  { id: "radiopaedia", label: "Radiopaedia", token: "site:radiopaedia.org", tokenPt: "site:radiopaedia.org", kind: "site", forceEn: true },
+  { id: "litfl", label: "ECG", token: "site:litfl.com", tokenPt: "site:litfl.com", kind: "site", forceEn: true },
+  { id: "dermnet", label: "DermNet", token: "site:dermnetnz.org", tokenPt: "site:dermnetnz.org", kind: "site", forceEn: true },
+  { id: "nih", label: "NIH", token: "site:ncbi.nlm.nih.gov", tokenPt: "site:ncbi.nlm.nih.gov", kind: "site", forceEn: true },
 ] as const;
 
 export const SOURCE_OPTIONS: readonly { id: ImageSearchSource; label: string; shortLabel: string }[] = [
@@ -45,18 +47,17 @@ function normalizeCmp(s: string): string {
 }
 
 export function getChipToken(chip: FocusChip, lang: ImageSearchLang): string {
-  return lang === "en" ? chip.token : chip.tokenPt;
+  return lang === "pt-br" ? chip.tokenPt : chip.token;
 }
 
 export function isFocusChipActive(query: string, chip: FocusChip, lang: ImageSearchLang): boolean {
   const q = (query || "").toLowerCase();
   if (!q.trim()) return false;
-  const tok = getChipToken(chip, lang).toLowerCase();
   if (chip.kind === "site") {
-    return q.includes(tok);
+    return q.includes(chip.token.toLowerCase());
   }
-  const re = new RegExp(`(^|\\s)${escapeRegExp(tok)}(\\s|$)`, "i");
-  return re.test(q);
+  const tokens = Array.from(new Set([getChipToken(chip, lang), chip.token, chip.tokenPt]));
+  return tokens.some((tok) => new RegExp(`(^|\\s)${escapeRegExp(tok.toLowerCase())}(\\s|$)`, "i").test(q));
 }
 
 export function toggleFocusChip(query: string, chip: FocusChip, lang: ImageSearchLang): string {
@@ -71,12 +72,21 @@ export function toggleFocusChip(query: string, chip: FocusChip, lang: ImageSearc
     return withoutSites ? `${withoutSites} ${tok}` : tok;
   }
 
-  if (isFocusChipActive(raw, chip, lang)) {
-    const re = new RegExp(`(^|\\s)${escapeRegExp(tok)}(?=\\s|$)`, "gi");
-    return raw.replace(re, " ").replace(/\s+/g, " ").trim();
+  // Chips de tipo ("Esquema", "Anatomia", "Exame / Foto") são mutuamente exclusivos
+  // para nunca empilhar "esquema anatomia" e degradar a busca.
+  const wasActive = isFocusChipActive(raw, chip, lang);
+  let cleaned = raw;
+  for (const other of FOCUS_CHIPS) {
+    if (other.kind !== "type") continue;
+    for (const t of [other.token, other.tokenPt]) {
+      cleaned = cleaned.replace(new RegExp(`(^|\\s)${escapeRegExp(t)}(?=\\s|$)`, "gi"), " ");
+    }
   }
-
-  return raw ? `${raw} ${tok}` : tok;
+  cleaned = cleaned.replace(/\s+/g, " ").trim();
+  if (wasActive) {
+    return cleaned;
+  }
+  return cleaned ? `${cleaned} ${tok}` : tok;
 }
 
 export function countActiveFocusChips(query: string, lang: ImageSearchLang): number {
@@ -133,6 +143,10 @@ export interface VisualSuggestionChip {
   label: string;
   reason: string;
   query: string;
+  query_en?: string;
+  query_pt?: string;
+  exclude_terms?: string[];
+  modality?: string;
 }
 
 export function normalizeVisualSuggestions(
@@ -147,17 +161,25 @@ export function normalizeVisualSuggestions(
     const query = String(s?.query || "").replace(/\s+/g, " ").trim();
     const label = String(s?.label || query).replace(/\s+/g, " ").trim();
     const reason = String(s?.reason || "").replace(/\s+/g, " ").trim();
-    if (!query || query.length < 3 || query.length > 72) continue;
+    if (!query || query.length < 3 || query.length > 96) continue;
     const key = normalizeCmp(query);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push({ label: label.slice(0, 42), reason: reason.slice(0, 120), query });
+    out.push({
+      label: label.slice(0, 42),
+      reason: reason.slice(0, 120),
+      query,
+      query_en: s?.query_en ? String(s.query_en).trim() : undefined,
+      query_pt: s?.query_pt ? String(s.query_pt).trim() : undefined,
+      exclude_terms: Array.isArray(s?.exclude_terms) ? s.exclude_terms.map(String) : undefined,
+      modality: s?.modality ? String(s.modality).trim() : undefined,
+    });
     if (out.length >= maxItems) return out;
   }
 
   for (const raw of fallbackQueries || []) {
     const query = String(raw || "").replace(/\s+/g, " ").trim();
-    if (!query || query.length < 3 || query.length > 64) continue;
+    if (!query || query.length < 3 || query.length > 84) continue;
     const key = normalizeCmp(query);
     if (!key || seen.has(key)) continue;
     seen.add(key);
@@ -190,5 +212,69 @@ export function isDerivedFromAutoQuery(
   if (lastAutoQuery && curBase === normalizeCmp(stripFocusTokens(lastAutoQuery))) {
     return true;
   }
-  return suggestions.some((s) => curBase === normalizeCmp(stripFocusTokens(s.query)));
+  return suggestions.some(
+    (s) =>
+      curBase === normalizeCmp(stripFocusTokens(s.query)) ||
+      (s.query_en && curBase === normalizeCmp(stripFocusTokens(s.query_en))) ||
+      (s.query_pt && curBase === normalizeCmp(stripFocusTokens(s.query_pt)))
+  );
+}
+
+/**
+ * Gera uma legenda didática limpa em vez de copiar títulos SEO poluídos de páginas web.
+ */
+export function buildCleanCaption(activeLabel: string | undefined, itemTitle: string): string {
+  const cleanLabel = String(activeLabel || "").replace(/\s+/g, " ").trim();
+  if (cleanLabel && cleanLabel.length >= 3) {
+    return cleanLabel.slice(0, 120);
+  }
+  const t = String(itemTitle || "")
+    .replace(/\s*[|–—-]\s*[^|–—-]{2,40}$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return t.slice(0, 100);
+}
+
+export interface MedicalImagePrefs {
+  lang: ImageSearchLang;
+  placement: string;
+  verifyWithAi: boolean;
+}
+
+const PREFS_KEY = "medrigo_med_img_prefs_v2";
+
+export function loadMedicalImagePrefs(): MedicalImagePrefs {
+  const defaults: MedicalImagePrefs = {
+    lang: "auto",
+    placement: "back_bottom",
+    verifyWithAi: true,
+  };
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<MedicalImagePrefs>;
+    const lang: ImageSearchLang =
+      parsed.lang === "en" || parsed.lang === "pt-br" || parsed.lang === "auto"
+        ? parsed.lang
+        : "auto";
+    const placement =
+      parsed.placement && ["auto", "front", "back_top", "back_bottom"].includes(parsed.placement)
+        ? parsed.placement
+        : "back_bottom";
+    const verifyWithAi = typeof parsed.verifyWithAi === "boolean" ? parsed.verifyWithAi : true;
+    return { lang, placement, verifyWithAi };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveMedicalImagePrefs(prefs: Partial<MedicalImagePrefs>): void {
+  if (typeof window === "undefined") return;
+  try {
+    const cur = loadMedicalImagePrefs();
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify({ ...cur, ...prefs }));
+  } catch {
+    // ignore storage quota errors
+  }
 }
