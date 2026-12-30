@@ -670,6 +670,16 @@
       "frente": "SEMIOTECNIA O que indica e como é pesquisado o Sinal do Obturador ?",
       "ts": 1798632040078,
       "step_key": "review"
+    },
+    {
+      "card_id": 1770759789960,
+      "ease": 4,
+      "data": "2026-12-30",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "TRAUMA Na queda a cavaleiro (straddle injury), qual porção da uretra é mais acometida?",
+      "ts": 1798632046977,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1166,20 +1176,7 @@
       "left": 0,
       "due_date": "2027-01-04",
       "last_date": "2026-12-30",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 2,
-        "factor": 2100,
-        "reps": 13,
-        "lapses": 2,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2026-12-30",
-        "last_date": "2026-12-28",
-        "last_ease": 4
-      }
+      "last_ease": 4
     },
     "1775126733766": {
       "ivl": 210,
@@ -1351,17 +1348,30 @@
       "last_ease": 2
     },
     "1770759789960": {
-      "ivl": 2,
-      "factor": 2200,
-      "reps": 19,
+      "ivl": 6,
+      "factor": 2350,
+      "reps": 20,
       "lapses": 3,
       "queue": 2,
       "type": 2,
       "step": 0,
       "left": 0,
-      "due_date": "2026-12-30",
-      "last_date": "2026-12-28",
-      "last_ease": 4
+      "due_date": "2027-01-05",
+      "last_date": "2026-12-30",
+      "last_ease": 4,
+      "prev": {
+        "ivl": 2,
+        "factor": 2200,
+        "reps": 19,
+        "lapses": 3,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "left": 0,
+        "due_date": "2026-12-30",
+        "last_date": "2026-12-28",
+        "last_ease": 4
+      }
     },
     "1774051327468": {
       "ivl": 17,
