@@ -487,3 +487,13 @@ table[style*="border-collapse"] td {
   white-space: normal;
   min-width: 78px;
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+

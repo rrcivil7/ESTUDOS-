@@ -369,56 +369,101 @@ _GENERIC_REFINEMENT_WORDS = {
 }
 
 
-def _clean_phrase(text: str, max_len: int = 75) -> str:
+def _truncate_at_word(text: str, max_len: int) -> str:
+    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(t) <= max_len:
+        return t
+    cut = t[:max_len]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.strip(" :;-–—?!.,•▸►")
+
+
+def _clean_phrase(text: str, max_len: int = 44) -> str:
     t = re.sub(r"\s+", " ", str(text or "")).strip(" :;-–—?!.,•▸►")
     for pref in _CARD_NOISE_PREFIXES:
         t = re.sub(rf"^{re.escape(pref)}\b[\s:;-]*", "", t, flags=re.IGNORECASE).strip()
     t = re.sub(r"\b(qual|quais|como|onde|quando|por que)\b.*$", "", t, flags=re.IGNORECASE).strip(" :;-–—?!.,")
-    return t[:max_len].strip()
+    t = re.sub(r"^(?:n[ao]s?|em|um|uma|paciente\s+com)\s+", "", t, flags=re.IGNORECASE).strip(" :;-–—?!.,")
+    return _truncate_at_word(t, max_len)
+
+
+def _is_clean_topic_chip(text: str) -> bool:
+    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not t or len(t) < 4 or len(t) > 48:
+        return False
+    words = t.split()
+    if len(words) > 6:
+        return False
+    low = _normalize_ascii(t)
+    if low in _CARD_NOISE_PREFIXES:
+        return False
+    if any(low.startswith(p) for p in ("pegadinha", "conduta", "quando a resposta", "a logica", "por que ")):
+        return False
+    if any(w in low for w in ("particularidade", "sem vagotomia", "obrigatoria", "normo ou")):
+        return False
+    return True
 
 
 def _extract_card_topic_chips(frente: str, verso: str) -> tuple[str, list[str]]:
-    f_plain = _strip_html(frente, 260)
-    base_topic = _clean_phrase(f_plain, 65)
-    if len(base_topic) < 4:
-        base_topic = _clean_phrase(_strip_html(verso, 180), 65) or "medicina"
-
     # Extrai termos destacados em negrito/titulos do HTML do card (sem gastar IA)
-    raw_html = f"{frente or ''}\n{verso or ''}"
-    highlights = re.findall(r"<(?:b|strong|h[1-4])[^>]*>(.*?)</(?:b|strong|h[1-4])>", raw_html, flags=re.IGNORECASE | re.DOTALL)
+    # Prioriza o verso (normalmente traz o nome da doenca/cirurgia/diagnostico)
+    verso_html = str(verso or "")
+    frente_html = str(frente or "")
+    verso_headings = re.findall(r"<h[1-4][^>]*>(.*?)</h[1-4]>", verso_html, flags=re.IGNORECASE | re.DOTALL)
+    highlights = (
+        verso_headings
+        + re.findall(r"<(?:b|strong)[^>]*>(.*?)</(?:b|strong)>", verso_html, flags=re.IGNORECASE | re.DOTALL)
+        + re.findall(r"<(?:b|strong|h[1-4])[^>]*>(.*?)</(?:b|strong|h[1-4])>", frente_html, flags=re.IGNORECASE | re.DOTALL)
+    )
     clean_highlights: list[str] = []
+    seen_hl: set[str] = set()
     for h in highlights:
-        txt = _clean_phrase(_strip_html(h, 80), 55)
+        txt = _clean_phrase(_strip_html(h, 80), 42)
         low = _normalize_ascii(txt)
-        if not txt or len(txt) < 4 or len(txt.split()) > 7:
+        if not _is_clean_topic_chip(txt) or low in seen_hl:
             continue
-        if low in _CARD_NOISE_PREFIXES or low.startswith("pegadinha") or low.startswith("conduta"):
-            continue
-        if any(w in low for w in ("particularidade", "sem vagotomia", "obrigatoria", "normo ou")):
-            continue
-        if low not in {_normalize_ascii(x) for x in clean_highlights}:
-            clean_highlights.append(txt)
+        seen_hl.add(low)
+        clean_highlights.append(txt)
+
+    f_plain = _strip_html(frente, 260)
+    f_topic = _clean_phrase(f_plain, 42)
+    f_word_count = len(f_plain.split())
+    # Se a frente for uma pergunta longa (caso clinico), prefere o titulo/destaque curto do verso
+    if clean_highlights and (f_word_count > 6 or len(f_topic) < 4):
+        base_topic = clean_highlights[0]
+    elif len(f_topic) >= 4 and len(f_topic.split()) <= 6:
+        base_topic = f_topic
+    elif clean_highlights:
+        base_topic = clean_highlights[0]
+    else:
+        v_topic = _clean_phrase(_strip_html(verso, 120), 42)
+        base_topic = v_topic if len(v_topic) >= 4 else (f_topic or "medicina")
 
     chips: list[str] = []
+
     def _add(q: str) -> None:
         qq = re.sub(r"\s+", " ", q).strip()
-        if qq and _normalize_ascii(qq) not in {_normalize_ascii(x) for x in chips}:
+        norm = _normalize_ascii(qq)
+        if qq and len(qq) <= 52 and norm not in {_normalize_ascii(x) for x in chips}:
             chips.append(qq)
 
     # 1) Busca principal limpa + esquema
-    _add(f"{base_topic} esquema medicina")
-    # 2) Ate 3 subtopicos especificos destacados no card (ex: Gastrectomia Subtotal + Y de Roux, Vagotomia troncular)
-    for hl in clean_highlights[:3]:
-        if _normalize_ascii(hl) not in _normalize_ascii(base_topic):
-            _add(f"{hl} esquema")
-        else:
-            _add(f"{hl} diagrama")
-    # 3) Variacoes de foco para o usuario enveredar com 1 clique
-    _add(f"{base_topic} cirurgia ilustracao")
-    _add(f"{base_topic} anatomia diagrama")
-    _add(f"{base_topic} exame imagem")
+    _add(f"{base_topic} esquema")
+    # 2) Ate 3 subtopicos especificos destacados no card (curtos e legiveis)
+    for hl in clean_highlights:
+        if _normalize_ascii(hl) == _normalize_ascii(base_topic):
+            continue
+        if _normalize_ascii(hl) in _normalize_ascii(base_topic):
+            continue
+        _add(hl)
+        if len(chips) >= 4:
+            break
+    # 3) Variacoes curtas de foco para 1 clique
+    _add(f"{base_topic} anatomia")
+    _add(f"{base_topic} diagrama")
 
-    return base_topic, chips[:6]
+    return base_topic, chips[:5]
 
 
 def _is_generic_refinement(query: str) -> bool:
@@ -509,7 +554,7 @@ def search_medical_images(
         if en_queries_cache is not None:
             return en_queries_cache
         if manual_q and not _looks_like_portuguese_or_sentence(manual_q):
-            en_queries_cache = [manual_q] + topic_chips[:4]
+            en_queries_cache = [manual_q]
         else:
             # Preserva operadores site: se o usuario clicou em chip de site medico
             site_ops = re.findall(r"\bsite:[^\s]+", manual_q, flags=re.IGNORECASE)
@@ -526,16 +571,19 @@ def search_medical_images(
             en_qs = _get_en_queries()
             # Se o usuario digitou algo ja curto/ingles (ou com site:), usa direto
             if manual_q and (not _looks_like_portuguese_or_sentence(manual_q) or "site:" in manual_q.lower()):
-                return manual_q, [manual_q] + [c for c in en_qs if _normalize_ascii(c) != _normalize_ascii(manual_q)][:5]
+                return manual_q, [manual_q] + [c for c in en_qs if _normalize_ascii(c) != _normalize_ascii(manual_q)][:4]
             primary = en_qs[0] if en_qs else "medical diagram"
+            # Nao polui sugestoes curtas em ingles com chips longos em portugues
+            if len(en_qs) >= 2:
+                return primary, en_qs[:5]
             chips = en_qs + [c for c in topic_chips if _normalize_ascii(c) not in {_normalize_ascii(x) for x in en_qs}]
-            return primary, chips[:6]
+            return primary, chips[:5]
 
         if manual_q:
             if _is_generic_refinement(manual_q):
                 combined = f"{base_topic} {manual_q}".strip()
-                return combined, [combined] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(combined)][:5]
-            return manual_q, [manual_q] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(manual_q)][:5]
+                return combined, [combined] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(combined)][:4]
+            return manual_q, [manual_q] + [c for c in topic_chips if _normalize_ascii(c) != _normalize_ascii(manual_q)][:4]
         return topic_chips[0], topic_chips
 
     def _payload(queries: list[str], query_used: str, results: list[dict[str, Any]], provider_used: str) -> dict[str, Any]:

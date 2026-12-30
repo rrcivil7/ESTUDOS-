@@ -3,6 +3,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from backend.core.medical_images import (
+    _clean_phrase,
+    _extract_card_topic_chips,
     _is_blocked_image_domain,
     search_brave_images,
     search_medical_images,
@@ -161,6 +163,54 @@ class TestMedicalImagesProviders(unittest.TestCase):
         urls = [x["image_url"] for x in res["results"]]
         self.assertIn("https://wm/1.png", urls)
         self.assertIn("https://nih/1.png", urls)
+
+    def test_topic_chips_prefer_answer_heading_and_never_truncate_mid_word(self):
+        frente = (
+            "<div>Na pancreatite crônica com dor refratária e "
+            "<b>ducto de Wirsung dilatado &gt; 7 mm</b>, qual é a cirurgia de escolha?</div>"
+        )
+        verso = (
+            "<h2>Cirurgia de Puestow</h2>"
+            "<p>Pancreatojejunostomia longitudinal látero-lateral em Y de Roux "
+            "(<b>Partington-Rochelle</b>).</p>"
+        )
+        base, chips = _extract_card_topic_chips(frente, verso)
+        self.assertEqual(base, "Cirurgia de Puestow")
+        self.assertTrue(all(len(c) <= 52 for c in chips))
+        self.assertTrue(all("dila " not in c.lower() for c in chips))
+        self.assertFalse(any("esquema medicina" in c.lower() for c in chips))
+        # _clean_phrase cuts cleanly at word boundary
+        cleaned = _clean_phrase("Na pancreatite crônica com dor refratária e ducto de Wirsung dilatado", 42)
+        self.assertFalse(cleaned.endswith("dila"))
+        self.assertFalse(cleaned.lower().startswith("na "))
+
+    def test_english_suggestions_do_not_mix_portuguese_topic_chips(self):
+        frente = "Na pancreatite crônica com dor refratária e <b>ducto de Wirsung dilatado</b>, qual é a cirurgia?"
+        verso = "<h2>Cirurgia de Puestow</h2><p><b>Partington-Rochelle</b></p>"
+        ai_resp = json.dumps({
+            "queries": [
+                "Puestow procedure surgery",
+                "longitudinal pancreatojejunostomy diagram",
+                "chronic pancreatitis surgery anatomy",
+            ]
+        })
+        item = [{
+            "id": "s_1",
+            "source": "Google · en.wikipedia.org",
+            "title": "Puestow procedure",
+            "caption": "Puestow procedure",
+            "thumb_url": "https://example.com/t.jpg",
+            "image_url": "https://example.com/i.jpg",
+            "page_url": "https://en.wikipedia.org/wiki/Puestow_procedure",
+            "width": 600,
+            "height": 400,
+        }]
+        with patch.dict("os.environ", {"SERPER_API_KEY": "k1"}, clear=False):
+            with patch("backend.core.medical_images.search_serper_images", return_value=item):
+                res = search_medical_images(frente, verso, query="", ai_call=lambda _: ai_resp, lang="en")
+        self.assertEqual(res["query_used"], "Puestow procedure surgery")
+        self.assertFalse(any("pancreatite" in q.lower() for q in res["queries"]))
+        self.assertFalse(any("esquema" in q.lower() for q in res["queries"]))
 
 
 if __name__ == "__main__":
