@@ -690,6 +690,16 @@
       "frente": "Qual é o timing ideal para solicitação da TC de abdome com contraste na avaliação estrutural e prognóstica da Pancreatit",
       "ts": 1798632054295,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846339,
+      "ease": 3,
+      "data": "2026-12-30",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Na pancreatite crônica com dor refratária e ducto de Wirsung dilatado > 7 mm , qual é a cirurgia de escolha?",
+      "ts": 1798636524961,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1455,20 +1465,7 @@
       "left": 0,
       "due_date": "2027-01-05",
       "last_date": "2026-12-30",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 2,
-        "factor": 2450,
-        "reps": 9,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2026-12-30",
-        "last_date": "2026-12-28",
-        "last_ease": 4
-      }
+      "last_ease": 4
     },
     "1781443846323": {
       "ivl": 4,
@@ -1547,6 +1544,20 @@
       "due_date": "2027-01-18",
       "last_date": "2026-12-28",
       "last_ease": 3
+    },
+    "1781443846339": {
+      "ivl": 10,
+      "factor": 2500,
+      "reps": 3,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-09",
+      "last_date": "2026-12-30",
+      "last_ease": 3,
+      "prev": null
     }
   }
 }
