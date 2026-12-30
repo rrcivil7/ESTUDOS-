@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bold,
+  Camera,
   Highlighter,
   Image as ImageIcon,
+  ImageOff,
   Italic,
   List,
   Loader2,
   RemoveFormatting,
   Stethoscope,
   Underline,
+  X,
 } from "lucide-react";
 import { sanitizeCardHtml, stripCardHtml } from "../lib/ankiReview";
 import { api } from "../lib/api";
+import { findCardImages, removeCardImage, type CardImageInfo } from "../lib/cardMedia";
 
 interface VisualCardFieldProps {
   label: string;
@@ -20,13 +24,15 @@ interface VisualCardFieldProps {
   dark: boolean;
   placeholder?: string;
   minHeightClass?: string;
+  maxHeightClass?: string;
   onChange: (html: string) => void;
   onOpenMedicalImage?: () => void;
 }
 
 /**
  * Editor visual limpo para autoria e edição de flashcards sem expor HTML bruto,
- * com suporte a formatação rápida, colagem direta de imagens (Ctrl+V) e galeria.
+ * com suporte a formatação rápida, colagem direta de imagens (Ctrl+V), câmera, galeria
+ * e remoção de imagens em 1 toque.
  */
 export function VisualCardField({
   label,
@@ -35,14 +41,17 @@ export function VisualCardField({
   dark,
   placeholder,
   minHeightClass = "min-h-[88px]",
+  maxHeightClass = "max-h-[360px]",
   onChange,
   onOpenMedicalImage,
 }: VisualCardFieldProps) {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const lastEmittedRef = useRef<string>(value);
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState("");
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const el = editorRef.current;
@@ -100,6 +109,25 @@ export function VisualCardField({
       setUploadErr((err as Error).message || "Falha ao enviar imagem.");
     } finally {
       setUploading(false);
+    }
+  };
+
+  const images = useMemo(() => findCardImages(value), [value]);
+
+  const handleRemoveImage = (image: CardImageInfo) => {
+    const currentHtml = editorRef.current ? editorRef.current.innerHTML : value;
+    const updated = removeCardImage(currentHtml, {
+      src: image.src,
+      imgIndex: image.imgIndex,
+    });
+    const cleanUpdated = sanitizeCardHtml(updated);
+    if (editorRef.current) {
+      editorRef.current.innerHTML = cleanUpdated;
+      lastEmittedRef.current = editorRef.current.innerHTML;
+      onChange(editorRef.current.innerHTML);
+    } else {
+      lastEmittedRef.current = cleanUpdated;
+      onChange(cleanUpdated);
     }
   };
 
@@ -181,7 +209,7 @@ export function VisualCardField({
           </button>
           <button
             type="button"
-            title="Inserir imagem do dispositivo (ou cole com Ctrl+V)"
+            title="Inserir imagem da galeria ou arquivo"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
             className={btnCls}
@@ -192,6 +220,15 @@ export function VisualCardField({
               <ImageIcon className="h-3 w-3 text-sky-500" />
             )}
             <span className="hidden sm:inline">Imagem</span>
+          </button>
+          <button
+            type="button"
+            title="Tirar foto com a câmera"
+            disabled={uploading}
+            onClick={() => cameraInputRef.current?.click()}
+            className={btnCls}
+          >
+            <Camera className="h-3 w-3 text-sky-500" />
           </button>
           {onOpenMedicalImage && (
             <button
@@ -208,6 +245,18 @@ export function VisualCardField({
             ref={fileInputRef}
             type="file"
             accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.currentTarget.files) void uploadAndInsertImages(e.currentTarget.files);
+              e.currentTarget.value = "";
+            }}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
             multiple
             className="hidden"
             onChange={(e) => {
@@ -244,9 +293,49 @@ export function VisualCardField({
               void uploadAndInsertImages(files);
             }
           }}
-          className={`${minHeightClass} max-h-[360px] w-full overflow-y-auto rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none dark:border-white/[0.14] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:focus:border-sky-400 [&_img]:max-h-52 [&_img]:rounded-lg [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-slate-300 [&_th]:px-2 [&_th]:py-1 dark:[&_td]:border-white/15 dark:[&_th]:border-white/15`}
+          className={`${minHeightClass} ${maxHeightClass} w-full overflow-y-auto rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none dark:border-white/[0.14] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:focus:border-sky-400 [&_img]:max-h-52 [&_img]:rounded-lg [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-slate-300 [&_th]:px-2 [&_th]:py-1 dark:[&_td]:border-white/15 dark:[&_th]:border-white/15`}
         />
       </div>
+
+      {images.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          {images.map((image, index) => {
+            const key = `${image.imgIndex}-${image.src}`;
+            const showFallback = !image.isRenderableUrl || brokenImages[key];
+            return (
+              <div key={key} className="relative inline-block">
+                {showFallback ? (
+                  <div className="flex h-14 w-14 flex-col items-center justify-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-1 text-center text-[9px] text-slate-500 dark:border-white/15 dark:bg-white/5 dark:text-slate-400">
+                    <ImageOff className="h-3.5 w-3.5 shrink-0" />
+                    <span className="line-clamp-2 break-all">{image.src.slice(0, 20)}</span>
+                  </div>
+                ) : (
+                  <img
+                    src={image.src}
+                    alt={image.alt}
+                    onError={() => setBrokenImages((prev) => ({ ...prev, [key]: true }))}
+                    className="h-14 w-14 rounded-lg border object-cover dark:border-white/15"
+                  />
+                )}
+                <button
+                  type="button"
+                  aria-label={`Remover imagem ${index + 1}`}
+                  title="Remover imagem"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    handleRemoveImage(image);
+                  }}
+                  className="absolute -top-2 -right-2 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-slate-900/95 text-white shadow-md ring-2 ring-white transition hover:bg-red-600 active:scale-95 dark:ring-[#161B22]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {uploadErr && <p className="text-[11px] text-red-600 dark:text-red-400">{uploadErr}</p>}
     </div>
   );

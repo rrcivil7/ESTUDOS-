@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   AlertTriangle,
-  Bold,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -9,17 +8,10 @@ import {
   ChevronUp,
   Code2,
   Eye,
-  Highlighter,
-  Image as ImageIcon,
-  Italic,
-  List,
   Loader2,
   Plus,
-  RemoveFormatting,
   Scissors,
   Sparkles,
-  Stethoscope,
-  Underline,
   X,
 } from "lucide-react";
 import { normalizeDeckPath, normalizeTagList } from "../lib/ankiLocal";
@@ -32,181 +24,9 @@ import { CardMediaField } from "./CardMediaField";
 import { FlashcardV4Compare, FlashcardV4Preview } from "./FlashcardV4Preview";
 import { MedicalImageModal } from "./MedicalImageModal";
 import { SplitCardModal } from "./SplitCardModal";
+import { VisualCardField } from "./VisualCardField";
 
 type EditorTab = "visual" | "ai" | "html";
-
-interface VisualEditableFieldProps {
-  label: string;
-  value: string;
-  syncVersion: number;
-  dark: boolean;
-  minHeightClass?: string;
-  onChange: (html: string) => void;
-  onOpenMedicalImage?: () => void;
-}
-
-/**
- * Editor visual direto baseado em contentEditable que preserva 100% dos estilos inline
- * e blocos V4 existentes, sem expor tags HTML cruas durante a edição cotidiana.
- */
-function VisualEditableField({
-  label,
-  value,
-  syncVersion,
-  dark,
-  minHeightClass = "min-h-[96px]",
-  onChange,
-  onOpenMedicalImage,
-}: VisualEditableFieldProps) {
-  const editorRef = useRef<HTMLDivElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const lastEmittedRef = useRef<string>(value);
-  const [uploading, setUploading] = useState(false);
-  const [uploadErr, setUploadErr] = useState("");
-
-  useEffect(() => {
-    const el = editorRef.current;
-    if (!el) return;
-    if (el.innerHTML !== value) {
-      el.innerHTML = sanitizeCardHtml(value);
-      lastEmittedRef.current = el.innerHTML;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncVersion]);
-
-  const emitHtml = useCallback(() => {
-    const el = editorRef.current;
-    if (!el) return;
-    const html = el.innerHTML;
-    if (html !== lastEmittedRef.current) {
-      lastEmittedRef.current = html;
-      onChange(html);
-    }
-  }, [onChange]);
-
-  const runCmd = (command: string, arg?: string) => {
-    editorRef.current?.focus();
-    try {
-      document.execCommand(command, false, arg);
-    } catch {
-      // fallback silencioso se navegador bloquear comando
-    }
-    emitHtml();
-  };
-
-  const uploadAndInsertImages = async (files: FileList | File[]) => {
-    const imgs = Array.from(files).filter((f) => f.type.startsWith("image/"));
-    if (!imgs.length) return;
-    setUploading(true);
-    setUploadErr("");
-    try {
-      for (const file of imgs) {
-        const { url } = await api.uploadLiveDraftImage(file);
-        const publicUrl = new URL(url);
-        if (publicUrl.protocol !== "https:") {
-          throw new Error("URL de imagem inválida retornada pelo servidor.");
-        }
-        const safeUrl = publicUrl.href.replace(/"/g, "%22");
-        const snippet = `<div class="card-media"><img src="${safeUrl}" alt="Imagem do flashcard" loading="lazy" /></div>`;
-        editorRef.current?.focus();
-        try {
-          document.execCommand("insertHTML", false, snippet);
-        } catch {
-          if (editorRef.current) editorRef.current.innerHTML += snippet;
-        }
-      }
-      emitHtml();
-    } catch (err) {
-      setUploadErr((err as Error).message || "Falha ao enviar imagem.");
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const btnCls =
-    "inline-flex h-7 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 active:scale-[0.96] dark:border-white/[0.12] dark:bg-[#1F2630] dark:text-[#E6EDF3] dark:hover:bg-[#2B3442]";
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <span className="text-xs font-bold text-slate-800 dark:text-[#E6EDF3]">{label}</span>
-        <div className="flex flex-wrap items-center gap-1">
-          <button type="button" title="Negrito (Ctrl+B)" onMouseDown={(e) => { e.preventDefault(); runCmd("bold"); }} className={btnCls}>
-            <Bold className="h-3 w-3" />
-          </button>
-          <button type="button" title="Itálico (Ctrl+I)" onMouseDown={(e) => { e.preventDefault(); runCmd("italic"); }} className={btnCls}>
-            <Italic className="h-3 w-3" />
-          </button>
-          <button type="button" title="Sublinhado (Ctrl+U)" onMouseDown={(e) => { e.preventDefault(); runCmd("underline"); }} className={btnCls}>
-            <Underline className="h-3 w-3" />
-          </button>
-          <button type="button" title="Lista com marcadores" onMouseDown={(e) => { e.preventDefault(); runCmd("insertUnorderedList"); }} className={btnCls}>
-            <List className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            title="Destacar texto"
-            onMouseDown={(e) => {
-              e.preventDefault();
-              runCmd("hiliteColor", dark ? "#713F12" : "#FEF08A");
-            }}
-            className={btnCls}
-          >
-            <Highlighter className="h-3 w-3 text-amber-500" />
-          </button>
-          <button type="button" title="Remover formatação do trecho" onMouseDown={(e) => { e.preventDefault(); runCmd("removeFormat"); }} className={btnCls}>
-            <RemoveFormatting className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            title="Inserir imagem da galeria ou arquivo"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
-            className={btnCls}
-          >
-            {uploading ? <Loader2 className="h-3 w-3 animate-spin text-sky-500" /> : <ImageIcon className="h-3 w-3 text-sky-500" />}
-            <span className="hidden sm:inline">Imagem</span>
-          </button>
-          {onOpenMedicalImage && (
-            <button type="button" title="Buscar imagem médica" onClick={onOpenMedicalImage} className={btnCls}>
-              <Stethoscope className="h-3 w-3 text-emerald-500" />
-              <span className="hidden sm:inline">Img Médica</span>
-            </button>
-          )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              if (e.currentTarget.files) void uploadAndInsertImages(e.currentTarget.files);
-              e.currentTarget.value = "";
-            }}
-          />
-        </div>
-      </div>
-
-      <div
-        ref={editorRef}
-        contentEditable
-        spellCheck={false}
-        suppressContentEditableWarning
-        onInput={emitHtml}
-        onBlur={emitHtml}
-        onPaste={(e) => {
-          const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith("image/"));
-          if (files.length) {
-            e.preventDefault();
-            void uploadAndInsertImages(files);
-          }
-        }}
-        className={`${minHeightClass} max-h-[420px] w-full overflow-y-auto rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none dark:border-white/[0.14] dark:bg-[#0D1117] dark:text-[#F0F6FC] dark:focus:border-sky-400 [&_img]:max-h-52 [&_img]:rounded-lg [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-slate-300 [&_th]:px-2 [&_th]:py-1 dark:[&_td]:border-white/15 dark:[&_th]:border-white/15`}
-      />
-      {uploadErr && <p className="text-[11px] text-red-600 dark:text-red-400">{uploadErr}</p>}
-    </div>
-  );
-}
 
 interface CollectionCardEditorModalProps {
   item: AnkiCollectionItem;
@@ -922,20 +742,22 @@ export function CollectionCardEditorModal({
             {/* MODO VISUAL */}
             {tab === "visual" && (
               <div className="space-y-3.5">
-                <VisualEditableField
+                <VisualCardField
                   label="Frente (Pergunta)"
                   value={editFront}
                   syncVersion={syncVersion}
                   dark={dark}
                   minHeightClass="min-h-[82px]"
+                  maxHeightClass="max-h-[420px]"
                   onChange={setEditFront}
                 />
-                <VisualEditableField
+                <VisualCardField
                   label="Verso (Resposta & Lógica)"
                   value={editBack}
                   syncVersion={syncVersion}
                   dark={dark}
                   minHeightClass="min-h-[160px]"
+                  maxHeightClass="max-h-[420px]"
                   onChange={setEditBack}
                   onOpenMedicalImage={() => setMedImgOpen(true)}
                 />

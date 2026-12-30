@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type ClipboardEvent, type ChangeEvent } from "react";
-import { X } from "lucide-react";
+import { ImageOff, X } from "lucide-react";
 import { api } from "../lib/api";
+import { findCardImages, removeCardImage, type CardImageInfo } from "../lib/cardMedia";
 
 interface CardMediaFieldProps {
   label: string;
@@ -10,14 +11,6 @@ interface CardMediaFieldProps {
   className: string;
 }
 
-function findImages(html: string): Array<{ src: string; alt: string }> {
-  if (typeof DOMParser === "undefined") return [];
-  const parsed = new DOMParser().parseFromString(html, "text/html");
-  return Array.from(parsed.querySelectorAll("img"))
-    .map((img) => ({ src: img.getAttribute("src") || "", alt: img.getAttribute("alt") || "Imagem do flashcard" }))
-    .filter((image) => /^(https?:\/\/|data:image\/)/i.test(image.src.trim()));
-}
-
 export function CardMediaField({ label, value, onChange, rows, className }: CardMediaFieldProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
@@ -25,9 +18,10 @@ export function CardMediaField({ label, value, onChange, rows, className }: Card
   const valueRef = useRef(value);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   valueRef.current = value;
 
-  const images = useMemo(() => findImages(value), [value]);
+  const images = useMemo(() => findCardImages(value), [value]);
 
   async function uploadFiles(files: FileList | File[], cursorStart?: number, cursorEnd?: number) {
     const imageFiles = Array.from(files).filter((file) => file.type.startsWith("image/"));
@@ -92,26 +86,11 @@ export function CardMediaField({ label, value, onChange, rows, className }: Card
     event.currentTarget.value = "";
   }
 
-  function removeImage(src: string) {
-    const html = valueRef.current;
-    const srcAt = html.indexOf(src);
-    if (srcAt < 0) return;
-    const imgStart = html.lastIndexOf("<img", srcAt);
-    const imgEnd = html.indexOf(">", srcAt) + 1;
-    if (imgStart < 0 || imgEnd <= 0) return;
-
-    let start = imgStart;
-    let end = imgEnd;
-    const wrapperStart = html.lastIndexOf('<div class="card-media">', imgStart);
-    const previousClose = html.lastIndexOf("</div>", imgStart);
-    if (wrapperStart > previousClose) {
-      const wrapperEnd = html.indexOf("</div>", imgEnd);
-      if (wrapperEnd >= 0) {
-        start = wrapperStart;
-        end = wrapperEnd + "</div>".length;
-      }
-    }
-    const updated = `${html.slice(0, start)}${html.slice(end)}`;
+  function handleRemoveImage(image: CardImageInfo) {
+    const updated = removeCardImage(valueRef.current, {
+      src: image.src,
+      imgIndex: image.imgIndex,
+    });
     valueRef.current = updated;
     onChange(updated);
   }
@@ -165,20 +144,41 @@ export function CardMediaField({ label, value, onChange, rows, className }: Card
       </div>
       {uploadError && <p role="alert" className="text-xs text-red-600">{uploadError}</p>}
       {images.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {images.map((image, index) => (
-            <div key={`${image.src}-${index}`} className="relative">
-              <img src={image.src} alt={image.alt} className="h-16 w-16 rounded-lg border object-cover" />
-              <button
-                type="button"
-                aria-label={`Remover imagem ${index + 1}`}
-                onClick={() => removeImage(image.src)}
-                className="absolute -top-1.5 -right-1.5 rounded-full bg-slate-900 p-0.5 text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
+        <div className="flex flex-wrap gap-2.5 pt-1">
+          {images.map((image, index) => {
+            const key = `${image.imgIndex}-${image.src}`;
+            const showFallback = !image.isRenderableUrl || brokenImages[key];
+            return (
+              <div key={key} className="relative inline-block">
+                {showFallback ? (
+                  <div className="flex h-16 w-16 flex-col items-center justify-center gap-1 rounded-lg border border-slate-300 bg-slate-100 p-1 text-center text-[9px] text-slate-500 dark:border-white/15 dark:bg-white/5 dark:text-slate-400">
+                    <ImageOff className="h-4 w-4 shrink-0" />
+                    <span className="line-clamp-2 break-all">{image.src.slice(0, 24)}</span>
+                  </div>
+                ) : (
+                  <img
+                    src={image.src}
+                    alt={image.alt}
+                    onError={() => setBrokenImages((prev) => ({ ...prev, [key]: true }))}
+                    className="h-16 w-16 rounded-lg border object-cover dark:border-white/15"
+                  />
+                )}
+                <button
+                  type="button"
+                  aria-label={`Remover imagem ${index + 1}`}
+                  title="Remover imagem"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    handleRemoveImage(image);
+                  }}
+                  className="absolute -top-2 -right-2 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-slate-900/95 text-white shadow-md ring-2 ring-white transition hover:bg-red-600 active:scale-95 dark:ring-[#161B22]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

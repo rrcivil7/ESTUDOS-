@@ -9,7 +9,9 @@ import {
   ArrowRight,
   CheckCircle2,
   CloudOff,
+  Code2,
   Edit3,
+  Eye,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -37,6 +39,7 @@ import { CardAiChat } from "../components/CardAiChat";
 import { CardMediaField } from "../components/CardMediaField";
 import { FlashcardV4Compare, FlashcardV4Preview, type ReviewFeedbackFlash } from "../components/FlashcardV4Preview";
 import { PerguntasCard } from "../components/PerguntasCard";
+import { VisualCardField } from "../components/VisualCardField";
 import {
   buildCatchUpPlan,
   createDefaultCatchUpConfig,
@@ -97,6 +100,7 @@ import {
   removeTodayAnswer,
   restoreFutureScheduledEntry,
   REVIEW_LIMIT_PRESETS,
+  sanitizeCardHtml,
   sanitizeRoutineConfig,
   saveCachedAcervoEdit,
   saveCachedAgenda,
@@ -333,6 +337,8 @@ export function AnkiPage({
   const [revDraftSnippetMode, setRevDraftSnippetMode] = useState(false);
   const [revDraftSnippet, setRevDraftSnippet] = useState("");
   const [revEditOpen, setRevEditOpen] = useState(false);
+  const [revEditMode, setRevEditMode] = useState<"visual" | "html">("visual");
+  const [revEditSyncVer, setRevEditSyncVer] = useState(1);
   const [revEditDeck, setRevEditDeck] = useState("");
   const [revEditTags, setRevEditTags] = useState("");
   const [revEditFront, setRevEditFront] = useState("");
@@ -1223,12 +1229,21 @@ export function AnkiPage({
     if (sub === "colecao") setCollectionVisited(true);
   }, [sub]);
 
+  const [medImgOpen, setMedImgOpen] = useState(false);
+
   // Atalhos de teclado seguros durante a sessão de revisão (inclui Ctrl+Z / Cmd+Z)
   useEffect(() => {
-    if (!isActive || sub !== "revisar" || reviewView !== "session" || limitsModalOpen) return;
+    if (!isActive || sub !== "revisar" || reviewView !== "session" || limitsModalOpen || revEditOpen || medImgOpen || Boolean(splitTarget)) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable ||
+          Boolean(target.closest('[contenteditable="true"]')))
+      ) {
         return;
       }
 
@@ -1266,9 +1281,21 @@ export function AnkiPage({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isActive, sub, reviewView, limitsModalOpen, curEntry, revealed, answerCurrent, undoLastAnswer, undoStack.length]);
+  }, [
+    isActive,
+    sub,
+    reviewView,
+    limitsModalOpen,
+    revEditOpen,
+    medImgOpen,
+    splitTarget,
+    curEntry,
+    revealed,
+    answerCurrent,
+    undoLastAnswer,
+    undoStack.length,
+  ]);
 
-  const [medImgOpen, setMedImgOpen] = useState(false);
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [mediaPreview, setMediaPreview] = useState<RestoreApkgMediaResult | null>(null);
   const [mediaBusy, setMediaBusy] = useState(false);
@@ -1486,6 +1513,8 @@ export function AnkiPage({
     setRevEditTags((curEntry.card.tags || []).join(", "));
     setRevEditFront(curEntry.card.frente || "");
     setRevEditBack(curEntry.card.verso || "");
+    setRevEditMode("visual");
+    setRevEditSyncVer((v) => v + 1);
     setRevEditError("");
     setRevEditOpen(true);
   }
@@ -1516,8 +1545,8 @@ export function AnkiPage({
         card_id: curEntry.card.card_id,
         note_id: curEntry.card.note_id,
         ...(hasStableId ? {} : { index: curEntry.origIdx }),
-        frente: revEditFront,
-        verso: revEditBack,
+        frente: sanitizeCardHtml(revEditFront),
+        verso: sanitizeCardHtml(revEditBack),
         deck: normDeck,
         tags: cleanTags,
         enqueue_edit: true,
@@ -2369,20 +2398,6 @@ export function AnkiPage({
                   <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
                     <button
                       type="button"
-                      disabled={busy || contextualizing}
-                      onClick={() => handleContextualizeCurrentCard()}
-                      title="Reestruturar este card com trilha, lógica, mapa completo e gaveta Entender do zero"
-                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
-                    >
-                      {contextualizing ? (
-                        <Loader2 className="h-3 w-3 animate-spin text-indigo-500" />
-                      ) : (
-                        <span>🧭</span>
-                      )}
-                      <span>{contextualizing ? "Contextualizando..." : "Contextualizar"}</span>
-                    </button>
-                    <button
-                      type="button"
                       disabled={busy}
                       onClick={openRevCardEditor}
                       className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${subtleBtn}`}
@@ -2408,15 +2423,47 @@ export function AnkiPage({
                     onClick={() => !revEditSaving && setRevEditOpen(false)}
                   >
                     <div
-                      className="flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]"
+                      className="flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-3xl dark:border-[rgba(240,246,252,0.14)] dark:bg-[#161B22] dark:text-[#F0F6FC]"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
-                        <h3 className="text-sm font-bold">Editar card da revisão</h3>
+                      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <h3 className="truncate text-sm font-bold">Editar card da revisão</h3>
+                          <div className="inline-flex shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-white/[0.12] dark:bg-[#0D1117]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevEditMode("visual");
+                                setRevEditSyncVer((v) => v + 1);
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                revEditMode === "visual"
+                                  ? "bg-slate-950 text-white dark:bg-sky-500 dark:text-slate-950"
+                                  : "text-slate-600 hover:text-slate-950 dark:text-[#9BA3B0] dark:hover:text-white"
+                              }`}
+                            >
+                              <Eye className="h-3 w-3" />
+                              <span>Visual</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRevEditMode("html")}
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                revEditMode === "html"
+                                  ? "bg-slate-950 text-white dark:bg-sky-500 dark:text-slate-950"
+                                  : "text-slate-600 hover:text-slate-950 dark:text-[#9BA3B0] dark:hover:text-white"
+                              }`}
+                            >
+                              <Code2 className="h-3 w-3" />
+                              <span>HTML</span>
+                            </button>
+                          </div>
+                        </div>
                         <button
                           type="button"
                           disabled={revEditSaving}
                           onClick={() => setRevEditOpen(false)}
+                          aria-label="Fechar editor"
                           className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1F2630]"
                         >
                           <X className="h-4 w-4" />
@@ -2428,38 +2475,63 @@ export function AnkiPage({
                             {revEditError}
                           </div>
                         )}
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold">Baralho</label>
-                          <input
-                            value={revEditDeck}
-                            onChange={(e) => setRevEditDeck(e.target.value)}
-                            placeholder="Baralho"
-                            className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
-                          />
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold">Baralho</label>
+                            <input
+                              value={revEditDeck}
+                              onChange={(e) => setRevEditDeck(e.target.value)}
+                              placeholder="Baralho"
+                              className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold">Tags (separadas por vírgula)</label>
+                            <input
+                              value={revEditTags}
+                              onChange={(e) => setRevEditTags(e.target.value)}
+                              placeholder="Tags (opcional)"
+                              className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
+                            />
+                          </div>
                         </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold">Tags (separadas por vírgula)</label>
-                          <input
-                            value={revEditTags}
-                            onChange={(e) => setRevEditTags(e.target.value)}
-                            placeholder="Tags (opcional)"
-                            className={`w-full rounded-xl border px-3 py-2 text-xs ${inputSurface}`}
-                          />
-                        </div>
-                        <CardMediaField
-                          label="Frente"
-                          rows={3}
-                          value={revEditFront}
-                          onChange={setRevEditFront}
-                          className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
-                        />
-                        <CardMediaField
-                          label="Verso"
-                          rows={4}
-                          value={revEditBack}
-                          onChange={setRevEditBack}
-                          className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
-                        />
+                        {revEditMode === "visual" ? (
+                          <div className="space-y-3.5">
+                            <VisualCardField
+                              label="Frente (Pergunta)"
+                              value={revEditFront}
+                              syncVersion={revEditSyncVer}
+                              dark={dark}
+                              minHeightClass="min-h-[82px]"
+                              onChange={setRevEditFront}
+                            />
+                            <VisualCardField
+                              label="Verso (Resposta & Lógica)"
+                              value={revEditBack}
+                              syncVersion={revEditSyncVer}
+                              dark={dark}
+                              minHeightClass="min-h-[140px]"
+                              onChange={setRevEditBack}
+                            />
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            <CardMediaField
+                              label="Frente (HTML)"
+                              rows={3}
+                              value={revEditFront}
+                              onChange={setRevEditFront}
+                              className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+                            />
+                            <CardMediaField
+                              label="Verso (HTML)"
+                              rows={5}
+                              value={revEditBack}
+                              onChange={setRevEditBack}
+                              className={`w-full rounded-xl border px-3 py-2 font-mono text-xs ${inputSurface}`}
+                            />
+                          </div>
+                        )}
                       </div>
                       <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-[rgba(240,246,252,0.12)]">
                         <button
@@ -2491,7 +2563,7 @@ export function AnkiPage({
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || contextualizing}
                           onClick={() => runRevOptimize()}
                           className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2.5 text-xs font-semibold text-white transition active:scale-[0.98] hover:from-indigo-700 hover:to-sky-700 disabled:opacity-50"
                         >
@@ -2499,8 +2571,9 @@ export function AnkiPage({
                         </button>
                         <button
                           type="button"
+                          disabled={busy || contextualizing}
                           onClick={() => setRevSnippetMode((v) => !v)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
                             revSnippetMode || revSnippet.trim()
                               ? "border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950/50 dark:text-amber-200"
                               : subtleBtn
@@ -2510,7 +2583,7 @@ export function AnkiPage({
                         </button>
                         <button
                           type="button"
-                          disabled={busy || !curEntry}
+                          disabled={busy || contextualizing || !curEntry}
                           onClick={() => {
                             if (!curEntry) return;
                             const base = revOptDraft ? { ...curEntry.card, frente: revOptDraft.frente, verso: revOptDraft.verso, tags: revOptDraft.tags?.length ? revOptDraft.tags : curEntry.card.tags || [] } : curEntry.card;
@@ -2525,13 +2598,49 @@ export function AnkiPage({
                         </button>
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || contextualizing}
                           onClick={() => setMedImgOpen(true)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${subtleBtn}`}
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${subtleBtn}`}
                         >
                           🖼️ Imagem médica
                         </button>
                       </div>
+                      {(() => {
+                        const hasContextDrawer = /Entender do zero/i.test(curEntry.card.verso || "");
+                        return (
+                          <button
+                            type="button"
+                            disabled={busy || contextualizing}
+                            onClick={() => handleContextualizeCurrentCard()}
+                            className="flex w-full items-center justify-between gap-2.5 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-3 py-2 text-left transition hover:bg-indigo-500/15 active:scale-[0.99] disabled:opacity-50 dark:border-indigo-400/35 dark:bg-indigo-950/35 dark:hover:bg-indigo-950/55"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {contextualizing ? (
+                                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-500" />
+                              ) : (
+                                <span className="shrink-0 text-sm">🧭</span>
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+                                  {contextualizing
+                                    ? "Gerando trilha e mapa do tema..."
+                                    : hasContextDrawer
+                                    ? "Atualizar contexto “Entender do zero”"
+                                    : "Contextualizar do zero (trilha + mapa)"}
+                                </div>
+                                <div className="truncate text-[10.5px] text-indigo-700/80 dark:text-indigo-300/80">
+                                  {hasContextDrawer
+                                    ? "Já tem gaveta explicativa — clique para refazer com IA"
+                                    : "Adiciona trilha 📍 na frente e gaveta explicativa no verso"}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                              IA
+                            </span>
+                          </button>
+                        );
+                      })()}
                       {curEntry && (
                         <MedicalImageModal
                           open={medImgOpen}
