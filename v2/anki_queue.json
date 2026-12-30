@@ -660,6 +660,16 @@
       "frente": "SEMINOLOGIA Qual o sinal caracterizado por dor na FID à rotação interna da coxa/pelve direita flexionada ?",
       "ts": 1798590523508,
       "step_key": "review"
+    },
+    {
+      "card_id": 1780835036993,
+      "ease": 4,
+      "data": "2026-12-30",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "SEMIOTECNIA O que indica e como é pesquisado o Sinal do Obturador ?",
+      "ts": 1798632040078,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1146,17 +1156,30 @@
       "last_ease": 2
     },
     "1780835036993": {
-      "ivl": 2,
-      "factor": 2100,
-      "reps": 13,
+      "ivl": 5,
+      "factor": 2250,
+      "reps": 14,
       "lapses": 2,
       "queue": 2,
       "type": 2,
       "step": 0,
       "left": 0,
-      "due_date": "2026-12-30",
-      "last_date": "2026-12-28",
-      "last_ease": 4
+      "due_date": "2027-01-04",
+      "last_date": "2026-12-30",
+      "last_ease": 4,
+      "prev": {
+        "ivl": 2,
+        "factor": 2100,
+        "reps": 13,
+        "lapses": 2,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "left": 0,
+        "due_date": "2026-12-30",
+        "last_date": "2026-12-28",
+        "last_ease": 4
+      }
     },
     "1775126733766": {
       "ivl": 210,
@@ -1286,20 +1309,7 @@
       "left": 0,
       "due_date": "2027-01-04",
       "last_date": "2026-12-29",
-      "last_ease": 4,
-      "prev": {
-        "ivl": 2,
-        "factor": 2250,
-        "reps": 15,
-        "lapses": 2,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2026-12-29",
-        "last_date": "2026-12-27",
-        "last_ease": 4
-      }
+      "last_ease": 4
     },
     "1781443846313": {
       "ivl": 2,
