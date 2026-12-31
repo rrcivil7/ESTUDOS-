@@ -810,6 +810,16 @@
       "frente": "DIAGNÓSTICO No abdome agudo, como é pesquisado e o que indica o Sinal de Jobert ?",
       "ts": 1798730270613,
       "step_key": "review"
+    },
+    {
+      "card_id": 1780059594953,
+      "ease": 2,
+      "data": "2026-12-31",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "O achado radiológico do \"sinal do cano de chumbo\" no enema opaco é característico de qual patologia?",
+      "ts": 1798730278520,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1845,6 +1855,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-05-01",
+      "last_date": "2026-12-31",
+      "last_ease": 2
+    },
+    "1780059594953": {
+      "ivl": 127,
+      "factor": 2650,
+      "reps": 7,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-05-07",
       "last_date": "2026-12-31",
       "last_ease": 2,
       "prev": null
