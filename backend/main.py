@@ -622,10 +622,12 @@ def system_status(
     ntok, nparent = _resolve_notion_creds(x_notion_token, x_notion_parent)
     q = repo.load_anki_queue()
     _, gh_repo, gh_branch = get_github_config()
+    ai_snap = ai_router.get_health_snapshot(pool)
     return {
         "plan": ctx.plan if ctx is not None else "admin",
         "can_use_server_keys": ctx.can_use_server_keys if ctx is not None else True,
-        "ai": ai_router.get_health_snapshot(pool),
+        "ai": ai_snap,
+        "openrouter": _openrouter_health(ai_snap.get("recent_events")),
         "available_models": MODEL_CASCADE,
         "storage": {
             "mode": get_storage_mode(),

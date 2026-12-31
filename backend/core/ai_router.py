@@ -113,8 +113,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -125,8 +125,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -137,8 +137,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -149,8 +149,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -161,9 +161,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CHAT_GEMINI_CASCADE),
         "openrouter_models": [
-            "openai/gpt-6.1-terra",
             "anthropic/claude-sonnet-5.6",
             "qwen/qwen4-max",
+            "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
     },
@@ -173,8 +173,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -185,8 +185,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "HIGH",
         "gemini_models": list(CHAT_GEMINI_CASCADE),
         "openrouter_models": [
-            "openai/gpt-6.1-terra",
             "anthropic/claude-sonnet-5.6",
+            "qwen/qwen4-max",
             "deepseek/deepseek-v4-pro",
         ],
         "reasoning_effort": "medium",
@@ -1657,6 +1657,8 @@ class AIRouter:
         allow_flex_fallback_to_standard: bool = True,
         paid_flex_timeout_s: float = 14.0,
         paid_api_key: str | None = None,
+        paid_gemini_models: list[str] | None = None,
+        paid_thinking_level: str | None = None,
         enable_google_search: bool = False,
         skip_free_gemini: bool = False,
         **_ignored: Any,
@@ -1793,7 +1795,16 @@ class AIRouter:
 
         # Fase 2: Chave Paga Isolada do Google AI Studio (Flex -> Standard, com teto diário de segurança)
         if has_paid_fallback:
-            paid_models = list(gemini_models) if gemini_models else list(CARD_GEMINI_CASCADE)
+            paid_models = (
+                list(paid_gemini_models)
+                if paid_gemini_models
+                else (list(gemini_models) if gemini_models else list(CARD_GEMINI_CASCADE))
+            )
+            eff_paid_thinking = (
+                str(paid_thinking_level).strip().upper()
+                if paid_thinking_level
+                else profile_thinking
+            )
             try:
                 resp_paid = self._generate_gemini_paid(
                     gemini_contents,
@@ -1806,7 +1817,7 @@ class AIRouter:
                     flex_timeout_s=paid_flex_timeout_s,
                     response_mime_type=response_mime_type,
                     response_schema=response_schema,
-                    thinking_level=profile_thinking,
+                    thinking_level=eff_paid_thinking,
                     service_tier=paid_service_tier,
                     allow_flex_fallback_to_standard=allow_flex_fallback_to_standard,
                     enable_google_search=enable_google_search,
@@ -2256,8 +2267,8 @@ class AIRouter:
 
         if max_outage_attempts_per_model is not None:
             outage_cap = max(1, int(max_outage_attempts_per_model))
-        elif gemini_budget_s is not None and gemini_budget_s <= 14.0:
-            # Budget apertado (edições ao vivo): no máximo 1 tentativa por modelo em erro 5xx/timeout
+        elif gemini_budget_s is not None and gemini_budget_s <= 36.0:
+            # Budget interativo: no máximo 1 tentativa por modelo em erro 5xx/timeout (pula logo pro próximo modelo)
             outage_cap = 1
         else:
             # Nunca faz loop cego nas 4 chaves em 503/timeout: no máximo 1 tentativa extra em outra chave saudável
@@ -2314,10 +2325,11 @@ class AIRouter:
                             attempts=attempts,
                         )
                     if len(models) > 1:
-                        per_attempt_cap = max(
-                            min(10.0, float(gemini_budget_s or timeout_s)),
-                            float(gemini_budget_s or timeout_s) * 0.45,
-                        )
+                        b_val = float(gemini_budget_s or timeout_s)
+                        if b_val >= 30.0:
+                            per_attempt_cap = min(28.0, max(22.0, b_val * 0.78))
+                        else:
+                            per_attempt_cap = max(min(10.0, b_val), b_val * 0.45)
                     else:
                         per_attempt_cap = timeout_s
                     attempt_timeout = min(remaining, max(min(3.0, remaining), min(timeout_s, remaining, per_attempt_cap)))

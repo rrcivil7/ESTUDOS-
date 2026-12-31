@@ -369,7 +369,8 @@ class TestPtBrGuardrailsAndMultiTurn(unittest.TestCase):
 
         for profile_name in ("deep_card", "clinical_card", "surgical_edit", "atomic_split"):
             self.assertEqual(TASK_PROFILES[profile_name]["gemini_models"], CARD_GEMINI_CASCADE)
-            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][0], "openai/gpt-6.1-terra")
+            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][0], "qwen/qwen4-max")
+            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][1], "anthropic/claude-sonnet-5.6")
             self.assertEqual(TASK_PROFILES[profile_name]["thinking_level"], "MEDIUM")
         self.assertEqual(TASK_PROFILES["simple_card_edit"]["gemini_models"], ["gemini-3.5-flash-lite"])
         self.assertEqual(TASK_PROFILES["simple_card_edit"]["openrouter_models"][0], "anthropic/claude-haiku-5.5")
@@ -484,8 +485,8 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         self.assertEqual(resp.provider, "gemini")
         self.assertTrue(resp.fallback_used)
-        # Abortou no 1º modelo (não chamou qwen nem glm) e não sujou cooldown
-        self.assertEqual(or_models_called, ["openai/gpt-6.1-terra"])
+        # Abortou no 1º modelo (não chamou sonnet nem glm) e não sujou cooldown
+        self.assertEqual(or_models_called, ["qwen/qwen4-max"])
         self.assertEqual(router._openrouter_open_until, {})
 
     def test_generate_json_does_not_repeat_failed_openrouter_model_and_keeps_8192_tokens(self) -> None:
@@ -495,16 +496,16 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         def fake_or(api_key, model, prompt, **kwargs):
             seen_calls.append((model, kwargs.get("max_tokens", 0)))
-            if model == "openai/gpt-6.1-terra":
-                raise RuntimeError("OpenRouter HTTP 503: overloaded")
             if model == "qwen/qwen4-max":
+                raise RuntimeError("OpenRouter HTTP 503: overloaded")
+            if model == "anthropic/claude-sonnet-5.6":
                 return "nao-eh-json-valido", model, {"finish_reason": "stop"}
             return '{"ok": true}', model, {"finish_reason": "stop"}
 
         router = AIRouter(clock=lambda: 1000.0)
         with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
             "backend.core.ai_router.get_active_openrouter_config",
-            return_value={"api_key": "sk-or-test", "model": "openai/gpt-6.1-terra", "fallback_model": "qwen/qwen4-max"},
+            return_value={"api_key": "sk-or-test", "model": "qwen/qwen4-max", "fallback_model": "anthropic/claude-sonnet-5.6"},
         ):
             parsed, resp = router.generate_json(
                 "gere json",
@@ -514,12 +515,12 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         self.assertEqual(parsed, {"ok": True})
         self.assertEqual(resp.model, "z-ai/glm-5.4")
-        # Ordem exata sem voltar para gpt-6.1-terra, e mantendo 8192 tokens no fallback
+        # Ordem exata sem voltar para qwen/qwen4-max, e mantendo 8192 tokens no fallback
         self.assertEqual(
             seen_calls,
             [
-                ("openai/gpt-6.1-terra", 8192),
                 ("qwen/qwen4-max", 8192),
+                ("anthropic/claude-sonnet-5.6", 8192),
                 ("z-ai/glm-5.4", 8192),
             ],
         )
@@ -531,14 +532,14 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         def fake_or(api_key, model, prompt, **kwargs):
             seen_models.append(model)
-            if model == "openai/gpt-6.1-terra":
+            if model == "qwen/qwen4-max":
                 return '{"resposta": "O prazo é de 15 di', model, {"finish_reason": "length"}
             return '{"resposta": "O prazo é de 15 dias."}', model, {"finish_reason": "stop"}
 
         router = AIRouter(clock=lambda: 1000.0)
         with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
             "backend.core.ai_router.get_active_openrouter_config",
-            return_value={"api_key": "sk-or-test", "model": "openai/gpt-6.1-terra", "fallback_model": "qwen/qwen4-max"},
+            return_value={"api_key": "sk-or-test", "model": "qwen/qwen4-max", "fallback_model": "anthropic/claude-sonnet-5.6"},
         ):
             parsed, resp = router.generate_json(
                 "gere card",
@@ -548,8 +549,8 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
             )
 
         self.assertEqual(parsed["resposta"], "O prazo é de 15 dias.")
-        self.assertEqual(resp.model, "qwen/qwen4-max")
-        self.assertEqual(seen_models, ["openai/gpt-6.1-terra", "qwen/qwen4-max"])
+        self.assertEqual(resp.model, "anthropic/claude-sonnet-5.6")
+        self.assertEqual(seen_models, ["qwen/qwen4-max", "anthropic/claude-sonnet-5.6"])
 
     def test_gemini_json_repair_includes_original_contents(self) -> None:
         seen_prompts: list[str] = []
@@ -705,7 +706,7 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
                 )
 
         # OpenRouter só foi tentado 1 vez (no 402 inicial), não foi chamado de novo após falha JSON do Gemini
-        self.assertEqual(or_calls, ["openai/gpt-6.1-terra"])
+        self.assertEqual(or_calls, ["qwen/qwen4-max"])
         self.assertTrue(any(a.kind == "billing_error" for a in ctx.exception.attempts))
 
 

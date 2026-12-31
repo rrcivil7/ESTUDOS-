@@ -575,7 +575,7 @@ class TestCardChat(unittest.TestCase):
         self.assertEqual(kw_simple["task_profile"], "simple_card_edit")
         self.assertEqual(kw_simple["gemini_models"], ["gemini-3.5-flash-lite"])
         self.assertEqual(kw_simple["use_paid_gemini"], False)
-        self.assertEqual(kw_simple["gemini_budget_s"], 6.0)
+        self.assertEqual(kw_simple["gemini_budget_s"], 8.0)
 
         router_clinical = _MockRouter(
             {"frente": "<div>Critérios de Tóquio na Colangite?</div>", "verso": "<div><b>Grau II:</b><br>▸ Febre ≥ 39 °C</div>", "tags": ["Cirurgia::Vias_Biliares"]}
