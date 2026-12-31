@@ -2309,7 +2309,7 @@ def optimize_v4_card(
     )
     is_simple_edit = edit_profile == "simple_card_edit"
 
-    eff_timeout = max(float(timeout_s or 0.0), 28.0)
+    eff_timeout = max(float(timeout_s or 0.0), 20.0)
     t_wf = time.perf_counter()
     vision_contents = _build_card_vision_contents(
         str(card.get("frente") or ""),
@@ -2329,7 +2329,7 @@ def optimize_v4_card(
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=15.0 if is_simple_edit else eff_timeout,
-        gemini_budget_s=8.0 if is_simple_edit else 35.0,
+        gemini_budget_s=8.0 if is_simple_edit else 22.0,
         openrouter_max_tokens=4096 if is_simple_edit else 8192,
         max_output_tokens=4096 if is_simple_edit else 8192,
         task_profile=edit_profile,

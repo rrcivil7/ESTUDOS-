@@ -53,6 +53,7 @@ export interface CardAiStudioPanelProps {
 
   /** Ações de IA */
   onImprove: () => void;
+  onImproveInBackground?: () => void;
   onContextualize?: () => void;
   onSubmitInstruction: (instruction: string) => void;
   onApplyDraft: () => void;
@@ -103,6 +104,7 @@ export function CardAiStudioPanel({
   onMedicalImage,
   onFragment,
   onImprove,
+  onImproveInBackground,
   onContextualize,
   onSubmitInstruction,
   onApplyDraft,
@@ -549,22 +551,37 @@ export function CardAiStudioPanel({
                 )}
               </div>
 
-              {/* Ação discreta de Auditoria Médica (Google Search Grounding - 5.000 buscas grátis/mês na chave paga) */}
+              {/* Ações secundárias: Melhorar em 2º plano (segue a fila sem travar) + Conferir diretriz (Web) */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  disabled={auditLoading || busy || contextualizing}
-                  onClick={() => void handleAuditGuidelines()}
-                  title="Conferir doses, critérios e condutas contra diretrizes médicas atualizadas na web"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300/75 bg-sky-50/75 px-2.5 py-1.5 text-[11.5px] font-semibold text-sky-800 transition hover:bg-sky-100/80 active:scale-[0.98] disabled:opacity-50 dark:border-sky-500/35 dark:bg-sky-950/35 dark:text-sky-200 dark:hover:bg-sky-900/45"
-                >
-                  {auditLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600 dark:text-sky-400" />
-                  ) : (
-                    <Globe className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onImproveInBackground && (
+                    <button
+                      type="button"
+                      disabled={busy || contextualizing}
+                      onClick={onImproveInBackground}
+                      title="Melhora este card em 2º plano (com a instrução digitada, se houver), pula para o próximo agora e devolve o card pronto logo no próximo da fila (+1)"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300/80 bg-indigo-50/80 px-2.5 py-1.5 text-[11.5px] font-semibold text-indigo-800 transition hover:bg-indigo-100/85 active:scale-[0.98] disabled:opacity-50 dark:border-indigo-500/40 dark:bg-indigo-950/40 dark:text-indigo-200 dark:hover:bg-indigo-900/50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>Melhorar em 2º plano</span>
+                      <ArrowRight className="h-3 w-3 opacity-80" />
+                    </button>
                   )}
-                  <span>{auditLoading ? "Conferindo diretrizes..." : "Conferir diretriz (Web)"}</span>
-                </button>
+                  <button
+                    type="button"
+                    disabled={auditLoading || busy || contextualizing}
+                    onClick={() => void handleAuditGuidelines()}
+                    title="Conferir doses, critérios e condutas contra diretrizes médicas atualizadas na web"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300/75 bg-sky-50/75 px-2.5 py-1.5 text-[11.5px] font-semibold text-sky-800 transition hover:bg-sky-100/80 active:scale-[0.98] disabled:opacity-50 dark:border-sky-500/35 dark:bg-sky-950/35 dark:text-sky-200 dark:hover:bg-sky-900/45"
+                  >
+                    {auditLoading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600 dark:text-sky-400" />
+                    ) : (
+                      <Globe className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                    )}
+                    <span>{auditLoading ? "Conferindo diretrizes..." : "Conferir diretriz (Web)"}</span>
+                  </button>
+                </div>
                 {auditResult && (
                   <button
                     type="button"

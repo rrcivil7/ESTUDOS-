@@ -29,6 +29,22 @@ class TestAnkiFreeHtml(unittest.TestCase):
         parsed = parse_free_html_json('```json\n{"frente":"A","verso":"B"}\n```')
         self.assertEqual(parsed["frente"], "A")
 
+    def test_semantic_v4_modules_compile_cleanly(self) -> None:
+        html = sanitize_free_html(
+            '<div class="v4-ans"><div class="v4-ans-title">Miofibroblasto · III → I</div>'
+            '<ul class="v4-list"><li><b>Teto:</b> ~80%</li></ul></div>'
+            '<table class="v4-split"><tr>'
+            '<td class="v4-col-ok"><div class="v4-col-title-ok">✅ ENTRA</div><div class="v4-pill-ok">💊 Ok</div></td>'
+            '<td class="v4-col-no"><div class="v4-col-title-no">⛔ FORA</div><div class="v4-pill-no">💊 Não</div></td>'
+            '</tr></table>'
+            '<div class="v4-footer">Cirurgia / Cicatrização</div>'
+        )
+        self.assertIn("border-left:4px solid #1e88e5", html)
+        self.assertIn("color:#1e88e5", html)
+        self.assertIn("border-top:3px solid #43a047", html)
+        self.assertNotIn("border:1px solid rgba(128,128,128,0.3)", html)
+        self.assertIn("opacity:0.6", html)
+
 
 if __name__ == "__main__":
     unittest.main()

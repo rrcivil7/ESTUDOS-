@@ -65,68 +65,131 @@ INTELIGÊNCIA PEDAGÓGICA — ESCOLHA O LAYOUT IDEAL ANTES DE MONTAR:
 - **Tipo 5 — Tríades, Tétrades ou Sinais Patognomônicos:** Frente direta; verso com **Grade de Chips/Pílulas** + **Mnemônico** (apenas se clássico/fiel).
 - **Tipo 6 — Pegadinha ou Exceção Clássica:** Frente no ponto exato de erro; verso com **Contraste Visual** (quem entra vs quem fica fora, ou erro vs correto).
 
-ARSENAL DE COMPONENTES VISUAIS (HTML INLINE MODULAR — sempre cores `rgba` translúcidas, nunca fixe `color:#000`):
+ARSENAL DE COMPONENTES VISUAIS (use SEMPRE as classes curtas `v4-*` abaixo — o servidor converte automaticamente para CSS inline compatível com Anki/AnkiDroid; NÃO repita `style="..."` manualmente em caixas padrão nem em `<th>`/`<td>`):
 Frentes:
-- Frente Direta: `<div style="text-align:center; font-size:17px;">Pergunta direta com <b>termo-chave</b> em destaque?</div>`
-- Frente com Badge (`CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`): `<div style="text-align:center;"><span style="display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;">CONDUTA</span><div style="font-size:17px;">Pergunta objetiva com <span style="background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;">valor-chave</span>?</div></div>`
-- Frente Vinheta Clínica: `<div style="text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;"><b>Caso:</b> Homem, 64a, PA 80x50, turgência jugular + <b>bulhas hipofonéticas</b>.</div><div style="text-align:center; font-size:16px;"><b>Qual o diagnóstico e a conduta imediata?</b></div>`
-- Frente Comparativa (X vs Y): `<div style="text-align:center; font-size:17px;"><span style="background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição A</span> <span style="font-size:13px; opacity:0.7;">vs</span> <span style="background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;">Condição B</span><div style="margin-top:8px; font-size:15px;">Como diferenciar na prova?</div></div>`
+- Frente Direta: `<div class="v4-q">Pergunta direta com <b>termo-chave</b> em destaque?</div>`
+- Frente com Badge (`CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`): `<div class="v4-center"><span class="v4-badge">CONDUTA</span><div class="v4-q">Pergunta objetiva com <span class="v4-hl">valor-chave</span>?</div></div>`
+- Frente Vinheta Clínica: `<div class="v4-case"><b>Caso:</b> Homem, 64a, PA 80x50, turgência jugular + <b>bulhas hipofonéticas</b>.</div><div class="v4-q"><b>Qual o diagnóstico e a conduta imediata?</b></div>`
+- Frente Comparativa (X vs Y): `<div class="v4-q"><span class="v4-pill-a">Condição A</span> <span class="v4-vs">vs</span> <span class="v4-pill-b">Condição B</span><div class="v4-subq">Como diferenciar na prova?</div></div>`
 
 Verso (escolha 1 a 3 módulos + rodapé obrigatório):
-- 1. Resposta Principal com Tópicos Verticais (Azul — REGRA DE ACTIVE RECALL: o título azul **DEVE ser a resposta direta/veredito/valor ou transição-chave** em 1 segundo, ex.: `Adrenalina IM 0,3–0,5 mg`, `PA Moderadamente Grave` ou `Termo A → Termo B`; **PROIBIDO** usar título genérico que só repete o tema da pergunta. Nos `<li>` ou `▸` abaixo, coloque `<b>negrito</b>` nos termos-resposta, fármacos, cortes e transições): `<div style="background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;"><div style="font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;">Resposta direta / veredito curto</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;"><li>Opção 1: <b>termo-resposta ou valor</b> e detalhe curto</li><li>Opção 2: <b>transição A → B</b> e detalhe curto</li></ul></div>`
-- 2. Tabela Limpa (Escores, Doses, Classificações): `<table style="width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;"><tr style="background:rgba(30,136,229,0.18);"><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Critério</b></th><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Conduta A</b></th><th style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Conduta B</b></th></tr><tr style="background:rgba(255,193,7,0.15);"><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Caso destacado</b></td><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);"><b>Valor 1</b></td><td style="padding:6px; border:1px solid rgba(128,128,128,0.3);">Valor 2</td></tr></table>`
-- 3. Quadro de Pegadinha Estruturado (Regra Centralizada + Contraste em 2 Subcards): `<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;">🚨 PEGADINHA - QUEM ENTRA E QUEM FICA FORA</div><div style="background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:10px 8px; margin-bottom:10px; font-size:12.5px;"><div style="text-align:center; margin-bottom:9px; padding-bottom:8px; border-bottom:1px solid rgba(229,57,53,0.22);"><span style="display:inline-block; background:rgba(229,57,53,0.20); color:#e53935; padding:2px 10px; border-radius:10px; font-weight:bold; font-size:11px; letter-spacing:0.8px; margin-bottom:5px;">⚡ REGRA-CHAVE</span><div style="font-size:12.5px; margin-bottom:4px;">Frase curta de resumo:</div><ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:12.5px; line-height:1.5;"><li><b>Critério 1:</b> Valor 1</li><li><b>Critério 2:</b> Valor 2</li></ul></div><table style="width:100%; border-collapse:separate; border-spacing:6px 0; font-size:12px;"><tr><td style="width:50%; vertical-align:top; background:rgba(67,160,71,0.11); border-top:3px solid #43a047; border-radius:6px; padding:7px; text-align:left;"><div style="color:#43a047; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(67,160,71,0.25);">✅ ENTRA NA REGRA</div><div style="line-height:1.5; margin-bottom:7px;">▸ Cenário A<br>▸ Cenário B</div><div style="background:rgba(67,160,71,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">💊 <b>Conduta:</b> Resumo</div></td><td style="width:50%; vertical-align:top; background:rgba(128,128,128,0.11); border-top:3px solid #78909c; border-radius:6px; padding:7px; text-align:left;"><div style="color:#90a4ae; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(120,144,156,0.25);">⛔ CASO DIFERENTE</div><div style="line-height:1.5; margin-bottom:7px;">▸ <b>Com FR:</b> Conduta X<br>▸ <b>Sem FR:</b> Conduta Y</div><div style="background:rgba(128,128,128,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;">💊 <b>Fixa:</b> Resumo</div></td></tr></table></div>`
-- 4. Cards Lado a Lado (Comparação Binária 2 Colunas): `<table style="width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px;"><tr><td style="width:50%; vertical-align:top; background:rgba(30,136,229,0.12); border-top:3px solid #1e88e5; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#1e88e5; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO A</div>▸ Ponto 1<br>▸ Ponto 2</td><td style="width:50%; vertical-align:top; background:rgba(142,36,170,0.12); border-top:3px solid #ab47bc; border-radius:6px; padding:8px; text-align:left; font-size:13px;"><div style="color:#ab47bc; font-weight:bold; text-align:center; margin-bottom:5px;">OPÇÃO B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>`
-- 5. Fluxograma Causal (Fisiopatologia — Laranja): `<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;">🔬 MECANISMO</div><div style="background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;"><span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Causa</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Processo</b></span> <b>→</b> <span style="background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;"><b>Clínica</b></span></div>`
-- 6. Grade de Chips / Tríades (Ciano/Teal): `<div style="text-align:center; margin-bottom:10px;"><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>1.</b> Item A</span><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>2.</b> Item B</span><span style="display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"><b>3.</b> Item C</span></div>`
-- 7. Conduta em Passos (Verde): `<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;">✅ CONDUTA</div><div style="background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><ol style="margin:0; padding-left:18px; line-height:1.5;"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>`
-- 8. Mnemônico / Dica de Ouro (Roxo, opcional — só se clássico/fiel): `<div style="font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;">💡 MNEMÔNICO</div><div style="background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"><b>SIGLA:</b> Destaque curto.</div>`
-- 9. Rodapé Discreto (Obrigatório): `<div style="margin-top:8px; font-size:11px; opacity:0.6; text-align:center;">Especialidade / Subtema</div>`
+- 1. Resposta Principal com Tópicos Verticais (Azul — REGRA DE ACTIVE RECALL: o título `.v4-ans-title` **DEVE ser a resposta direta/veredito/valor ou transição-chave** em 1 segundo, ex.: `Adrenalina IM 0,3–0,5 mg`, `PA Moderadamente Grave` ou `Termo A → Termo B`; **PROIBIDO** usar título genérico que só repete o tema da pergunta. Nos `<li>` ou `▸` abaixo, coloque `<b>negrito</b>` nos termos-resposta, fármacos, cortes e transições): `<div class="v4-ans"><div class="v4-ans-title">Resposta direta / veredito curto</div><ul class="v4-list"><li>Opção 1: <b>termo-resposta ou valor</b> e detalhe curto</li><li>Opção 2: <b>transição A → B</b> e detalhe curto</li></ul></div>`
+- 2. Tabela Limpa (Escores, Doses, Classificações — use `<tr class="v4-row-hl">` na linha-chave): `<table class="v4-table"><tr><th>Critério</th><th>Conduta A</th><th>Conduta B</th></tr><tr class="v4-row-hl"><td><b>Caso destacado</b></td><td><b>Valor 1</b></td><td>Valor 2</td></tr></table>`
+- 3. Quadro de Pegadinha Estruturado (Regra Centralizada + Contraste em 2 Subcards): `<div class="v4-trap-lbl">🚨 PEGADINHA - QUEM ENTRA E QUEM FICA FORA</div><div class="v4-trap"><div class="v4-trap-head"><span class="v4-trap-pill">⚡ REGRA-CHAVE</span><div class="v4-trap-sub">Frase curta de resumo:</div><ul class="v4-list"><li><b>Critério 1:</b> Valor 1</li><li><b>Critério 2:</b> Valor 2</li></ul></div><table class="v4-split"><tr><td class="v4-col-ok"><div class="v4-col-title-ok">✅ ENTRA NA REGRA</div><div class="v4-col-body">▸ Cenário A<br>▸ Cenário B</div><div class="v4-pill-ok">💊 <b>Conduta:</b> Resumo</div></td><td class="v4-col-no"><div class="v4-col-title-no">⛔ CASO DIFERENTE</div><div class="v4-col-body">▸ <b>Com FR:</b> Conduta X<br>▸ <b>Sem FR:</b> Conduta Y</div><div class="v4-pill-no">💊 <b>Fixa:</b> Resumo</div></td></tr></table></div>`
+- 4. Cards Lado a Lado (Comparação Binária 2 Colunas): `<table class="v4-split"><tr><td class="v4-col-a"><div class="v4-col-title-a">OPÇÃO A</div>▸ Ponto 1<br>▸ Ponto 2</td><td class="v4-col-b"><div class="v4-col-title-b">OPÇÃO B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>`
+- 5. Fluxograma Causal (Fisiopatologia — Laranja): `<div class="v4-flow-lbl">🔬 MECANISMO</div><div class="v4-flow"><span class="v4-node"><b>Causa</b></span> <b>→</b> <span class="v4-node"><b>Processo</b></span> <b>→</b> <span class="v4-node"><b>Clínica</b></span></div>`
+- 6. Grade de Chips / Tríades (Ciano/Teal): `<div class="v4-chips"><span class="v4-chip"><b>1.</b> Item A</span><span class="v4-chip"><b>2.</b> Item B</span><span class="v4-chip"><b>3.</b> Item C</span></div>`
+- 7. Conduta em Passos (Verde): `<div class="v4-steps-lbl">✅ CONDUTA</div><div class="v4-steps"><ol class="v4-ol"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>`
+- 8. Mnemônico / Dica de Ouro (Roxo, opcional — só se clássico/fiel): `<div class="v4-mnem-lbl">💡 MNEMÔNICO</div><div class="v4-mnem"><b>SIGLA:</b> Destaque curto.</div>`
+- 9. Rodapé Discreto (Obrigatório): `<div class="v4-footer">Especialidade / Subtema</div>`
 """
 
 _CLASS_STYLES: dict[str, str] = {
+    # Frentes
+    "v4-center": "text-align:center;",
+    "v4-q": "text-align:center; font-size:17px; line-height:1.4;",
+    "v4-subq": "margin-top:8px; font-size:15px;",
     "v4-badge": (
-        "display:inline-block; font-size:11px; font-weight:700; letter-spacing:1px; color:#1e88e5; "
-        "background:rgba(30,136,229,0.15); padding:2px 10px; border-radius:12px; margin-bottom:8px;"
+        "display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; "
+        "background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;"
     ),
+    "v4-hl": "background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;",
     "v4-case": (
         "text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; "
-        "border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:14.5px; line-height:1.45;"
+        "border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px; line-height:1.45;"
     ),
-    "v4-q": "text-align:center; font-size:16.5px; font-weight:700; line-height:1.4;",
+    "v4-pill-a": "background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;",
+    "v4-pill-b": "background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;",
+    "v4-vs": "font-size:13px; opacity:0.7;",
+    # Módulo 1 — Resposta Principal (Azul)
     "v4-ans": (
-        "text-align:left; background:rgba(30,136,229,0.14); border-left:4px solid #1e88e5; "
-        "border-radius:8px; padding:10px 12px; margin-bottom:10px; font-size:14.5px; line-height:1.45;"
+        "background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; "
+        "padding:9px 12px; margin-bottom:10px; text-align:center;"
     ),
-    "v4-flow": (
-        "text-align:center; background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; "
-        "border-radius:8px; padding:9px 11px; margin-bottom:10px; font-size:13.5px; line-height:1.45;"
-    ),
-    "v4-steps": (
-        "text-align:left; background:rgba(67,160,71,0.12); border-left:4px solid #43a047; "
-        "border-radius:8px; padding:9px 11px; margin-bottom:10px; font-size:13.5px; line-height:1.5;"
-    ),
-    "v4-table": (
-        "width:100%; border-collapse:collapse; font-size:13px; margin:8px 0 10px 0; "
-        "text-align:left; line-height:1.4;"
-    ),
+    "v4-ans-title": "font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;",
+    "v4-list": "display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;",
+    # Módulo 2 — Tabela Limpa
+    "v4-table": "width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;",
+    "v4-row-hl": "background:rgba(255,193,7,0.15);",
+    # Módulo 3 — Quadro de Pegadinha Estruturado (Vermelho)
+    "v4-trap-lbl": "font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;",
     "v4-trap": (
-        "text-align:left; background:rgba(229,57,53,0.09); border-left:4px solid #e53935; "
-        "border-radius:8px; padding:9px 11px; margin-bottom:10px; font-size:13px; line-height:1.45;"
+        "background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; "
+        "padding:10px 8px; margin-bottom:10px; font-size:12.5px; text-align:left;"
     ),
-    "v4-mnemonic": (
-        "text-align:left; background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; "
-        "border-radius:8px; padding:9px 11px; margin-bottom:10px; font-size:13.5px; line-height:1.45;"
+    "v4-trap-head": "text-align:center; margin-bottom:9px; padding-bottom:8px; border-bottom:1px solid rgba(229,57,53,0.22);",
+    "v4-trap-pill": (
+        "display:inline-block; background:rgba(229,57,53,0.20); color:#e53935; padding:2px 10px; "
+        "border-radius:10px; font-weight:bold; font-size:11px; letter-spacing:0.8px; margin-bottom:5px;"
     ),
+    "v4-trap-sub": "font-size:12.5px; margin-bottom:4px;",
+    # Módulo 4 — Cards Lado a Lado / Subcards de Contraste
+    "v4-split": "width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px; font-size:12.5px;",
+    "v4-col-a": (
+        "width:50%; vertical-align:top; background:rgba(30,136,229,0.12); border-top:3px solid #1e88e5; "
+        "border-radius:6px; padding:8px; text-align:left; font-size:13px;"
+    ),
+    "v4-col-b": (
+        "width:50%; vertical-align:top; background:rgba(142,36,170,0.12); border-top:3px solid #ab47bc; "
+        "border-radius:6px; padding:8px; text-align:left; font-size:13px;"
+    ),
+    "v4-col-ok": (
+        "width:50%; vertical-align:top; background:rgba(67,160,71,0.11); border-top:3px solid #43a047; "
+        "border-radius:6px; padding:7px; text-align:left; font-size:12px;"
+    ),
+    "v4-col-no": (
+        "width:50%; vertical-align:top; background:rgba(128,128,128,0.11); border-top:3px solid #78909c; "
+        "border-radius:6px; padding:7px; text-align:left; font-size:12px;"
+    ),
+    "v4-col-title-a": "color:#1e88e5; font-weight:bold; text-align:center; margin-bottom:5px;",
+    "v4-col-title-b": "color:#ab47bc; font-weight:bold; text-align:center; margin-bottom:5px;",
+    "v4-col-title-ok": (
+        "color:#43a047; font-weight:bold; font-size:11.5px; text-align:center; "
+        "margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(67,160,71,0.25);"
+    ),
+    "v4-col-title-no": (
+        "color:#90a4ae; font-weight:bold; font-size:11.5px; text-align:center; "
+        "margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(120,144,156,0.25);"
+    ),
+    "v4-col-body": "line-height:1.5; margin-bottom:7px;",
+    "v4-pill-ok": "background:rgba(67,160,71,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;",
+    "v4-pill-no": "background:rgba(128,128,128,0.16); border-radius:4px; padding:4px 6px; font-size:11.5px; text-align:center;",
+    # Módulo 5 — Fluxograma Causal (Laranja)
+    "v4-flow-lbl": "font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;",
+    "v4-flow": (
+        "background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; "
+        "padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;"
+    ),
+    "v4-node": "background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;",
+    # Módulo 6 — Grade de Chips / Tríades (Ciano/Teal)
+    "v4-chips": "text-align:center; margin-bottom:10px;",
     "v4-chip": (
         "display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); "
         "color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;"
     ),
+    # Módulo 7 — Conduta em Passos (Verde)
+    "v4-steps-lbl": "font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;",
+    "v4-steps": (
+        "background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; "
+        "padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"
+    ),
+    "v4-ol": "margin:0; padding-left:18px; line-height:1.5;",
+    # Módulo 8 — Mnemônico / Dica de Ouro (Roxo)
+    "v4-mnem-lbl": "font-size:11px; font-weight:bold; letter-spacing:1px; color:#ab47bc; margin-bottom:3px; text-align:left;",
+    "v4-mnem": (
+        "background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; "
+        "padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"
+    ),
+    "v4-mnemonic": (
+        "background:rgba(142,36,170,0.12); border-left:4px solid #ab47bc; border-radius:6px; "
+        "padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;"
+    ),
+    # Módulo 9 — Rodapé Discreto + Label genérico
+    "v4-footer": "margin-top:8px; font-size:11px; opacity:0.6; text-align:center;",
     "v4-label": (
         "font-size:11px; font-weight:700; letter-spacing:0.8px; text-transform:uppercase; "
         "margin-bottom:5px; text-align:left; opacity:0.9;"
     ),
-    "v4-list": "text-align:left; margin:4px 0 2px 0; padding-left:18px; font-size:13.5px; line-height:1.5;",
 }
 
 _SCRIPT_RE = re.compile(r"<(script|iframe|object|embed|style)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
@@ -160,11 +223,12 @@ def _inline_v4_classes(html: str) -> str:
 
     def _style_cell(m: re.Match[str]) -> str:
         tag, attrs = m.group(1).lower(), m.group(2)
-        if "border:" in attrs.lower():
+        low_attrs = attrs.lower()
+        if "border:" in low_attrs or "border-top:" in low_attrs:
             return m.group(0)
-        base = "padding:6px 8px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;"
+        base = "padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;"
         if tag == "th":
-            base += " background:rgba(30,136,229,0.18); font-weight:700; text-align:center;"
+            base += " background:rgba(30,136,229,0.18); font-weight:bold; text-align:center;"
         sm = _STYLE_ATTR_RE.search(attrs)
         if sm:
             merged = f"{sm.group(2).rstrip('; ')}; {base}"

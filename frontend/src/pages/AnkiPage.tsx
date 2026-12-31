@@ -277,6 +277,8 @@ export function AnkiPage({
   );
   const [skippedKeys, setSkippedKeys] = useState<string[]>([]);
   const [pinnedUndoKey, setPinnedUndoKey] = useState<string | null>(null);
+  const [bgReturnKeys, setBgReturnKeys] = useState<string[]>([]);
+  const [bgImprovingKeys, setBgImprovingKeys] = useState<string[]>([]);
   const [sessionRandomSeed, setSessionRandomSeed] = useState<number>(() => Date.now());
   const [offlineOutbox, setOfflineOutbox] = useState<OfflineAnswerItem[]>(() => loadOfflineOutbox());
   const [flushingOutbox, setFlushingOutbox] = useState(false);
@@ -726,11 +728,26 @@ export function AnkiPage({
         const copy = [...list];
         const [pinned] = copy.splice(pinIdx, 1);
         copy.unshift(pinned);
-        return copy;
+        list = copy;
+      }
+    }
+    if (bgReturnKeys.length && list.length > 1) {
+      const returnOrder = new Map(bgReturnKeys.map((k, idx) => [k, idx]));
+      const head = list[0];
+      const returning: typeof list = [];
+      const rest: typeof list = [];
+      for (let i = 1; i < list.length; i++) {
+        const item = list[i];
+        if (returnOrder.has(item.reviewKey)) returning.push(item);
+        else rest.push(item);
+      }
+      if (returning.length) {
+        returning.sort((a, b) => (returnOrder.get(a.reviewKey) ?? 0) - (returnOrder.get(b.reviewKey) ?? 0));
+        list = [head, ...returning, ...rest];
       }
     }
     return list;
-  }, [rawReviewQueue, skippedKeys, pinnedUndoKey]);
+  }, [rawReviewQueue, skippedKeys, pinnedUndoKey, bgReturnKeys]);
 
   const curEntry = orderedReviewQueue.length > 0 ? orderedReviewQueue[0] : null;
   const buttonIntervals = useMemo(
@@ -757,7 +774,7 @@ export function AnkiPage({
   // === Lote sequencial Flex em background (toggle ativável + rastreio visual + fila manual "Marcar p/ lote") ===
   const [flexBatchEnabled, setFlexBatchEnabled] = useState<boolean>(() => loadFlexBatchPreoptEnabled());
   const [batchDraftsByKey, setBatchDraftsByKey] = useState<
-    Record<string, { card: V4Card; nota: string; meta: AiMeta | null }>
+    Record<string, { card: V4Card; nota: string; meta: AiMeta | null; source?: "flex" | "background" }>
   >({});
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchInFlightKeys, setBatchInFlightKeys] = useState<string[]>([]);
@@ -909,7 +926,21 @@ export function AnkiPage({
     [studyMode]
   );
 
-  const batchInFlightSet = useMemo(() => new Set(batchInFlightKeys), [batchInFlightKeys]);
+  const batchInFlightSet = useMemo(
+    () => new Set([...batchInFlightKeys, ...bgImprovingKeys]),
+    [batchInFlightKeys, bgImprovingKeys]
+  );
+  const bgReturnSet = useMemo(() => new Set(bgReturnKeys), [bgReturnKeys]);
+
+  const jumpToQueueCard = useCallback((reviewKey: string) => {
+    setPinnedUndoKey(reviewKey);
+    setBgReturnKeys((prev) => prev.filter((k) => k !== reviewKey));
+    setSkippedKeys((prev) => prev.filter((k) => k !== reviewKey));
+    setRevealed(false);
+    setRevOptDraft(null);
+    setRevAiPanelOpen(false);
+    setBatchPanelOpen(false);
+  }, []);
 
   const batchQueueSnapshot = useMemo(
     () =>
@@ -1047,6 +1078,7 @@ export function AnkiPage({
         delete next[curEntry.reviewKey];
         return next;
       });
+      setBgReturnKeys((prev) => prev.filter((k) => k !== curEntry.reviewKey));
     },
     [curEntry, curBatchDraft]
   );
@@ -1058,6 +1090,7 @@ export function AnkiPage({
       delete next[curEntry.reviewKey];
       return next;
     });
+    setBgReturnKeys((prev) => prev.filter((k) => k !== curEntry.reviewKey));
   }, [curEntry]);
 
   const showUndoToastMessage = useCallback((msg: string) => {
@@ -1601,6 +1634,80 @@ export function AnkiPage({
         setError(aiErrMsg(e));
       }
     });
+  }
+
+  function runRevOptimizeInBackground() {
+    if (!curEntry) return;
+    const targetEntry = curEntry;
+    const targetKey = targetEntry.reviewKey;
+    const instrText = revOptInstr.trim();
+    const snippetText = revSnippet.trim();
+    const baseCard = { ...targetEntry.card, tags: targetEntry.card.tags || [] };
+
+    // Avança imediatamente na fila sem bloquear o estudo
+    setBgImprovingKeys((prev) => (prev.includes(targetKey) ? prev : [...prev, targetKey]));
+    setBgReturnKeys((prev) => prev.filter((k) => k !== targetKey));
+    setBatchErrorByKey((prev) => {
+      if (!prev[targetKey]) return prev;
+      const next = { ...prev };
+      delete next[targetKey];
+      return next;
+    });
+    setSkippedKeys((prev) => [...prev.filter((k) => k !== targetKey), targetKey]);
+    if (pinnedUndoKey === targetKey) setPinnedUndoKey(null);
+    setRevealed(false);
+    setRevAiPanelOpen(false);
+    setRevOptDraft(null);
+    setRevOptInstr("");
+    setRevSnippet("");
+    setRevSnippetMode(false);
+    setRevAiNote("");
+    setOkMsg("Melhorando card em 2º plano — siga a fila; ele volta já no próximo (+1) quando terminar.");
+
+    void api
+      .optimizeCard({
+        card: baseCard,
+        frente: baseCard.frente,
+        verso: baseCard.verso,
+        objetivo: "equilibrar",
+        trecho_selecionado: snippetText,
+        instrucao_extra: instrText,
+        study_mode: studyMode,
+        forcar_continuar: true,
+      })
+      .then((env) => {
+        const improved = env.dados?.card;
+        if (!improved) {
+          throw new Error(env.avisos?.[0] || "IA não retornou rascunho V4.");
+        }
+        const meta = extractAiMeta(env);
+        setBatchDraftsByKey((prev) => ({
+          ...prev,
+          [targetKey]: {
+            card: {
+              ...improved,
+              card_id: targetEntry.card.card_id,
+              note_id: targetEntry.card.note_id,
+              deck: targetEntry.card.deck,
+              tags: improved.tags?.length ? improved.tags : targetEntry.card.tags || [],
+            },
+            nota: env.dados?.nota_ia?.trim() || "Melhorado em 2º plano.",
+            meta,
+            source: "background",
+          },
+        }));
+        setSkippedKeys((prev) => prev.filter((k) => k !== targetKey));
+        setBgReturnKeys((prev) => (prev.includes(targetKey) ? prev : [...prev, targetKey]));
+        const lbl = aiLabel(env);
+        setOkMsg(`Card pronto em 2º plano — volta no próximo da fila (+1)${lbl}`);
+      })
+      .catch((e) => {
+        setBatchErrorByKey((prev) => ({ ...prev, [targetKey]: aiErrMsg(e) }));
+        setError(`2º plano falhou: ${aiErrMsg(e)}`);
+      })
+      .finally(() => {
+        setBgImprovingKeys((prev) => prev.filter((k) => k !== targetKey));
+      });
   }
 
   async function handleContextualizeCurrentCard() {
@@ -2770,12 +2877,94 @@ export function AnkiPage({
                   </div>
                 </div>
 
+                {/* Linha visual intuitiva: mostra exatamente quando os cards prontos / 2º plano vão aparecer */}
+                {(flexBatchEnabled || bgImprovingKeys.length > 0 || readyBatchDraftsCount > 0 || bgReturnKeys.length > 0) &&
+                  batchQueueSnapshot.items.length > 0 && (() => {
+                    const nextReady = batchQueueSnapshot.items.find((it) => it.status === "ready");
+                    const headline = nextReady
+                      ? nextReady.offset === 1
+                        ? bgReturnSet.has(nextReady.reviewKey)
+                          ? "↩ Card do 2º plano pronto — é o próximo (+1)"
+                          : "Próximo card (+1) já pronto em V4"
+                        : `Pronto em V4 daqui a ${nextReady.offset} cards`
+                      : bgImprovingKeys.length > 0
+                      ? `${bgImprovingKeys.length} card(s) melhorando em 2º plano…`
+                      : batchRunning
+                      ? `Otimizando próximos cards em lote Flex…`
+                      : "Fila dos próximos cards";
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-2.5 py-1.5 text-[10.5px] dark:border-white/[0.08] dark:bg-[#161B22]/85">
+                        <button
+                          type="button"
+                          onClick={() => setBatchPanelOpen((v) => !v)}
+                          className="inline-flex items-center gap-1.5 font-semibold text-slate-700 hover:text-indigo-600 dark:text-[#E6EDF3] dark:hover:text-sky-300"
+                        >
+                          <span
+                            className={`inline-block h-2 w-2 rounded-full ${
+                              nextReady
+                                ? bgReturnSet.has(nextReady.reviewKey)
+                                  ? "bg-violet-500"
+                                  : "bg-emerald-500"
+                                : bgImprovingKeys.length > 0 || batchRunning
+                                ? "animate-pulse bg-indigo-500"
+                                : "bg-slate-300 dark:bg-slate-600"
+                            }`}
+                          />
+                          <span>{headline}</span>
+                        </button>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {batchQueueSnapshot.items.slice(0, 6).map((item) => {
+                            const isBgReturn = bgReturnSet.has(item.reviewKey);
+                            const label = item.offset === 1 ? "Próx" : `+${item.offset}`;
+                            const pillCls =
+                              item.status === "ready"
+                                ? isBgReturn
+                                  ? "border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100 dark:border-violet-500/45 dark:bg-violet-950/45 dark:text-violet-200"
+                                  : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/45 dark:bg-emerald-950/45 dark:text-emerald-200"
+                                : item.status === "running"
+                                ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/45 dark:bg-indigo-950/45 dark:text-indigo-200"
+                                : item.status === "error"
+                                ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/45 dark:bg-rose-950/45 dark:text-rose-200"
+                                : "border-slate-200 bg-slate-50 text-slate-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-[#9BA3B0]";
+                            return (
+                              <button
+                                key={item.reviewKey}
+                                type="button"
+                                onClick={() =>
+                                  item.status === "ready"
+                                    ? jumpToQueueCard(item.reviewKey)
+                                    : setBatchPanelOpen((v) => !v)
+                                }
+                                title={
+                                  item.status === "ready"
+                                    ? `${item.offset === 1 ? "Próximo card" : `Daqui a ${item.offset} cards`} — Pronto V4 (clique para abrir agora): ${item.preview}`
+                                    : `${item.offset === 1 ? "Próximo card" : `Daqui a ${item.offset} cards`}: ${item.preview}`
+                                }
+                                className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 font-mono text-[9.5px] font-bold transition ${pillCls}`}
+                              >
+                                {item.status === "running" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                                {item.status === "ready" && (
+                                  <span
+                                    className={`inline-block h-1.5 w-1.5 rounded-full ${
+                                      isBgReturn ? "bg-violet-500" : "bg-emerald-500"
+                                    }`}
+                                  />
+                                )}
+                                <span>{label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                 {/* Painel expansível com sequência clara dos próximos cards */}
                 {batchPanelOpen && (
                   <div className="rounded-xl border border-slate-200/90 bg-white/95 p-2.5 shadow-xs dark:border-white/[0.1] dark:bg-[#161B22]">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-slate-700 dark:text-[#F0F6FC]">
-                        <span>Próximos na fila</span>
+                        <span>Ordem exata da fila</span>
                         <span className="rounded-full bg-emerald-500/12 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
                           {batchQueueSnapshot.readyAhead} prontos
                         </span>
@@ -2824,19 +3013,43 @@ export function AnkiPage({
                       </div>
                     ) : (
                       <div className="space-y-1">
-                        {batchQueueSnapshot.items.map((item) => (
+                        {batchQueueSnapshot.items.map((item) => {
+                          const isBgReturn = bgReturnSet.has(item.reviewKey);
+                          const posLabel = item.offset === 1 ? "Próximo" : `Em ${item.offset}`;
+                          return (
                           <div
                             key={item.reviewKey}
                             className="flex items-center justify-between gap-2 rounded-lg bg-slate-50/90 px-2 py-1 text-[10.5px] dark:bg-white/[0.03]"
                           >
                             <div className="flex min-w-0 items-center gap-1.5">
-                              <span className="shrink-0 rounded bg-slate-200/80 px-1 py-0.2 font-mono text-[9.5px] font-bold text-slate-600 dark:bg-white/[0.08] dark:text-[#9BA3B0]">
-                                +{item.offset}
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
+                                  item.offset === 1
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-slate-200/80 text-slate-600 dark:bg-white/[0.08] dark:text-[#9BA3B0]"
+                                }`}
+                              >
+                                {posLabel}
                               </span>
+                              {isBgReturn && (
+                                <span className="shrink-0 rounded bg-violet-500/15 px-1 py-0.5 text-[9px] font-bold text-violet-700 dark:text-violet-300">
+                                  ↩ 2º plano
+                                </span>
+                              )}
                               <span className="truncate text-slate-700 dark:text-[#E6EDF3]" title={item.preview}>
                                 {item.preview}
                               </span>
                             </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                            {item.status === "ready" && (
+                              <button
+                                type="button"
+                                onClick={() => jumpToQueueCard(item.reviewKey)}
+                                className="rounded-full border border-emerald-300 bg-white px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-500/40 dark:bg-[#0D1117] dark:text-emerald-300"
+                              >
+                                Abrir agora
+                              </button>
+                            )}
                             <span
                               className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${
                                 item.status === "ready"
@@ -2883,8 +3096,10 @@ export function AnkiPage({
                                 </>
                               )}
                             </span>
+                            </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
 
@@ -2996,7 +3211,11 @@ export function AnkiPage({
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-300/80 bg-emerald-50/90 px-3.5 py-2 text-xs text-emerald-950 shadow-2xs dark:border-emerald-500/40 dark:bg-emerald-950/45 dark:text-emerald-100">
                   <span className="inline-flex items-center gap-1.5 font-semibold">
                     <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <span>Rascunho V4 pronto (lote Flex)</span>
+                    <span>
+                      {curBatchDraft.source === "background"
+                        ? "Rascunho V4 pronto (2º plano)"
+                        : "Rascunho V4 pronto (lote Flex)"}
+                    </span>
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -3280,6 +3499,7 @@ export function AnkiPage({
                         setSplitTarget({ mode: "review", card: { ...base, tags: base.tags ?? [] }, origIdx: curEntry.origIdx });
                       }}
                       onImprove={() => void runRevOptimize()}
+                      onImproveInBackground={runRevOptimizeInBackground}
                       onContextualize={() => void handleContextualizeCurrentCard()}
                       onSubmitInstruction={(instr) => void runRevInstruction(instr)}
                       onApplyDraft={() => void approveRevOptimize()}

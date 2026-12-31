@@ -113,8 +113,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "qwen/qwen4-max",
             "anthropic/claude-sonnet-5.6",
+            "qwen/qwen4-max",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -125,8 +125,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "qwen/qwen4-max",
             "anthropic/claude-sonnet-5.6",
+            "qwen/qwen4-max",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -137,8 +137,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "qwen/qwen4-max",
             "anthropic/claude-sonnet-5.6",
+            "qwen/qwen4-max",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -149,8 +149,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "qwen/qwen4-max",
             "anthropic/claude-sonnet-5.6",
+            "qwen/qwen4-max",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
@@ -173,8 +173,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "qwen/qwen4-max",
             "anthropic/claude-sonnet-5.6",
+            "qwen/qwen4-max",
             "z-ai/glm-5.4",
         ],
         "reasoning_effort": "medium",
