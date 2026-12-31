@@ -720,6 +720,16 @@
       "frente": "DIAGNÓSTICO E CONDUTA Caso: Internado por pancreatite aguda biliar , evolui no 2º dia com dor em HCD, febre com calafrio",
       "ts": 1798684630855,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846324,
+      "ease": 1,
+      "data": "2026-12-30",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE Caso: Pancreatite aguda clinicamente estável (sem DVA ou O2). No 10º dia, TC mostra coleção necrótica aguda . Qua",
+      "ts": 1798684817300,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1633,7 +1643,20 @@
       "left": 0,
       "due_date": "2027-01-05",
       "last_date": "2026-12-30",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1781443846324": {
+      "ivl": 1,
+      "factor": 2450,
+      "reps": 5,
+      "lapses": 1,
+      "queue": 1,
+      "type": 3,
+      "step": 0,
+      "left": 1,
+      "due_date": "2026-12-30",
+      "last_date": "2026-12-30",
+      "last_ease": 1,
       "prev": null
     }
   }
