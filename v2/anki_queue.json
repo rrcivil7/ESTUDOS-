@@ -750,6 +750,16 @@
       "frente": "Achados do Caso: Dor abdominal + amilase 3x Admissão: Cr 2,5 e oligúria Dia seguinte (pós-hidratação): Diurese normaliza",
       "ts": 1798713570248,
       "step_key": "review"
+    },
+    {
+      "card_id": 1775126733727,
+      "ease": 2,
+      "data": "2026-12-31",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA Na maturação (remodelação) da ferida: qual a célula dominante e qual a mudança no colágeno ? Compare temp",
+      "ts": 1798728282325,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1573,20 +1583,7 @@
       "left": 0,
       "due_date": "2027-01-09",
       "last_date": "2026-12-31",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 4,
-        "factor": 2150,
-        "reps": 9,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2026-12-31",
-        "last_date": "2026-12-27",
-        "last_ease": 2
-      }
+      "last_ease": 3
     },
     "1781443846331": {
       "ivl": 18,
@@ -1704,6 +1701,20 @@
       "due_date": "2027-01-02",
       "last_date": "2026-12-31",
       "last_ease": 4
+    },
+    "1775126733727": {
+      "ivl": 7,
+      "factor": 2050,
+      "reps": 22,
+      "lapses": 3,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-07",
+      "last_date": "2026-12-31",
+      "last_ease": 2,
+      "prev": null
     }
   }
 }
