@@ -12,7 +12,12 @@ import threading
 import time
 from typing import Any, Callable, Iterator, Literal
 
-from backend.core.config import get_gemini_keys, get_secret
+from backend.core.config import (
+    get_gemini_keys,
+    get_gemini_paid_daily_cap_usd,
+    get_gemini_paid_key,
+    get_secret,
+)
 from backend.core.user_auth import get_current_context
 
 
@@ -28,119 +33,169 @@ def get_active_openrouter_config() -> dict[str, str]:
     return out
 
 
+def get_active_gemini_paid_key() -> str:
+    """Retorna GEMINI_PAID_API_KEY apenas para Pro/Admin (ou sem contexto).
+    Usuarios Free (BYOK) nunca consomem a chave paga do servidor."""
+    ctx = get_current_context()
+    if ctx is not None and not ctx.can_use_server_keys:
+        return ""
+    return get_gemini_paid_key()
+
+
 logger = logging.getLogger("estudos.ai_router")
 
 TIER_LITE = "lite"
 TIER_FLASH = "flash"
 TIER_PRO = "pro"
 
-DEFAULT_MODEL = "gemini-3-flash-preview"
+DEFAULT_MODEL = "gemini-helium"
+# Cascata geral (Notion e chamadas genéricas): sem 3.5-flash (deprecated) e sem 3.8-flash (sobe de preço em 01/01/2027 e alucina 55%).
 MODEL_CASCADE: list[str] = [
-    "gemini-3-flash-preview",
-    "gemini-3.5-flash",
-    "gemini-3.6-flash",
     "gemini-helium",
-    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
+    "gemini-3.6-flash",
+]
+# Cascatas enxutas dedicadas para Cards e Estudo Ativo (máx. 2 modelos na fase grátis para nunca travar).
+CARD_GEMINI_CASCADE: list[str] = [
+    "gemini-helium",
+    "gemini-4-hydrogen",
+]
+CHAT_GEMINI_CASCADE: list[str] = [
+    "gemini-4-hydrogen",
+    "gemini-helium",
 ]
 FAST_MODEL_CASCADE: list[str] = [
-    "gemini-3-flash-preview",
     "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
     "gemini-helium",
+    "gemini-4-hydrogen",
 ]
 AVAILABLE_MODELS: list[str] = list(MODEL_CASCADE)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_OPENROUTER_MODEL = "z-ai/glm-5.4"
-DEFAULT_OPENROUTER_FALLBACK_MODEL = "openai/gpt-6.1-terra"
+DEFAULT_OPENROUTER_MODEL = "openai/gpt-6.1-terra"
+DEFAULT_OPENROUTER_FALLBACK_MODEL = "qwen/qwen4-max"
 OPENROUTER_FALLBACK_KINDS = ("model_outage", "rate_limit", "auth_error", "model_404")
 OPENROUTER_TIMEOUT_S = 45.0
 
 # Perfis segmentados:
-# - Anki usa OpenRouter direto (ZERO Google pago, ~R$ 0,03/card, multimodal): GLM-5.4 -> GPT-6.1 Terra -> Qwen4-Max
-# - Notion mantém Gemini grátis (4 chaves) primeiro.
+# - Cards/Estudo Ativo: Gemini Grátis (cascata enxuta com teto rígido) -> Gemini Pago Flex/Standard -> OpenRouter fallback
+# - Ajustes simples/mecânicos: gemini-3.5-flash-lite grátis -> claude-haiku-5.5 / deepseek-v4.1-flash
+# - Notion mantém Gemini grátis (4 chaves) primeiro (use_paid_gemini=False).
 TASK_PROFILES: dict[str, dict[str, Any]] = {
     "mechanical_fast": {
         "temperature": 0.0,
         "fast": True,
         "thinking_level": "LOW",
+        "gemini_models": ["gemini-3.5-flash-lite"],
         "openrouter_models": [
+            "anthropic/claude-haiku-5.5",
             "deepseek/deepseek-v4.1-flash-1214",
             "openai/gpt-6-luna",
             "minimax/minimax-m3.1-flash",
         ],
         "reasoning_effort": None,
     },
+    "simple_card_edit": {
+        "temperature": 0.1,
+        "fast": True,
+        "thinking_level": "LOW",
+        "gemini_models": ["gemini-3.5-flash-lite"],
+        "openrouter_models": [
+            "anthropic/claude-haiku-5.5",
+            "deepseek/deepseek-v4.1-flash-1214",
+            "openai/gpt-6-luna",
+        ],
+        "reasoning_effort": None,
+    },
     "batch_volume": {
         "temperature": 0.25,
         "fast": False,
-        "thinking_level": "LOW",
+        "thinking_level": "MEDIUM",
+        "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
-            "deepseek/deepseek-v4-pro",
+            "qwen/qwen4-max",
+            "z-ai/glm-5.4",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "surgical_edit": {
         "temperature": 0.2,
         "fast": False,
         "thinking_level": "MEDIUM",
+        "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "z-ai/glm-5.4",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "deep_card": {
         "temperature": 0.25,
         "fast": False,
         "thinking_level": "MEDIUM",
+        "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "z-ai/glm-5.4",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "clinical_card": {
         "temperature": 0.25,
         "fast": False,
         "thinking_level": "MEDIUM",
+        "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "z-ai/glm-5.4",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
+    },
+    "active_study_chat": {
+        "temperature": 0.2,
+        "fast": False,
+        "thinking_level": "MEDIUM",
+        "gemini_models": list(CHAT_GEMINI_CASCADE),
+        "openrouter_models": [
+            "openai/gpt-6.1-terra",
+            "anthropic/claude-sonnet-5.6",
+            "qwen/qwen4-max",
+        ],
+        "reasoning_effort": "medium",
     },
     "atomic_split": {
         "temperature": 0.25,
         "fast": False,
         "thinking_level": "MEDIUM",
+        "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
             "qwen/qwen4-max",
+            "z-ai/glm-5.4",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "deep_audit": {
         "temperature": 0.1,
         "fast": False,
-        "thinking_level": "MEDIUM",
+        "thinking_level": "HIGH",
+        "gemini_models": list(CHAT_GEMINI_CASCADE),
         "openrouter_models": [
-            "z-ai/glm-5.4",
             "openai/gpt-6.1-terra",
+            "anthropic/claude-sonnet-5.6",
             "deepseek/deepseek-v4-pro",
         ],
-        "reasoning_effort": "low",
+        "reasoning_effort": "medium",
     },
     "collection_deep_scan": {
         "temperature": 0.0,
         "fast": True,
         "thinking_level": "LOW",
+        "gemini_models": ["gemini-3.5-flash-lite"],
         "openrouter_models": [
             "openai/gpt-6-luna",
             "deepseek/deepseek-v4.1-flash-1017",
@@ -197,6 +252,9 @@ class AIResponse:
     cost_source: str = "free_tier"
     usage_ledger: list[dict[str, Any]] = field(default_factory=list)
     base64_stripped: bool = False
+    service_tier: str = ""
+    grounding_sources: list[dict[str, str]] = field(default_factory=list)
+    daily_cap_hit: bool = False
 
 
 class AIRouterError(RuntimeError):
@@ -214,32 +272,72 @@ class AIRouterError(RuntimeError):
         self.partial_text = partial_text
 
 
+def _estimate_gemini_cost_usd(
+    model: str,
+    prompt_tokens: int,
+    cached_tokens: int,
+    completion_tokens: int,
+    reasoning_tokens: int = 0,
+    *,
+    service_tier: str = "standard",
+) -> float:
+    """Calcula custo real da API paga do Google AI Studio (incluindo thinking tokens na tarifa de output e cache 95% off)."""
+    m = (model or "").lower()
+    if "flash-lite" in m:
+        in_rate, cache_rate, out_rate = 0.30, 0.015, 2.50
+    elif "helium" in m or "hydrogen" in m or "3.6-flash" in m or "3.8-flash" in m:
+        in_rate, cache_rate, out_rate = 1.50, 0.075, 7.50
+    elif "pro" in m:
+        in_rate, cache_rate, out_rate = 2.00, 0.10, 12.00
+    else:
+        in_rate, cache_rate, out_rate = 1.50, 0.075, 7.50
+    if str(service_tier or "").strip().lower() == "flex":
+        in_rate *= 0.5
+        cache_rate *= 0.5
+        out_rate *= 0.5
+    non_cached_in = max(0, int(prompt_tokens) - int(cached_tokens))
+    # Na Gemini API paga, thoughts_token_count (reasoning_tokens) é cobrado na tarifa de output junto com candidates_token_count.
+    billable_out = max(0, int(completion_tokens)) + max(0, int(reasoning_tokens))
+    return (
+        non_cached_in * in_rate
+        + max(0, int(cached_tokens)) * cache_rate
+        + billable_out * out_rate
+    ) / 1_000_000.0
+
+
 def build_usage_breakdown(ledger: list[dict[str, Any]] | None) -> dict[str, Any]:
     """Consolida o extrato transparente por chamada e por modelo."""
     calls = [dict(c) for c in (ledger or []) if isinstance(c, dict)]
-    by_model_map: dict[tuple[str, str], dict[str, Any]] = {}
+    by_model_map: dict[tuple[str, str, str], dict[str, Any]] = {}
     total_cost = 0.0
     total_tokens = 0
     total_elapsed_s = 0.0
     for c in calls:
         prov = str(c.get("provider") or "")
         mod = str(c.get("model") or "")
+        stier = str(c.get("service_tier") or "")
         p_tok = max(0, int(c.get("prompt_tokens") or 0))
         cached_tok = max(0, int(c.get("cached_tokens") or 0))
         c_tok = max(0, int(c.get("completion_tokens") or 0))
         r_tok = max(0, int(c.get("reasoning_tokens") or 0))
         elapsed = max(0.0, float(c.get("elapsed_s") or 0.0))
-        cost = float(c.get("cost_usd") or 0.0) if prov != "gemini" else 0.0
-        cost_src = str(c.get("cost_source") or ("free_tier" if prov == "gemini" else "estimated"))
+        is_free_gemini = prov in ("gemini", "gemini_free")
+        cost = 0.0 if is_free_gemini else float(c.get("cost_usd") or 0.0)
+        default_src = "free_tier" if is_free_gemini else (
+            "estimated_flex" if prov == "gemini_paid" and stier == "flex" else
+            "estimated_standard" if prov == "gemini_paid" else "estimated"
+        )
+        cost_src = str(c.get("cost_source") or default_src)
         total_cost += cost
         total_tokens += p_tok + c_tok
         total_elapsed_s += elapsed
-        k = (prov, mod)
+        k = (prov, mod, stier)
         entry = by_model_map.get(k)
         if entry is None:
             entry = {
                 "provider": prov,
                 "model": mod,
+                "service_tier": stier,
                 "calls": 0,
                 "prompt_tokens": 0,
                 "cached_tokens": 0,
@@ -289,6 +387,47 @@ def _extract_gemini_usage(resp: Any) -> dict[str, int]:
         "cached_tokens": int(getattr(meta, "cached_content_token_count", 0) or 0),
         "reasoning_tokens": int(getattr(meta, "thoughts_token_count", 0) or 0),
     }
+
+
+def _extract_gemini_grounding_sources(resp: Any) -> list[dict[str, str]]:
+    """Extrai fontes web consultadas via Google Search Grounding (título, URI e domínio)."""
+    sources: list[dict[str, str]] = []
+    seen_uris: set[str] = set()
+    try:
+        candidates = getattr(resp, "candidates", None) or []
+        for cand in candidates:
+            gm = getattr(cand, "grounding_metadata", None)
+            if gm is None:
+                continue
+            chunks = getattr(gm, "grounding_chunks", None) or []
+            for ch in chunks:
+                web = getattr(ch, "web", None)
+                if web is None and isinstance(ch, dict):
+                    web = ch.get("web")
+                if web is None:
+                    continue
+                uri = str(
+                    getattr(web, "uri", None) or (web.get("uri") if isinstance(web, dict) else "") or ""
+                ).strip()
+                title = str(
+                    getattr(web, "title", None) or (web.get("title") if isinstance(web, dict) else "") or ""
+                ).strip()
+                domain = str(
+                    getattr(web, "domain", None) or (web.get("domain") if isinstance(web, dict) else "") or ""
+                ).strip()
+                if not uri or uri in seen_uris:
+                    continue
+                seen_uris.add(uri)
+                sources.append(
+                    {
+                        "title": title or domain or uri,
+                        "uri": uri,
+                        "domain": domain,
+                    }
+                )
+    except Exception:
+        pass
+    return sources
 
 
 def key_fingerprint(api_key: str) -> str:
@@ -752,6 +891,24 @@ def _default_client_factory(api_key: str, timeout_s: float) -> Any:
     )
 
 
+def _is_temperature_deprecated_gemini(model: str) -> bool:
+    """Gemini 3.5-flash-lite, 3.6+, 3.8+, 4-* e Helium depreciam temperature/top_p/top_k."""
+    m = (model or "").strip().lower()
+    if not m:
+        return False
+    return any(
+        tok in m
+        for tok in (
+            "helium",
+            "hydrogen",
+            "gemini-4",
+            "gemini-3.5-flash-lite",
+            "gemini-3.6",
+            "gemini-3.8",
+        )
+    )
+
+
 def _build_genai_config(
     *,
     thinking_level: str | None,
@@ -760,7 +917,12 @@ def _build_genai_config(
     max_output_tokens: int | None,
     response_mime_type: str | None,
     response_schema: Any,
+    model: str = "",
+    service_tier: str | None = None,
+    enable_google_search: bool = False,
 ) -> Any:
+    eff_temp = None if _is_temperature_deprecated_gemini(model) else temperature
+    eff_tier = str(service_tier or "").strip().lower() or None
     try:
         from google.genai import types
     except Exception:
@@ -769,14 +931,18 @@ def _build_genai_config(
             cfg["thinking_level"] = thinking_level
         if system_instruction:
             cfg["system_instruction"] = system_instruction
-        if temperature is not None:
-            cfg["temperature"] = temperature
+        if eff_temp is not None:
+            cfg["temperature"] = eff_temp
         if max_output_tokens is not None:
             cfg["max_output_tokens"] = max_output_tokens
         if response_mime_type:
             cfg["response_mime_type"] = response_mime_type
         if response_schema is not None:
             cfg["response_schema"] = response_schema
+        if eff_tier in ("flex", "standard", "priority"):
+            cfg["service_tier"] = eff_tier
+        if enable_google_search:
+            cfg["tools"] = [{"google_search": {}}]
         return cfg
 
     kwargs: dict[str, Any] = {}
@@ -784,14 +950,18 @@ def _build_genai_config(
         kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=thinking_level)
     if system_instruction:
         kwargs["system_instruction"] = system_instruction
-    if temperature is not None:
-        kwargs["temperature"] = temperature
+    if eff_temp is not None:
+        kwargs["temperature"] = eff_temp
     if max_output_tokens is not None:
         kwargs["max_output_tokens"] = max_output_tokens
     if response_mime_type:
         kwargs["response_mime_type"] = response_mime_type
     if response_schema is not None:
         kwargs["response_schema"] = response_schema
+    if eff_tier in ("flex", "standard", "priority"):
+        kwargs["service_tier"] = eff_tier
+    if enable_google_search:
+        kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
     return types.GenerateContentConfig(**kwargs)
 
 
@@ -826,7 +996,7 @@ def _estimate_openrouter_cost_usd(
     elif "gpt-6.1-terra" in m:
         in_rate, cache_rate, out_rate = 1.00, 0.05, 5.00
     elif "glm-5.4" in m:
-        in_rate, cache_rate, out_rate = 1.40, 0.14, 4.40
+        in_rate, cache_rate, out_rate = 1.00, 0.10, 3.20
     elif "qwen4-max" in m:
         in_rate, cache_rate, out_rate = 1.425, 0.14, 4.275
     elif "mistral-large-4" in m:
@@ -962,6 +1132,11 @@ def _call_openrouter(
             "order": ["Anthropic"],
             "allow_fallbacks": True,
         }
+    elif model.lower().startswith("z-ai/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+        # Evita sort=throughput no GLM-5.4 (forçava endpoints caros como Modal a $1.40/$4.40)
+        payload["provider"] = {
+            "allow_fallbacks": True,
+        }
     elif model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
         payload["provider"] = {
             "sort": "throughput",
@@ -1072,6 +1247,7 @@ class AIRouter:
         base_model_cooldown_s: float = 180.0,
         max_model_cooldown_s: float = 180.0,
         key_429_cooldown_s: float = 60.0,
+        key_429_repeat_cooldown_s: float = 900.0,
         auth_cooldown_s: float = 3600.0,
         not_found_cooldown_s: float = 86400.0,
         openrouter_cooldown_s: float = 120.0,
@@ -1082,6 +1258,7 @@ class AIRouter:
         self._base_model_cooldown_s = base_model_cooldown_s
         self._max_model_cooldown_s = max_model_cooldown_s
         self._key_429_cooldown_s = key_429_cooldown_s
+        self._key_429_repeat_cooldown_s = key_429_repeat_cooldown_s
         self._auth_cooldown_s = auth_cooldown_s
         self._not_found_cooldown_s = not_found_cooldown_s
         self._openrouter_cooldown_s = openrouter_cooldown_s
@@ -1096,6 +1273,7 @@ class AIRouter:
         self._models_no_thinking: set[str] = set()
         self._key_429_until: dict[str, float] = {}
         self._pair_429_until: dict[tuple[str, str], float] = {}
+        self._pair_429_strikes: dict[tuple[str, str], int] = {}
         self._key_dead_until: dict[str, float] = {}
         self._cb_failures: dict[tuple[int, str], int] = {}
         self._cb_quarantine_until: dict[tuple[int, str], float] = {}
@@ -1105,6 +1283,8 @@ class AIRouter:
         self._model_stats: dict[str, dict[str, Any]] = {}
         self._last_response_meta: dict[str, Any] = {}
         self._recent_events: deque[dict[str, Any]] = deque(maxlen=40)
+        self._paid_spend_date: str = ""
+        self._paid_spend_usd: float = 0.0
 
     def reset_health(self) -> None:
         with self._lock:
@@ -1114,6 +1294,7 @@ class AIRouter:
             self._model_disabled.clear()
             self._key_429_until.clear()
             self._pair_429_until.clear()
+            self._pair_429_strikes.clear()
             self._key_dead_until.clear()
             self._cb_failures.clear()
             self._cb_quarantine_until.clear()
@@ -1121,6 +1302,36 @@ class AIRouter:
             self._in_flight_keys.clear()
             self._rr_cursor = 0
             self._recent_events.clear()
+            self._paid_spend_date = ""
+            self._paid_spend_usd = 0.0
+
+    def _current_utc_date(self, now: float | None = None) -> str:
+        ts = self._clock() if now is None else now
+        return time.strftime("%Y-%m-%d", time.gmtime(ts))
+
+    def get_paid_daily_spend_usd(self) -> float:
+        today = self._current_utc_date()
+        with self._lock:
+            if self._paid_spend_date != today:
+                self._paid_spend_date = today
+                self._paid_spend_usd = 0.0
+            return round(self._paid_spend_usd, 6)
+
+    def is_paid_daily_cap_reached(self) -> bool:
+        cap = get_gemini_paid_daily_cap_usd()
+        if cap <= 0.0:
+            return False
+        return self.get_paid_daily_spend_usd() >= cap
+
+    def _record_paid_spend_usd(self, cost_usd: float, now: float) -> None:
+        if cost_usd <= 0.0:
+            return
+        today = self._current_utc_date(now)
+        with self._lock:
+            if self._paid_spend_date != today:
+                self._paid_spend_date = today
+                self._paid_spend_usd = 0.0
+            self._paid_spend_usd += float(cost_usd)
 
     def _push_event(
         self,
@@ -1170,8 +1381,17 @@ class AIRouter:
             return [k.strip() for k in ctx.gemini_keys if k and k.strip()]
         return []
 
-    def _build_model_order(self, now: float, *, fast: bool = False) -> list[str]:
-        base = list(FAST_MODEL_CASCADE if fast else MODEL_CASCADE)
+    def _build_model_order(
+        self,
+        now: float,
+        *,
+        fast: bool = False,
+        models_override: list[str] | None = None,
+    ) -> list[str]:
+        if models_override:
+            base = [str(m).strip() for m in models_override if str(m).strip()]
+        else:
+            base = list(FAST_MODEL_CASCADE if fast else MODEL_CASCADE)
         with self._lock:
             active = [m for m in base if m not in self._model_disabled]
             if not active:
@@ -1182,6 +1402,27 @@ class AIRouter:
                 key=lambda m: self._model_open_until.get(m, 0.0),
             )
         return healthy + cooled
+
+    def _has_any_free_candidate(
+        self, models: list[str], pool: list[str], now: float
+    ) -> bool:
+        """Retorna True se houver pelo menos 1 par (modelo, chave grátis) fora de cooldown 429/quarentena/auth."""
+        if not models or not pool:
+            return False
+        with self._lock:
+            for model in models:
+                if model in self._model_disabled or self._model_open_until.get(model, 0.0) > now:
+                    continue
+                for idx, raw in enumerate(pool, start=1):
+                    fp = key_fingerprint(raw)
+                    if self._key_dead_until.get(fp, 0.0) > now:
+                        continue
+                    if self._pair_429_until.get((model, fp), 0.0) > now:
+                        continue
+                    if self._cb_quarantine_until.get((idx, model), 0.0) > now:
+                        continue
+                    return True
+        return False
 
     def _trip_model(self, model: str, now: float, reason: str, *, disable: bool = False) -> None:
         with self._lock:
@@ -1200,11 +1441,20 @@ class AIRouter:
             st = self._model_stats.setdefault(model, {"ok": 0, "err": 0, "ttft_sum": 0.0})
             st["err"] += 1
 
-    def _mark_key_rate_limited(self, model: str, kfp: str, now: float) -> None:
+    def _mark_key_rate_limited(self, model: str, kfp: str, now: float) -> float:
+        """Cooldown progressivo de 429: 1º erro -> 60s (RPM); 2º+ consecutivo -> 15 min (RPD/cota)."""
         with self._lock:
-            until = now + self._key_429_cooldown_s
+            strikes = self._pair_429_strikes.get((model, kfp), 0) + 1
+            self._pair_429_strikes[(model, kfp)] = strikes
+            cooldown = (
+                self._key_429_cooldown_s
+                if strikes == 1
+                else max(self._key_429_cooldown_s, self._key_429_repeat_cooldown_s)
+            )
+            until = now + cooldown
             self._key_429_until[kfp] = max(self._key_429_until.get(kfp, 0.0), until)
             self._pair_429_until[(model, kfp)] = until
+            return cooldown
 
     def _mark_key_dead(self, kfp: str, now: float) -> None:
         with self._lock:
@@ -1231,7 +1481,14 @@ class AIRouter:
             return False
 
     def _record_success(
-        self, model: str, key_index: int, ttft_s: float, total_s: float, attempts: list[AttemptLog]
+        self,
+        model: str,
+        key_index: int,
+        ttft_s: float,
+        total_s: float,
+        attempts: list[AttemptLog],
+        *,
+        kfp: str | None = None,
     ) -> None:
         with self._lock:
             self._model_strikes.pop(model, None)
@@ -1239,10 +1496,13 @@ class AIRouter:
             self._model_reason.pop(model, None)
             self._cb_failures.pop((key_index, model), None)
             self._cb_quarantine_until.pop((key_index, model), None)
+            if kfp:
+                self._pair_429_strikes.pop((model, kfp), None)
             st = self._model_stats.setdefault(model, {"ok": 0, "err": 0, "ttft_sum": 0.0})
             st["ok"] += 1
             st["ttft_sum"] += ttft_s
-            self._rr_cursor = max(0, int(key_index))
+            if key_index > 0:
+                self._rr_cursor = max(0, int(key_index))
             self._last_response_meta = {
                 "model": model,
                 "key_index": key_index,
@@ -1382,11 +1642,22 @@ class AIRouter:
         task_profile: str | None = None,
         history_messages: list[dict[str, str]] | None = None,
         models_override: list[str] | None = None,
+        gemini_models: list[str] | None = None,
+        thinking_level: str | None = None,
+        use_paid_gemini: bool = False,
+        paid_service_tier: str = "flex",
+        allow_flex_fallback_to_standard: bool = True,
+        paid_flex_timeout_s: float = 14.0,
+        paid_api_key: str | None = None,
+        enable_google_search: bool = False,
+        skip_free_gemini: bool = False,
         **_ignored: Any,
     ) -> AIResponse:
-        """Gemini (cascata) e, se falhar por indisponibilidade/quota/auth, fallback único no OpenRouter.
-        Quando prefer_openrouter=True e OPENROUTER_API_KEY estiver configurada, tenta OpenRouter primeiro
-        e só cai para Gemini (modo rápido) se o OpenRouter falhar.
+        """Orquestrador multi-camada:
+        - Padrão (prefer_openrouter=False): Gemini Grátis (cascata enxuta + teto de tempo + pulo 0ms se esgotado)
+          -> Gemini Pago isolado (se use_paid_gemini=True, Flex com fallback rápido para Standard e teto diário USD)
+          -> OpenRouter fallback.
+        - Quando prefer_openrouter=True: tenta OpenRouter primeiro e cai para Gemini se falhar.
         """
         t_start = self._clock()
         contents, _c_b64 = _strip_residual_base64(contents)
@@ -1398,6 +1669,7 @@ class AIRouter:
         if _b64_stripped:
             logger.warning("Trava central AIRouter: base64 residual removido antes do envio à IA.")
         cfg = get_active_openrouter_config()
+        resolved_paid_key = (paid_api_key or "").strip() if paid_api_key is not None else get_active_gemini_paid_key()
         _req_ctx = get_current_context()
         if _req_ctx is not None and not _req_ctx.can_use_server_keys:
             if not _req_ctx.gemini_keys and not (use_openrouter and cfg.get("api_key")):
@@ -1408,13 +1680,20 @@ class AIRouter:
         profile = TASK_PROFILES.get(str(task_profile or "").strip())
         if models_override is None:
             models_override = list(profile["openrouter_models"]) if profile else None
+        if gemini_models is None and profile and profile.get("gemini_models"):
+            gemini_models = list(profile["gemini_models"])
         if profile and reasoning_effort is None:
             reasoning_effort = profile.get("reasoning_effort")
-        profile_thinking = str(profile.get("thinking_level")) if (profile and profile.get("thinking_level")) else None
+        profile_thinking = (
+            str(thinking_level).strip().upper()
+            if thinking_level
+            else (str(profile.get("thinking_level")) if (profile and profile.get("thinking_level")) else None)
+        )
         if profile and "fast" in profile and not fast:
             fast = bool(profile["fast"])
         if profile and "temperature" in profile and temperature is None:
             temperature = float(profile["temperature"])
+
         if prefer_openrouter and use_openrouter and cfg["api_key"]:
             or_max_tokens = int(openrouter_max_tokens or 8192)
             or_error: AIRouterError | None = None
@@ -1453,6 +1732,7 @@ class AIRouter:
                     fast=fast,
                     gemini_budget_s=22.0 if not fast else 18.0,
                     thinking_level=profile_thinking,
+                    gemini_models=gemini_models,
                 )
             except AIRouterError as gem_exc:
                 if or_error is not None:
@@ -1466,45 +1746,322 @@ class AIRouter:
                 resp.base64_stripped = True
             return resp
 
-        try:
-            resp = self._generate_gemini(
-                self._prepend_history_to_contents(contents, history_messages),
-                keys=keys,
-                extra_keys=extra_keys,
-                system_instruction=system_instruction,
-                temperature=temperature,
-                max_output_tokens=max_output_tokens,
-                timeout_s=timeout_s,
-                response_mime_type=response_mime_type,
-                response_schema=response_schema,
-                fast=fast,
-                gemini_budget_s=gemini_budget_s,
-                thinking_level=profile_thinking,
+        gemini_contents = self._prepend_history_to_contents(contents, history_messages)
+        has_paid_fallback = bool(use_paid_gemini and resolved_paid_key)
+        has_or_fallback = bool(use_openrouter and cfg.get("api_key"))
+        accumulated_attempts: list[AttemptLog] = []
+        last_gemini_err: AIRouterError | None = None
+        daily_cap_hit = False
+
+        # Fase 1: Pool Grátis Gemini (exceto quando explicitamente pulado ou quando Google Search Grounding pago foi pedido)
+        run_free_phase = not skip_free_gemini and not (enable_google_search and has_paid_fallback)
+        if run_free_phase:
+            try:
+                resp = self._generate_gemini(
+                    gemini_contents,
+                    keys=keys,
+                    extra_keys=extra_keys,
+                    system_instruction=system_instruction,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                    timeout_s=timeout_s,
+                    response_mime_type=response_mime_type,
+                    response_schema=response_schema,
+                    fast=fast,
+                    gemini_budget_s=gemini_budget_s,
+                    thinking_level=profile_thinking,
+                    gemini_models=gemini_models,
+                    skip_cooled_free_pool=(has_paid_fallback or has_or_fallback),
+                )
+                resp.wall_s = max(0.0, self._clock() - t_start)
+                if _b64_stripped:
+                    resp.base64_stripped = True
+                return resp
+            except AIRouterError as exc:
+                last_gemini_err = exc
+                accumulated_attempts.extend(exc.attempts)
+                if exc.kind not in OPENROUTER_FALLBACK_KINDS:
+                    raise
+
+        # Fase 2: Chave Paga Isolada do Google AI Studio (Flex -> Standard, com teto diário de segurança)
+        if has_paid_fallback:
+            paid_models = list(gemini_models) if gemini_models else list(CARD_GEMINI_CASCADE)
+            try:
+                resp_paid = self._generate_gemini_paid(
+                    gemini_contents,
+                    api_key=resolved_paid_key,
+                    models=paid_models,
+                    system_instruction=system_instruction,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                    timeout_s=timeout_s,
+                    flex_timeout_s=paid_flex_timeout_s,
+                    response_mime_type=response_mime_type,
+                    response_schema=response_schema,
+                    thinking_level=profile_thinking,
+                    service_tier=paid_service_tier,
+                    allow_flex_fallback_to_standard=allow_flex_fallback_to_standard,
+                    enable_google_search=enable_google_search,
+                    prior_attempts=accumulated_attempts,
+                    t_start=t_start,
+                    fallback_used=bool(run_free_phase and last_gemini_err is not None),
+                )
+                if _b64_stripped:
+                    resp_paid.base64_stripped = True
+                return resp_paid
+            except AIRouterError as paid_exc:
+                if paid_exc.kind == "billing_error" and "teto diário" in str(paid_exc).lower():
+                    daily_cap_hit = True
+                last_gemini_err = paid_exc
+                accumulated_attempts = list(paid_exc.attempts)
+                if paid_exc.kind == "client_error":
+                    raise
+
+        # Fase 3: OpenRouter fallback
+        if not has_or_fallback:
+            if last_gemini_err is not None:
+                raise last_gemini_err
+            raise AIRouterError(
+                "auth_error",
+                "Nenhuma chave Gemini ou OpenRouter disponível.",
+                attempts=accumulated_attempts,
             )
-            resp.wall_s = max(0.0, self._clock() - t_start)
-            if _b64_stripped:
-                resp.base64_stripped = True
-            return resp
-        except AIRouterError as exc:
-            if not use_openrouter or not cfg["api_key"] or exc.kind not in OPENROUTER_FALLBACK_KINDS:
-                raise
-            resp_fb = self._generate_openrouter(
-                contents,
-                cfg=cfg,
-                gemini_error=exc,
-                t_start=t_start,
-                system=system_instruction,
-                max_tokens=int(openrouter_max_tokens or max_output_tokens or 8192),
-                temperature=temperature,
-                json_mode=response_mime_type == "application/json",
-                fallback_used=True,
-                models_override=models_override,
-                reasoning_effort=reasoning_effort,
-                history_messages=history_messages,
+
+        if last_gemini_err is None:
+            last_gemini_err = AIRouterError(
+                "model_outage",
+                "Fase Gemini ignorada ou indisponível.",
+                attempts=accumulated_attempts,
             )
-            if _b64_stripped:
-                resp_fb.base64_stripped = True
-            return resp_fb
+        else:
+            last_gemini_err.attempts = accumulated_attempts
+
+        resp_fb = self._generate_openrouter(
+            contents,
+            cfg=cfg,
+            gemini_error=last_gemini_err,
+            t_start=t_start,
+            system=system_instruction,
+            max_tokens=int(openrouter_max_tokens or max_output_tokens or 8192),
+            temperature=temperature,
+            json_mode=response_mime_type == "application/json",
+            fallback_used=True,
+            models_override=models_override,
+            reasoning_effort=reasoning_effort,
+            history_messages=history_messages,
+        )
+        resp_fb.daily_cap_hit = daily_cap_hit
+        if _b64_stripped:
+            resp_fb.base64_stripped = True
+        return resp_fb
+
+    def _generate_gemini_paid(
+        self,
+        contents: Any,
+        *,
+        api_key: str,
+        models: list[str],
+        system_instruction: str | None,
+        temperature: float | None,
+        max_output_tokens: int | None,
+        timeout_s: float,
+        flex_timeout_s: float,
+        response_mime_type: str | None,
+        response_schema: Any,
+        thinking_level: str | None,
+        service_tier: str,
+        allow_flex_fallback_to_standard: bool,
+        enable_google_search: bool,
+        prior_attempts: list[AttemptLog],
+        t_start: float,
+        fallback_used: bool,
+    ) -> AIResponse:
+        attempts = list(prior_attempts)
+        if not api_key:
+            raise AIRouterError("auth_error", "GEMINI_PAID_API_KEY não configurada.", attempts=attempts)
+
+        cap_usd = get_gemini_paid_daily_cap_usd()
+        spent_usd = self.get_paid_daily_spend_usd()
+        if cap_usd > 0.0 and spent_usd >= cap_usd:
+            msg = f"Teto diário da chave paga Google atingido (US$ {spent_usd:.4f} / US$ {cap_usd:.2f})."
+            logger.warning(msg)
+            attempts.append(
+                AttemptLog(
+                    model="gemini_paid:cap",
+                    key_index=0,
+                    status="skipped",
+                    kind="billing_error",
+                    detail=msg[:180],
+                )
+            )
+            raise AIRouterError("billing_error", msg, attempts=attempts)
+
+        req_tier = str(service_tier or "flex").strip().lower()
+        if req_tier not in ("flex", "standard"):
+            req_tier = "flex"
+        # Google Search Grounding funciona melhor no Standard; se flex for pedido com search, permite fallback imediato
+        tier_chain = (
+            ["flex", "standard"]
+            if (req_tier == "flex" and allow_flex_fallback_to_standard)
+            else [req_tier]
+        )
+
+        last_err_msg = ""
+        last_kind: ErrorKind = "model_outage"
+
+        for model in models:
+            base_thinking = resolve_thinking_level(model, thinking_level)
+            with self._lock:
+                use_thinking = bool(base_thinking) and (model not in self._models_no_thinking)
+
+            for tier in tier_chain:
+                eff_timeout = flex_timeout_s if tier == "flex" else max(timeout_s, 20.0)
+                client = self._get_client(api_key, eff_timeout)
+                kind: ErrorKind = "model_outage"
+                safe_msg = ""
+
+                for _retry_thinking in range(2):
+                    t0 = self._clock()
+                    try:
+                        cfg = _build_genai_config(
+                            thinking_level=base_thinking if use_thinking else None,
+                            system_instruction=system_instruction,
+                            temperature=temperature,
+                            max_output_tokens=max_output_tokens,
+                            response_mime_type=response_mime_type,
+                            response_schema=response_schema,
+                            model=model,
+                            service_tier=tier,
+                            enable_google_search=enable_google_search,
+                        )
+                        resp = client.models.generate_content(
+                            model=model, contents=contents, config=cfg
+                        )
+                        text, finish_reason = _extract_response_text(resp)
+                        now = self._clock()
+                        elapsed = max(0.0, now - t0)
+                        if not text.strip():
+                            raise RuntimeError(f"empty_response (finish_reason={finish_reason})")
+                        g_usage = _extract_gemini_usage(resp)
+                        cost_usd = _estimate_gemini_cost_usd(
+                            model,
+                            g_usage["prompt_tokens"],
+                            g_usage["cached_tokens"],
+                            g_usage["completion_tokens"],
+                            g_usage["reasoning_tokens"],
+                            service_tier=tier,
+                        )
+                        self._record_paid_spend_usd(cost_usd, now)
+                        grounding_sources = (
+                            _extract_gemini_grounding_sources(resp) if enable_google_search else []
+                        )
+                        cost_src = "estimated_flex" if tier == "flex" else "estimated_standard"
+                        attempts.append(
+                            AttemptLog(
+                                model=f"gemini_paid:{model}:{tier}",
+                                key_index=0,
+                                status="ok",
+                                elapsed_s=elapsed,
+                            )
+                        )
+                        self._push_event(
+                            event="ok",
+                            model=f"gemini_paid:{model}:{tier}",
+                            key_index=0,
+                            detail=f"cost=${cost_usd:.5f}",
+                            elapsed_s=elapsed,
+                        )
+                        return AIResponse(
+                            text=text,
+                            model=model,
+                            key_index=0,
+                            ttft_s=elapsed,
+                            total_s=elapsed,
+                            finish_reason=finish_reason,
+                            attempts=attempts,
+                            provider="gemini_paid",
+                            fallback_used=fallback_used,
+                            wall_s=max(0.0, now - t_start),
+                            prompt_tokens=g_usage["prompt_tokens"],
+                            completion_tokens=g_usage["completion_tokens"],
+                            cached_tokens=g_usage["cached_tokens"],
+                            reasoning_tokens=g_usage["reasoning_tokens"],
+                            cost_usd=round(cost_usd, 6),
+                            cost_source=cost_src,
+                            service_tier=tier,
+                            grounding_sources=grounding_sources,
+                            usage_ledger=[{
+                                "stage": "fallback" if fallback_used else "primary",
+                                "provider": "gemini_paid",
+                                "model": model,
+                                "service_tier": tier,
+                                "key_index": 0,
+                                "prompt_tokens": g_usage["prompt_tokens"],
+                                "cached_tokens": g_usage["cached_tokens"],
+                                "completion_tokens": g_usage["completion_tokens"],
+                                "reasoning_tokens": g_usage["reasoning_tokens"],
+                                "cost_usd": round(cost_usd, 6),
+                                "cost_source": cost_src,
+                                "elapsed_s": round(elapsed, 2),
+                            }],
+                        )
+                    except Exception as exc:
+                        elapsed = max(0.0, self._clock() - t0)
+                        safe_msg = mask_secrets(str(exc), [api_key])
+                        kind = classify_error(safe_msg)
+                        last_err_msg = safe_msg
+                        last_kind = kind
+                        attempts.append(
+                            AttemptLog(
+                                model=f"gemini_paid:{model}:{tier}",
+                                key_index=0,
+                                status="error",
+                                kind=kind,
+                                detail=safe_msg[:180],
+                                elapsed_s=elapsed,
+                            )
+                        )
+                        self._push_event(
+                            event="error",
+                            model=f"gemini_paid:{model}:{tier}",
+                            key_index=0,
+                            kind=kind,
+                            detail=safe_msg,
+                            elapsed_s=elapsed,
+                        )
+                        if kind == "thinking_400" and use_thinking:
+                            with self._lock:
+                                self._models_no_thinking.add(model)
+                            use_thinking = False
+                            continue
+                        break
+
+                if kind in ("auth_error", "billing_error"):
+                    logger.error("Gemini Pago %s em %s: %s", kind, model, safe_msg[:160])
+                    raise AIRouterError(kind, f"Chave paga Google falhou ({kind}): {safe_msg}", attempts=attempts)
+                if kind == "client_error":
+                    # Se Flex ou service_tier não for suportado pelo endpoint/modelo, tenta Standard antes de abortar
+                    if tier == "flex" and "standard" in tier_chain:
+                        logger.warning("Gemini Pago Flex rejeitado em %s (%s); tentando Standard.", model, safe_msg[:120])
+                        continue
+                    raise AIRouterError("client_error", f"Requisição rejeitada pela API paga: {safe_msg}", attempts=attempts)
+                if kind == "model_404":
+                    break
+                if tier == "flex" and "standard" in tier_chain:
+                    logger.warning(
+                        "Gemini Pago Flex indisponível/lento em %s (%s); subindo para Standard.",
+                        model,
+                        safe_msg[:120],
+                    )
+                    continue
+                # Standard falhou neste modelo -> próximo modelo pago
+                break
+
+        raise AIRouterError(
+            last_kind,
+            f"Gemini Pago falhou em todos os modelos ({len(attempts)} tentativa(s)): {last_err_msg}",
+            attempts=attempts,
+        )
 
     def _generate_openrouter(
         self,
@@ -1655,6 +2212,9 @@ class AIRouter:
         fast: bool = False,
         gemini_budget_s: float | None = None,
         thinking_level: str | None = None,
+        gemini_models: list[str] | None = None,
+        skip_cooled_free_pool: bool = False,
+        max_outage_attempts_per_model: int | None = None,
     ) -> AIResponse:
         pool = self._resolve_keys(keys, extra_keys)
         if not pool:
@@ -1668,8 +2228,32 @@ class AIRouter:
         deadline = (self._clock() + gemini_budget_s) if gemini_budget_s else None
 
         now = self._clock()
-        models = self._build_model_order(now, fast=fast)
+        models = self._build_model_order(now, fast=fast, models_override=gemini_models)
         attempts: list[AttemptLog] = []
+
+        # Pulo em 0 ms quando todo o pool grátis está em cooldown/quarentena e existe fallback (pago ou OpenRouter)
+        if skip_cooled_free_pool and not self._has_any_free_candidate(models, pool, now):
+            msg = "Pool grátis Gemini inteiramente em cooldown; pulando fase grátis em 0ms."
+            logger.info(msg)
+            attempts.append(
+                AttemptLog(
+                    model="gemini_free:pool",
+                    key_index=0,
+                    status="skipped",
+                    kind="rate_limit",
+                    detail=msg,
+                )
+            )
+            raise AIRouterError("rate_limit", msg, attempts=attempts)
+
+        if max_outage_attempts_per_model is not None:
+            outage_cap = max(1, int(max_outage_attempts_per_model))
+        elif gemini_budget_s is not None and gemini_budget_s <= 14.0:
+            # Budget apertado (edições ao vivo): no máximo 1 tentativa por modelo em erro 5xx/timeout
+            outage_cap = 1
+        else:
+            # Nunca faz loop cego nas 4 chaves em 503/timeout: no máximo 1 tentativa extra em outra chave saudável
+            outage_cap = 2
 
         for model in models:
             now = self._clock()
@@ -1683,6 +2267,7 @@ class AIRouter:
 
             base_thinking = resolve_thinking_level(model, thinking_level)
             tried_fps: set[str] = set()
+            outage_attempts_this_model = 0
 
             for key_idx, raw_key, kfp in candidates:
                 if kfp in tried_fps:
@@ -1708,7 +2293,7 @@ class AIRouter:
                         for _, _, fp in candidates
                     )
                     use_thinking = bool(base_thinking) and (model not in self._models_no_thinking)
-                if pair_until > now and (has_free_left or model != models[-1]):
+                if pair_until > now and (has_free_left or model != models[-1] or skip_cooled_free_pool):
                     continue
 
                 attempt_timeout = timeout_s
@@ -1746,6 +2331,7 @@ class AIRouter:
                                 max_output_tokens=max_output_tokens,
                                 response_mime_type=response_mime_type,
                                 response_schema=response_schema,
+                                model=model,
                             )
                             resp = client.models.generate_content(
                                 model=model, contents=contents, config=cfg
@@ -1757,7 +2343,7 @@ class AIRouter:
                             attempts.append(
                                 AttemptLog(model=model, key_index=key_idx, status="ok", elapsed_s=elapsed)
                             )
-                            self._record_success(model, key_idx, elapsed, elapsed, attempts)
+                            self._record_success(model, key_idx, elapsed, elapsed, attempts, kfp=kfp)
                             g_usage = _extract_gemini_usage(resp)
                             return AIResponse(
                                 text=text,
@@ -1835,6 +2421,7 @@ class AIRouter:
                     self._trip_model(model, now, safe_msg, disable=True)
                     break
                 if kind == "model_outage":
+                    outage_attempts_this_model += 1
                     quarantined = self._record_pair_failure(key_idx, model, now)
                     if quarantined:
                         logger.warning(
@@ -1847,12 +2434,14 @@ class AIRouter:
                         fp not in tried_fps and not self._is_pair_quarantined(k_i, model, now)
                         for k_i, _, fp in candidates
                     )
-                    if has_more_healthy_keys:
+                    if outage_attempts_this_model < outage_cap and has_more_healthy_keys:
                         logger.warning(
-                            "Gemini indisponível (%s) em %s key=#%s; tentando próxima chave saudável.",
+                            "Gemini indisponível (%s) em %s key=#%s; tentando mais 1 chave saudável (%d/%d).",
                             safe_msg[:100],
                             model,
                             key_idx,
+                            outage_attempts_this_model,
+                            outage_cap,
                         )
                         continue
                     logger.warning("Gemini indisponível (%s) em %s; pulando imediatamente para próximo modelo.", safe_msg[:100], model)
@@ -1871,8 +2460,8 @@ class AIRouter:
                             model,
                             self._circuit_quarantine_s,
                         )
-                    self._mark_key_rate_limited(model, kfp, now)
-                    logger.warning("Rate limit 429 em %s key=#%s; cooldown %.0fs e rotacionando chave.", model, key_idx, self._key_429_cooldown_s)
+                    cd_s = self._mark_key_rate_limited(model, kfp, now)
+                    logger.warning("Rate limit 429 em %s key=#%s; cooldown %.0fs e rotacionando chave.", model, key_idx, cd_s)
                     continue
 
         last = attempts[-1].detail if attempts else "Sem detalhes."
@@ -1973,7 +2562,14 @@ class AIRouter:
         _gj_profile = TASK_PROFILES.get(_gj_profile_name)
         _gj_models_override = kwargs.get("models_override") or (list(_gj_profile["openrouter_models"]) if _gj_profile else None)
         _gj_effort = kwargs.get("reasoning_effort") or (_gj_profile.get("reasoning_effort") if _gj_profile else None)
-        _gj_thinking = str(_gj_profile.get("thinking_level")) if (_gj_profile and _gj_profile.get("thinking_level")) else None
+        _gj_thinking = (
+            str(kwargs.get("thinking_level")).strip().upper()
+            if kwargs.get("thinking_level")
+            else (str(_gj_profile.get("thinking_level")) if (_gj_profile and _gj_profile.get("thinking_level")) else None)
+        )
+        _gj_gemini_models = kwargs.get("gemini_models") or (
+            list(_gj_profile["gemini_models"]) if (_gj_profile and _gj_profile.get("gemini_models")) else None
+        )
         _gj_history = kwargs.get("history_messages")
         fallback_or_max_tokens = int(
             kwargs.get("openrouter_max_tokens") or kwargs.get("max_output_tokens") or 8192
@@ -2039,6 +2635,7 @@ class AIRouter:
                     fast=eff_fast,
                     gemini_budget_s=22.0,
                     thinking_level=_gj_thinking,
+                    gemini_models=_gj_gemini_models,
                 )
                 ok_g, parsed_g, err_g = self._try_parse_and_validate(
                     resp_gem.text, validator, resp=resp_gem, reject_truncated=reject_truncated
@@ -2055,12 +2652,14 @@ class AIRouter:
                 attempts.extend(exc.attempts)
 
         else:
-            # Gemini retornou JSON inválido: tenta 1 reparo em Gemini com o material original e, se persistir, cai para OpenRouter
+            # Gemini (grátis ou pago) retornou JSON inválido: tenta 1 reparo com o material original e, se persistir, cai para OpenRouter
             if retry_on_invalid:
                 repair_contents = self._build_json_repair_contents(contents, err_reason, resp.text)
                 gemini_kwargs = dict(kwargs)
                 gemini_kwargs["use_openrouter"] = False
                 gemini_kwargs["prefer_openrouter"] = False
+                if resp.provider == "gemini_paid":
+                    gemini_kwargs["skip_free_gemini"] = True
                 try:
                     resp2 = self.generate(repair_contents, **gemini_kwargs)
                     ok2, parsed2, err2 = self._try_parse_and_validate(
@@ -2193,6 +2792,7 @@ class AIRouter:
                             max_output_tokens=max_output_tokens,
                             response_mime_type=None,
                             response_schema=None,
+                            model=model,
                         )
                         stream = client.models.generate_content_stream(
                             model=model, contents=contents, config=cfg
@@ -2212,7 +2812,7 @@ class AIRouter:
                         attempts.append(
                             AttemptLog(model=model, key_index=key_idx, status="ok", elapsed_s=total)
                         )
-                        self._record_success(model, key_idx, ttft, total, attempts)
+                        self._record_success(model, key_idx, ttft, total, attempts, kfp=kfp)
                         return
                     except Exception as exc:
                         elapsed = max(0.0, self._clock() - t0)
@@ -2281,6 +2881,9 @@ class AIRouter:
     def get_health_snapshot(self, keys: list[str] | None = None) -> dict[str, Any]:
         now = self._clock()
         pool = keys if keys is not None else self._resolve_keys(None, "")
+        paid_configured = bool(get_active_gemini_paid_key())
+        paid_spend = self.get_paid_daily_spend_usd()
+        paid_cap = get_gemini_paid_daily_cap_usd()
         with self._lock:
             models_info = []
             for m in MODEL_CASCADE:
@@ -2336,6 +2939,12 @@ class AIRouter:
             "keys": keys_info,
             "last_call": last_meta,
             "recent_events": events,
+            "paid_gemini": {
+                "configured": paid_configured,
+                "daily_spend_usd": paid_spend,
+                "daily_cap_usd": paid_cap,
+                "cap_reached": bool(paid_cap > 0.0 and paid_spend >= paid_cap),
+            },
         }
 
 

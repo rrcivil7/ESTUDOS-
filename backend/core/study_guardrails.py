@@ -398,3 +398,37 @@ def apply_text_node_patches(
             applied.append(f"{wrong} → {right}")
     return "".join(parts), applied
 
+
+_VERTICAL_STACKING_REQ_RE = re.compile(
+    r"(?:t[oó]picos?\s+vertic\w*|um\s+acima\s+do\s+outro|um\s+embaixo\s+do\s+outro|"
+    r"empilh\w*|lista\s+vertical|desmembr\w*|par[eê]nteses?|"
+    r"visualiza[cç][aã]o\s+gr[aá]fica.*t[oó]pico|t[oó]pico.*acima)",
+    re.IGNORECASE,
+)
+_PAREN_BLOCK_RE = re.compile(r"\(([^()]{25,})\)")
+
+
+def wants_vertical_stacking(instruction: str) -> bool:
+    """Retorna True se o aluno pediu explicitamente tópicos verticais / empilhar itens um acima do outro."""
+    return bool(_VERTICAL_STACKING_REQ_RE.search(str(instruction or "")))
+
+
+_REAL_HTML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9:-]*(?:\s+[^<>]*)?/?>")
+
+
+def has_cramped_parenthetical_list(html_str: str, *, min_items: int = 4) -> list[str]:
+    """Detecta blocos de texto com >= min_items itens separados por vírgula espremidos dentro de parênteses."""
+    raw = str(html_str or "")
+    if not raw or "(" not in raw:
+        return []
+    plain = _REAL_HTML_TAG_RE.sub(" ", raw)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    offenders: list[str] = []
+    for m in _PAREN_BLOCK_RE.finditer(plain):
+        inner = m.group(1).strip()
+        # Separa por vírgulas que não sejam decimais (ex.: 0,7 ou 1,5)
+        items = [part.strip() for part in re.split(r",(?!\d)", inner) if part.strip()]
+        if len(items) >= max(3, int(min_items)):
+            offenders.append(f"({inner[:120]})")
+    return offenders
+

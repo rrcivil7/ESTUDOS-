@@ -207,11 +207,43 @@ export interface AiMeta {
   reasoning_tokens?: number;
   cost_usd?: number;
   cost_source?: string;
+  service_tier?: string;
+  grounding_sources?: GroundingSource[];
+  daily_cap_hit?: boolean;
   primary_elapsed_s?: number;
   client_elapsed_s?: number;
   http_overhead_s?: number;
   etapas?: AiStageMeta[];
   usage_breakdown?: UsageBreakdown;
+}
+
+export interface GroundingSource {
+  title: string;
+  uri: string;
+  domain?: string;
+}
+
+export interface GuidelineAuditFinding {
+  trecho: string;
+  problema: string;
+  correcao: string;
+  diretriz: string;
+}
+
+export interface GuidelineAuditData {
+  status: "atualizado" | "atencao" | "erro_encontrado";
+  resumo: string;
+  achados: GuidelineAuditFinding[];
+  fontes: GroundingSource[];
+  usou_busca_web: boolean;
+  card_sugerido: V4Card | null;
+}
+
+export interface BatchOptimizePreviewData {
+  drafts: Record<string, V4Card>;
+  notas: Record<string, string>;
+  skipped_ids: string[];
+  processed_count: number;
 }
 
 export type AiEnvelope<T> = Envelope<T> & Partial<AiMeta>;
@@ -226,6 +258,7 @@ export interface CardChatData {
   atualizou_card: boolean;
   resumo_mudanca: string;
   card: V4Card | null;
+  grounding_sources?: GroundingSource[];
 }
 
 export type SplitOriginalAction = "suspend" | "replace" | "keep";
@@ -300,15 +333,34 @@ function shortModelName(model?: string): string {
 function compactStageLabel(stage: AiStageMeta): string {
   if (stage.stage === "revisor_ptbr") return "Revisor PT-BR";
   if (stage.stage === "auditoria_chat") return "Auditoria";
+  if (stage.stage === "auditoria_diretriz") return "Diretriz Web";
   if (stage.stage === "retry_truncamento") return "Retry";
   if (stage.stage === "filtro_ptbr") return "Filtro PT-BR";
   return shortModelName(stage.model) || stage.label || stage.stage;
 }
 
-/** Ex.: `glm-5.4 (2,7s) + Revisor PT-BR (4,5s) · 7,3s` ou `OpenRouter · glm-5.4 · 2,7s`. */
+export function formatProviderLabel(
+  provider?: string,
+  serviceTier?: string,
+  costSource?: string
+): string {
+  const p = String(provider || "").toLowerCase();
+  const tier = String(serviceTier || "").toLowerCase();
+  const src = String(costSource || "").toLowerCase();
+  if (p === "gemini_paid") {
+    if (tier === "flex" || src === "estimated_flex") return "Gemini Pago Flex";
+    return "Gemini Pago";
+  }
+  if (p === "gemini" || p === "gemini_free") return "Gemini Grátis";
+  if (p === "openrouter") return "OpenRouter";
+  if (p === "local") return "Local";
+  return String(provider || "");
+}
+
+/** Ex.: `glm-5.4 (2,7s) + Revisor PT-BR (4,5s) · 7,3s` ou `Gemini Pago Flex · gemini-helium · 2,7s`. */
 export function formatAiMeta(meta?: Partial<AiMeta> | null): string {
   if (!meta || !meta.provider || !meta.model_used) return "";
-  const provider = meta.provider === "openrouter" ? "OpenRouter" : meta.provider === "gemini" ? "Gemini" : String(meta.provider);
+  const provider = formatProviderLabel(meta.provider, meta.service_tier, meta.cost_source);
   const model = shortModelName(meta.model_used);
   const serverSecs = typeof meta.elapsed_s === "number" ? meta.elapsed_s : undefined;
   const clientSecs = typeof meta.client_elapsed_s === "number" ? meta.client_elapsed_s : undefined;
@@ -375,6 +427,12 @@ export function extractAiMeta(env?: Partial<AiMeta> | null): AiMeta | null {
     reasoning_tokens: Number(env.reasoning_tokens ?? 0),
     cost_usd: Number(env.cost_usd ?? 0),
     cost_source: env.cost_source ? String(env.cost_source) : undefined,
+    service_tier: env.service_tier ? String(env.service_tier) : undefined,
+    grounding_sources:
+      Array.isArray(env.grounding_sources) && env.grounding_sources.length > 0
+        ? env.grounding_sources
+        : undefined,
+    daily_cap_hit: Boolean(env.daily_cap_hit) || undefined,
     primary_elapsed_s:
       typeof env.primary_elapsed_s === "number" && env.primary_elapsed_s >= 0
         ? Number(env.primary_elapsed_s)
@@ -920,6 +978,31 @@ export const api = {
       { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
       true,
       90_000
+    ),
+  auditCardGuidelines: (body: {
+    card: V4Card;
+    frente?: string;
+    verso?: string;
+    deck?: string;
+    tags?: string[];
+    foco_usuario?: string;
+  }, opts?: { signal?: AbortSignal }) =>
+    req<AiEnvelope<GuidelineAuditData>>(
+      "/api/anki/audit-guidelines",
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
+      true,
+      90_000
+    ),
+  optimizeCardsBatchPreview: (body: {
+    cards: Array<V4Card & { batch_key: string }>;
+    skip_already_v4?: boolean;
+    study_mode?: StudyMode;
+  }, opts?: { signal?: AbortSignal }) =>
+    req<AiEnvelope<BatchOptimizePreviewData>>(
+      "/api/anki/optimize-batch-preview",
+      { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
+      true,
+      120_000
     ),
   editCardSpec: (body: {
     card: V4Card;

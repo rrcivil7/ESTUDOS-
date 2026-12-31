@@ -69,6 +69,26 @@ def get_gemini_keys(extra: str = "") -> list[str]:
     return candidates
 
 
+DEFAULT_GEMINI_PAID_DAILY_CAP_USD = 0.50
+
+
+def get_gemini_paid_key() -> str:
+    """Chave paga isolada do Google AI Studio (nunca misturada com o pool grátis GEMINI_API_KEY_1..4)."""
+    return get_secret("GEMINI_PAID_API_KEY")
+
+
+def get_gemini_paid_daily_cap_usd() -> float:
+    """Teto diário de gasto (USD) na chave paga do Google AI Studio para proteger o saldo."""
+    raw = get_secret("GEMINI_PAID_DAILY_CAP_USD")
+    if not raw:
+        return DEFAULT_GEMINI_PAID_DAILY_CAP_USD
+    try:
+        val = float(raw.replace(",", "."))
+        return max(0.0, val)
+    except ValueError:
+        return DEFAULT_GEMINI_PAID_DAILY_CAP_USD
+
+
 def get_github_config() -> tuple[str, str, str]:
     token = get_secret("GITHUB_TOKEN")
     repo = get_secret("GITHUB_REPO", DEFAULT_GITHUB_REPO)

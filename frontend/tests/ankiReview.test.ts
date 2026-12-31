@@ -7,6 +7,7 @@ import {
   applyCardOptimizationToAgenda,
   AREA_LIMITS_KEY,
   buildReviewQueue,
+  cardHasImages,
   clampAreaLimit,
   computeAnkiIntervals,
   computeAreaSummaries,
@@ -20,9 +21,11 @@ import {
   formatNextReviewLabel,
   getAnkiStudyDayKey,
   getCardReviewKey,
+  isCardAlreadyV4,
   loadAreaLimits,
   loadCachedAgenda,
   loadExtraAllowance,
+  loadFlexBatchPreoptEnabled,
   loadFutureScheduled,
   loadOfflineCardSaves,
   loadOfflineOutbox,
@@ -37,7 +40,9 @@ import {
   ROUTINE_CONFIG_KEY,
   saveAreaLimits,
   saveCachedAgenda,
+  saveFlexBatchPreoptEnabled,
   sanitizeCardHtml,
+  selectNextFlexBatchCandidates,
   syncStudyDayRollover,
   TODAY_PROGRESS_KEY,
   type StorageLike,
@@ -762,5 +767,45 @@ describe("ankiReview — áreas, limites diários e fila", () => {
     assert.equal(undone.removed?.ease, 3);
     assert.equal(undone.remaining.length, 1);
     assert.equal(undone.remaining[0].ease, 1);
+  });
+
+  it("lote sequencial Flex começa desligado (toggle ativável), persiste e exclui cards com <img>, já V4 e em voo", () => {
+    const storage = new MemoryStorage();
+    assert.equal(loadFlexBatchPreoptEnabled(storage), false);
+    saveFlexBatchPreoptEnabled(true, storage);
+    assert.equal(loadFlexBatchPreoptEnabled(storage), true);
+
+    const queue = [
+      { reviewKey: "cid:0", card: { card_id: 0, deck: "Cirurgia", frente: "Atual", verso: "Resp 0" } as AgendaCard },
+      { reviewKey: "cid:1", card: { card_id: 1, deck: "Cirurgia", frente: "Texto 1", verso: "Resp 1" } as AgendaCard },
+      { reviewKey: "cid:2", card: { card_id: 2, deck: "Cirurgia", frente: '<img src="a.png">Img', verso: "Resp 2" } as AgendaCard },
+      {
+        reviewKey: "cid:3",
+        card: {
+          card_id: 3,
+          deck: "Cirurgia",
+          frente: "Já V4",
+          verso: '<div style="background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;">Ok</div>',
+        } as AgendaCard,
+      },
+      { reviewKey: "cid:4", card: { card_id: 4, deck: "Cirurgia", frente: "Texto 4", verso: "Resp 4" } as AgendaCard },
+      { reviewKey: "cid:5", card: { card_id: 5, deck: "Cirurgia", frente: "Texto 5", verso: "Resp 5" } as AgendaCard },
+      { reviewKey: "cid:6", card: { card_id: 6, deck: "Cirurgia", frente: "Texto 6", verso: "Resp 6" } as AgendaCard },
+    ];
+
+    assert.equal(cardHasImages(queue[2].card), true);
+    assert.equal(isCardAlreadyV4(queue[3].card), true);
+
+    const selected = selectNextFlexBatchCandidates(queue, {
+      alreadyDraftedKeys: { "cid:5": true },
+      inFlightKeys: new Set(["cid:4"]),
+      failedKeys: new Set(),
+      maxBatchSize: 4,
+    });
+    // Pula cid:0 (atual), cid:2 (imagem), cid:3 (já V4), cid:4 (em voo), cid:5 (já tem rascunho)
+    assert.deepEqual(
+      selected.map((x) => x.reviewKey),
+      ["cid:1", "cid:6"]
+    );
   });
 });

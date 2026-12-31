@@ -2152,3 +2152,86 @@ export function applyLocalSrsTransition(
     next_reviews: computeAnkiIntervals(baseUpdated, deckConfig),
   };
 }
+
+export const FLEX_BATCH_PREOPT_KEY = "estudos_v2_anki_flex_batch_preopt_v1";
+
+export function loadFlexBatchPreoptEnabled(storage: StorageLike | null = getDefaultStorage()): boolean {
+  if (!storage) return false;
+  try {
+    return storage.getItem(FLEX_BATCH_PREOPT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveFlexBatchPreoptEnabled(
+  enabled: boolean,
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(FLEX_BATCH_PREOPT_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignora quota/storage indisponivel
+  }
+}
+
+export function cardHasImages(card?: Partial<AgendaCard | V4Card> | null): boolean {
+  if (!card) return false;
+  const f = String(card.frente || "");
+  const v = String(card.verso || "");
+  return /<img\b/i.test(f) || /<img\b/i.test(v);
+}
+
+export function isCardAlreadyV4(card?: Partial<AgendaCard | V4Card> | null): boolean {
+  if (!card) return false;
+  const v = String(card.verso || "").toLowerCase();
+  if (!v) return false;
+  return (
+    v.includes("border-left:4px solid") ||
+    v.includes("border-left: 4px solid") ||
+    v.includes("rgba(30,136,229") ||
+    v.includes("rgba(251,140,0") ||
+    v.includes("rgba(67,160,71") ||
+    v.includes("rgba(229,57,53")
+  );
+}
+
+export interface FlexBatchQueueItemLike {
+  reviewKey: string;
+  card: AgendaCard;
+}
+
+export function selectNextFlexBatchCandidates<T extends FlexBatchQueueItemLike>(
+  orderedQueue: T[],
+  opts: {
+    alreadyDraftedKeys: ReadonlySet<string> | Record<string, unknown>;
+    inFlightKeys: ReadonlySet<string>;
+    failedKeys: ReadonlySet<string>;
+    maxBatchSize?: number;
+    lookahead?: number;
+  }
+): T[] {
+  const maxBatch = Math.max(1, Math.min(5, opts.maxBatchSize ?? 4));
+  const lookahead = Math.max(maxBatch, opts.lookahead ?? 12);
+  const hasDraft = (k: string) =>
+    opts.alreadyDraftedKeys instanceof Set
+      ? opts.alreadyDraftedKeys.has(k)
+      : Object.prototype.hasOwnProperty.call(opts.alreadyDraftedKeys, k);
+
+  const out: T[] = [];
+  // Começa do índice 1 (próximos cards) para nunca competir com o card atual [0]
+  for (let i = 1; i < orderedQueue.length && i <= lookahead && out.length < maxBatch; i++) {
+    const entry = orderedQueue[i];
+    if (!entry || !entry.reviewKey) continue;
+    if (hasDraft(entry.reviewKey)) continue;
+    if (opts.inFlightKeys.has(entry.reviewKey)) continue;
+    if (opts.failedKeys.has(entry.reviewKey)) continue;
+    if (cardHasImages(entry.card)) continue;
+    if (!stripCardHtml(entry.card.frente)) continue;
+    if (isCardAlreadyV4(entry.card)) continue;
+    out.push(entry);
+  }
+  return out;
+}
+

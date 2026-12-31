@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   Check,
   Compass,
   Edit3,
+  ExternalLink,
+  Globe,
   ImagePlus,
   Layers,
   Loader2,
@@ -12,11 +15,18 @@ import {
   PauseCircle,
   Scissors,
   Send,
+  ShieldCheck,
   Sparkles,
   Wand2,
   X,
 } from "lucide-react";
-import type { AiMeta, StudyMode } from "../lib/api";
+import {
+  api,
+  extractAiMeta,
+  type AiMeta,
+  type GuidelineAuditData,
+  type StudyMode,
+} from "../lib/api";
 import type { PerguntaPendente, V4Card } from "../lib/types";
 import { AiTelemetryDetails } from "./AiTelemetryDetails";
 import { CardAiChat } from "./CardAiChat";
@@ -125,10 +135,15 @@ export function CardAiStudioPanel({
   const [menuOpen, setMenuOpen] = useState(false);
   const [chatMsgCount, setChatMsgCount] = useState(0);
   const [dismissedNoteSeq, setDismissedNoteSeq] = useState(0);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditResult, setAuditResult] = useState<GuidelineAuditData | null>(null);
+  const [auditMeta, setAuditMeta] = useState<AiMeta | null>(null);
+  const [auditError, setAuditError] = useState("");
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const compareRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const auditAbortRef = useRef<AbortController | null>(null);
 
   const isOpen = collapsible ? (controlledOpen ?? internalOpen) : true;
   const setOpen = (next: boolean) => {
@@ -138,11 +153,28 @@ export function CardAiStudioPanel({
 
   // Reseta estado visual interno ao trocar de card
   useEffect(() => {
+    if (auditAbortRef.current) {
+      auditAbortRef.current.abort();
+      auditAbortRef.current = null;
+    }
     setActiveTab("adjust");
     setMenuOpen(false);
     setChatMsgCount(0);
     setDismissedNoteSeq(0);
+    setAuditLoading(false);
+    setAuditResult(null);
+    setAuditMeta(null);
+    setAuditError("");
   }, [cardKey]);
+
+  useEffect(() => {
+    return () => {
+      if (auditAbortRef.current) {
+        auditAbortRef.current.abort();
+        auditAbortRef.current = null;
+      }
+    };
+  }, []);
 
   // Abre automaticamente quando surge rascunho ou pergunta pendente
   useEffect(() => {
@@ -172,6 +204,41 @@ export function CardAiStudioPanel({
 
   const isImproving = busy && !contextualizing;
   const canSubmitComposer = Boolean(instruction.trim() || cleanSnippet) && !busy && !contextualizing;
+
+  async function handleAuditGuidelines() {
+    if (auditLoading || busy || contextualizing) return;
+    if (auditAbortRef.current) auditAbortRef.current.abort();
+    const ctrl = new AbortController();
+    auditAbortRef.current = ctrl;
+    setAuditLoading(true);
+    setAuditError("");
+    try {
+      const env = await api.auditCardGuidelines(
+        {
+          card: activeCard,
+          frente: activeCard.frente,
+          verso: activeCard.verso,
+          deck: activeCard.deck,
+          tags: activeCard.tags,
+          foco_usuario: instruction.trim() || cleanSnippet || "",
+        },
+        { signal: ctrl.signal }
+      );
+      setAuditResult(env.dados);
+      setAuditMeta(extractAiMeta(env));
+    } catch (err) {
+      const msg =
+        err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError"
+          ? ""
+          : err instanceof Error
+          ? err.message
+          : "Não foi possível conferir diretrizes agora.";
+      if (msg) setAuditError(msg);
+    } finally {
+      if (auditAbortRef.current === ctrl) auditAbortRef.current = null;
+      setAuditLoading(false);
+    }
+  }
 
   const composerPlaceholder = cleanSnippet
     ? "O que mudar neste trecho?"
@@ -481,6 +548,150 @@ export function CardAiStudioPanel({
                   </button>
                 )}
               </div>
+
+              {/* Ação discreta de Auditoria Médica (Google Search Grounding - 5.000 buscas grátis/mês na chave paga) */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={auditLoading || busy || contextualizing}
+                  onClick={() => void handleAuditGuidelines()}
+                  title="Conferir doses, critérios e condutas contra diretrizes médicas atualizadas na web"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300/75 bg-sky-50/75 px-2.5 py-1.5 text-[11.5px] font-semibold text-sky-800 transition hover:bg-sky-100/80 active:scale-[0.98] disabled:opacity-50 dark:border-sky-500/35 dark:bg-sky-950/35 dark:text-sky-200 dark:hover:bg-sky-900/45"
+                >
+                  {auditLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600 dark:text-sky-400" />
+                  ) : (
+                    <Globe className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                  )}
+                  <span>{auditLoading ? "Conferindo diretrizes..." : "Conferir diretriz (Web)"}</span>
+                </button>
+                {auditResult && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuditResult(null);
+                      setAuditMeta(null);
+                    }}
+                    className="text-[11px] font-medium text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    Ocultar parecer
+                  </button>
+                )}
+              </div>
+
+              {auditError && (
+                <div className="rounded-xl border border-rose-300/70 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/35 dark:bg-rose-950/40 dark:text-rose-200">
+                  {auditError}
+                </div>
+              )}
+
+              {auditResult && (
+                <div
+                  className={`space-y-2 rounded-xl border px-3 py-2.5 text-xs ${
+                    auditResult.status === "erro_encontrado"
+                      ? "border-rose-300/80 bg-rose-50/80 text-rose-950 dark:border-rose-500/40 dark:bg-rose-950/35 dark:text-rose-100"
+                      : auditResult.status === "atualizado"
+                      ? "border-emerald-300/80 bg-emerald-50/80 text-emerald-950 dark:border-emerald-500/40 dark:bg-emerald-950/35 dark:text-emerald-100"
+                      : "border-amber-300/80 bg-amber-50/80 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/35 dark:text-amber-100"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                      {auditResult.status === "atualizado" ? (
+                        <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <AlertTriangle
+                          className={`h-4 w-4 ${
+                            auditResult.status === "erro_encontrado"
+                              ? "text-rose-600 dark:text-rose-400"
+                              : "text-amber-600 dark:text-amber-400"
+                          }`}
+                        />
+                      )}
+                      <span>
+                        {auditResult.status === "atualizado"
+                          ? "Diretriz atualizada"
+                          : auditResult.status === "erro_encontrado"
+                          ? "Divergência clínica encontrada"
+                          : "Ponto de atenção na diretriz"}
+                      </span>
+                    </span>
+                    <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-semibold opacity-85 dark:bg-black/25">
+                      {auditResult.usou_busca_web ? "Google Search Web" : "Revisão do modelo"}
+                    </span>
+                  </div>
+
+                  <p className="leading-relaxed">{auditResult.resumo}</p>
+
+                  {auditResult.achados.length > 0 && (
+                    <ul className="space-y-1.5 border-t border-current/10 pt-2 text-[11.5px]">
+                      {auditResult.achados.map((a, idx) => (
+                        <li key={idx} className="rounded-lg bg-white/65 px-2.5 py-1.5 dark:bg-black/25">
+                          {a.trecho && (
+                            <div className="text-[10.5px] opacity-75">
+                              Trecho: <strong>{a.trecho}</strong>
+                            </div>
+                          )}
+                          <div>
+                            <strong>Problema:</strong> {a.problema}
+                          </div>
+                          {a.correcao && (
+                            <div>
+                              <strong>Correto:</strong> {a.correcao}
+                            </div>
+                          )}
+                          {a.diretriz && (
+                            <div className="text-[10.5px] opacity-75">Fonte/Diretriz: {a.diretriz}</div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {auditResult.fontes.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 border-t border-current/10 pt-1.5">
+                      <span className="text-[10px] font-semibold opacity-80">Fontes web:</span>
+                      {auditResult.fontes.slice(0, 5).map((src, idx) => (
+                        <a
+                          key={`${src.uri}-${idx}`}
+                          href={src.uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-sky-400/50 bg-white/85 px-2 py-0.5 text-[10px] font-medium text-sky-800 hover:bg-sky-50 dark:border-sky-400/35 dark:bg-slate-900/75 dark:text-sky-200"
+                          title={src.title || src.uri}
+                        >
+                          <span className="truncate">{src.title || src.domain || "Link"}</span>
+                          <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+
+                  {auditResult.card_sugerido && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!auditResult.card_sugerido) return;
+                          onChatDraft({
+                            ...auditResult.card_sugerido,
+                            card_id: auditResult.card_sugerido.card_id ?? cardOriginal.card_id,
+                            note_id: auditResult.card_sugerido.note_id ?? cardOriginal.note_id,
+                            deck: auditResult.card_sugerido.deck || cardOriginal.deck,
+                          });
+                          focusDraftReview();
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-indigo-700"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Carregar correção como rascunho</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {auditMeta && <AiTelemetryDetails meta={auditMeta} minimal />}
+                </div>
+              )}
 
               {/* Composer único (instrução + trecho específico integrado) */}
               <div className="space-y-1.5">

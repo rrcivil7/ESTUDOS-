@@ -10,3 +10,7 @@ services:
         value: "3.12.8"
       - key: GITHUB_DATA_BRANCH
         value: "data-sync"
+      - key: GEMINI_PAID_API_KEY
+        sync: false
+      - key: GEMINI_PAID_DAILY_CAP_USD
+        value: "0.50"

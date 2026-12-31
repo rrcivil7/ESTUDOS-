@@ -5,6 +5,7 @@ export interface AiStageMeta {
   label: string;
   provider: string;
   model: string;
+  service_tier?: string;
   elapsed_s: number;
   status: "ok" | "corrigido" | "erro" | "pulado" | string;
   detail?: string;
@@ -20,6 +21,7 @@ export interface AiStageMeta {
 export interface ModelUsageRow {
   provider: string;
   model: string;
+  service_tier?: string;
   calls: number;
   prompt_tokens: number;
   cached_tokens: number;
@@ -45,12 +47,15 @@ export interface TokenUsageEvent {
   action: string;
   provider: string;
   model: string;
+  service_tier?: string;
   prompt_tokens: number;
   completion_tokens: number;
+  cached_tokens?: number;
   reasoning_tokens?: number;
   total_tokens: number;
   cost_usd: number;
   cost_source?: string;
+  daily_cap_hit?: boolean;
   elapsed_s?: number;
   client_elapsed_s?: number;
   etapas?: AiStageMeta[];
@@ -107,7 +112,9 @@ function loadTotals(fallbackEvents: TokenUsageEvent[]): TokenUsageTotals {
       total_tokens: acc.total_tokens + e.total_tokens,
       cost_usd: acc.cost_usd + e.cost_usd,
       total_calls: acc.total_calls + 1,
-      free_or_cache_calls: acc.free_or_cache_calls + (e.cache_hit || (e.cost_usd <= 0 && e.provider !== "openrouter") ? 1 : 0),
+      free_or_cache_calls:
+        acc.free_or_cache_calls +
+        (e.cache_hit || (e.cost_usd <= 0 && e.provider !== "openrouter" && e.provider !== "gemini_paid") ? 1 : 0),
     }),
     { total_tokens: 0, cost_usd: 0, total_calls: 0, free_or_cache_calls: 0 }
   );
@@ -159,7 +166,7 @@ export function recordTokenUsage(raw: Partial<TokenUsageEvent> | null | undefine
   if (!raw.alert_level) {
     if (total_tokens >= 25000 || cost_usd >= 0.02 || base64_stripped) {
       alert_level = "alto";
-    } else if (total_tokens >= 12000 || cost_usd >= 0.008 || escalated) {
+    } else if (total_tokens >= 12000 || cost_usd >= 0.008 || escalated || raw.daily_cap_hit) {
       alert_level = "atencao";
     }
   }
@@ -170,12 +177,15 @@ export function recordTokenUsage(raw: Partial<TokenUsageEvent> | null | undefine
     action: String(raw.action || "ai_call"),
     provider,
     model,
+    service_tier: raw.service_tier ? String(raw.service_tier) : undefined,
     prompt_tokens,
     completion_tokens,
+    cached_tokens: Math.max(0, Number(raw.cached_tokens || 0)),
     reasoning_tokens: Math.max(0, Number(raw.reasoning_tokens || 0)),
     total_tokens,
     cost_usd,
     cost_source: String(raw.cost_source || ""),
+    daily_cap_hit: Boolean(raw.daily_cap_hit) || undefined,
     elapsed_s: typeof raw.elapsed_s === "number" && raw.elapsed_s >= 0 ? raw.elapsed_s : undefined,
     client_elapsed_s:
       typeof raw.client_elapsed_s === "number" && raw.client_elapsed_s >= 0
@@ -193,7 +203,8 @@ export function recordTokenUsage(raw: Partial<TokenUsageEvent> | null | undefine
     alert_reason: String(raw.alert_reason || ""),
   };
 
-  const isFreeOrCache = event.cache_hit || (event.cost_usd <= 0 && event.provider !== "openrouter");
+  const isFreeOrCache =
+    event.cache_hit || (event.cost_usd <= 0 && event.provider !== "openrouter" && event.provider !== "gemini_paid");
   saveTotals({
     total_tokens: totalsCache.total_tokens + event.total_tokens,
     cost_usd: totalsCache.cost_usd + event.cost_usd,

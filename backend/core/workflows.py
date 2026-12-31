@@ -25,12 +25,17 @@ from backend.core.study_guardrails import (
     audit_v4_card_quality,
     expand_compound_criteria_items,
     guard_clinical_front,
+    has_cramped_parenthetical_list,
     sanitize_ptbr_medical_slang,
     strip_trilha_pill_html,
     sync_compiled_card_front,
+    wants_vertical_stacking,
 )
 from backend.core.ai_router import (
+    CARD_GEMINI_CASCADE,
+    CHAT_GEMINI_CASCADE,
     build_usage_breakdown,
+    get_active_gemini_paid_key,
     AIRouter,
     AIResponse,
     router as default_router,
@@ -378,7 +383,7 @@ def _is_no_info(value: str) -> bool:
 def _ai_meta(resp: AIResponse | None) -> dict[str, Any]:
     if resp is None:
         return {}
-    return {
+    meta: dict[str, Any] = {
         "provider": resp.provider,
         "model_used": resp.model,
         "elapsed_s": round(resp.wall_s or resp.total_s, 1),
@@ -391,6 +396,15 @@ def _ai_meta(resp: AIResponse | None) -> dict[str, Any]:
         "cost_source": str(getattr(resp, "cost_source", "free_tier" if resp.provider == "gemini" else "estimated")),
         "usage_breakdown": build_usage_breakdown(getattr(resp, "usage_ledger", None)),
     }
+    stier = str(getattr(resp, "service_tier", "") or "").strip()
+    if stier:
+        meta["service_tier"] = stier
+    sources = list(getattr(resp, "grounding_sources", None) or [])
+    if sources:
+        meta["grounding_sources"] = sources
+    if bool(getattr(resp, "daily_cap_hit", False)):
+        meta["daily_cap_hit"] = True
+    return meta
 
 
 def _stage_from_resp(
@@ -413,7 +427,8 @@ def _stage_from_resp(
     if not auto_detail and failovers > 0:
         auto_detail = f"{failovers} failover(s)"
     prov = str(getattr(resp, "provider", "") or "")
-    return {
+    stier = str(getattr(resp, "service_tier", "") or "").strip()
+    out = {
         "stage": stage,
         "label": label,
         "provider": prov,
@@ -429,6 +444,9 @@ def _stage_from_resp(
         "cost_usd": 0.0 if prov == "gemini" else float(getattr(resp, "cost_usd", 0.0) or 0.0),
         "cost_source": str(getattr(resp, "cost_source", "free_tier" if prov == "gemini" else "estimated")),
     }
+    if stier:
+        out["service_tier"] = stier
+    return out
 
 
 def _merge_pipeline_response(
@@ -454,6 +472,18 @@ def _merge_pipeline_response(
         merged.cost_usd = round(total_cost, 6)
         merged.attempts = [a for r in all_resps for a in (getattr(r, "attempts", None) or [])]
         merged.usage_ledger = merge_usage_ledgers(*(getattr(r, "usage_ledger", None) for r in all_resps))
+        merged_sources: list[dict[str, str]] = []
+        seen_uris: set[str] = set()
+        for r in all_resps:
+            for src in getattr(r, "grounding_sources", None) or []:
+                uri = str(src.get("uri") or "") if isinstance(src, dict) else ""
+                if uri and uri not in seen_uris:
+                    seen_uris.add(uri)
+                    merged_sources.append(dict(src))
+        if merged_sources:
+            merged.grounding_sources = merged_sources
+        if any(bool(getattr(r, "daily_cap_hit", False)) for r in all_resps):
+            merged.daily_cap_hit = True
     merged.wall_s = round(max(float(total_wall_s), float(getattr(primary, "wall_s", 0.0) or getattr(primary, "total_s", 0.0) or 0.0)), 2)
     return merged
 
@@ -516,6 +546,8 @@ def _merge_telemetry_dicts(base: dict[str, Any], others: list[dict[str, Any]]) -
     out["cost_usd"] = sum(float(d.get("cost_usd") or 0.0) for d in parts)
     out["elapsed_s"] = round(sum(float(d.get("elapsed_s") or 0.0) for d in parts), 1)
     out["fallback_used"] = any(bool(d.get("fallback_used")) for d in parts)
+    if any(bool(d.get("daily_cap_hit")) for d in parts):
+        out["daily_cap_hit"] = True
     ledger = merge_usage_ledgers(*[((d.get("usage_breakdown") or {}).get("calls")) for d in parts])
     if ledger:
         out["usage_breakdown"] = build_usage_breakdown(ledger)
@@ -532,6 +564,10 @@ def _merge_telemetry_dicts(base: dict[str, Any], others: list[dict[str, Any]]) -
     sources = {str(d.get("cost_source") or "") for d in parts if d.get("cost_source")}
     if "api_exact" in sources:
         out["cost_source"] = "api_exact"
+    elif "estimated_flex" in sources:
+        out["cost_source"] = "estimated_flex"
+    elif "estimated_standard" in sources:
+        out["cost_source"] = "estimated_standard"
     elif "estimated" in sources:
         out["cost_source"] = "estimated"
     elif sources:
@@ -547,6 +583,7 @@ def _merge_envelope_usage(base: dict[str, Any], others: list[dict[str, Any]]) ->
     for k in (
         "provider", "model_used", "elapsed_s", "fallback_used", "prompt_tokens", "completion_tokens",
         "cached_tokens", "reasoning_tokens", "cost_usd", "cost_source", "usage_breakdown",
+        "service_tier", "grounding_sources", "daily_cap_hit",
     ):
         if k in merged:
             base[k] = merged[k]
@@ -1111,14 +1148,20 @@ def generate_v4_cards(
     parsed, raw_resp = router.generate_json(
         user_prompt,
         fast=False,
-        prefer_openrouter=True,
+        prefer_openrouter=False,
+        use_paid_gemini=True,
+        paid_service_tier="flex",
+        allow_flex_fallback_to_standard=True,
+        paid_flex_timeout_s=14.0,
+        gemini_models=list(CARD_GEMINI_CASCADE),
+        thinking_level="MEDIUM",
         validator=_validate_batch,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=eff_timeout,
-        gemini_budget_s=24.0,
-        openrouter_max_tokens=6144,
+        gemini_budget_s=12.0,
+        openrouter_max_tokens=8192,
         max_output_tokens=12288,
         task_profile="deep_card",
     )
@@ -1129,7 +1172,7 @@ def generate_v4_cards(
     extra_resps: list[AIResponse] = []
     if _is_response_truncated(raw_resp):
         logger.warning(
-            "generate_v4_cards truncado (finish_reason=%r); executando 1 retry com openrouter_max_tokens=12288.",
+            "generate_v4_cards truncado (finish_reason=%r); executando 1 retry com max_output_tokens=16384.",
             getattr(raw_resp, "finish_reason", ""),
         )
         t_retry = time.perf_counter()
@@ -1141,13 +1184,17 @@ def generate_v4_cards(
             parsed_r, resp_r = router.generate_json(
                 retry_prompt,
                 fast=False,
-                prefer_openrouter=True,
+                prefer_openrouter=False,
+                use_paid_gemini=True,
+                paid_service_tier="standard",
+                gemini_models=list(CARD_GEMINI_CASCADE),
+                thinking_level="MEDIUM",
                 validator=_validate_batch,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
                 keys=keys,
                 extra_keys=extra_keys,
                 timeout_s=eff_timeout,
-                gemini_budget_s=24.0,
+                gemini_budget_s=12.0,
                 openrouter_max_tokens=12288,
                 max_output_tokens=16384,
                 task_profile="deep_card",
@@ -1177,7 +1224,9 @@ def generate_v4_cards(
         parsed = {"cards": [parsed]}
     parsed = _restore_media_in_obj(parsed, media_map)
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Flashcard V4 ({raw_resp.model})")
-    cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(cards, keys=keys, extra_keys=extra_keys, router=router)
+    cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(
+        cards, keys=keys, extra_keys=extra_keys, router=router, source_model=str(raw_resp.model or "")
+    )
     etapas.extend(rev_stages)
     merged_resp = _merge_pipeline_response(raw_resp, [*extra_resps, *rev_resps], total_wall_s=time.perf_counter() - t_wf)
     return _envelope(
@@ -1255,12 +1304,18 @@ def generate_v4_from_question_image(
     parsed, resp = router.generate_json(
         [_make_part(image_bytes, mime), prompt],
         validator=_validator,
-        prefer_openrouter=True,
+        prefer_openrouter=False,
+        use_paid_gemini=True,
+        paid_service_tier="flex",
+        allow_flex_fallback_to_standard=True,
+        paid_flex_timeout_s=15.0,
+        gemini_models=list(CARD_GEMINI_CASCADE),
+        thinking_level="MEDIUM",
         task_profile="deep_card",
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,
-        gemini_budget_s=24.0,
+        gemini_budget_s=14.0,
         openrouter_max_tokens=q_max_tokens,
         max_output_tokens=q_max_tokens,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
@@ -1284,12 +1339,16 @@ def generate_v4_from_question_image(
             parsed_r, resp_r = router.generate_json(
                 [_make_part(image_bytes, mime), retry_prompt],
                 validator=_validator,
-                prefer_openrouter=True,
+                prefer_openrouter=False,
+                use_paid_gemini=True,
+                paid_service_tier="standard",
+                gemini_models=list(CARD_GEMINI_CASCADE),
+                thinking_level="MEDIUM",
                 task_profile="deep_card",
                 keys=keys,
                 extra_keys=extra_keys,
                 timeout_s=max(float(timeout_s or 0.0), 32.0),
-                gemini_budget_s=28.0,
+                gemini_budget_s=14.0,
                 openrouter_max_tokens=16384,
                 max_output_tokens=16384,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
@@ -1315,7 +1374,7 @@ def generate_v4_from_question_image(
                 {
                     "stage": "retry_truncamento",
                     "label": "Retry (truncamento)",
-                    "provider": "openrouter",
+                    "provider": str(getattr(resp, "provider", "") or ""),
                     "model": str(getattr(resp, "model", "") or ""),
                     "elapsed_s": round(time.perf_counter() - t_retry, 2),
                     "status": "erro",
@@ -1330,7 +1389,9 @@ def generate_v4_from_question_image(
                 }
             )
     cards = build_free_html_batch(parsed, default_tag=default_tag, origem=f"Questão V4 ({resp.model})")
-    cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(cards, keys=keys, extra_keys=extra_keys, router=router)
+    cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(
+        cards, keys=keys, extra_keys=extra_keys, router=router, source_model=str(resp.model or "")
+    )
     etapas.extend(rev_stages)
     extra_resps.extend(rev_resps)
     merged_resp = _merge_pipeline_response(resp, extra_resps, total_wall_s=time.perf_counter() - t_wf)
@@ -1399,11 +1460,61 @@ _PTBR_PROOFREAD_SYSTEM = (
 
 _CHAT_CHALLENGE_RE = re.compile(
     r"\b(erro[s]?|grafia|ortograf\w*|gram[aá]t\w*|portugu[eê]s|g[ií]ria|neologismo|"
-    r"errad[oa]s?|incorret[oa]s?|alucin\w*|discordo|confere|conferir|"
+    r"errad[oa]s?|incorret[oa]s?|alucin\w*|discordo|confere|conferir|diretriz\w*|protocolo|atualiz\w*|"
     r"n[aã]o\s+seria|nao\s+seria|t[aá]\s+certo|est[aá]\s+certo)\b|"
     r"\btem\s+certeza\b",
     re.IGNORECASE,
 )
+
+_SIMPLE_EDIT_SIGNAL_RE = re.compile(
+    r"\b(ortograf\w*|acento\w*|acentua[cç][aã]o|pontua[cç][aã]o|grafia|typo|digita[cç][aã]o|"
+    r"corrig\w*\s+(?:o\s+)?portugu[eê]s|negrito|it[aá]lico|rodap[eé]|tags?|etiqueta|"
+    r"trocar?\s+(?:a\s+palavra|o\s+termo|por)|substitu\w*|apag\w*\s+(?:essa|esta|o\s+trecho|a\s+linha|emoji)|"
+    r"remov\w*\s+(?:essa|esta|a\s+linha|o\s+trecho|emoji)|encurt\w*\s+(?:essa|esta|a\s+frase|o\s+trecho))\b",
+    re.IGNORECASE,
+)
+
+_CLINICAL_OR_STRUCTURAL_RE = re.compile(
+    r"\b(diretriz\w*|protocolo|dose\w*|posolog\w*|crit[eé]rio\w*|conduta\w*|tratamento|diagn[oó]stic\w*|"
+    r"fisiopatolog\w*|mecanismo|diferencial|tabela|grau\s*[i123v]|escore|classifica[cç][aã]o|"
+    r"tokyo|tg18|ranson|atlanta|pegadinha|explic\w*|aprofund\w*|adicion\w*|inclu\w*|acrescent\w*|"
+    r"contextualiz\w*|confer\w*|alucin\w*|discordo|por\s*qu[eê]|qual\s+(?:o|a)|como\s+funciona|"
+    r"t[oó]picos?\s+vertic\w*|um\s+acima\s+do\s+outro|empilh\w*|reestrutur\w*|reorganiz\w*|"
+    r"visualiza[cç][aã]o|melhor\w*\s+(?:o\s+card|a\s+did[aá]tica|o\s+layout))\b|\?",
+    re.IGNORECASE,
+)
+
+
+def _classify_card_edit_intent(
+    instrucao: str,
+    trecho: str = "",
+    objetivo: str = "",
+    *,
+    has_images: bool = False,
+) -> str:
+    """Classifica deterministicamente se a edição é trivial/mecânica ('simple_card_edit') ou clínica/estrutural ('deep_card')."""
+    if has_images:
+        return "deep_card"
+    if str(objetivo or "").strip().lower() == "contextualizar":
+        return "deep_card"
+    txt = str(instrucao or "").strip()
+    if not txt or len(txt) > 240:
+        return "deep_card"
+    if _CLINICAL_OR_STRUCTURAL_RE.search(txt):
+        return "deep_card"
+    if _SIMPLE_EDIT_SIGNAL_RE.search(txt):
+        return "simple_card_edit"
+    if trecho and len(txt) <= 90 and re.search(r"\b(encurt\w*|resum\w*|limp\w*|tir\w*|remov\w*|troc\w*|corrig\w*)\b", txt, re.IGNORECASE):
+        return "simple_card_edit"
+    return "deep_card"
+
+
+def _is_high_quality_ptbr_model(model: str) -> bool:
+    """Modelos que já escrevem PT-BR culto sem vícios de gíria (dispensam chamada extra do micro-revisor LLM)."""
+    m = str(model or "").strip().lower()
+    if not m:
+        return False
+    return any(tok in m for tok in ("helium", "hydrogen", "sonnet", "gpt-6.1-terra"))
 
 
 def _refresh_card_plain_fields(card: dict[str, Any]) -> None:
@@ -1423,8 +1534,9 @@ def _proofread_cards_ptbr_meta(
     keys: list[str] | None = None,
     extra_keys: str = "",
     router: AIRouter = default_router,
+    source_model: str = "",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[AIResponse]]:
-    """Camada silenciosa pós-GLM com telemetria completa de cada etapa (filtro local + revisor Gemini)."""
+    """Camada silenciosa pós-geração com telemetria completa (filtro determinístico 0ms sempre ativo + revisor LLM apenas quando necessário)."""
     stages: list[dict[str, Any]] = []
     extra_resps: list[AIResponse] = []
     if not cards:
@@ -1464,7 +1576,11 @@ def _proofread_cards_ptbr_meta(
             }
         )
 
-    # 2) Micro-revisor ortográfico silencioso via Gemini Flash grátis (fail-open, só patch pontual)
+    # Modelos de ponta (Helium, Hydrogen, Sonnet, GPT-6.1-Terra) já entregam PT-BR culto: poupa tempo e cota grátis.
+    if _is_high_quality_ptbr_model(source_model):
+        return cards, stages, extra_resps
+
+    # 2) Micro-revisor ortográfico silencioso via Gemini Flash-Lite grátis (fail-open, só patch pontual)
     is_healthy_fn = getattr(router, "is_gemini_healthy", None)
     if not callable(is_healthy_fn):
         return cards, stages, extra_resps
@@ -1627,7 +1743,9 @@ def _maybe_cross_audit_card_challenge_meta(
     extra_keys: str = "",
     router: AIRouter = default_router,
 ) -> tuple[str, dict[str, Any] | None, AIResponse | None]:
-    """Quando o aluno contesta erro/grafia no chat, consulta outro modelo gratuitamente e devolve telemetria."""
+    """Quando o aluno contesta erro/diretriz/grafia no chat, faz segunda opinião independente.
+    Se GEMINI_PAID_API_KEY estiver configurada e dentro do teto diário, usa gemini-4-hydrogen + Google Search Grounding
+    (aproveitando as 5.000 buscas grátis/mês) para validar contra diretrizes reais."""
     msg = str(mensagem or "").strip()
     if not msg:
         return "", None, None
@@ -1637,36 +1755,45 @@ def _maybe_cross_audit_card_challenge_meta(
     if not is_challenge:
         return "", None, None
 
+    paid_key_ready = bool(get_active_gemini_paid_key()) and not (
+        callable(getattr(router, "is_paid_daily_cap_reached", None))
+        and router.is_paid_daily_cap_reached()
+    )
+
     is_healthy_fn = getattr(router, "is_gemini_healthy", None)
-    if not callable(is_healthy_fn):
-        return "", None, None
-    try:
-        if not is_healthy_fn(keys=keys, extra_keys=extra_keys):
-            return "", {
-                "stage": "auditoria_chat",
-                "label": "Auditoria cruzada",
-                "provider": "gemini",
-                "model": "indisponível",
-                "elapsed_s": 0.0,
-                "status": "pulado",
-                "detail": "Gemini em cooldown / sem chave",
-                "failovers": 0,
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "cached_tokens": 0,
-                "reasoning_tokens": 0,
-                "cost_usd": 0.0,
-                "cost_source": "free_tier",
-            }, None
-    except Exception:
-        return "", None, None
+    free_healthy = False
+    if callable(is_healthy_fn):
+        try:
+            free_healthy = bool(is_healthy_fn(keys=keys, extra_keys=extra_keys))
+        except Exception:
+            free_healthy = False
+
+    if not paid_key_ready and not free_healthy:
+        if not callable(is_healthy_fn):
+            return "", None, None
+        return "", {
+            "stage": "auditoria_chat",
+            "label": "Auditoria cruzada",
+            "provider": "gemini",
+            "model": "indisponível",
+            "elapsed_s": 0.0,
+            "status": "pulado",
+            "detail": "Gemini em cooldown / sem chave",
+            "failovers": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "cached_tokens": 0,
+            "reasoning_tokens": 0,
+            "cost_usd": 0.0,
+            "cost_source": "free_tier",
+        }, None
 
     audit_prompt = (
-        "Você é um auditor independente (segunda opinião neutra) de português PT-BR (VOLP/ABL) e medicina.\n"
+        "Você é um auditor médico independente (segunda opinião neutra) de medicina baseada em evidências e português PT-BR (VOLP/ABL).\n"
         "Analise com total imparcialidade — SEM defender o card nem respostas anteriores:\n"
-        "1) Há erro de grafia, concordância, gíria médica não dicionarizada (ex.: 'choquear', 'entubar') ou erro clínico?\n"
+        "1) Há erro clínico, critério/dose/ponto de corte desatualizado ou trocado (conferindo diretrizes atuais como PCDT/MS, PNI, SBC, SBD, TG18, ATLS/ACLS, FEBRASGO), ou erro de grafia/gíria não dicionarizada?\n"
         "2) Quem tem razão na dúvida/contestação do aluno: o aluno ou o card?\n"
-        "Responda em no máximo 3 frases curtas e diretas.\n\n"
+        "Responda em no máximo 4 frases curtas, diretas e citando a diretriz/critério correto se houver divergência.\n\n"
         f"Frente do card: {frente_plain[:800]}\n"
         f"Verso do card: {verso_plain[:1400]}\n"
         + (f'Trecho destacado: "{trecho}"\n' if trecho else "")
@@ -1674,28 +1801,54 @@ def _maybe_cross_audit_card_challenge_meta(
     )
     t_audit = time.perf_counter()
     try:
-        resp = router.generate(
-            audit_prompt,
-            fast=True,
-            prefer_openrouter=False,
-            use_openrouter=False,
-            keys=keys,
-            extra_keys=extra_keys,
-            timeout_s=4.5,
-            gemini_budget_s=5.0,
-            max_output_tokens=300,
-            temperature=0.0,
-            thinking_level="LOW",
-        )
+        if paid_key_ready:
+            resp = router.generate(
+                audit_prompt,
+                fast=False,
+                prefer_openrouter=False,
+                use_openrouter=False,
+                use_paid_gemini=True,
+                skip_free_gemini=True,
+                paid_service_tier="standard",
+                enable_google_search=True,
+                gemini_models=list(CHAT_GEMINI_CASCADE),
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=14.0,
+                max_output_tokens=2048,
+                thinking_level="MEDIUM",
+            )
+        else:
+            resp = router.generate(
+                audit_prompt,
+                fast=True,
+                prefer_openrouter=False,
+                use_openrouter=False,
+                keys=keys,
+                extra_keys=extra_keys,
+                timeout_s=4.5,
+                gemini_budget_s=5.0,
+                max_output_tokens=300,
+                temperature=0.0,
+                thinking_level="LOW",
+            )
         audit_elapsed = time.perf_counter() - t_audit
-        txt = str(getattr(resp, "text", "") or "").strip()[:700]
+        txt = str(getattr(resp, "text", "") or "").strip()[:900]
+        sources = list(getattr(resp, "grounding_sources", None) or [])
+        if sources:
+            src_lines = "; ".join(f"{s.get('title', '')} ({s.get('uri', '')})" for s in sources[:3])
+            txt = f"{txt}\nFontes web consultadas: {src_lines}"
         stage = _stage_from_resp(
             "auditoria_chat",
-            "Auditoria cruzada",
+            "Auditoria Web (Diretriz)" if paid_key_ready else "Auditoria cruzada",
             resp,
             elapsed_s=audit_elapsed,
             status="ok",
-            detail="parecer independente enviado ao chat",
+            detail=(
+                f"busca web ({len(sources)} fonte(s))"
+                if sources
+                else "parecer independente enviado ao chat"
+            ),
         )
         return txt, stage, resp
     except Exception as exc:
@@ -1706,8 +1859,8 @@ def _maybe_cross_audit_card_challenge_meta(
         return "", {
             "stage": "auditoria_chat",
             "label": "Auditoria cruzada",
-            "provider": "gemini",
-            "model": "gemini-fast",
+            "provider": "gemini_paid" if paid_key_ready else "gemini",
+            "model": "gemini-4-hydrogen" if paid_key_ready else "gemini-fast",
             "elapsed_s": round(audit_elapsed, 2),
             "status": "erro",
             "detail": ("timeout — ignorada" if is_timeout else f"ignorada: {err_short}"),
@@ -1743,6 +1896,184 @@ def _maybe_cross_audit_card_challenge(
         router=router,
     )
     return txt
+
+
+GUIDELINE_AUDIT_SYSTEM = (
+    "Você é um médico auditor especialista em Residência Médica brasileira e diretrizes atuais "
+    "(Ministério da Saúde/PCDT, PNI, SBC, SBD, SBP, FEBRASGO, SBPT, Tokyo Guidelines TG18, ATLS/ACLS, Surviving Sepsis, UpToDate).\n"
+    "Sua tarefa é auditar rigorosamente UM flashcard contra diretrizes médicas atualizadas (usando a busca web quando disponível).\n"
+    "Procure especialmente:\n"
+    "- Critérios trocados entre escores (ex.: confundir Ranson com Tokyo TG18, como colocar glicemia > 200 no lugar de hipoalbuminemia);\n"
+    "- Doses, faixas etárias, pontos de corte, esquemas antibióticos ou vacinais desatualizados;\n"
+    "- Condutas que mudaram em diretrizes recentes do Brasil (MS/PCDT/PNI/sociedades brasileiras).\n\n"
+    "Responda EXCLUSIVAMENTE com um JSON válido no formato:\n"
+    "{\n"
+    '  "status": "atualizado" | "atencao" | "erro_encontrado",\n'
+    '  "resumo": "Veredito objetivo em 1 a 3 frases claras.",\n'
+    '  "achados": [\n'
+    '    {"trecho": "trecho do card", "problema": "o que está errado/desatualizado", "correcao": "dado correto segundo diretriz", "diretriz": "nome e ano da diretriz"}\n'
+    "  ],\n"
+    '  "card_sugerido": null | {"frente": "<html inline V4>", "verso": "<html inline V4 com rodape>", "tags": ["Especialidade::Subtema"]}\n'
+    "}\n"
+    "Se status == 'atualizado', devolva achados=[] e card_sugerido=null. "
+    "Se status == 'erro_encontrado' ou 'atencao' com correção objetiva, devolva card_sugerido no padrão Flashcard V4 (com critérios empilhados verticalmente, sem parênteses embolados)."
+)
+
+
+def audit_v4_card_guidelines(
+    card: dict[str, Any],
+    *,
+    foco_usuario: str = "",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    timeout_s: float = 28.0,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    """Audita um flashcard contra diretrizes médicas atualizadas usando Google Search Grounding na chave paga Google (ou fallback sem busca)."""
+    from backend.core.ai_router import repair_and_parse_json
+
+    frente_raw = str(card.get("frente") or "")
+    verso_raw = str(card.get("verso") or "")
+    clean_front_raw, _ = strip_trilha_pill_html(frente_raw)
+    front_imgs = _extract_preserved_card_images(frente_raw)
+    back_imgs = _extract_preserved_card_images(verso_raw)
+    front_txt = html_to_text(clean_front_raw).strip()
+    back_txt = html_to_text(verso_raw).strip()
+    tags_cur = sanitize_tags(card.get("tags"))
+    deck_cur = str(card.get("deck") or card.get("baralho") or "").strip()
+
+    if not front_txt and not back_txt:
+        return _envelope(
+            {
+                "status": "atencao",
+                "resumo": "Card sem texto suficiente para conferência em diretrizes.",
+                "achados": [],
+                "fontes": [],
+                "usou_busca_web": False,
+                "card_sugerido": None,
+            },
+            avisos=["Card vazio."],
+        )
+
+    paid_key_ready = bool(get_active_gemini_paid_key()) and not (
+        callable(getattr(router, "is_paid_daily_cap_reached", None))
+        and router.is_paid_daily_cap_reached()
+    )
+
+    prompt = (
+        "Audite o flashcard abaixo contra as diretrizes médicas brasileiras e internacionais mais atuais:\n\n"
+        f"Frente:\n{front_txt or '(apenas imagem)'}\n\n"
+        f"Verso:\n{back_txt or '(vazio)'}\n\n"
+        + (f"Baralho: {deck_cur}\n" if deck_cur else "")
+        + (f"Tags: {', '.join(tags_cur)}\n" if tags_cur else "")
+        + (f"Ponto específico que o aluno quer conferir: {foco_usuario.strip()}\n" if str(foco_usuario or "").strip() else "")
+        + "\nRetorne EXCLUSIVAMENTE o JSON pedido (sem texto fora do JSON)."
+    )
+
+    t_wf = time.perf_counter()
+    # Com Google Search Grounding ativo, chamamos router.generate (sem response_mime_type JSON para evitar 400 na API) e parseamos com repair_and_parse_json.
+    resp = router.generate(
+        prompt,
+        fast=False,
+        prefer_openrouter=False,
+        use_paid_gemini=True,
+        skip_free_gemini=paid_key_ready,
+        paid_service_tier="standard",
+        enable_google_search=paid_key_ready,
+        gemini_models=list(CHAT_GEMINI_CASCADE),
+        thinking_level="MEDIUM",
+        system_instruction=GUIDELINE_AUDIT_SYSTEM,
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=max(float(timeout_s or 0.0), 28.0),
+        gemini_budget_s=14.0,
+        max_output_tokens=8192,
+        openrouter_max_tokens=8192,
+        task_profile="deep_audit",
+    )
+    elapsed = time.perf_counter() - t_wf
+    sources = list(getattr(resp, "grounding_sources", None) or [])
+    usou_busca_web = bool(paid_key_ready and getattr(resp, "provider", "") == "gemini_paid")
+
+    parsed: dict[str, Any] = {}
+    try:
+        obj = repair_and_parse_json(str(getattr(resp, "text", "") or ""))
+        if isinstance(obj, dict):
+            parsed = obj
+    except ValueError:
+        parsed = {
+            "status": "atencao",
+            "resumo": str(getattr(resp, "text", "") or "").strip()[:1200] or "Não foi possível estruturar a auditoria.",
+            "achados": [],
+            "card_sugerido": None,
+        }
+
+    status_val = str(parsed.get("status") or "atencao").strip().lower()
+    if status_val not in ("atualizado", "atencao", "erro_encontrado"):
+        status_val = "atencao"
+    resumo = str(parsed.get("resumo") or "").strip() or "Conferência concluída."
+    raw_achados = parsed.get("achados") if isinstance(parsed.get("achados"), list) else []
+    achados: list[dict[str, str]] = []
+    for item in raw_achados[:8]:
+        if not isinstance(item, dict):
+            continue
+        problema = str(item.get("problema") or "").strip()
+        correcao = str(item.get("correcao") or "").strip()
+        if not problema and not correcao:
+            continue
+        achados.append(
+            {
+                "trecho": str(item.get("trecho") or "").strip()[:240],
+                "problema": problema[:400],
+                "correcao": correcao[:400],
+                "diretriz": str(item.get("diretriz") or "").strip()[:180],
+            }
+        )
+
+    card_sugerido: dict[str, Any] | None = None
+    raw_sug = parsed.get("card_sugerido")
+    if isinstance(raw_sug, dict) and str(raw_sug.get("frente") or "").strip() and str(raw_sug.get("verso") or "").strip():
+        card_sugerido = build_free_html_card(
+            raw_sug,
+            origem=f"Auditoria Diretriz ({resp.model})",
+            note_id=card.get("note_id"),
+            fallback_tags=tags_cur,
+            preserved_front_imgs=front_imgs,
+            preserved_back_imgs=back_imgs,
+        )
+        if card.get("card_id") is not None:
+            card_sugerido["card_id"] = card.get("card_id")
+        if deck_cur:
+            card_sugerido["deck"] = deck_cur
+
+    avisos: list[str] = []
+    if not usou_busca_web:
+        avisos.append("Busca web (Google Search Grounding) indisponível sem GEMINI_PAID_API_KEY ativa; conferência feita apenas com conhecimento do modelo.")
+
+    etapas = [
+        _stage_from_resp(
+            "auditoria_diretriz",
+            "Conferir diretriz (Web)" if usou_busca_web else "Conferir diretriz",
+            resp,
+            elapsed_s=elapsed,
+            status="ok",
+            detail=f"{status_val} · {len(sources)} fonte(s)" if sources else status_val,
+        )
+    ]
+    return _envelope(
+        {
+            "status": status_val,
+            "resumo": resumo,
+            "achados": achados,
+            "fontes": sources,
+            "usou_busca_web": usou_busca_web,
+            "card_sugerido": card_sugerido,
+        },
+        avisos=avisos,
+        resp=resp,
+        etapas=etapas,
+        primary_elapsed_s=elapsed,
+    )
 
 
 
@@ -1953,6 +2284,8 @@ def optimize_v4_card(
                 return True
         return False
 
+    require_vertical_stack = wants_vertical_stacking(extra)
+
     def _validate_single(obj: Any) -> tuple[bool, str]:
         if isinstance(obj, list) and obj and isinstance(obj[0], dict):
             obj = obj[0]
@@ -1960,11 +2293,28 @@ def optimize_v4_card(
             obj = obj["cards"][0]
         if not isinstance(obj, dict) or not str(obj.get("frente", "")).strip() or not str(obj.get("verso", "")).strip():
             return False, "JSON precisa conter frente e verso em HTML V4."
-        if _has_empty_table_cell(str(obj.get("verso", ""))):
+        verso_out = str(obj.get("verso", ""))
+        if _has_empty_table_cell(verso_out):
             return False, "Tabela ou subcard com célula vazia; preencha todas as colunas completamente."
-        if is_contextualizar and "<details" not in str(obj.get("verso", "")).lower():
+        if is_contextualizar and "<details" not in verso_out.lower():
             return False, "No modo contextualizar, inclua a gaveta recolhível <details> '🧭 Entender do zero' no verso."
+        if require_vertical_stack:
+            cramped = has_cramped_parenthetical_list(verso_out, min_items=4)
+            if cramped:
+                return (
+                    False,
+                    "Critérios/itens ainda estão espremidos dentro de parênteses na mesma linha "
+                    f"({cramped[0][:80]}). Desmembre OBRIGATORIAMENTE em tópicos verticais (um item por linha com ▸ ...<br> ou <li>).",
+                )
         return True, ""
+
+    edit_profile = _classify_card_edit_intent(
+        extra,
+        trecho,
+        norm_objetivo,
+        has_images=bool(front_imgs or back_imgs),
+    )
+    is_simple_edit = edit_profile == "simple_card_edit"
 
     eff_timeout = max(float(timeout_s or 0.0), 28.0)
     vision_contents = _build_card_vision_contents(
@@ -1976,21 +2326,32 @@ def optimize_v4_card(
     t_gen = time.perf_counter()
     parsed, raw_resp = router.generate_json(
         vision_contents,
-        fast=False,
-        prefer_openrouter=True,
+        fast=is_simple_edit,
+        prefer_openrouter=False,
+        use_paid_gemini=not is_simple_edit,
+        paid_service_tier="flex",
+        allow_flex_fallback_to_standard=True,
+        paid_flex_timeout_s=12.0,
+        gemini_models=["gemini-3.5-flash-lite"] if is_simple_edit else list(CARD_GEMINI_CASCADE),
+        thinking_level="LOW" if is_simple_edit else "MEDIUM",
         validator=_validate_single,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=eff_timeout,
-        gemini_budget_s=24.0,
-        openrouter_max_tokens=4096,
-        max_output_tokens=8192,
-        task_profile="deep_card",
+        timeout_s=15.0 if is_simple_edit else eff_timeout,
+        gemini_budget_s=6.0 if is_simple_edit else 11.0,
+        openrouter_max_tokens=4096 if is_simple_edit else 8192,
+        max_output_tokens=4096 if is_simple_edit else 8192,
+        task_profile=edit_profile,
     )
     primary_elapsed = time.perf_counter() - t_gen
     etapas: list[dict[str, Any]] = [
-        _stage_from_resp("geracao", "Otimização V4", raw_resp, elapsed_s=primary_elapsed)
+        _stage_from_resp(
+            "geracao",
+            "Ajuste rápido V4" if is_simple_edit else "Otimização V4",
+            raw_resp,
+            elapsed_s=primary_elapsed,
+        )
     ]
     extra_resps: list[AIResponse] = []
     if _is_response_truncated(raw_resp):
@@ -2012,13 +2373,17 @@ def optimize_v4_card(
             parsed_r, resp_r = router.generate_json(
                 retry_contents,
                 fast=False,
-                prefer_openrouter=True,
+                prefer_openrouter=False,
+                use_paid_gemini=True,
+                paid_service_tier="standard",
+                gemini_models=list(CARD_GEMINI_CASCADE),
+                thinking_level="MEDIUM",
                 validator=_validate_single,
                 system_instruction=V4_DIRECT_HTML_SYSTEM,
                 keys=keys,
                 extra_keys=extra_keys,
                 timeout_s=max(eff_timeout, 32.0),
-                gemini_budget_s=28.0,
+                gemini_budget_s=12.0,
                 openrouter_max_tokens=8192,
                 max_output_tokens=12288,
                 task_profile="deep_card",
@@ -2076,7 +2441,9 @@ def optimize_v4_card(
         preserved_front_imgs=front_imgs,
         preserved_back_imgs=back_imgs,
     )
-    rev_cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta([updated], keys=keys, extra_keys=extra_keys, router=router)
+    rev_cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(
+        [updated], keys=keys, extra_keys=extra_keys, router=router, source_model=str(raw_resp.model or "")
+    )
     updated = rev_cards[0]
     etapas.extend(rev_stages)
     extra_resps.extend(rev_resps)
@@ -2087,6 +2454,199 @@ def optimize_v4_card(
         resp=merged_resp,
         etapas=etapas,
         primary_elapsed_s=primary_elapsed,
+    )
+
+
+def _card_looks_like_v4(frente_html: str, verso_html: str) -> bool:
+    """Heurística leve para detectar se o card já está estruturado no padrão visual V4."""
+    v = str(verso_html or "").lower()
+    if not v:
+        return False
+    has_v4_box = (
+        "border-left:4px solid" in v
+        or "border-left: 4px solid" in v
+        or "rgba(30,136,229" in v
+        or "rgba(251,140,0" in v
+        or "rgba(67,160,71" in v
+        or "rgba(229,57,53" in v
+    )
+    return has_v4_box
+
+
+def optimize_v4_cards_batch(
+    cards: list[dict[str, Any]],
+    *,
+    skip_already_v4: bool = True,
+    study_mode: str = "rapida",
+    keys: list[str] | None = None,
+    extra_keys: str = "",
+    timeout_s: float = 48.0,
+    router: AIRouter = default_router,
+) -> dict[str, Any]:
+    """Pré-otimiza um lote de até 5 cards só-texto em 1 única chamada (Gemini Grátis 1 tentativa -> Gemini Pago Flex 50% OFF + cache 95%).
+    Cards com <img> são sempre ignorados no lote (permanecem para otimização 1-a-1 com visão)."""
+    raw_list = [c for c in (cards or []) if isinstance(c, dict)][:5]
+    if not raw_list:
+        return _envelope(
+            {"drafts": {}, "notas": {}, "skipped_ids": [], "processed_count": 0},
+            avisos=["Nenhum card enviado para otimização em lote."],
+        )
+
+    def _strip_styles_for_batch(html_str: str) -> str:
+        cleaned = re.sub(r'\s+(?:style|class)\s*=\s*(?:"[^"]*"|\'[^\']*\')', "", str(html_str or ""), flags=re.IGNORECASE)
+        return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+    eligible: list[tuple[str, dict[str, Any]]] = []
+    skipped_ids: list[str] = []
+    for idx, c in enumerate(raw_list, start=1):
+        bkey = str(c.get("batch_key") or c.get("review_key") or c.get("card_id") or c.get("note_id") or f"item_{idx}").strip()
+        frente_raw = str(c.get("frente") or "")
+        verso_raw = str(c.get("verso") or "")
+        if "<img" in frente_raw.lower() or "<img" in verso_raw.lower():
+            skipped_ids.append(bkey)
+            continue
+        if not html_to_text(frente_raw).strip():
+            skipped_ids.append(bkey)
+            continue
+        if skip_already_v4 and _card_looks_like_v4(frente_raw, verso_raw):
+            skipped_ids.append(bkey)
+            continue
+        eligible.append((bkey, c))
+
+    if not eligible:
+        return _envelope(
+            {"drafts": {}, "notas": {}, "skipped_ids": skipped_ids, "processed_count": 0},
+            avisos=["Todos os cards do lote foram pulados (possuem imagem ou já estão em V4)."],
+        )
+
+    blocks: list[str] = []
+    for bkey, c in eligible:
+        clean_front, _ = strip_trilha_pill_html(str(c.get("frente") or ""))
+        f_ai = _strip_styles_for_batch(clean_front)
+        v_ai = _strip_styles_for_batch(str(c.get("verso") or ""))
+        deck_lbl = str(c.get("deck") or c.get("baralho") or "").strip()
+        tags_lbl = ", ".join(sanitize_tags(c.get("tags"))) or "nenhuma"
+        blocks.append(
+            f"[CARD batch_key=\"{bkey}\"]\n"
+            f"Baralho: {deck_lbl or 'não informado'}\n"
+            f"Tags: {tags_lbl}\n"
+            f"Frente atual: {f_ai[:1400]}\n"
+            f"Verso atual: {v_ai[:2600]}"
+        )
+
+    user_prompt = (
+        f"TAREFA EM LOTE: Otimize os {len(eligible)} flashcards abaixo no padrão Flashcard V4 (revisão ativa para celular, "
+        "critérios/listas empilhados verticalmente — NUNCA esprema ≥ 3 critérios dentro de parênteses na mesma linha — e rigor clínico).\n"
+        "Preserve 100% o campo `batch_key` exato de cada card na resposta.\n"
+        'Responda EXCLUSIVAMENTE com JSON válido no formato:\n'
+        '{"cards": [{"batch_key": "...", "frente": "<html inline V4>", "verso": "<html inline V4 com rodape discreto>", '
+        '"tags": ["Especialidade::Subtema"], "nota_ia": "1 frase curta do ajuste"}]}\n\n'
+        + "\n\n---\n\n".join(blocks)
+    )
+
+    valid_keys = {bkey for bkey, _ in eligible}
+
+    def _validate_batch_opt(obj: Any) -> tuple[bool, str]:
+        if isinstance(obj, list):
+            items = obj
+        elif isinstance(obj, dict) and isinstance(obj.get("cards"), list):
+            items = obj["cards"]
+        else:
+            return False, "Esperado objeto JSON com lista 'cards'."
+        matched = 0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            f = str(item.get("frente") or "").strip()
+            v = str(item.get("verso") or "").strip()
+            if f and v:
+                matched += 1
+        if matched == 0:
+            return False, "Nenhum card válido retornado no lote."
+        return True, ""
+
+    t_wf = time.perf_counter()
+    parsed, raw_resp = router.generate_json(
+        user_prompt,
+        fast=False,
+        prefer_openrouter=False,
+        use_paid_gemini=True,
+        paid_service_tier="flex",
+        allow_flex_fallback_to_standard=False,
+        paid_flex_timeout_s=max(float(timeout_s or 0.0), 45.0),
+        gemini_models=list(CARD_GEMINI_CASCADE),
+        thinking_level="MEDIUM",
+        validator=_validate_batch_opt,
+        system_instruction=V4_DIRECT_HTML_SYSTEM,
+        keys=keys,
+        extra_keys=extra_keys,
+        timeout_s=max(float(timeout_s or 0.0), 48.0),
+        gemini_budget_s=10.0,
+        openrouter_max_tokens=12288,
+        max_output_tokens=16384,
+        task_profile="batch_volume",
+    )
+    elapsed = time.perf_counter() - t_wf
+
+    raw_out = parsed if isinstance(parsed, list) else (parsed.get("cards") if isinstance(parsed, dict) else [])
+    orig_by_key = {bkey: c for bkey, c in eligible}
+    drafts: dict[str, dict[str, Any]] = {}
+    notas: dict[str, str] = {}
+
+    for pos, item in enumerate(raw_out or []):
+        if not isinstance(item, dict):
+            continue
+        bkey = str(item.get("batch_key") or "").strip()
+        if bkey not in valid_keys:
+            if pos < len(eligible):
+                bkey = eligible[pos][0]
+            else:
+                continue
+        if bkey in drafts:
+            continue
+        orig = orig_by_key[bkey]
+        if not str(item.get("frente") or "").strip() or not str(item.get("verso") or "").strip():
+            continue
+        built = build_free_html_card(
+            item,
+            origem=f"Lote V4 Flex ({raw_resp.model})",
+            note_id=orig.get("note_id"),
+            fallback_tags=sanitize_tags(orig.get("tags")),
+        )
+        if orig.get("card_id") is not None:
+            built["card_id"] = orig.get("card_id")
+        deck_orig = str(orig.get("deck") or orig.get("baralho") or "").strip()
+        if deck_orig:
+            built["deck"] = deck_orig
+        # Filtro determinístico local PT-BR (0ms, R$ 0)
+        f_fix, _ = sanitize_ptbr_medical_slang(str(built.get("frente") or ""))
+        v_fix, _ = sanitize_ptbr_medical_slang(str(built.get("verso") or ""))
+        built["frente"] = f_fix
+        built["verso"] = v_fix
+        _refresh_card_plain_fields(built)
+        drafts[bkey] = built
+        notas[bkey] = str(item.get("nota_ia") or "").strip()
+
+    etapas = [
+        _stage_from_resp(
+            "lote_flex",
+            f"Lote Flex ({len(drafts)} card(s))",
+            raw_resp,
+            elapsed_s=elapsed,
+            status="ok",
+            detail=f"{len(drafts)}/{len(eligible)} otimizado(s)",
+        )
+    ]
+    return _envelope(
+        {
+            "drafts": drafts,
+            "notas": notas,
+            "skipped_ids": skipped_ids,
+            "processed_count": len(drafts),
+        },
+        resp=raw_resp,
+        etapas=etapas,
+        primary_elapsed_s=elapsed,
     )
 
 
@@ -2236,6 +2796,14 @@ def chat_v4_card(
     parts.append(f"=== MENSAGEM ATUAL DO ALUNO ===\n{msg_clean}")
     user_prompt = "\n\n".join(parts)
 
+    require_vertical_stack = wants_vertical_stacking(msg_clean)
+    is_challenge_msg = bool(_CHAT_CHALLENGE_RE.search(msg_clean))
+    is_simple_chat_edit = (
+        not is_challenge_msg
+        and _classify_card_edit_intent(msg_clean, trecho, "", has_images=bool(front_imgs or back_imgs))
+        == "simple_card_edit"
+    )
+
     def _validate_chat(obj: Any) -> tuple[bool, str]:
         if not isinstance(obj, dict):
             return False, "Resposta precisa ser um objeto JSON."
@@ -2253,27 +2821,44 @@ def chat_v4_card(
                 return False, "Quando atualizou_card=true, card.frente e card.verso são obrigatórios."
             if _has_empty_td_cell(cv):
                 return False, "Tabela ou subcard com célula <td> vazia; preencha todas as colunas completamente."
+            if require_vertical_stack:
+                cramped = has_cramped_parenthetical_list(cv, min_items=4)
+                if cramped:
+                    return (
+                        False,
+                        "Critérios/itens ainda estão espremidos dentro de parênteses na mesma linha "
+                        f"({cramped[0][:80]}). Empilhe cada critério em tópico vertical (▸ ...<br> ou <li>).",
+                    )
         return True, ""
 
     eff_timeout = max(float(timeout_s or 0.0), 28.0)
     vision_contents = _build_card_vision_contents(frente_raw, verso_raw, user_prompt)
     max_toks = 10240 if norm_mode == "estrategica" else 8192
+    chat_thinking = "LOW" if is_simple_chat_edit else ("HIGH" if (is_challenge_msg or norm_mode == "estrategica") else "MEDIUM")
+    chat_profile = "simple_card_edit" if is_simple_chat_edit else "active_study_chat"
+    chat_models = ["gemini-3.5-flash-lite"] if is_simple_chat_edit else list(CHAT_GEMINI_CASCADE)
 
     t_chat = time.perf_counter()
     parsed, raw_resp = router.generate_json(
         vision_contents,
-        fast=False,
-        prefer_openrouter=True,
+        fast=is_simple_chat_edit,
+        prefer_openrouter=False,
+        use_paid_gemini=not is_simple_chat_edit,
+        paid_service_tier="standard" if is_challenge_msg else "flex",
+        allow_flex_fallback_to_standard=True,
+        paid_flex_timeout_s=13.0,
+        gemini_models=chat_models,
+        thinking_level=chat_thinking,
         validator=_validate_chat,
         system_instruction=CARD_CHAT_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=eff_timeout,
-        gemini_budget_s=24.0,
-        openrouter_max_tokens=max_toks,
-        max_output_tokens=max_toks,
-        task_profile="clinical_card",
-        reasoning_effort="medium",
+        timeout_s=15.0 if is_simple_chat_edit else eff_timeout,
+        gemini_budget_s=6.0 if is_simple_chat_edit else 12.0,
+        openrouter_max_tokens=4096 if is_simple_chat_edit else max_toks,
+        max_output_tokens=4096 if is_simple_chat_edit else max_toks,
+        task_profile=chat_profile,
+        reasoning_effort=None if is_simple_chat_edit else "medium",
         history_messages=history_messages or None,
     )
     primary_elapsed = time.perf_counter() - t_chat
@@ -2296,16 +2881,20 @@ def chat_v4_card(
             parsed_r, resp_r = router.generate_json(
                 retry_contents,
                 fast=False,
-                prefer_openrouter=True,
+                prefer_openrouter=False,
+                use_paid_gemini=True,
+                paid_service_tier="standard",
+                gemini_models=list(CHAT_GEMINI_CASCADE),
+                thinking_level="MEDIUM",
                 validator=_validate_chat,
                 system_instruction=CARD_CHAT_SYSTEM,
                 keys=keys,
                 extra_keys=extra_keys,
                 timeout_s=eff_timeout,
-                gemini_budget_s=24.0,
+                gemini_budget_s=12.0,
                 openrouter_max_tokens=retry_toks,
                 max_output_tokens=retry_toks,
-                task_profile="clinical_card",
+                task_profile="active_study_chat",
                 reasoning_effort="medium",
                 history_messages=history_messages or None,
             )
@@ -2352,18 +2941,22 @@ def chat_v4_card(
             updated_card["deck"] = deck_cur
         if not updated_card.get("tags") and tags_cur:
             updated_card["tags"] = tags_cur
-        rev_cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta([updated_card], keys=keys, extra_keys=extra_keys, router=router)
+        rev_cards, rev_stages, rev_resps = _proofread_cards_ptbr_meta(
+            [updated_card], keys=keys, extra_keys=extra_keys, router=router, source_model=str(raw_resp.model or "")
+        )
         updated_card = rev_cards[0]
         etapas.extend(rev_stages)
         extra_resps.extend(rev_resps)
 
     merged_resp = _merge_pipeline_response(raw_resp, extra_resps, total_wall_s=time.perf_counter() - t_wf)
+    grounding_sources = list(getattr(merged_resp, "grounding_sources", None) or [])
     return _envelope(
         {
             "resposta_usuario": resposta_usuario,
             "atualizou_card": atualizou_card and updated_card is not None,
             "resumo_mudanca": resumo_mudanca,
             "card": updated_card,
+            "grounding_sources": grounding_sources,
         },
         resp=merged_resp,
         etapas=etapas,
@@ -2474,15 +3067,21 @@ def plan_v4_card_split(
     parsed, raw_resp = router.generate_json(
         prompt,
         fast=False,
-        prefer_openrouter=True,
+        prefer_openrouter=False,
+        use_paid_gemini=True,
+        paid_service_tier="flex",
+        allow_flex_fallback_to_standard=True,
+        paid_flex_timeout_s=12.0,
+        gemini_models=list(CARD_GEMINI_CASCADE),
+        thinking_level="MEDIUM",
         validator=_validate_plan,
         system_instruction=SPLIT_PLAN_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=max(float(timeout_s or 0.0), 22.0),
-        gemini_budget_s=22.0,
-        openrouter_max_tokens=2200,
-        max_output_tokens=2200,
+        gemini_budget_s=11.0,
+        openrouter_max_tokens=4096,
+        max_output_tokens=8192,
         task_profile="atomic_split",
     )
 
@@ -2571,6 +3170,10 @@ def _merge_parallel_ai_responses(resps: list[AIResponse], wall_s: float) -> AIRe
             merged.cost_source = next(iter(sources))
         elif "api_exact" in sources:
             merged.cost_source = "api_exact"
+        elif "estimated_flex" in sources:
+            merged.cost_source = "estimated_flex"
+        elif "estimated_standard" in sources:
+            merged.cost_source = "estimated_standard"
         elif "estimated" in sources:
             merged.cost_source = "estimated"
         else:
@@ -2701,20 +3304,26 @@ def generate_v4_split_cards(
         parsed, raw_resp = router.generate_json(
             contents,
             fast=False,
-            prefer_openrouter=True,
+            prefer_openrouter=False,
+            use_paid_gemini=True,
+            paid_service_tier="flex",
+            allow_flex_fallback_to_standard=True,
+            paid_flex_timeout_s=13.0,
+            gemini_models=list(CARD_GEMINI_CASCADE),
+            thinking_level="MEDIUM",
             validator=_validate_single,
             system_instruction=V4_DIRECT_HTML_SYSTEM,
             keys=keys,
             extra_keys=extra_keys,
             timeout_s=eff_timeout,
-            gemini_budget_s=24.0,
-            openrouter_max_tokens=4096,
-            max_output_tokens=4096,
+            gemini_budget_s=12.0,
+            openrouter_max_tokens=8192,
+            max_output_tokens=8192,
             task_profile="clinical_card",
         )
         if _is_response_truncated(raw_resp):
             logger.warning(
-                "generate_v4_split_cards truncado em %s (finish_reason=%r); 1 retry com max_tokens=6144.",
+                "generate_v4_split_cards truncado em %s (finish_reason=%r); 1 retry com max_tokens=12288.",
                 frag["id"],
                 getattr(raw_resp, "finish_reason", ""),
             )
@@ -2735,15 +3344,19 @@ def generate_v4_split_cards(
                 parsed_r, resp_r = router.generate_json(
                     retry_contents,
                     fast=False,
-                    prefer_openrouter=True,
+                    prefer_openrouter=False,
+                    use_paid_gemini=True,
+                    paid_service_tier="standard",
+                    gemini_models=list(CARD_GEMINI_CASCADE),
+                    thinking_level="MEDIUM",
                     validator=_validate_single,
                     system_instruction=V4_DIRECT_HTML_SYSTEM,
                     keys=keys,
                     extra_keys=extra_keys,
                     timeout_s=max(eff_timeout, 32.0),
-                    gemini_budget_s=28.0,
-                    openrouter_max_tokens=6144,
-                    max_output_tokens=6144,
+                    gemini_budget_s=12.0,
+                    openrouter_max_tokens=12288,
+                    max_output_tokens=12288,
                     task_profile="clinical_card",
                 )
                 if not _is_response_truncated(resp_r) or len(str(resp_r.text or "")) >= len(str(raw_resp.text or "")):

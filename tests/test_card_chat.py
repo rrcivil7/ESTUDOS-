@@ -96,7 +96,9 @@ class TestCardChat(unittest.TestCase):
         self.assertIsNone(res["dados"]["card"])
         self.assertIn("adrenalina IM", res["dados"]["resposta_usuario"])
         self.assertEqual(res["dados"]["resumo_mudanca"], "")
-        self.assertEqual(router.calls[0]["kwargs"]["task_profile"], "clinical_card")
+        self.assertEqual(router.calls[0]["kwargs"]["task_profile"], "active_study_chat")
+        self.assertEqual(router.calls[0]["kwargs"]["prefer_openrouter"], False)
+        self.assertEqual(router.calls[0]["kwargs"]["use_paid_gemini"], True)
         self.assertTrue(len(router.calls[0]["kwargs"]["system_instruction"]) >= 1024)
 
     def test_edit_request_preserves_images_and_blocks_empty_td(self):
@@ -322,17 +324,17 @@ class TestCardChat(unittest.TestCase):
 
             def generate_json(self, contents, **kwargs):
                 self.calls.append({"contents": contents, "kwargs": kwargs})
-                if kwargs.get("prefer_openrouter") is False:
+                if kwargs.get("use_openrouter") is False:
                     resp = SimpleNamespace(
                         text='{"correcoes":[{"card_idx":1,"errado":"definiçao","correto":"definição"}]}',
-                        model="gemini-3-flash-preview",
+                        model="gemini-3.5-flash-lite",
                         provider="gemini",
                         key_index=0,
                         ttft_s=0.8,
                         total_s=4.2,
                         wall_s=4.2,
                         finish_reason="stop",
-                        attempts=[SimpleNamespace(model="gemini-3-flash-preview", kind="")],
+                        attempts=[SimpleNamespace(model="gemini-3.5-flash-lite", kind="")],
                         fallback_used=False,
                         base64_stripped=False,
                         prompt_tokens=300,
@@ -344,7 +346,7 @@ class TestCardChat(unittest.TestCase):
                         usage_ledger=[
                             {
                                 "provider": "gemini",
-                                "model": "gemini-3-flash-preview",
+                                "model": "gemini-3.5-flash-lite",
                                 "prompt_tokens": 300,
                                 "completion_tokens": 40,
                                 "cached_tokens": 0,
@@ -407,10 +409,10 @@ class TestCardChat(unittest.TestCase):
         self.assertEqual(stage_ids, ["geracao", "revisor_ptbr"])
         rev_stage = etapas[1]
         self.assertEqual(rev_stage["status"], "corrigido")
-        self.assertEqual(rev_stage["model"], "gemini-3-flash-preview")
+        self.assertEqual(rev_stage["model"], "gemini-3.5-flash-lite")
         self.assertIn("definição", res["dados"]["card"]["frente"])
         by_model = res["usage_breakdown"]["by_model"]
-        self.assertEqual({m["model"] for m in by_model}, {"z-ai/glm-5.4", "gemini-3-flash-preview"})
+        self.assertEqual({m["model"] for m in by_model}, {"z-ai/glm-5.4", "gemini-3.5-flash-lite"})
         self.assertAlmostEqual(res["usage_breakdown"]["total_elapsed_s"], 6.9, places=1)
         self.assertEqual(res["prompt_tokens"], 1300)
         self.assertEqual(res["completion_tokens"], 240)
@@ -422,7 +424,7 @@ class TestCardChat(unittest.TestCase):
                 return True
 
             def generate_json(self, contents, **kwargs):
-                if kwargs.get("prefer_openrouter") is False:
+                if kwargs.get("use_openrouter") is False:
                     raise TimeoutError("Request timed out after 4.5s")
                 return super().generate_json(contents, **kwargs)
 
@@ -447,7 +449,7 @@ class TestCardChat(unittest.TestCase):
                 self.calls.append({"kind": "generate", "contents": contents, "kwargs": kwargs})
                 return SimpleNamespace(
                     text="O aluno tem razão: use 'entrar em choque'.",
-                    model="gemini-3-flash-preview",
+                    model="gemini-4-hydrogen",
                     provider="gemini",
                     ttft_s=0.5,
                     total_s=1.8,
@@ -462,7 +464,7 @@ class TestCardChat(unittest.TestCase):
                     usage_ledger=[
                         {
                             "provider": "gemini",
-                            "model": "gemini-3-flash-preview",
+                            "model": "gemini-4-hydrogen",
                             "prompt_tokens": 180,
                             "completion_tokens": 30,
                             "cost_usd": 0.0,
@@ -473,10 +475,10 @@ class TestCardChat(unittest.TestCase):
                 )
 
             def generate_json(self, contents, **kwargs):
-                if kwargs.get("prefer_openrouter") is False:
+                if kwargs.get("use_openrouter") is False:
                     resp = SimpleNamespace(
                         text='{"correcoes":[]}',
-                        model="gemini-3-flash-preview",
+                        model="gemini-3.5-flash-lite",
                         provider="gemini",
                         key_index=0,
                         ttft_s=0.4,
@@ -492,7 +494,7 @@ class TestCardChat(unittest.TestCase):
                         usage_ledger=[
                             {
                                 "provider": "gemini",
-                                "model": "gemini-3-flash-preview",
+                                "model": "gemini-3.5-flash-lite",
                                 "prompt_tokens": 200,
                                 "completion_tokens": 15,
                                 "cost_usd": 0.0,
@@ -525,7 +527,7 @@ class TestCardChat(unittest.TestCase):
         self.assertEqual(stage_ids, ["auditoria_chat", "chat", "filtro_ptbr", "revisor_ptbr"])
         self.assertNotIn("choquear", res["dados"]["card"]["verso"].lower())
         self.assertEqual(res["telemetria"]["etapas"], res["etapas"])
-        self.assertIn("gemini-3-flash-preview", {m["model"] for m in res["usage_breakdown"]["by_model"]})
+        self.assertIn("gemini-4-hydrogen", {m["model"] for m in res["usage_breakdown"]["by_model"]})
 
     def test_build_usage_breakdown_accumulates_elapsed_s(self):
         from backend.core.ai_router import build_usage_breakdown
@@ -541,19 +543,258 @@ class TestCardChat(unittest.TestCase):
                     "elapsed_s": 2.7,
                 },
                 {
-                    "provider": "gemini",
-                    "model": "gemini-3-flash-preview",
+                    "provider": "gemini_paid",
+                    "model": "gemini-helium",
+                    "service_tier": "flex",
                     "prompt_tokens": 250,
                     "completion_tokens": 25,
-                    "cost_usd": 0.0,
+                    "cost_usd": 0.001,
+                    "cost_source": "estimated_flex",
                     "elapsed_s": 4.5,
                 },
             ]
         )
         self.assertAlmostEqual(bd["total_elapsed_s"], 7.2, places=2)
+        self.assertAlmostEqual(bd["total_cost_usd"], 0.003, places=5)
         by_model = {r["model"]: r for r in bd["by_model"]}
         self.assertAlmostEqual(by_model["z-ai/glm-5.4"]["elapsed_s"], 2.7, places=2)
-        self.assertAlmostEqual(by_model["gemini-3-flash-preview"]["elapsed_s"], 4.5, places=2)
+        self.assertAlmostEqual(by_model["gemini-helium"]["elapsed_s"], 4.5, places=2)
+
+    def test_complexity_routing_sends_simple_edits_to_flash_lite_and_clinical_to_helium(self):
+        from backend.core.ai_router import CARD_GEMINI_CASCADE
+
+        router_simple = _MockRouter(
+            {"frente": "<div>Qual o diagnóstico?</div>", "verso": "<div>Colangite aguda</div>", "tags": ["Cirurgia::Vias_Biliares"]}
+        )
+        optimize_v4_card(
+            {"frente": "<div>Qual o diagnostico?</div>", "verso": "<div>Colangite aguda</div>"},
+            instrucao_extra="Corrija apenas a ortografia e acentuação",
+            router=router_simple,
+        )
+        kw_simple = router_simple.calls[0]["kwargs"]
+        self.assertEqual(kw_simple["task_profile"], "simple_card_edit")
+        self.assertEqual(kw_simple["gemini_models"], ["gemini-3.5-flash-lite"])
+        self.assertEqual(kw_simple["use_paid_gemini"], False)
+        self.assertEqual(kw_simple["gemini_budget_s"], 6.0)
+
+        router_clinical = _MockRouter(
+            {"frente": "<div>Critérios de Tóquio na Colangite?</div>", "verso": "<div><b>Grau II:</b><br>▸ Febre ≥ 39 °C</div>", "tags": ["Cirurgia::Vias_Biliares"]}
+        )
+        optimize_v4_card(
+            {"frente": "<div>Critérios de Tóquio na Colangite?</div>", "verso": "<div>Grau II (febre, leuco, idade, BT, albumina)</div>"},
+            instrucao_extra="Melhore a visualização gráfica em tópicos um acima do outro e confira critérios de Tóquio",
+            router=router_clinical,
+        )
+        kw_clin = router_clinical.calls[0]["kwargs"]
+        self.assertEqual(kw_clin["task_profile"], "deep_card")
+        self.assertEqual(kw_clin["gemini_models"], CARD_GEMINI_CASCADE)
+        self.assertEqual(kw_clin["thinking_level"], "MEDIUM")
+        self.assertEqual(kw_clin["use_paid_gemini"], True)
+
+    def test_vertical_stacking_validator_rejects_cramped_tg18_parentheses(self):
+        from backend.core.study_guardrails import has_cramped_parenthetical_list
+
+        # Reproduz o bug exato das capturas de Colangite Aguda (Grau II/III embolados em parênteses)
+        cramped_verso = (
+            "<div><b>Grau II (Moderada):</b> ≥ 2 critérios "
+            "(febre ≥ 39 °C, leuco > 12.000 ou < 4.000, idade ≥ 75 anos, BT ≥ 5, glicemia > 200)</div>"
+        )
+        stacked_verso = (
+            "<div><b>Grau II (Moderada — ≥ 2 critérios):</b><br>"
+            "▸ Febre ≥ 39 °C<br>"
+            "▸ Leucócitos > 12.000 ou < 4.000<br>"
+            "▸ Idade ≥ 75 anos<br>"
+            "▸ Bilirrubina total ≥ 5 mg/dL<br>"
+            "▸ Hipoalbuminemia</div>"
+        )
+        self.assertTrue(has_cramped_parenthetical_list(cramped_verso))
+        self.assertEqual(has_cramped_parenthetical_list(stacked_verso), [])
+
+        validator_results: list[tuple[bool, str]] = []
+
+        class _ValidatorCheckRouter(_MockRouter):
+            def generate_json(self, contents, **kwargs):
+                val = kwargs.get("validator")
+                if callable(val):
+                    validator_results.append(val({"frente": "<div>Colangite</div>", "verso": cramped_verso}))
+                    validator_results.append(val({"frente": "<div>Colangite</div>", "verso": stacked_verso}))
+                return super().generate_json(contents, **kwargs)
+
+        router = _ValidatorCheckRouter({"frente": "<div>Colangite</div>", "verso": stacked_verso})
+        optimize_v4_card(
+            {"frente": "<div>Colangite</div>", "verso": cramped_verso},
+            instrucao_extra="Melhore a visualização gráfica em tópicos um acima do outro",
+            router=router,
+        )
+        self.assertEqual(len(validator_results), 2)
+        self.assertFalse(validator_results[0][0])
+        self.assertIn("parênteses", validator_results[0][1].lower())
+        self.assertTrue(validator_results[1][0])
+
+    def test_proofreader_skips_llm_call_for_helium_and_hydrogen_but_runs_local_slang_filter(self):
+        class _HeliumRouter(_MockRouter):
+            def is_gemini_healthy(self, **kwargs):
+                return True
+
+            def generate_json(self, contents, **kwargs):
+                self.calls.append({"contents": contents, "kwargs": kwargs})
+                resp = SimpleNamespace(
+                    text="{}",
+                    model="gemini-helium",
+                    provider="gemini",
+                    key_index=1,
+                    ttft_s=0.5,
+                    total_s=1.0,
+                    wall_s=1.0,
+                    finish_reason="stop",
+                    attempts=[],
+                    fallback_used=False,
+                    base64_stripped=False,
+                    prompt_tokens=500,
+                    completion_tokens=200,
+                    cached_tokens=0,
+                    reasoning_tokens=100,
+                    cost_usd=0.0,
+                    cost_source="free_tier",
+                    usage_ledger=[],
+                )
+                return {
+                    "frente": "<div>Pergunta?</div>",
+                    "verso": "<div>Pode até choquear se atrasar.</div>",
+                    "tags": ["Clinica::Choque"],
+                }, resp
+
+        router = _HeliumRouter({})
+        res = optimize_v4_card(
+            {"frente": "<div>Pergunta?</div>", "verso": "<div>Resposta</div>"},
+            router=router,
+        )
+        # Apenas 1 chamada LLM (não chamou revisor_ptbr extra), mas filtro determinístico local corrigiu 'choquear'
+        self.assertEqual(len(router.calls), 1)
+        self.assertIn("entrar em choque", res["dados"]["card"]["verso"])
+        self.assertEqual([s["stage"] for s in res["etapas"]], ["geracao", "filtro_ptbr"])
+
+    def test_audit_v4_card_guidelines_uses_google_search_and_returns_sources_and_suggested_card(self):
+        from unittest.mock import patch
+        from backend.core.workflows import audit_v4_card_guidelines
+
+        seen_kwargs: list[dict] = []
+
+        class _AuditRouter:
+            def is_paid_daily_cap_reached(self):
+                return False
+
+            def generate(self, contents, **kwargs):
+                seen_kwargs.append(kwargs)
+                return SimpleNamespace(
+                    text=(
+                        '{"status": "erro_encontrado", '
+                        '"resumo": "No TG18 Grau II, o 5º critério é hipoalbuminemia (< 0,7x LIN), não glicemia > 200 (Ranson).", '
+                        '"achados": [{"trecho": "glicemia > 200", "problema": "Critério de Ranson trocado no TG18", '
+                        '"correcao": "Hipoalbuminemia (< 0,7 × limite inferior da normalidade)", "diretriz": "Tokyo Guidelines 2018 (TG18)"}], '
+                        '"card_sugerido": {"frente": "<div>Classificação de Tóquio (TG18) na Colangite Aguda?</div>", '
+                        '"verso": "<div><b>Grau II (≥ 2 critérios):</b><br>▸ Febre ≥ 39 °C<br>▸ Leucócitos > 12.000 ou < 4.000<br>▸ Idade ≥ 75 anos<br>▸ BT ≥ 5 mg/dL<br>▸ Hipoalbuminemia</div>", '
+                        '"tags": ["Cirurgia::Vias_Biliares"]}}'
+                    ),
+                    model="gemini-4-hydrogen",
+                    provider="gemini_paid",
+                    service_tier="standard",
+                    key_index=0,
+                    ttft_s=1.1,
+                    total_s=2.4,
+                    wall_s=2.4,
+                    finish_reason="stop",
+                    attempts=[],
+                    fallback_used=False,
+                    base64_stripped=False,
+                    prompt_tokens=900,
+                    completion_tokens=300,
+                    cached_tokens=0,
+                    reasoning_tokens=400,
+                    cost_usd=0.0066,
+                    cost_source="estimated_standard",
+                    grounding_sources=[
+                        {
+                            "title": "Tokyo Guidelines 2018: diagnostic criteria and severity grading of acute cholangitis",
+                            "uri": "https://pubmed.ncbi.nlm.nih.gov/29032584/",
+                            "domain": "pubmed.ncbi.nlm.nih.gov",
+                        }
+                    ],
+                    usage_ledger=[],
+                )
+
+        with patch("backend.core.workflows.get_active_gemini_paid_key", return_value="paid_test_key"):
+            res = audit_v4_card_guidelines(
+                {
+                    "card_id": 77,
+                    "deck": "Cirurgia (MEDCURSO)",
+                    "frente": "<div>Classificação de Tóquio na Colangite Aguda?</div>",
+                    "verso": "<div>Grau II: febre ≥ 39 °C, leuco > 12.000, idade ≥ 75, BT ≥ 5, glicemia > 200</div>",
+                    "tags": ["Cirurgia::Vias_Biliares"],
+                },
+                router=_AuditRouter(),
+            )
+
+        self.assertTrue(seen_kwargs[0]["enable_google_search"])
+        self.assertTrue(seen_kwargs[0]["use_paid_gemini"])
+        self.assertEqual(res["dados"]["status"], "erro_encontrado")
+        self.assertTrue(res["dados"]["usou_busca_web"])
+        self.assertEqual(len(res["dados"]["fontes"]), 1)
+        self.assertIn("hipoalbuminemia", res["dados"]["achados"][0]["correcao"].lower())
+        self.assertIsNotNone(res["dados"]["card_sugerido"])
+        self.assertEqual(res["dados"]["card_sugerido"]["card_id"], 77)
+
+    def test_optimize_v4_cards_batch_skips_images_and_uses_flex_tier(self):
+        from backend.core.workflows import optimize_v4_cards_batch
+
+        batch_resp_payload = {
+            "cards": [
+                {
+                    "batch_key": "cid:1",
+                    "frente": "<div>Qual a tríade de Charcot?</div>",
+                    "verso": "<div>Febre, icterícia e dor em QSD. Pode choquear se evoluir para Reynolds.</div>",
+                    "tags": ["Cirurgia::Vias_Biliares"],
+                    "nota_ia": "Organizado em V4.",
+                },
+                {
+                    "batch_key": "cid:4",
+                    "frente": "<div>Qual a pêntade de Reynolds?</div>",
+                    "verso": "<div>Charcot + hipotensão + alteração do sensório.</div>",
+                    "tags": ["Cirurgia::Vias_Biliares"],
+                    "nota_ia": "Estruturado.",
+                },
+            ]
+        }
+        router = _MockRouter(batch_resp_payload)
+        res = optimize_v4_cards_batch(
+            [
+                {"batch_key": "cid:1", "card_id": 1, "frente": "Tríade de Charcot?", "verso": "Febre, icterícia, dor QSD"},
+                {"batch_key": "cid:2", "card_id": 2, "frente": '<img src="ecg.png">Qual ritmo?', "verso": "FA"},
+                {
+                    "batch_key": "cid:3",
+                    "card_id": 3,
+                    "frente": "Card já V4?",
+                    "verso": '<div style="background:rgba(30,136,229,0.13);border-left:4px solid #1e88e5;">Já formatado</div>',
+                },
+                {"batch_key": "cid:4", "card_id": 4, "frente": "Pêntade de Reynolds?", "verso": "Charcot + choque + confusão"},
+            ],
+            skip_already_v4=True,
+            router=router,
+        )
+
+        # Apenas 1 chamada IA em lote Flex para os 2 elegíveis (cid:2 imagem e cid:3 já V4 foram pulados)
+        self.assertEqual(len(router.calls), 1)
+        kw = router.calls[0]["kwargs"]
+        self.assertEqual(kw["paid_service_tier"], "flex")
+        self.assertEqual(kw["allow_flex_fallback_to_standard"], False)
+        self.assertEqual(kw["thinking_level"], "MEDIUM")
+        self.assertEqual(kw["use_paid_gemini"], True)
+        self.assertEqual(res["dados"]["skipped_ids"], ["cid:2", "cid:3"])
+        self.assertEqual(res["dados"]["processed_count"], 2)
+        self.assertIn("cid:1", res["dados"]["drafts"])
+        self.assertIn("cid:4", res["dados"]["drafts"])
+        self.assertNotIn("choquear", res["dados"]["drafts"]["cid:1"]["verso"].lower())
+        self.assertIn("entrar em choque", res["dados"]["drafts"]["cid:1"]["verso"].lower())
 
 
 if __name__ == "__main__":

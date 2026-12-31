@@ -115,19 +115,16 @@ class TestAIRouterRoutingAndParser(unittest.TestCase):
 
         router = AIRouter(client_factory=lambda k, t: _FakeClient(k, handler), clock=lambda: 1000.0)
         keys = ["k1_xxxx", "k2_yyyy", "k3_zzzz", "k4_wwww"]
-        resp = router.generate("teste", keys=keys)
+        resp = router.generate("teste", keys=keys, gemini_budget_s=12.0)
 
         self.assertEqual(resp.text, "ok-lite")
         self.assertEqual(resp.model, MODEL_CASCADE[2])
-        # Apenas 1 tentativa por modelo indisponível (sem desperdício nas outras chaves)
+        # Com budget de fase grátis (<= 14s), apenas 1 tentativa por modelo indisponível (sem desperdício nas outras chaves)
         self.assertEqual(
-            calls,
-            [
-                (MODEL_CASCADE[0], "k1_xxxx"),
-                (MODEL_CASCADE[1], "k1_xxxx"),
-                (MODEL_CASCADE[2], "k1_xxxx"),
-            ],
+            [m for m, _ in calls],
+            [MODEL_CASCADE[0], MODEL_CASCADE[1], MODEL_CASCADE[2]],
         )
+        self.assertEqual(len(calls), 3)
 
     def test_400_thinking_retries_without_thinking_config_and_memorizes_model(self) -> None:
         seen_thinking: list[object] = []
@@ -367,11 +364,15 @@ class TestGitHub409ConflictHardening(unittest.TestCase):
 
 
 class TestPtBrGuardrailsAndMultiTurn(unittest.TestCase):
-    def test_glm_locked_as_primary_in_anki_profiles(self) -> None:
-        from backend.core.ai_router import TASK_PROFILES
+    def test_anki_profiles_promote_helium_and_gpt_terra_over_glm(self) -> None:
+        from backend.core.ai_router import CARD_GEMINI_CASCADE, TASK_PROFILES
 
         for profile_name in ("deep_card", "clinical_card", "surgical_edit", "atomic_split"):
-            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][0], "z-ai/glm-5.4")
+            self.assertEqual(TASK_PROFILES[profile_name]["gemini_models"], CARD_GEMINI_CASCADE)
+            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][0], "openai/gpt-6.1-terra")
+            self.assertEqual(TASK_PROFILES[profile_name]["thinking_level"], "MEDIUM")
+        self.assertEqual(TASK_PROFILES["simple_card_edit"]["gemini_models"], ["gemini-3.5-flash-lite"])
+        self.assertEqual(TASK_PROFILES["simple_card_edit"]["openrouter_models"][0], "anthropic/claude-haiku-5.5")
 
     def test_sanitize_ptbr_medical_slang_preserves_html_attributes_and_urls(self) -> None:
         from backend.core.study_guardrails import apply_text_node_patches, sanitize_ptbr_medical_slang
@@ -437,6 +438,8 @@ class TestPtBrGuardrailsAndMultiTurn(unittest.TestCase):
                 {"role": "user", "content": "Nova pergunta"},
             ],
         )
+        # GLM-5.4 não deve forçar sort=throughput (evita endpoint Modal caro)
+        self.assertNotIn("sort", captured["payload"].get("provider", {}))
 
 
 class TestAIRouterFallbackHardening(unittest.TestCase):
@@ -470,7 +473,7 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
         )
         with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
             "backend.core.ai_router.get_active_openrouter_config",
-            return_value={"api_key": "sk-or-test", "model": "z-ai/glm-5.4", "fallback_model": "openai/gpt-6.1-terra"},
+            return_value={"api_key": "sk-or-test", "model": "openai/gpt-6.1-terra", "fallback_model": "qwen/qwen4-max"},
         ):
             resp = router.generate(
                 "teste",
@@ -481,8 +484,8 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         self.assertEqual(resp.provider, "gemini")
         self.assertTrue(resp.fallback_used)
-        # Abortou no 1º modelo (não chamou terra nem qwen) e não sujou cooldown
-        self.assertEqual(or_models_called, ["z-ai/glm-5.4"])
+        # Abortou no 1º modelo (não chamou qwen nem glm) e não sujou cooldown
+        self.assertEqual(or_models_called, ["openai/gpt-6.1-terra"])
         self.assertEqual(router._openrouter_open_until, {})
 
     def test_generate_json_does_not_repeat_failed_openrouter_model_and_keeps_8192_tokens(self) -> None:
@@ -492,16 +495,16 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         def fake_or(api_key, model, prompt, **kwargs):
             seen_calls.append((model, kwargs.get("max_tokens", 0)))
-            if model == "z-ai/glm-5.4":
-                raise RuntimeError("OpenRouter HTTP 503: overloaded")
             if model == "openai/gpt-6.1-terra":
+                raise RuntimeError("OpenRouter HTTP 503: overloaded")
+            if model == "qwen/qwen4-max":
                 return "nao-eh-json-valido", model, {"finish_reason": "stop"}
             return '{"ok": true}', model, {"finish_reason": "stop"}
 
         router = AIRouter(clock=lambda: 1000.0)
         with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
             "backend.core.ai_router.get_active_openrouter_config",
-            return_value={"api_key": "sk-or-test", "model": "z-ai/glm-5.4", "fallback_model": "openai/gpt-6.1-terra"},
+            return_value={"api_key": "sk-or-test", "model": "openai/gpt-6.1-terra", "fallback_model": "qwen/qwen4-max"},
         ):
             parsed, resp = router.generate_json(
                 "gere json",
@@ -510,14 +513,14 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
             )
 
         self.assertEqual(parsed, {"ok": True})
-        self.assertEqual(resp.model, "qwen/qwen4-max")
-        # Ordem exata sem voltar para glm-5.4, e mantendo 8192 tokens no fallback
+        self.assertEqual(resp.model, "z-ai/glm-5.4")
+        # Ordem exata sem voltar para gpt-6.1-terra, e mantendo 8192 tokens no fallback
         self.assertEqual(
             seen_calls,
             [
-                ("z-ai/glm-5.4", 8192),
                 ("openai/gpt-6.1-terra", 8192),
                 ("qwen/qwen4-max", 8192),
+                ("z-ai/glm-5.4", 8192),
             ],
         )
 
@@ -528,14 +531,14 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         def fake_or(api_key, model, prompt, **kwargs):
             seen_models.append(model)
-            if model == "z-ai/glm-5.4":
+            if model == "openai/gpt-6.1-terra":
                 return '{"resposta": "O prazo é de 15 di', model, {"finish_reason": "length"}
             return '{"resposta": "O prazo é de 15 dias."}', model, {"finish_reason": "stop"}
 
         router = AIRouter(clock=lambda: 1000.0)
         with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
             "backend.core.ai_router.get_active_openrouter_config",
-            return_value={"api_key": "sk-or-test", "model": "z-ai/glm-5.4", "fallback_model": "openai/gpt-6.1-terra"},
+            return_value={"api_key": "sk-or-test", "model": "openai/gpt-6.1-terra", "fallback_model": "qwen/qwen4-max"},
         ):
             parsed, resp = router.generate_json(
                 "gere card",
@@ -545,8 +548,8 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
             )
 
         self.assertEqual(parsed["resposta"], "O prazo é de 15 dias.")
-        self.assertEqual(resp.model, "openai/gpt-6.1-terra")
-        self.assertEqual(seen_models, ["z-ai/glm-5.4", "openai/gpt-6.1-terra"])
+        self.assertEqual(resp.model, "qwen/qwen4-max")
+        self.assertEqual(seen_models, ["openai/gpt-6.1-terra", "qwen/qwen4-max"])
 
     def test_gemini_json_repair_includes_original_contents(self) -> None:
         seen_prompts: list[str] = []
@@ -635,8 +638,9 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
             res = generate_v4_cards("Conteúdo sobre prazo de 15 dias", qtd=1, router=r)
 
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0]["openrouter_max_tokens"], 6144)
+        self.assertEqual(calls[0]["openrouter_max_tokens"], 8192)
         self.assertEqual(calls[1]["openrouter_max_tokens"], 12288)
+        self.assertEqual(calls[1]["max_output_tokens"], 16384)
         self.assertIn("15 dias.", res["dados"]["cards"][0]["verso"])
 
     def test_default_client_factory_enforces_min_10s_server_timeout_header(self) -> None:
@@ -701,8 +705,176 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
                 )
 
         # OpenRouter só foi tentado 1 vez (no 402 inicial), não foi chamado de novo após falha JSON do Gemini
-        self.assertEqual(or_calls, ["z-ai/glm-5.4"])
+        self.assertEqual(or_calls, ["openai/gpt-6.1-terra"])
         self.assertTrue(any(a.kind == "billing_error" for a in ctx.exception.attempts))
+
+
+class TestGeminiPaidTierAndFlexRouting(unittest.TestCase):
+    def test_free_429_spills_to_paid_flex_then_standard_and_skips_free_in_0ms(self) -> None:
+        from unittest.mock import patch
+        from backend.core.ai_router import CARD_GEMINI_CASCADE, build_usage_breakdown
+
+        now = [1000.0]
+        calls: list[tuple[str, str, str | None]] = []
+
+        class _UsageMeta:
+            prompt_token_count = 4000
+            cached_content_token_count = 2000
+            candidates_token_count = 500
+            thoughts_token_count = 1000
+
+        class _PaidResp(_FakeResp):
+            usage_metadata = _UsageMeta()
+
+        def handler(key, model, contents, config):
+            tier = getattr(config, "service_tier", None)
+            tier_val = str(tier.value if hasattr(tier, "value") else tier or "")
+            calls.append((key, model, tier_val))
+            # Temperature deve ser omitida para helium/hydrogen
+            self.assertIsNone(getattr(config, "temperature", None))
+            if key.startswith("free_"):
+                raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded")
+            if key == "paid_key_1" and tier_val == "flex" and model == CARD_GEMINI_CASCADE[0]:
+                raise RuntimeError("503 UNAVAILABLE: flex capacity shed")
+            return _PaidResp('{"ok": true}')
+
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(k, handler), clock=lambda: now[0])
+        with patch("backend.core.ai_router.get_active_gemini_paid_key", return_value="paid_key_1"), patch(
+            "backend.core.ai_router.get_gemini_paid_daily_cap_usd", return_value=0.50
+        ), patch(
+            "backend.core.ai_router.get_active_openrouter_config",
+            return_value={"api_key": "", "model": "", "fallback_model": ""},
+        ):
+            resp1 = r.generate(
+                "otimize card",
+                keys=["free_k1", "free_k2"],
+                task_profile="clinical_card",
+                use_paid_gemini=True,
+                paid_service_tier="flex",
+                allow_flex_fallback_to_standard=True,
+                gemini_budget_s=10.0,
+            )
+
+        self.assertEqual(resp1.provider, "gemini_paid")
+        self.assertEqual(resp1.model, "gemini-helium")
+        self.assertEqual(resp1.service_tier, "standard")
+        self.assertEqual(resp1.cost_source, "estimated_standard")
+        # Custo real: (2000*1.50 + 2000*0.075 + (500+1000)*7.50) / 1e6 = 0.0144
+        self.assertAlmostEqual(resp1.cost_usd, 0.0144, places=5)
+        breakdown = build_usage_breakdown(resp1.usage_ledger)
+        self.assertAlmostEqual(breakdown["total_cost_usd"], 0.0144, places=5)
+        self.assertEqual(r.get_paid_daily_spend_usd(), round(0.0144, 6))
+
+        # 2ª chamada imediatamente após: todas as chaves grátis em cooldown -> pula fase grátis em 0ms!
+        calls.clear()
+        with patch("backend.core.ai_router.get_active_gemini_paid_key", return_value="paid_key_1"), patch(
+            "backend.core.ai_router.get_gemini_paid_daily_cap_usd", return_value=0.50
+        ), patch(
+            "backend.core.ai_router.get_active_openrouter_config",
+            return_value={"api_key": "", "model": "", "fallback_model": ""},
+        ):
+            resp2 = r.generate(
+                "otimize card 2",
+                keys=["free_k1", "free_k2"],
+                task_profile="clinical_card",
+                use_paid_gemini=True,
+                paid_service_tier="flex",
+                allow_flex_fallback_to_standard=True,
+                gemini_budget_s=10.0,
+            )
+        self.assertEqual(resp2.provider, "gemini_paid")
+        self.assertFalse(any(k.startswith("free_") for k, _, _ in calls))
+
+    def test_progressive_429_cooldown_escalates_60s_to_900s(self) -> None:
+        now = [1000.0]
+
+        def handler(key, model, contents, config):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+        r = AIRouter(
+            client_factory=lambda k, t: _FakeClient(k, handler),
+            clock=lambda: now[0],
+            key_429_cooldown_s=60.0,
+            key_429_repeat_cooldown_s=900.0,
+        )
+        cd1 = r._mark_key_rate_limited("gemini-helium", "fp_1", now[0])
+        self.assertEqual(cd1, 60.0)
+        now[0] += 65.0
+        cd2 = r._mark_key_rate_limited("gemini-helium", "fp_1", now[0])
+        self.assertEqual(cd2, 900.0)
+
+    def test_paid_daily_cap_triggers_openrouter_fallback_with_flag(self) -> None:
+        from unittest.mock import patch
+
+        r = AIRouter(clock=lambda: 1000.0)
+        r._record_paid_spend_usd(0.55, 1000.0)
+
+        def fake_or(api_key, model, prompt, **kwargs):
+            return '{"ok": true}', model, {"prompt_tokens": 100, "completion_tokens": 50, "cost_usd": 0.001}
+
+        with patch("backend.core.ai_router.get_active_gemini_paid_key", return_value="paid_key_1"), patch(
+            "backend.core.ai_router.get_gemini_paid_daily_cap_usd", return_value=0.50
+        ), patch(
+            "backend.core.ai_router.get_active_openrouter_config",
+            return_value={"api_key": "sk-or-test", "model": "openai/gpt-6.1-terra", "fallback_model": "qwen/qwen4-max"},
+        ), patch("backend.core.ai_router._call_openrouter", side_effect=fake_or):
+            resp = r.generate(
+                "otimize",
+                keys=[],
+                task_profile="clinical_card",
+                use_paid_gemini=True,
+                skip_free_gemini=True,
+            )
+
+        self.assertEqual(resp.provider, "openrouter")
+        self.assertTrue(resp.daily_cap_hit)
+
+    def test_google_search_grounding_extracts_sources_and_uses_paid_key(self) -> None:
+        from unittest.mock import patch
+
+        seen_tools: list[object] = []
+
+        class _Web:
+            title = "Tokyo Guidelines 2018 (TG18)"
+            uri = "https://pubmed.ncbi.nlm.nih.gov/29032584/"
+            domain = "pubmed.ncbi.nlm.nih.gov"
+
+        class _Chunk:
+            web = _Web()
+
+        class _GM:
+            grounding_chunks = [_Chunk()]
+
+        class _Cand:
+            finish_reason = "STOP"
+            grounding_metadata = _GM()
+
+        class _GroundedResp:
+            text = '{"status": "erro_encontrado"}'
+            candidates = [_Cand()]
+            usage_metadata = None
+
+        def handler(key, model, contents, config):
+            seen_tools.append(getattr(config, "tools", None))
+            return _GroundedResp()
+
+        r = AIRouter(client_factory=lambda k, t: _FakeClient(k, handler), clock=lambda: 1000.0)
+        with patch("backend.core.ai_router.get_active_gemini_paid_key", return_value="paid_key_1"), patch(
+            "backend.core.ai_router.get_gemini_paid_daily_cap_usd", return_value=0.50
+        ):
+            resp = r.generate(
+                "Confira TG18",
+                keys=["free_k1"],
+                task_profile="deep_audit",
+                use_paid_gemini=True,
+                paid_service_tier="standard",
+                enable_google_search=True,
+            )
+
+        self.assertEqual(resp.provider, "gemini_paid")
+        self.assertTrue(seen_tools and seen_tools[0])
+        self.assertEqual(len(resp.grounding_sources), 1)
+        self.assertIn("pubmed.ncbi.nlm.nih.gov", resp.grounding_sources[0]["uri"])
 
 
 if __name__ == "__main__":

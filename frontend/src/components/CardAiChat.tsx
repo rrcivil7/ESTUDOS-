@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Loader2, MessageCircle, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Globe, Loader2, MessageCircle, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import {
   api,
   extractAiMeta,
   type AiMeta,
   type CardChatMessage,
+  type GroundingSource,
   type StudyMode,
 } from "../lib/api";
 import type { V4Card } from "../lib/types";
@@ -17,6 +18,7 @@ interface ChatTurn {
   atualizou_card?: boolean;
   resumo_mudanca?: string;
   card_snapshot?: V4Card | null;
+  grounding_sources?: GroundingSource[];
   meta?: AiMeta | null;
   is_initial_note?: boolean;
 }
@@ -198,6 +200,12 @@ export function CardAiChat({
             }
           : null;
 
+      const meta = extractAiMeta(env);
+      const sources =
+        (Array.isArray(data?.grounding_sources) && data.grounding_sources.length > 0
+          ? data.grounding_sources
+          : meta?.grounding_sources) || [];
+
       const aiTurn: ChatTurn = {
         id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: "assistant",
@@ -205,7 +213,8 @@ export function CardAiChat({
         atualizou_card: Boolean(updatedCard),
         resumo_mudanca: updatedCard ? (data?.resumo_mudanca || "Rascunho atualizado").trim() : "",
         card_snapshot: updatedCard,
-        meta: extractAiMeta(env),
+        grounding_sources: sources.length > 0 ? sources : undefined,
+        meta,
       };
 
       setTurns((prev) => [...prev, aiTurn]);
@@ -270,6 +279,28 @@ export function CardAiChat({
                     </div>
                   )}
                   <div>{turn.content}</div>
+
+                  {turn.grounding_sources && turn.grounding_sources.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-slate-200/70 pt-1.5 dark:border-white/[0.08]">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                        <Globe className="h-2.5 w-2.5" />
+                        Fontes:
+                      </span>
+                      {turn.grounding_sources.slice(0, 4).map((src, idx) => (
+                        <a
+                          key={`${src.uri}-${idx}`}
+                          href={src.uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex max-w-[200px] items-center gap-1 truncate rounded-full border border-sky-300/60 bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-800 transition hover:bg-sky-100 dark:border-sky-500/35 dark:bg-sky-950/50 dark:text-sky-200 dark:hover:bg-sky-900/50"
+                          title={src.title || src.uri}
+                        >
+                          <span className="truncate">{src.title || src.domain || "Fonte"}</span>
+                          <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-70" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
 
                   {turn.atualizou_card && turn.card_snapshot && (
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-emerald-300/70 bg-emerald-50/90 px-2.5 py-1.5 text-[11px] text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-950/45 dark:text-emerald-200">

@@ -15,10 +15,20 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-function getSourceLabel(ev: TokenUsageEvent): "Cache" | "Grátis" | "Pago" {
+const USD_TO_BRL = 5.72;
+
+function formatBrl(usd: number): string {
+  return `R$ ${(Math.max(0, usd) * USD_TO_BRL).toFixed(2).replace(".", ",")}`;
+}
+
+function getSourceLabel(ev: TokenUsageEvent): "Cache" | "Grátis" | "Pago Flex" | "Pago Google" | "OpenRouter" {
   if (ev.cache_hit || ev.provider === "cache") return "Cache";
-  if (ev.cost_usd <= 0 && ev.provider !== "openrouter") return "Grátis";
-  return "Pago";
+  if (ev.provider === "gemini_paid") {
+    return ev.service_tier === "flex" || ev.cost_source === "estimated_flex" ? "Pago Flex" : "Pago Google";
+  }
+  if (ev.provider === "openrouter") return "OpenRouter";
+  if (ev.cost_usd <= 0) return "Grátis";
+  return "OpenRouter";
 }
 
 export function TokenUsageBadge() {
@@ -48,6 +58,7 @@ export function TokenUsageBadge() {
   const totalTokens = totals.total_tokens;
   const totalCost = totals.cost_usd;
   const freePct = totals.total_calls > 0 ? Math.round((totals.free_or_cache_calls / totals.total_calls) * 100) : 100;
+  const anyDailyCapHit = events.some((ev) => Boolean(ev.daily_cap_hit));
 
   let highestAlert: TokenAlertLevel = "normal";
   for (const ev of events) {
@@ -118,13 +129,24 @@ export function TokenUsageBadge() {
             </div>
             <div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400">Custo</div>
-              <div className="font-semibold text-slate-900 dark:text-slate-100">US$ {totalCost.toFixed(4)}</div>
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                {totalCost > 0 ? `US$ ${totalCost.toFixed(4)}` : "R$ 0,00"}
+              </div>
+              {totalCost > 0 && (
+                <div className="text-[9.5px] text-slate-500 dark:text-slate-400">~{formatBrl(totalCost)}</div>
+              )}
             </div>
             <div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400">Grátis/Cache</div>
               <div className="font-semibold text-emerald-600 dark:text-emerald-400">{freePct}%</div>
             </div>
           </div>
+
+          {anyDailyCapHit && (
+            <div className="mb-2.5 rounded-lg border border-amber-300/80 bg-amber-50 px-2.5 py-1.5 text-[10.5px] text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
+              Teto diário da chave paga Google atingido — fallback automático ativo para proteger seu saldo.
+            </div>
+          )}
 
           {heaviestEvent && (
             <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-700 dark:bg-slate-800/40">
@@ -159,6 +181,8 @@ export function TokenUsageBadge() {
                     ? "text-sky-600 dark:text-sky-400"
                     : src === "Grátis"
                     ? "text-emerald-600 dark:text-emerald-400"
+                    : src === "Pago Flex"
+                    ? "text-indigo-600 dark:text-indigo-400"
                     : "text-amber-600 dark:text-amber-400";
                 return (
                   <li
@@ -196,10 +220,15 @@ export function TokenUsageBadge() {
                           const tag =
                             m.cost_source === "free_tier"
                               ? "grátis"
+                              : m.cost_source === "estimated_flex" || m.service_tier === "flex"
+                              ? "Flex 50% OFF"
+                              : m.cost_source === "estimated_standard"
+                              ? "Google Pago"
                               : m.cost_source === "api_exact"
-                              ? "exato"
+                              ? "OpenRouter"
                               : "estim.";
                           const thinkPart = m.reasoning_tokens > 0 ? `/${m.reasoning_tokens}th` : "";
+                          const cachePart = m.cached_tokens > 0 ? `/${m.cached_tokens}c` : "";
                           const timePart =
                             typeof m.elapsed_s === "number" && m.elapsed_s > 0
                               ? `${m.elapsed_s.toFixed(1)}s · `
@@ -207,7 +236,7 @@ export function TokenUsageBadge() {
                           return (
                             <div key={`${ev.id}_${idx}`} className="flex items-center justify-between gap-2">
                               <span className="truncate">
-                                • {shortMod} ({m.prompt_tokens}in/{m.completion_tokens}out{thinkPart})
+                                • {shortMod} ({m.prompt_tokens}in{cachePart}/{m.completion_tokens}out{thinkPart})
                               </span>
                               <span className="shrink-0">
                                 {timePart}

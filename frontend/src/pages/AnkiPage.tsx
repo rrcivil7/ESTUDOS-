@@ -12,6 +12,7 @@ import {
   Code2,
   Eye,
   Image as ImageIcon,
+  Layers,
   Loader2,
   Maximize2,
   Minimize2,
@@ -22,10 +23,12 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Trophy,
   Undo2,
   X,
+  Zap,
 } from "lucide-react";
 import { AnkiCardStudio } from "../components/AnkiCardStudio";
 import { AnkiCatchUpPanel } from "../components/AnkiCatchUpPanel";
@@ -62,6 +65,7 @@ import {
   applyCardOptimizationToAgenda,
   applyCollectionUpdatesToAgenda,
   buildReviewQueue,
+  cardHasImages,
   clampNewLimit,
   clampReviewLimit,
   clearSessionLapsedKeys,
@@ -81,6 +85,7 @@ import {
   isNewCard,
   loadCachedAcervoEdits,
   loadCachedAgenda,
+  loadFlexBatchPreoptEnabled,
   loadOfflineCardSaves,
   loadOfflineOutbox,
   loadRoutineConfig,
@@ -99,8 +104,10 @@ import {
   sanitizeRoutineConfig,
   saveCachedAcervoEdit,
   saveCachedAgenda,
+  saveFlexBatchPreoptEnabled,
   saveLapsedCardsState,
   saveRoutineConfig,
+  selectNextFlexBatchCandidates,
   stripCardHtml,
   syncStudyDayRollover,
   type FutureScheduledEntry,
@@ -742,6 +749,203 @@ export function AnkiPage({
 
   const remainingUnansweredInSelection =
     selectedArea === "ALL" ? totalPendingAgendaAll : selectedAreaSummary?.pendingTotal ?? 0;
+
+  // === Lote sequencial Flex em background (toggle ativável + fila manual "Marcar p/ lote") ===
+  const [flexBatchEnabled, setFlexBatchEnabled] = useState<boolean>(() => loadFlexBatchPreoptEnabled());
+  const [batchDraftsByKey, setBatchDraftsByKey] = useState<
+    Record<string, { card: V4Card; nota: string; meta: AiMeta | null }>
+  >({});
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchStatusMsg, setBatchStatusMsg] = useState("");
+  const [manualBatchQueue, setManualBatchQueue] = useState<Array<{ reviewKey: string; card: V4Card }>>([]);
+  const batchInFlightKeysRef = useRef<Set<string>>(new Set());
+  const batchFailedKeysRef = useRef<Set<string>>(new Set());
+  const batchBusyRef = useRef(false);
+  const batchAbortRef = useRef<AbortController | null>(null);
+
+  const toggleFlexBatchPreopt = useCallback(() => {
+    setFlexBatchEnabled((prev) => {
+      const next = !prev;
+      saveFlexBatchPreoptEnabled(next);
+      if (!next && batchAbortRef.current) {
+        batchAbortRef.current.abort();
+        batchAbortRef.current = null;
+        batchBusyRef.current = false;
+        batchInFlightKeysRef.current.clear();
+        setBatchRunning(false);
+        setBatchStatusMsg("");
+      }
+      return next;
+    });
+  }, []);
+
+  const runFlexBatchForItems = useCallback(
+    async (
+      items: Array<{ reviewKey: string; card: V4Card }>,
+      opts?: { skipAlreadyV4?: boolean; sourceLabel?: string }
+    ) => {
+      if (!items.length || batchBusyRef.current) return;
+      const toSend = items
+        .filter((it) => !cardHasImages(it.card) && !batchInFlightKeysRef.current.has(it.reviewKey))
+        .slice(0, 4);
+      if (!toSend.length) return;
+
+      batchBusyRef.current = true;
+      for (const it of toSend) batchInFlightKeysRef.current.add(it.reviewKey);
+      setBatchRunning(true);
+      setBatchStatusMsg(`${opts?.sourceLabel || "Lote Flex"}: otimizando ${toSend.length} card(s)...`);
+
+      const ctrl = new AbortController();
+      batchAbortRef.current = ctrl;
+      try {
+        const env = await api.optimizeCardsBatchPreview(
+          {
+            cards: toSend.map((it) => ({
+              ...it.card,
+              tags: it.card.tags || [],
+              batch_key: it.reviewKey,
+            })),
+            skip_already_v4: opts?.skipAlreadyV4 ?? true,
+            study_mode: studyMode,
+          },
+          { signal: ctrl.signal }
+        );
+        const data = env.dados;
+        const meta = extractAiMeta(env);
+        const draftsMap = data?.drafts || {};
+        const notasMap = data?.notas || {};
+        const readyKeys = Object.keys(draftsMap);
+        if (readyKeys.length > 0) {
+          setBatchDraftsByKey((prev) => {
+            const next = { ...prev };
+            for (const k of readyKeys) {
+              next[k] = {
+                card: draftsMap[k],
+                nota: notasMap[k] || "Pré-otimizado em lote Flex V4.",
+                meta,
+              };
+            }
+            return next;
+          });
+          setBatchStatusMsg(`${readyKeys.length} rascunho(s) V4 pronto(s) em lote Flex`);
+        } else {
+          setBatchStatusMsg("");
+        }
+        // Evita reenviar cards que o backend pulou (ex.: já V4 ou sem retorno)
+        for (const it of toSend) {
+          if (!draftsMap[it.reviewKey]) {
+            batchFailedKeysRef.current.add(it.reviewKey);
+          }
+        }
+      } catch (err) {
+        const isAbort =
+          err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError";
+        if (!isAbort) {
+          for (const it of toSend) batchFailedKeysRef.current.add(it.reviewKey);
+          setBatchStatusMsg("");
+        }
+      } finally {
+        for (const it of toSend) batchInFlightKeysRef.current.delete(it.reviewKey);
+        if (batchAbortRef.current === ctrl) batchAbortRef.current = null;
+        batchBusyRef.current = false;
+        setBatchRunning(false);
+      }
+    },
+    [studyMode]
+  );
+
+  // Dispara automaticamente janela deslizante de 3-4 próximos cards só-texto não-V4 quando toggle está ativo
+  useEffect(() => {
+    if (!flexBatchEnabled || sub !== "revisar" || reviewView !== "session") return;
+    if (batchBusyRef.current || orderedReviewQueue.length <= 1) return;
+    const candidates = selectNextFlexBatchCandidates(orderedReviewQueue, {
+      alreadyDraftedKeys: batchDraftsByKey,
+      inFlightKeys: batchInFlightKeysRef.current,
+      failedKeys: batchFailedKeysRef.current,
+      maxBatchSize: 4,
+      lookahead: 10,
+    });
+    if (candidates.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void runFlexBatchForItems(
+        candidates.map((c) => ({ reviewKey: c.reviewKey, card: { ...c.card, tags: c.card.tags || [] } })),
+        { skipAlreadyV4: true, sourceLabel: "Pré-lote Flex" }
+      );
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [flexBatchEnabled, sub, reviewView, orderedReviewQueue, batchDraftsByKey, runFlexBatchForItems]);
+
+  // Cancela lote em andamento ao desmontar ou sair da revisão
+  useEffect(() => {
+    return () => {
+      if (batchAbortRef.current) {
+        batchAbortRef.current.abort();
+        batchAbortRef.current = null;
+      }
+    };
+  }, []);
+
+  const curBatchDraft = curEntry ? batchDraftsByKey[curEntry.reviewKey] ?? null : null;
+  const curHasImages = curEntry ? cardHasImages(curEntry.card) : false;
+  const isCurMarkedForBatch = curEntry
+    ? manualBatchQueue.some((m) => m.reviewKey === curEntry.reviewKey)
+    : false;
+  const readyBatchDraftsCount = Object.keys(batchDraftsByKey).length;
+
+  const toggleMarkCurrentForBatch = useCallback(() => {
+    if (!curEntry || cardHasImages(curEntry.card)) return;
+    setManualBatchQueue((prev) => {
+      const exists = prev.some((m) => m.reviewKey === curEntry.reviewKey);
+      if (exists) {
+        return prev.filter((m) => m.reviewKey !== curEntry.reviewKey);
+      }
+      const next = [...prev, { reviewKey: curEntry.reviewKey, card: { ...curEntry.card, tags: curEntry.card.tags || [] } }];
+      if (next.length >= 4 && !batchBusyRef.current) {
+        const toFlush = next.slice(0, 4);
+        window.setTimeout(() => {
+          void runFlexBatchForItems(toFlush, { skipAlreadyV4: false, sourceLabel: "Fila marcada Flex" });
+        }, 50);
+        return next.slice(4);
+      }
+      return next;
+    });
+  }, [curEntry, runFlexBatchForItems]);
+
+  const flushManualBatchQueue = useCallback(() => {
+    if (manualBatchQueue.length === 0 || batchBusyRef.current) return;
+    const toFlush = manualBatchQueue.slice(0, 4);
+    setManualBatchQueue((prev) => prev.slice(toFlush.length));
+    void runFlexBatchForItems(toFlush, { skipAlreadyV4: false, sourceLabel: "Fila marcada Flex" });
+  }, [manualBatchQueue, runFlexBatchForItems]);
+
+  const consumeCurBatchDraft = useCallback(
+    (openPanel: boolean) => {
+      if (!curEntry || !curBatchDraft) return;
+      setRevOptDraft(curBatchDraft.card);
+      setRevAiNote(curBatchDraft.nota || "Rascunho V4 gerado em lote Flex.");
+      setRevAiNoteSeq((s) => s + 1);
+      if (curBatchDraft.meta) setAiMeta(curBatchDraft.meta);
+      if (openPanel) {
+        setRevealed(true);
+        setRevAiPanelOpen(true);
+      }
+      setBatchDraftsByKey((prev) => {
+        const next = { ...prev };
+        delete next[curEntry.reviewKey];
+        return next;
+      });
+    },
+    [curEntry, curBatchDraft]
+  );
+
+  const discardCurBatchDraft = useCallback(() => {
+    if (!curEntry) return;
+    setBatchDraftsByKey((prev) => {
+      const next = { ...prev };
+      delete next[curEntry.reviewKey];
+      return next;
+    });
+  }, [curEntry]);
 
   const showUndoToastMessage = useCallback((msg: string) => {
     if (undoToastTimerRef.current) {
@@ -2329,6 +2533,80 @@ export function AnkiPage({
               />
             </div>
 
+            {/* Controle discreto do Lote Sequencial Flex (toggle ativável + marcar p/ lote) */}
+            {curEntry && (
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={flexBatchEnabled}
+                    onClick={toggleFlexBatchPreopt}
+                    title="Pré-otimiza em background os próximos 3–4 cards só-texto (não V4) em 1 chamada Flex (50% OFF). Cards com imagem são pulados automaticamente."
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition active:scale-[0.98] ${
+                      flexBatchEnabled
+                        ? "border-emerald-400/70 bg-emerald-50 text-emerald-800 dark:border-emerald-500/45 dark:bg-emerald-950/45 dark:text-emerald-200"
+                        : "border-slate-200/90 bg-white/80 text-slate-500 hover:text-slate-800 dark:border-white/[0.1] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                    }`}
+                  >
+                    <Zap
+                      className={`h-3 w-3 ${
+                        flexBatchEnabled ? "text-emerald-600 dark:text-emerald-400" : "opacity-65"
+                      }`}
+                    />
+                    <span>Pré-otimizar próximos (lote Flex)</span>
+                    <span
+                      className={`inline-block h-2 w-2 rounded-full ${
+                        flexBatchEnabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                      }`}
+                    />
+                  </button>
+
+                  {batchRunning && (
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-indigo-600 dark:text-indigo-300">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>{batchStatusMsg || "Preparando lote Flex..."}</span>
+                    </span>
+                  )}
+                  {!batchRunning && readyBatchDraftsCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                      <Sparkles className="h-2.5 w-2.5" />
+                      <span>{readyBatchDraftsCount} rascunho(s) pronto(s)</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {!curHasImages && (
+                    <button
+                      type="button"
+                      onClick={toggleMarkCurrentForBatch}
+                      title="Adiciona este card só-texto à fila manual (processa 4 juntos em 1 lote Flex)"
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition ${
+                        isCurMarkedForBatch
+                          ? "border-amber-400/75 bg-amber-50 text-amber-800 dark:border-amber-500/45 dark:bg-amber-950/45 dark:text-amber-200"
+                          : "border-slate-200/90 bg-white/80 text-slate-600 hover:bg-slate-50 dark:border-white/[0.1] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                      }`}
+                    >
+                      <Layers className="h-2.5 w-2.5" />
+                      <span>{isCurMarkedForBatch ? "Na fila Flex ✓" : "Marcar p/ lote"}</span>
+                    </button>
+                  )}
+                  {manualBatchQueue.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={batchRunning}
+                      onClick={flushManualBatchQueue}
+                      className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10.5px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      <Zap className="h-2.5 w-2.5" />
+                      <span>Processar fila ({manualBatchQueue.length})</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {undoToast && (
               <div className="flex justify-center">
                 <span className="animate-bar-slide-up inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700 shadow-xs dark:border-indigo-500/40 dark:bg-indigo-950/60 dark:text-indigo-200">
@@ -2401,6 +2679,32 @@ export function AnkiPage({
             </div>
           ) : (
             <>
+              {/* Banner instantâneo quando o card atual já foi pré-otimizado em background pelo Lote Flex */}
+              {curBatchDraft && !revOptDraft && (
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-300/80 bg-emerald-50/90 px-3.5 py-2 text-xs text-emerald-950 shadow-2xs dark:border-emerald-500/40 dark:bg-emerald-950/45 dark:text-emerald-100">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span>Rascunho V4 pronto (lote Flex)</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => consumeCurBatchDraft(true)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white transition hover:bg-emerald-700"
+                    >
+                      <span>Ver / Aplicar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={discardCurBatchDraft}
+                      className="rounded-xl border border-emerald-400/60 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-[#161B22] dark:text-emerald-200 dark:hover:bg-emerald-900/40"
+                    >
+                      Descartar
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Card vertical centralizado mobile-first */}
               <div className="flex-1 pb-24 sm:pb-8">
                 <FlashcardV4Preview

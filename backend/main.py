@@ -65,7 +65,13 @@ def _attach_usage_telemetry(res: Any, action: str) -> Any:
     )
     classified["model"] = model
     classified["reasoning_tokens"] = int(tel.get("reasoning_tokens") or 0)
+    classified["cached_tokens"] = int(tel.get("cached_tokens") or 0)
     classified["cost_source"] = str(tel.get("cost_source") or "")
+    stier = str(tel.get("service_tier") or res.get("service_tier") or "").strip()
+    if stier:
+        classified["service_tier"] = stier
+    if bool(tel.get("daily_cap_hit") or res.get("daily_cap_hit")):
+        classified["daily_cap_hit"] = True
     elapsed_s = float(tel.get("elapsed_s") or res.get("elapsed_s") or 0.0)
     if elapsed_s > 0:
         classified["elapsed_s"] = round(elapsed_s, 1)
@@ -122,6 +128,7 @@ from backend.core.study_math import compute_acervo_stats
 from backend.core.text_tools import chunk_text_by_headings, extract_document_text, html_to_text, normalize_for_search
 from backend.core.workflows import _merge_telemetry_dicts, _telemetry as _workflows_telemetry
 from backend.core.workflows import (
+    audit_v4_card_guidelines,
     build_notion_live_step,
     chat_v4_card,
     consolidate_notion_sections,
@@ -132,6 +139,7 @@ from backend.core.workflows import (
     generate_v4_from_question_image,
     optimize_notion_content,
     optimize_v4_card,
+    optimize_v4_cards_batch,
     plan_v4_card_split,
     generate_v4_split_cards,
     apply_v4_card_split,
@@ -2117,6 +2125,67 @@ def anki_card_chat(body: AnkiCardChatIn, x_gemini_keys: str = Header(default="")
                 extra_keys=x_gemini_keys,
             ),
             "anki_card_chat",
+        )
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+class AnkiAuditGuidelinesBody(BaseModel):
+    card: dict[str, Any] = Field(default_factory=dict)
+    frente: str = ""
+    verso: str = ""
+    deck: str = ""
+    tags: Any = None
+    foco_usuario: str = ""
+
+
+@app.post("/api/anki/audit-guidelines", dependencies=[Depends(require_auth)])
+def anki_audit_guidelines(
+    body: AnkiAuditGuidelinesBody,
+    x_gemini_keys: str = Header(default=""),
+) -> dict[str, Any]:
+    try:
+        effective_card = dict(body.card or {})
+        if body.frente and not effective_card.get("frente"):
+            effective_card["frente"] = body.frente
+        if body.verso and not effective_card.get("verso"):
+            effective_card["verso"] = body.verso
+        if body.deck and not effective_card.get("deck"):
+            effective_card["deck"] = body.deck
+        if body.tags is not None and not effective_card.get("tags"):
+            effective_card["tags"] = body.tags
+        return _attach_usage_telemetry(
+            audit_v4_card_guidelines(
+                effective_card,
+                foco_usuario=body.foco_usuario,
+                extra_keys=x_gemini_keys,
+            ),
+            "anki_audit_guidelines",
+        )
+    except Exception as exc:
+        _raise_domain_error(exc)
+
+
+class AnkiOptimizeBatchPreviewBody(BaseModel):
+    cards: list[dict[str, Any]] = Field(default_factory=list)
+    skip_already_v4: bool = True
+    study_mode: str = "rapida"
+
+
+@app.post("/api/anki/optimize-batch-preview", dependencies=[Depends(require_auth)])
+def anki_optimize_batch_preview(
+    body: AnkiOptimizeBatchPreviewBody,
+    x_gemini_keys: str = Header(default=""),
+) -> dict[str, Any]:
+    try:
+        return _attach_usage_telemetry(
+            optimize_v4_cards_batch(
+                list(body.cards or []),
+                skip_already_v4=bool(body.skip_already_v4),
+                study_mode=body.study_mode or "rapida",
+                extra_keys=x_gemini_keys,
+            ),
+            "anki_optimize_batch_preview",
         )
     except Exception as exc:
         _raise_domain_error(exc)
