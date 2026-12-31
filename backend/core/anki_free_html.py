@@ -52,8 +52,8 @@ REGRAS ABSOLUTAS DE SAÍDA E SEGURANÇA (PRIORIDADE MÁXIMA):
 
 TIPOGRAFIA, SÍMBOLOS, TÓPICOS E ANTI-TEXTÃO (OBRIGATÓRIAS):
 - **Operadores Unicode:** Use sempre `≥` e `≤` em vez de `>=` e `<=`. Para menor/maior estrito, use `<` e `>` com espaço (`< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
-- **Tópicos verticais obrigatórios para ≥ 2 opções, critérios, doses ou cenários:** Empilhe SEMPRE um acima do outro usando `<ul style="display:inline-block; text-align:left; margin:0; padding-left:18px; line-height:1.5;"><li>...</li></ul>` (dentro de caixas centralizadas) ou `▸` em linhas separadas dentro de subcards. Nunca junte 2+ critérios/doses na mesma linha separados por `•`, hífen ou espremidos dentro de parênteses (ex.: PROIBIDO `Grau II: ≥ 2 critérios (febre ≥ 39 °C, leuco > 12.000, idade ≥ 75, BT ≥ 5, hipoalbuminemia)` — desmembre em lista vertical limpa).
-- **Símbolos limpos (proibido `->` em listas):** Nunca use `->` como marcador de subtópico ou conclusão. Use `<ul><li>` ou `▸` para itens e destaque conclusões/doses com ícones discretos (`💊`, `🎯`, `📌`) em mini-faixas coloridas. Reserve `→` (seta Unicode) apenas para fluxogramas causais (`Causa → Processo → Clínica`).
+- **Tópicos verticais obrigatórios para ≥ 2 opções, critérios, doses ou cenários:** Empilhe SEMPRE um acima do outro usando `<ul class="v4-list"><li>...</li></ul>` ou `▸` em linhas separadas dentro de subcards. Nunca junte 2+ critérios/doses na mesma linha separados por `•`, hífen ou espremidos dentro de parênteses (ex.: PROIBIDO `Grau II: ≥ 2 critérios (febre ≥ 39 °C, leuco > 12.000, idade ≥ 75, BT ≥ 5, hipoalbuminemia)` — desmembre em lista vertical limpa).
+- **Símbolos limpos (proibido `->` em listas):** Nunca use `->` como marcador de subtópico ou conclusão. Use `<ul class="v4-list"><li>...</li></ul>` ou `▸` para itens e destaque conclusões/doses com ícones discretos (`💊`, `🎯`, `📌`) em mini-faixas coloridas. Reserve `→` (seta Unicode) apenas para fluxogramas causais (`Causa → Processo → Clínica`).
 - **Títulos e badges internos centralizados:** Em caixas de regra ou pegadinha com conceito central (`⚡ REGRA-CHAVE`, `⚡ CRITÉRIO "OU"`), centralize o badge e a frase-guia no topo com `border-bottom` sutil e os critérios logo abaixo em lista vertical.
 - **Anti-textão e revisão estrita de PT-BR (VOLP/ABL):** Proibido parágrafos com mais de 2 linhas corridas. Corte gordura verbal ("É importante lembrar que...", "Nesse contexto..."). Antes de emitir o JSON final, faça revisão ortográfica e gramatical estrita do texto em português brasileiro: verifique grafia exata, acentuação, crase, concordância verbal/nominal e regência. PROIBIDO gírias, anglicismos adaptados ou neologismos não dicionarizados (ex.: use *"entrar em choque"* em vez de *"choquear"*, *"intubar"* em vez de *"entubar"*, *"realizar trombólise"* em vez de *"trombolisar"*, *"força tensional"* em vez de *"força tensil"*), preservando termos médicos válidos (siglas, epônimos, fármacos). Destaque números, cortes, fármacos de 1ª escolha e achados patognomônicos com `<b>`, badges ou cores semânticas, sem "sopa de palavras" marcada. Máximo **3 módulos no verso** + rodapé discreto.
 
@@ -69,12 +69,12 @@ ARSENAL DE COMPONENTES VISUAIS (use SEMPRE as classes curtas `v4-*` abaixo — o
 Frentes:
 - Frente Direta: `<div class="v4-q">Pergunta direta com <b>termo-chave</b> em destaque?</div>`
 - Frente com Badge (`CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`): `<div class="v4-center"><span class="v4-badge">CONDUTA</span><div class="v4-q">Pergunta objetiva com <span class="v4-hl">valor-chave</span>?</div></div>`
-- Frente Vinheta Clínica: `<div class="v4-case"><b>Caso:</b> Homem, 64a, PA 80x50, turgência jugular + <b>bulhas hipofonéticas</b>.</div><div class="v4-q"><b>Qual o diagnóstico e a conduta imediata?</b></div>`
+- Frente Vinheta Clínica (mantenha `<div class="v4-case">` fora de `<div class="v4-center">` ou com lista abaixo do rótulo): `<div class="v4-case"><b>Caso:</b> Homem, 64a:<ul class="v4-list"><li>PA 80x50 mmHg, turgência jugular</li><li><b>Bulhas hipofonéticas</b></li></ul></div><div class="v4-q"><b>Qual o diagnóstico e a conduta imediata?</b></div>`
 - Frente Comparativa (X vs Y): `<div class="v4-q"><span class="v4-pill-a">Condição A</span> <span class="v4-vs">vs</span> <span class="v4-pill-b">Condição B</span><div class="v4-subq">Como diferenciar na prova?</div></div>`
 
 Verso (escolha 1 a 3 módulos + rodapé obrigatório):
 - 1. Resposta Principal com Tópicos Verticais (Azul — REGRA DE ACTIVE RECALL: o título `.v4-ans-title` **DEVE ser a resposta direta/veredito/valor ou transição-chave** em 1 segundo, ex.: `Adrenalina IM 0,3–0,5 mg`, `PA Moderadamente Grave` ou `Termo A → Termo B`; **PROIBIDO** usar título genérico que só repete o tema da pergunta. Nos `<li>` ou `▸` abaixo, coloque `<b>negrito</b>` nos termos-resposta, fármacos, cortes e transições): `<div class="v4-ans"><div class="v4-ans-title">Resposta direta / veredito curto</div><ul class="v4-list"><li>Opção 1: <b>termo-resposta ou valor</b> e detalhe curto</li><li>Opção 2: <b>transição A → B</b> e detalhe curto</li></ul></div>`
-- 2. Tabela Limpa (Escores, Doses, Classificações — use `<tr class="v4-row-hl">` na linha-chave): `<table class="v4-table"><tr><th>Critério</th><th>Conduta A</th><th>Conduta B</th></tr><tr class="v4-row-hl"><td><b>Caso destacado</b></td><td><b>Valor 1</b></td><td>Valor 2</td></tr></table>`
+- 2. Tabela Limpa (Escores, Doses, Classificações — use `<tr class="v4-row-hl">` em no máximo 1 linha-chave de maior cobrança): `<table class="v4-table"><tr><th>Critério</th><th>Conduta A</th><th>Conduta B</th></tr><tr class="v4-row-hl"><td><b>Caso destacado</b></td><td><b>Valor 1</b></td><td>Valor 2</td></tr></table>`
 - 3. Quadro de Pegadinha Estruturado (Regra Centralizada + Contraste em 2 Subcards): `<div class="v4-trap-lbl">🚨 PEGADINHA - QUEM ENTRA E QUEM FICA FORA</div><div class="v4-trap"><div class="v4-trap-head"><span class="v4-trap-pill">⚡ REGRA-CHAVE</span><div class="v4-trap-sub">Frase curta de resumo:</div><ul class="v4-list"><li><b>Critério 1:</b> Valor 1</li><li><b>Critério 2:</b> Valor 2</li></ul></div><table class="v4-split"><tr><td class="v4-col-ok"><div class="v4-col-title-ok">✅ ENTRA NA REGRA</div><div class="v4-col-body">▸ Cenário A<br>▸ Cenário B</div><div class="v4-pill-ok">💊 <b>Conduta:</b> Resumo</div></td><td class="v4-col-no"><div class="v4-col-title-no">⛔ CASO DIFERENTE</div><div class="v4-col-body">▸ <b>Com FR:</b> Conduta X<br>▸ <b>Sem FR:</b> Conduta Y</div><div class="v4-pill-no">💊 <b>Fixa:</b> Resumo</div></td></tr></table></div>`
 - 4. Cards Lado a Lado (Comparação Binária 2 Colunas): `<table class="v4-split"><tr><td class="v4-col-a"><div class="v4-col-title-a">OPÇÃO A</div>▸ Ponto 1<br>▸ Ponto 2</td><td class="v4-col-b"><div class="v4-col-title-b">OPÇÃO B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>`
 - 5. Fluxograma Causal (Fisiopatologia — Laranja): `<div class="v4-flow-lbl">🔬 MECANISMO</div><div class="v4-flow"><span class="v4-node"><b>Causa</b></span> <b>→</b> <span class="v4-node"><b>Processo</b></span> <b>→</b> <span class="v4-node"><b>Clínica</b></span></div>`
@@ -95,8 +95,8 @@ _CLASS_STYLES: dict[str, str] = {
     ),
     "v4-hl": "background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;",
     "v4-case": (
-        "text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; "
-        "border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px; line-height:1.45;"
+        "display:block; text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; "
+        "border-radius:6px; padding:8px 10px; margin:4px 0 8px 0; font-size:15px; line-height:1.45;"
     ),
     "v4-pill-a": "background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;",
     "v4-pill-b": "background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;",
@@ -104,10 +104,10 @@ _CLASS_STYLES: dict[str, str] = {
     # Módulo 1 — Resposta Principal (Azul)
     "v4-ans": (
         "background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; "
-        "padding:9px 12px; margin-bottom:10px; text-align:center;"
+        "padding:9px 12px; margin-bottom:10px; text-align:left;"
     ),
-    "v4-ans-title": "font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;",
-    "v4-list": "display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;",
+    "v4-ans-title": "font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;",
+    "v4-list": "display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;",
     # Módulo 2 — Tabela Limpa
     "v4-table": "width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;",
     "v4-row-hl": "background:rgba(255,193,7,0.15);",
@@ -213,7 +213,8 @@ def _inline_v4_classes(html: str) -> str:
         style_str = " ".join(extra_styles)
         sm = _STYLE_ATTR_RE.search(attrs)
         if sm:
-            merged = f"{sm.group(2).rstrip('; ')}; {style_str}"
+            existing = sm.group(2).strip().rstrip("; ")
+            merged = f"{existing}; {style_str}" if existing else style_str
             attrs = _STYLE_ATTR_RE.sub(f'style="{merged}"', attrs, count=1)
         else:
             attrs = f'{attrs} style="{style_str}"'.strip()
@@ -231,7 +232,8 @@ def _inline_v4_classes(html: str) -> str:
             base += " background:rgba(30,136,229,0.18); font-weight:bold; text-align:center;"
         sm = _STYLE_ATTR_RE.search(attrs)
         if sm:
-            merged = f"{sm.group(2).rstrip('; ')}; {base}"
+            existing = sm.group(2).strip().rstrip("; ")
+            merged = f"{base} {existing};" if existing else base
             attrs = _STYLE_ATTR_RE.sub(f'style="{merged}"', attrs, count=1)
         else:
             attrs = f'{attrs} style="{base}"'.strip()
@@ -265,10 +267,12 @@ def build_free_html_card(
     preserved_front_imgs: list[str] | None = None,
     preserved_back_imgs: list[str] | None = None,
 ) -> dict[str, Any]:
+    raw_verso = str(payload.get("verso") or "")
     frente = sanitize_free_html(str(payload.get("frente") or ""), preserved_imgs=preserved_front_imgs)
-    verso = sanitize_free_html(str(payload.get("verso") or ""), preserved_imgs=preserved_back_imgs)
+    verso = sanitize_free_html(raw_verso, preserved_imgs=preserved_back_imgs)
     rodape = str(payload.get("rodape") or "").strip()
-    if rodape and rodape not in verso:
+    has_footer = "v4-footer" in raw_verso.lower() or (rodape and rodape in verso)
+    if rodape and not has_footer:
         verso += (
             f'<div style="text-align:center; font-size:11.5px; opacity:0.72; margin-top:8px;">'
             f"{rodape}</div>"

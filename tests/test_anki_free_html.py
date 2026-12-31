@@ -45,6 +45,27 @@ class TestAnkiFreeHtml(unittest.TestCase):
         self.assertNotIn("border:1px solid rgba(128,128,128,0.3)", html)
         self.assertIn("opacity:0.6", html)
 
+    def test_case_list_is_block_and_footer_not_duplicated(self) -> None:
+        card = build_free_html_card(
+            {
+                "frente": (
+                    '<div class="v4-center"><span class="v4-badge">ESCORE</span>'
+                    '<div class="v4-case"><b>Caso:</b> Trauma:<ul class="v4-list"><li>FC 135</li><li>PA 80x50</li></ul></div>'
+                    '<div class="v4-q">Qual a classe?</div></div>'
+                ),
+                "verso": (
+                    '<div class="v4-ans"><div class="v4-ans-title">Classe III</div>'
+                    '<ul class="v4-list"><li>Perda 31–40%</li></ul></div>'
+                    '<div class="v4-footer">Cirurgia / Trauma</div>'
+                ),
+                "rodape": "Cirurgia › Trauma",
+            }
+        )
+        self.assertIn("display:block; text-align:left;", card["frente"])
+        self.assertNotIn("display:inline-block; text-align:left;", card["frente"])
+        self.assertNotIn("Cirurgia › Trauma", card["verso"])
+        self.assertEqual(card["verso"].count("opacity:0.6"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
