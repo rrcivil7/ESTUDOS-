@@ -406,19 +406,29 @@ class TestCardChat(unittest.TestCase):
         )
         etapas = res.get("etapas") or []
         stage_ids = [s["stage"] for s in etapas]
-        self.assertEqual(stage_ids, ["geracao", "revisor_ptbr"])
-        rev_stage = etapas[1]
-        self.assertEqual(rev_stage["status"], "corrigido")
-        self.assertEqual(rev_stage["model"], "gemini-3.5-flash-lite")
-        self.assertIn("definição", res["dados"]["card"]["frente"])
+        self.assertEqual(stage_ids, ["geracao"])
         by_model = res["usage_breakdown"]["by_model"]
-        self.assertEqual({m["model"] for m in by_model}, {"z-ai/glm-5.4", "gemini-3.5-flash-lite"})
-        self.assertAlmostEqual(res["usage_breakdown"]["total_elapsed_s"], 6.9, places=1)
-        self.assertEqual(res["prompt_tokens"], 1300)
-        self.assertEqual(res["completion_tokens"], 240)
+        self.assertEqual({m["model"] for m in by_model}, {"z-ai/glm-5.4"})
+        self.assertEqual(res["prompt_tokens"], 1000)
+        self.assertEqual(res["completion_tokens"], 200)
         self.assertAlmostEqual(res["cost_usd"], 0.005, places=6)
 
+        from backend.core.workflows import _proofread_cards_ptbr_meta
+
+        rev_cards, rev_stages, _ = _proofread_cards_ptbr_meta(
+            [{"frente": "<div>Qual a definiçao?</div>", "verso": "<div>Resposta limpa</div>"}],
+            router=router,
+            source_model="z-ai/glm-5.4",
+            run_llm=True,
+        )
+        self.assertEqual(rev_stages[0]["stage"], "revisor_ptbr")
+        self.assertEqual(rev_stages[0]["status"], "corrigido")
+        self.assertEqual(rev_stages[0]["model"], "gemini-3.5-flash-lite")
+        self.assertIn("definição", rev_cards[0]["frente"])
+
     def test_optimize_reports_proofreader_timeout_as_error_stage(self):
+        from backend.core.workflows import _proofread_cards_ptbr_meta
+
         class _TimeoutProofreaderRouter(_MockRouter):
             def is_gemini_healthy(self, **kwargs):
                 return True
@@ -431,14 +441,16 @@ class TestCardChat(unittest.TestCase):
         router = _TimeoutProofreaderRouter(
             {"frente": "<div>Pergunta</div>", "verso": "<div>Resposta</div>", "tags": ["Clinica::Teste"]}
         )
-        res = optimize_v4_card(
-            {"frente": "<div>Pergunta</div>", "verso": "<div>Resposta</div>", "tags": ["Clinica::Teste"]},
+        rev_cards, rev_stages, _ = _proofread_cards_ptbr_meta(
+            [{"frente": "<div>Pergunta</div>", "verso": "<div>Resposta</div>"}],
             router=router,
+            source_model="z-ai/glm-5.4",
+            run_llm=True,
         )
-        rev_stage = next(s for s in res["etapas"] if s["stage"] == "revisor_ptbr")
+        rev_stage = next(s for s in rev_stages if s["stage"] == "revisor_ptbr")
         self.assertEqual(rev_stage["status"], "erro")
         self.assertIn("timeout", rev_stage["detail"].lower())
-        self.assertIn("Resposta", res["dados"]["card"]["verso"])
+        self.assertIn("Resposta", rev_cards[0]["verso"])
 
     def test_chat_reports_cross_audit_stage_and_usage(self):
         class _FullChatRouter(_MockRouter):
@@ -524,7 +536,7 @@ class TestCardChat(unittest.TestCase):
             router=router,
         )
         stage_ids = [s["stage"] for s in res["etapas"]]
-        self.assertEqual(stage_ids, ["auditoria_chat", "chat", "filtro_ptbr", "revisor_ptbr"])
+        self.assertEqual(stage_ids, ["auditoria_chat", "chat", "filtro_ptbr"])
         self.assertNotIn("choquear", res["dados"]["card"]["verso"].lower())
         self.assertEqual(res["telemetria"]["etapas"], res["etapas"])
         self.assertIn("gemini-4-hydrogen", {m["model"] for m in res["usage_breakdown"]["by_model"]})
@@ -796,6 +808,64 @@ class TestCardChat(unittest.TestCase):
         self.assertIn("cid:4", res["dados"]["drafts"])
         self.assertNotIn("choquear", res["dados"]["drafts"]["cid:1"]["verso"].lower())
         self.assertIn("entrar em choque", res["dados"]["drafts"]["cid:1"]["verso"].lower())
+
+    def test_v4_system_prompt_includes_ptbr_review_and_keeps_medium_thinking(self):
+        from backend.core.anki_free_html import V4_DIRECT_HTML_SYSTEM
+
+        self.assertIn("VOLP/ABL", V4_DIRECT_HTML_SYSTEM)
+        self.assertIn("força tensional", V4_DIRECT_HTML_SYSTEM)
+        router = _MockRouter(
+            {"frente": "<div>Pergunta?</div>", "verso": "<div>Resposta</div>", "tags": ["Clinica::Teste"]}
+        )
+        res = optimize_v4_card(
+            {"frente": "<div>Pergunta?</div>", "verso": "<div>Resposta</div>", "tags": ["Clinica::Teste"]},
+            router=router,
+        )
+        self.assertEqual(len(router.calls), 1)
+        self.assertEqual(router.calls[0]["kwargs"]["thinking_level"], "MEDIUM")
+        self.assertEqual([s["stage"] for s in (res.get("etapas") or [])], ["geracao"])
+
+    def test_user_auth_ttl_cache_and_invalidation(self):
+        from unittest.mock import patch
+        from backend.core import user_auth
+
+        user_auth.clear_auth_caches()
+        get_calls = {"auth": 0, "vault": 0}
+
+        def _fake_get(url, **kwargs):
+            if url.endswith("/auth/v1/user"):
+                get_calls["auth"] += 1
+                return SimpleNamespace(status_code=200, json=lambda: {"id": "uid-1", "email": "aluno@example.com"})
+            get_calls["vault"] += 1
+            return SimpleNamespace(
+                status_code=200,
+                json=lambda: [{"plan": "pro", "plan_expires_at": None, "gemini_keys": [], "openrouter_key": ""}],
+            )
+
+        def _fake_post(url, **kwargs):
+            return SimpleNamespace(status_code=200, json=lambda: [])
+
+        with (
+            patch("backend.core.user_auth._supabase_url", return_value="https://example.supabase.co"),
+            patch("backend.core.user_auth._supabase_anon_key", return_value="anon-key"),
+            patch("backend.core.user_auth._supabase_service_key", return_value="svc-key"),
+            patch("backend.core.user_auth.httpx.get", side_effect=_fake_get),
+            patch("backend.core.user_auth.httpx.post", side_effect=_fake_post),
+        ):
+            u1 = user_auth.verify_bearer_token("Bearer tok-abc")
+            u2 = user_auth.verify_bearer_token("Bearer tok-abc")
+            self.assertIsNotNone(u1)
+            self.assertEqual(u1.user_id, u2.user_id)
+            self.assertEqual(get_calls["auth"], 1)
+
+            v1 = user_auth.get_user_vault(u1)
+            v2 = user_auth.get_user_vault(u1)
+            self.assertEqual(v1["plan"], "pro")
+            self.assertEqual(v2["plan"], "pro")
+            self.assertEqual(get_calls["vault"], 1)
+
+            user_auth.save_user_vault(u1, notion_db_id="db-123")
+            self.assertEqual(get_calls["vault"], 2)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,8 @@ import contextvars
 import hashlib
 import hmac
 import os
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -183,6 +185,25 @@ def get_current_context() -> RequestVaultContext | None:
     return _current_ctx.get()
 
 
+_AUTH_CACHE_TTL_S = 90.0
+_AUTH_CACHE_MAX = 256
+_AUTH_CACHE_LOCK = threading.Lock()
+_TOKEN_CACHE: dict[str, tuple[float, AuthUser]] = {}
+_VAULT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def clear_auth_caches() -> None:
+    with _AUTH_CACHE_LOCK:
+        _TOKEN_CACHE.clear()
+        _VAULT_CACHE.clear()
+
+
+def _copy_vault(vault: dict[str, Any]) -> dict[str, Any]:
+    out = dict(vault)
+    out["gemini_keys"] = list(vault.get("gemini_keys") or [])
+    return out
+
+
 def verify_bearer_token(authorization: str) -> AuthUser | None:
     if not authorization or not authorization.lower().startswith("bearer "):
         return None
@@ -191,6 +212,12 @@ def verify_bearer_token(authorization: str) -> AuthUser | None:
     anon = _supabase_anon_key() or _supabase_service_key()
     if not token or not url or not anon:
         return None
+    tok_key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now_mono = time.monotonic()
+    with _AUTH_CACHE_LOCK:
+        cached = _TOKEN_CACHE.get(tok_key)
+        if cached is not None and cached[0] > now_mono:
+            return cached[1]
     try:
         resp = httpx.get(
             f"{url}/auth/v1/user",
@@ -207,7 +234,12 @@ def verify_bearer_token(authorization: str) -> AuthUser | None:
     if not uid:
         return None
     plan = "admin" if is_admin_email(email) else "free"
-    return AuthUser(user_id=uid, email=email, plan=plan, access_token=token)
+    user = AuthUser(user_id=uid, email=email, plan=plan, access_token=token)
+    with _AUTH_CACHE_LOCK:
+        if len(_TOKEN_CACHE) >= _AUTH_CACHE_MAX:
+            _TOKEN_CACHE.clear()
+        _TOKEN_CACHE[tok_key] = (time.monotonic() + _AUTH_CACHE_TTL_S, user)
+    return user
 
 
 def verify_request_auth(authorization: str = "", x_app_password: str = "") -> AuthUser | None:
@@ -269,6 +301,11 @@ def get_user_vault(user: AuthUser) -> dict[str, Any]:
             "notion_token": "",
             "notion_db_id": "",
         }
+    now_mono = time.monotonic()
+    with _AUTH_CACHE_LOCK:
+        cached = _VAULT_CACHE.get(user.user_id)
+        if cached is not None and cached[0] > now_mono:
+            return _copy_vault(cached[1])
     url = _supabase_url()
     if not url:
         raise RuntimeError("SUPABASE_URL não configurada no servidor.")
@@ -290,7 +327,7 @@ def get_user_vault(user: AuthUser) -> dict[str, Any]:
     active = _is_pro_active(raw_plan, expires_at)
     effective_plan = raw_plan if active else "free"
     gem_keys = _dedupe_keys([decrypt_secret(k) for k in (row.get("gemini_keys") or [])])
-    return {
+    vault = {
         "plan": effective_plan,
         "plan_active": active,
         "plan_expires_at": expires_at,
@@ -299,6 +336,11 @@ def get_user_vault(user: AuthUser) -> dict[str, Any]:
         "notion_token": decrypt_secret(str(row.get("notion_token") or "")),
         "notion_db_id": str(row.get("notion_db_id") or "").strip(),
     }
+    with _AUTH_CACHE_LOCK:
+        if len(_VAULT_CACHE) >= _AUTH_CACHE_MAX:
+            _VAULT_CACHE.clear()
+        _VAULT_CACHE[user.user_id] = (time.monotonic() + _AUTH_CACHE_TTL_S, _copy_vault(vault))
+    return vault
 
 
 def build_request_context(user: AuthUser) -> RequestVaultContext:
@@ -392,4 +434,6 @@ def save_user_vault(
         raise RuntimeError(f"Erro de conexão ao salvar chaves no Supabase: {exc}") from exc
     if resp.status_code not in (200, 201):
         raise RuntimeError(f"Erro ao salvar chaves no Supabase (HTTP {resp.status_code}).")
+    with _AUTH_CACHE_LOCK:
+        _VAULT_CACHE.pop(user.user_id, None)
     return get_user_vault(user)

@@ -1527,8 +1527,9 @@ def _proofread_cards_ptbr_meta(
     extra_keys: str = "",
     router: AIRouter = default_router,
     source_model: str = "",
+    run_llm: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[AIResponse]]:
-    """Camada silenciosa pós-geração com telemetria completa (filtro determinístico 0ms sempre ativo + revisor LLM apenas quando necessário)."""
+    """Camada silenciosa pós-geração com telemetria completa (filtro determinístico 0ms sempre ativo; revisão PT-BR LLM incorporada ao prompt principal)."""
     stages: list[dict[str, Any]] = []
     extra_resps: list[AIResponse] = []
     if not cards:
@@ -1568,8 +1569,8 @@ def _proofread_cards_ptbr_meta(
             }
         )
 
-    # Modelos de ponta (Helium, Hydrogen, Sonnet, GPT-6.1-Terra) já entregam PT-BR culto: poupa tempo e cota grátis.
-    if _is_high_quality_ptbr_model(source_model):
+    # Revisão PT-BR (VOLP/ABL) já incorporada ao prompt principal (V4_DIRECT_HTML_SYSTEM / OpenRouter) para evitar 2ª chamada sequencial (~4s+).
+    if not run_llm or _is_high_quality_ptbr_model(source_model):
         return cards, stages, extra_resps
 
     # 2) Micro-revisor ortográfico silencioso via Gemini Flash-Lite grátis (fail-open, só patch pontual)
@@ -2309,12 +2310,12 @@ def optimize_v4_card(
     is_simple_edit = edit_profile == "simple_card_edit"
 
     eff_timeout = max(float(timeout_s or 0.0), 28.0)
+    t_wf = time.perf_counter()
     vision_contents = _build_card_vision_contents(
         str(card.get("frente") or ""),
         str(card.get("verso") or ""),
         user_prompt,
     )
-    t_wf = time.perf_counter()
     t_gen = time.perf_counter()
     parsed, raw_resp = router.generate_json(
         vision_contents,
