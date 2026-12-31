@@ -1224,6 +1224,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798730537,
       "ts": 1798730537048
+    },
+    {
+      "note_id": 1772752656337,
+      "card_id": 1772752656338,
+      "frente": "<div style=\"text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px; line-height:1.45;\"><b>Caso:</b> Vítima de ferimento por arma de fogo em hemitórax direito evolui com <b>insuficiência respiratória grave</b> e orifício torácico com <b>borbulhamento de sangue e ar</b>.</div><div style=\"text-align:center; font-size:17px; line-height:1.4;\">Qual o <b>diagnóstico</b>, a <b>conduta imediata</b> e a <b>conduta definitiva</b>?</div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;\">Pneumotórax aberto</div><ul style=\"display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Critério anatômico:</b> lesão <b>≥ ⅔</b> do diâmetro da traqueia</li><li><b>Curativo:</b> funciona como <b>válvula unidirecional</b></li></ul></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#43a047; margin-bottom:3px; text-align:left;\">✅ CONDUTA</div><div style=\"background:rgba(67,160,71,0.12); border-left:4px solid #43a047; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:left; font-size:14px;\"><ol style=\"margin:0; padding-left:18px; line-height:1.5;\"><li><b>Imediata:</b> <b>Curativo de três pontas</b> (saída na expiração, bloqueio na inspiração).</li><li><b>Definitiva:</b> <b>Drenagem torácica em selo de água</b> (longe do ferimento) e fechamento cirúrgico da lesão.</li></ol></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;\">🔬 MECANISMO</div><div style=\"background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;\"><span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>Lesão ≥ ⅔ traqueia</b></span> <b>→</b> <span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>Ar prefere a ferida</b></span> <b>→</b> <span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>Insuficiência respiratória</b></span></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Cirurgia / Trauma Torácico</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798730904,
+      "ts": 1798730904443
     }
   ],
   "novos_pendentes": [],
