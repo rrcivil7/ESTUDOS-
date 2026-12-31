@@ -930,6 +930,16 @@
       "frente": "CONDUTA Caso: Lactente de 11 meses com Hb 8,5 , VCM 62 e Ferritina 8 . Qual a conduta medicamentosa (dose e duração)?",
       "ts": 1798734646561,
       "step_key": "review"
+    },
+    {
+      "card_id": 1774482770633,
+      "ease": 2,
+      "data": "2026-12-31",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO Qual é o achado radiográfico mais precoce da Artrite Reumatoide nas mãos?",
+      "ts": 1798734751262,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -2128,7 +2138,20 @@
       "left": 1,
       "due_date": "2026-12-31",
       "last_date": "2026-12-31",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1774482770633": {
+      "ivl": 36,
+      "factor": 2750,
+      "reps": 13,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-02-05",
+      "last_date": "2026-12-31",
+      "last_ease": 2,
       "prev": null
     }
   }
