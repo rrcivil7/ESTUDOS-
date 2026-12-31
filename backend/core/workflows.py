@@ -2248,7 +2248,7 @@ def optimize_v4_card(
             "- Foque ESTRITAMENTE na pergunta: corte tabelas paralelas de outras doenças/subtemas e redundâncias.\n"
             "- Fatore listas repetitivas (ex.: 'Excluir:' seguido de lista numerada 1, 2, 3 — nunca repita o mesmo verbo em cada bullet) e separe diferenciais importantes em faixa própria.\n"
             "- No bloco '💡 A LÓGICA', explique o porquê em 2–3 subtópicos curtos com rótulo em negrito (zero paredão de texto).\n"
-            "- Use <b>negrito</b> limpo nos termos-chave; só inclua mnemônico se for clássico/coerente."
+            "- Use <b>negrito</b> limpo nos termos-chave; PRESERVE obrigatoriamente qualquer mnemônico, acrônimo ou macete que já exista no card original (em bloco roxo v4-mnem ou junto aos critérios) — só evite inventar mnemônicos novos se o original não tiver."
         )
 
     pedido_parts.append(
@@ -2528,6 +2528,7 @@ def optimize_v4_cards_batch(
     user_prompt = (
         f"TAREFA EM LOTE: Otimize os {len(eligible)} flashcards abaixo no padrão Flashcard V4 (revisão ativa para celular, "
         "critérios/listas empilhados verticalmente — NUNCA esprema ≥ 3 critérios dentro de parênteses na mesma linha — e rigor clínico).\n"
+        "PRESERVE obrigatoriamente qualquer mnemônico, acrônimo ou macete já presente no card original (no bloco roxo v4-mnem ou integrado aos critérios).\n"
         "Preserve 100% o campo `batch_key` exato de cada card na resposta.\n"
         'Responda EXCLUSIVAMENTE com JSON válido no formato:\n'
         '{"cards": [{"batch_key": "...", "frente": "<html inline V4>", "verso": "<html inline V4 com rodape discreto>", '

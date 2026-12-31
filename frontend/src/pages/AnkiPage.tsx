@@ -1083,6 +1083,7 @@ export function AnkiPage({
 
   // === Otimizador em 2º plano para OUTRA área/baralho usando APENAS Gemini Grátis (custo R$ 0) ===
   const [freeBgDeck, setFreeBgDeck] = useState<string>("");
+  const [freeBgLimit, setFreeBgLimit] = useState<number>(8); // 0 = todos da meta de hoje; padrão seguro = 8 cards
   const [freeBgActive, setFreeBgActive] = useState(false);
   const [freeBgRunning, setFreeBgRunning] = useState(false);
   const [freeBgDoneCount, setFreeBgDoneCount] = useState(0);
@@ -1093,18 +1094,29 @@ export function AnkiPage({
 
   useEffect(() => {
     if (!freeBgDeck && areaSummaries.length > 0) {
-      const first = areaSummaries[0]?.deck || "";
+      const first = areaSummaries.find((s) => s.pendingInGoal > 0)?.deck || areaSummaries[0]?.deck || "";
       if (first) setFreeBgDeck(first);
     }
   }, [freeBgDeck, areaSummaries]);
 
+  // Garante estritamente apenas os cards da META DE HOJE (nunca os acumulados fora da meta)
   const freeBgQueue = useMemo(() => {
     if (!freeBgDeck) return [];
-    return buildReviewQueue(agendaCards, routineConfig, todayProgress.doneKeysByDeck, freeBgDeck, extraAllowance, {
-      studyDayKey,
-      futureScheduled,
-    });
-  }, [agendaCards, routineConfig, todayProgress.doneKeysByDeck, freeBgDeck, extraAllowance, studyDayKey, futureScheduled]);
+    const summary = areaSummaries.find((s) => s.deck === freeBgDeck);
+    const todayQueue = buildReviewQueue(
+      agendaCards,
+      routineConfig,
+      todayProgress.doneKeysByDeck,
+      freeBgDeck,
+      extraAllowance,
+      {
+        studyDayKey,
+        futureScheduled,
+      }
+    );
+    const goalCap = summary ? Math.max(0, summary.pendingInGoal) : todayQueue.length;
+    return todayQueue.slice(0, goalCap);
+  }, [agendaCards, areaSummaries, routineConfig, todayProgress.doneKeysByDeck, freeBgDeck, extraAllowance, studyDayKey, futureScheduled]);
 
   const freeBgStats = useMemo(() => {
     let eligible = 0;
@@ -1124,6 +1136,8 @@ export function AnkiPage({
     return { eligible, ready, total: freeBgQueue.length };
   }, [freeBgQueue, batchDraftsByKey]);
 
+  const freeBgEffectiveGoal = freeBgLimit > 0 ? freeBgLimit : freeBgStats.eligible + freeBgDoneCount;
+
   const stopFreeBgWorker = useCallback(() => {
     setFreeBgActive(false);
     if (freeBgAbortRef.current) {
@@ -1138,13 +1152,19 @@ export function AnkiPage({
     if (!freeBgActive || !freeBgDeck) return;
     if (freeBgBusyRef.current) return;
 
+    const remainingQuota = freeBgLimit > 0 ? Math.max(0, freeBgLimit - freeBgDoneCount) : 4;
+    if (remainingQuota <= 0) {
+      setFreeBgActive(false);
+      return;
+    }
+
     const candidates = selectNextFlexBatchCandidates(
       [{ reviewKey: "__dummy__", card: { frente: "", verso: "", tags: [] } as V4Card }, ...freeBgQueue],
       {
         alreadyDraftedKeys: batchDraftsByKey,
         inFlightKeys: batchInFlightKeysRef.current,
         failedKeys: freeBgFailedRef.current,
-        maxBatchSize: 4,
+        maxBatchSize: Math.min(4, remainingQuota),
         lookahead: freeBgQueue.length + 1,
       }
     );
@@ -1220,7 +1240,7 @@ export function AnkiPage({
     }, 600);
 
     return () => window.clearTimeout(timer);
-  }, [freeBgActive, freeBgDeck, freeBgQueue, batchDraftsByKey, studyMode, freeBgRunning]);
+  }, [freeBgActive, freeBgDeck, freeBgLimit, freeBgDoneCount, freeBgQueue, batchDraftsByKey, studyMode, freeBgRunning]);
 
   const consumeCurBatchDraft = useCallback(
     (openPanel: boolean) => {
@@ -2800,7 +2820,7 @@ export function AnkiPage({
                     <span>Gemini Grátis em 2º plano (outra área)</span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-emerald-800/80 dark:text-emerald-300/75">
-                    Converte cards de outra área para V4 em blocos de 4 usando apenas a API grátis (custo R$ 0,00). Os rascunhos ficam prontos quando você abrir a área.
+                    Converte apenas cards da <b>meta de hoje</b> de outra área para V4 em blocos de 4 usando apenas a API grátis (custo R$ 0,00).
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2815,9 +2835,22 @@ export function AnkiPage({
                   >
                     {areaSummaries.map((s) => (
                       <option key={s.deck} value={s.deck}>
-                        {s.deck} ({s.pendingTotal} pend.)
+                        {s.deck} ({s.pendingInGoal} hoje)
                       </option>
                     ))}
+                  </select>
+                  <select
+                    value={freeBgLimit}
+                    disabled={freeBgActive}
+                    onChange={(e) => setFreeBgLimit(Number(e.target.value))}
+                    title="Quantos cards da meta de hoje otimizar nesta rodada"
+                    className="rounded-xl border border-emerald-300/80 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 outline-none disabled:opacity-60 dark:border-emerald-500/35 dark:bg-[#0E1117] dark:text-[#E6EDF3]"
+                  >
+                    <option value={4}>4 cards</option>
+                    <option value={8}>8 cards</option>
+                    <option value={12}>12 cards</option>
+                    <option value={16}>16 cards</option>
+                    <option value={0}>Todos de hoje ({freeBgStats.eligible})</option>
                   </select>
                   {freeBgActive ? (
                     <button
@@ -2834,6 +2867,7 @@ export function AnkiPage({
                       disabled={!freeBgDeck || freeBgStats.eligible === 0}
                       onClick={() => {
                         setFreeBgError("");
+                        setFreeBgDoneCount(0);
                         setFreeBgActive(true);
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
@@ -2846,20 +2880,22 @@ export function AnkiPage({
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[10.5px] text-emerald-900/80 dark:text-emerald-300/80">
                 <span className="rounded-md bg-white/80 px-2 py-0.5 font-semibold dark:bg-white/[0.06]">
-                  {freeBgStats.ready} pronto(s) em V4
+                  {freeBgStats.ready} / {freeBgStats.total} de hoje pronto(s)
                 </span>
                 <span>·</span>
                 <span>{freeBgStats.eligible} elegível(is) restante(s)</span>
-                {freeBgDoneCount > 0 && (
+                {(freeBgActive || freeBgDoneCount > 0) && (
                   <>
                     <span>·</span>
-                    <span>+{freeBgDoneCount} nesta sessão</span>
+                    <span>
+                      rodada: {freeBgDoneCount}/{freeBgEffectiveGoal}
+                    </span>
                   </>
                 )}
                 {freeBgRunning && (
                   <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    otimizando 4 cards no Gemini grátis…
+                    otimizando no Gemini grátis…
                   </span>
                 )}
                 {freeBgError && (
