@@ -113,9 +113,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-large-4-0",
             "qwen/qwen4-max",
-            "z-ai/glm-5.4",
+            "moonshotai/kimi-k3.2-flash",
         ],
         "reasoning_effort": "medium",
     },
@@ -125,9 +125,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-large-4-0",
             "qwen/qwen4-max",
-            "z-ai/glm-5.4",
+            "moonshotai/kimi-k3.2-flash",
         ],
         "reasoning_effort": "medium",
     },
@@ -137,9 +137,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-large-4-0",
             "qwen/qwen4-max",
-            "z-ai/glm-5.4",
+            "moonshotai/kimi-k3.2-flash",
         ],
         "reasoning_effort": "medium",
     },
@@ -149,9 +149,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-large-4-0",
             "qwen/qwen4-max",
-            "z-ai/glm-5.4",
+            "moonshotai/kimi-k3.2-flash",
         ],
         "reasoning_effort": "medium",
     },
@@ -173,9 +173,9 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-large-4-0",
             "qwen/qwen4-max",
-            "z-ai/glm-5.4",
+            "moonshotai/kimi-k3.2-flash",
         ],
         "reasoning_effort": "medium",
     },
@@ -998,7 +998,7 @@ def _estimate_openrouter_cost_usd(
     elif "glm-5.4" in m:
         in_rate, cache_rate, out_rate = 1.00, 0.10, 3.20
     elif "qwen4-max" in m:
-        in_rate, cache_rate, out_rate = 1.425, 0.14, 4.275
+        in_rate, cache_rate, out_rate = 1.425, 0.07125, 4.275
     elif "mistral-large-4" in m:
         in_rate, cache_rate, out_rate = 0.70, 0.07, 2.10
     elif "sonnet" in m:
@@ -1008,7 +1008,7 @@ def _estimate_openrouter_cost_usd(
     elif "minimax-m4" in m:
         in_rate, cache_rate, out_rate = 0.80, 0.05, 3.10
     elif "kimi-k3.2-flash" in m:
-        in_rate, cache_rate, out_rate = 0.30, 0.03, 1.20
+        in_rate, cache_rate, out_rate = 0.30, 0.006, 1.20
     elif "inkling-2-small" in m:
         in_rate, cache_rate, out_rate = 0.15, 0.03, 0.50
     elif "deepseek-v4-pro" in m:
@@ -1087,9 +1087,12 @@ def _call_openrouter(
     """Uma única chamada HTTP (zero retry, exceto fallback único de reasoning 400 e filtro de quantização 400/404). Retorna (texto, modelo_efetivo, usage_meta)."""
     import httpx
 
+    low_model = model.lower()
+    uses_explicit_cache = low_model.startswith(("anthropic/", "qwen/"))
+
     messages: list[dict[str, Any]] = []
     if system:
-        if len(system) >= 1024:
+        if uses_explicit_cache and len(system) >= 1024:
             messages.append(
                 {
                     "role": "system",
@@ -1098,41 +1101,76 @@ def _call_openrouter(
             )
         else:
             messages.append({"role": "system", "content": system})
+    valid_history: list[dict[str, str]] = []
     for h in history_messages or []:
         if not isinstance(h, dict):
             continue
         role = str(h.get("role") or "").strip().lower()
         content = str(h.get("content") or "").strip()
         if role in ("user", "assistant") and content:
-            messages.append({"role": role, "content": content})
+            valid_history.append({"role": role, "content": content})
+    for idx, h in enumerate(valid_history):
+        is_last_hist = idx == len(valid_history) - 1
+        if uses_explicit_cache and is_last_hist and len(h["content"]) >= 120:
+            messages.append(
+                {
+                    "role": h["role"],
+                    "content": [{"type": "text", "text": h["content"], "cache_control": {"type": "ephemeral"}}],
+                }
+            )
+        else:
+            messages.append({"role": h["role"], "content": h["content"]})
     user_content: Any = (
         [{"type": "text", "text": prompt}, *media_parts]
         if media_parts
         else prompt
     )
     messages.append({"role": "user", "content": user_content})
-    payload: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": int(max_tokens)}
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": int(max_tokens),
+        "usage": {"include": True},
+    }
     if temperature is not None:
         payload["temperature"] = temperature
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     if reasoning_effort and model not in _OPENROUTER_NO_REASONING_MODELS:
         payload["reasoning"] = {"effort": reasoning_effort}
-    if model.lower().startswith("google/"):
+    if low_model.startswith("google/"):
         raise RuntimeError(f"Modelo Google bloqueado no OpenRouter por política do projeto: {model}")
-    if model.lower().startswith("deepseek/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+    if low_model.startswith("deepseek/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
         payload["provider"] = {
             "quantizations": ["fp8", "bf16", "fp16"],
             "sort": "throughput",
             "allow_fallbacks": True,
         }
-    elif model.lower().startswith("anthropic/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
-        # Roteamento sticky no provedor Anthropic maximiza cache de prompt (até 90% de desconto no system V4)
+    elif low_model.startswith("anthropic/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+        # Roteamento sticky no provedor Anthropic maximiza cache de prompt (até 95% de desconto)
         payload["provider"] = {
             "order": ["Anthropic"],
             "allow_fallbacks": True,
         }
-    elif model.lower().startswith("z-ai/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+    elif low_model.startswith("qwen/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+        # Roteamento sticky no Alibaba preserva cache explícito do Qwen4 Max (95% OFF)
+        payload["provider"] = {
+            "order": ["Alibaba"],
+            "allow_fallbacks": True,
+        }
+    elif low_model.startswith("mistralai/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+        # Roteamento sticky no Mistral preserva cache implícito de prefixo (90% OFF)
+        payload["provider"] = {
+            "order": ["Mistral"],
+            "allow_fallbacks": True,
+        }
+    elif low_model.startswith("moonshotai/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
+        # Evita alternância de provedores (sort=throughput) que quebrava o cache implícito de 98% OFF
+        payload["provider"] = {
+            "order": ["Moonshot AI"],
+            "allow_fallbacks": True,
+        }
+    elif low_model.startswith("z-ai/") and model not in _OPENROUTER_NO_QUANT_FILTER_MODELS:
         # Evita sort=throughput no GLM-5.4 (forçava endpoints caros como Modal a $1.40/$4.40)
         payload["provider"] = {
             "allow_fallbacks": True,

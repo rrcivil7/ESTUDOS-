@@ -369,9 +369,11 @@ class TestPtBrGuardrailsAndMultiTurn(unittest.TestCase):
 
         for profile_name in ("deep_card", "clinical_card", "surgical_edit", "atomic_split"):
             self.assertEqual(TASK_PROFILES[profile_name]["gemini_models"], CARD_GEMINI_CASCADE)
-            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][0], "anthropic/claude-sonnet-5.6")
+            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][0], "mistralai/mistral-large-4-0")
             self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][1], "qwen/qwen4-max")
+            self.assertEqual(TASK_PROFILES[profile_name]["openrouter_models"][2], "moonshotai/kimi-k3.2-flash")
             self.assertEqual(TASK_PROFILES[profile_name]["thinking_level"], "MEDIUM")
+        self.assertEqual(TASK_PROFILES["active_study_chat"]["openrouter_models"][0], "anthropic/claude-sonnet-5.6")
         self.assertEqual(TASK_PROFILES["simple_card_edit"]["gemini_models"], ["gemini-3.5-flash-lite"])
         self.assertEqual(TASK_PROFILES["simple_card_edit"]["openrouter_models"][0], "anthropic/claude-haiku-5.5")
 
@@ -441,6 +443,56 @@ class TestPtBrGuardrailsAndMultiTurn(unittest.TestCase):
         )
         # GLM-5.4 não deve forçar sort=throughput (evita endpoint Modal caro)
         self.assertNotIn("sort", captured["payload"].get("provider", {}))
+        self.assertEqual(captured["payload"].get("usage"), {"include": True})
+
+    def test_openrouter_prompt_caching_explicit_vs_implicit_and_sticky_provider(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from backend.core.ai_router import _call_openrouter
+
+        seen_payloads: list[dict] = []
+
+        def _fake_post(url, json=None, headers=None, timeout=None):
+            seen_payloads.append(json)
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.json.return_value = {
+                "model": json["model"],
+                "choices": [{"message": {"content": '{"ok":true}'}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+            }
+            return resp
+
+        long_sys = "X" * 1500
+        long_hist = "Contexto detalhado do flashcard e resposta anterior do tutor médico para entrar no cache." * 2
+        with patch("httpx.post", side_effect=_fake_post):
+            _call_openrouter(
+                "sk-test",
+                "anthropic/claude-sonnet-5.6",
+                "Pergunta 2",
+                system=long_sys,
+                max_tokens=200,
+                temperature=0.2,
+                json_mode=True,
+                timeout_s=10.0,
+                history_messages=[{"role": "assistant", "content": long_hist}],
+            )
+            _call_openrouter(
+                "sk-test",
+                "mistralai/mistral-large-4-0",
+                "Otimize",
+                system=long_sys,
+                max_tokens=200,
+                temperature=0.2,
+                json_mode=True,
+                timeout_s=10.0,
+            )
+
+        sonnet_pl, mistral_pl = seen_payloads[0], seen_payloads[1]
+        self.assertEqual(sonnet_pl["messages"][0]["content"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertEqual(sonnet_pl["messages"][1]["content"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertEqual(sonnet_pl["provider"]["order"], ["Anthropic"])
+        self.assertIsInstance(mistral_pl["messages"][0]["content"], str)
+        self.assertEqual(mistral_pl["provider"]["order"], ["Mistral"])
 
 
 class TestAIRouterFallbackHardening(unittest.TestCase):
@@ -485,8 +537,8 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         self.assertEqual(resp.provider, "gemini")
         self.assertTrue(resp.fallback_used)
-        # Abortou no 1º modelo (não chamou qwen nem glm) e não sujou cooldown
-        self.assertEqual(or_models_called, ["anthropic/claude-sonnet-5.6"])
+        # Abortou no 1º modelo (não chamou qwen nem kimi) e não sujou cooldown
+        self.assertEqual(or_models_called, ["mistralai/mistral-large-4-0"])
         self.assertEqual(router._openrouter_open_until, {})
 
     def test_generate_json_does_not_repeat_failed_openrouter_model_and_keeps_8192_tokens(self) -> None:
@@ -496,7 +548,7 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         def fake_or(api_key, model, prompt, **kwargs):
             seen_calls.append((model, kwargs.get("max_tokens", 0)))
-            if model == "anthropic/claude-sonnet-5.6":
+            if model == "mistralai/mistral-large-4-0":
                 raise RuntimeError("OpenRouter HTTP 503: overloaded")
             if model == "qwen/qwen4-max":
                 return "nao-eh-json-valido", model, {"finish_reason": "stop"}
@@ -505,7 +557,7 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
         router = AIRouter(clock=lambda: 1000.0)
         with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
             "backend.core.ai_router.get_active_openrouter_config",
-            return_value={"api_key": "sk-or-test", "model": "anthropic/claude-sonnet-5.6", "fallback_model": "qwen/qwen4-max"},
+            return_value={"api_key": "sk-or-test", "model": "mistralai/mistral-large-4-0", "fallback_model": "qwen/qwen4-max"},
         ):
             parsed, resp = router.generate_json(
                 "gere json",
@@ -514,14 +566,14 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
             )
 
         self.assertEqual(parsed, {"ok": True})
-        self.assertEqual(resp.model, "z-ai/glm-5.4")
-        # Ordem exata sem voltar para claude-sonnet-5.6, e mantendo 8192 tokens no fallback
+        self.assertEqual(resp.model, "moonshotai/kimi-k3.2-flash")
+        # Ordem exata sem voltar para mistral-large-4-0, e mantendo 8192 tokens no fallback
         self.assertEqual(
             seen_calls,
             [
-                ("anthropic/claude-sonnet-5.6", 8192),
+                ("mistralai/mistral-large-4-0", 8192),
                 ("qwen/qwen4-max", 8192),
-                ("z-ai/glm-5.4", 8192),
+                ("moonshotai/kimi-k3.2-flash", 8192),
             ],
         )
 
@@ -532,14 +584,14 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         def fake_or(api_key, model, prompt, **kwargs):
             seen_models.append(model)
-            if model == "anthropic/claude-sonnet-5.6":
+            if model == "mistralai/mistral-large-4-0":
                 return '{"resposta": "O prazo é de 15 di', model, {"finish_reason": "length"}
             return '{"resposta": "O prazo é de 15 dias."}', model, {"finish_reason": "stop"}
 
         router = AIRouter(clock=lambda: 1000.0)
         with patch("backend.core.ai_router._call_openrouter", side_effect=fake_or), patch(
             "backend.core.ai_router.get_active_openrouter_config",
-            return_value={"api_key": "sk-or-test", "model": "anthropic/claude-sonnet-5.6", "fallback_model": "qwen/qwen4-max"},
+            return_value={"api_key": "sk-or-test", "model": "mistralai/mistral-large-4-0", "fallback_model": "qwen/qwen4-max"},
         ):
             parsed, resp = router.generate_json(
                 "gere card",
@@ -550,7 +602,7 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
 
         self.assertEqual(parsed["resposta"], "O prazo é de 15 dias.")
         self.assertEqual(resp.model, "qwen/qwen4-max")
-        self.assertEqual(seen_models, ["anthropic/claude-sonnet-5.6", "qwen/qwen4-max"])
+        self.assertEqual(seen_models, ["mistralai/mistral-large-4-0", "qwen/qwen4-max"])
 
     def test_gemini_json_repair_includes_original_contents(self) -> None:
         seen_prompts: list[str] = []
@@ -706,7 +758,7 @@ class TestAIRouterFallbackHardening(unittest.TestCase):
                 )
 
         # OpenRouter só foi tentado 1 vez (no 402 inicial), não foi chamado de novo após falha JSON do Gemini
-        self.assertEqual(or_calls, ["anthropic/claude-sonnet-5.6"])
+        self.assertEqual(or_calls, ["mistralai/mistral-large-4-0"])
         self.assertTrue(any(a.kind == "billing_error" for a in ctx.exception.attempts))
 
 
