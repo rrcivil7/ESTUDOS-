@@ -168,12 +168,6 @@ function IsolatedCardHtml({
             -webkit-overflow-scrolling: touch;
           }
           .v4-table-wrap { margin-bottom: 10px; }
-          div[style*="border-left:4px solid #1e88e5" i] > div:first-child,
-          div[style*="border-left: 4px solid #1e88e5" i] > div:first-child {
-            font-size: 20px !important;
-            font-weight: 700 !important;
-            line-height: 1.3 !important;
-          }
           hr { border-color: ${borderColor}; }
           details { border-radius: 0.65rem; }
           details summary { cursor: pointer; list-style: revert; user-select: none; }

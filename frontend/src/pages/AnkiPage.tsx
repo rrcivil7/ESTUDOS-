@@ -773,6 +773,8 @@ export function AnkiPage({
     error?: string;
   } | null>(null);
   const [manualBatchQueue, setManualBatchQueue] = useState<Array<{ reviewKey: string; card: V4Card }>>([]);
+  const [previousCardByKey, setPreviousCardByKey] = useState<Record<string, AgendaCard>>({});
+  const [viewingOriginalKey, setViewingOriginalKey] = useState<string | null>(null);
   const batchInFlightKeysRef = useRef<Set<string>>(new Set());
   const batchFailedKeysRef = useRef<Set<string>>(new Set());
   const batchBusyRef = useRef(false);
@@ -1848,6 +1850,8 @@ export function AnkiPage({
         tags: revOptDraft.tags?.length ? revOptDraft.tags : curEntry.card.tags || [],
       };
 
+      const originalSnapshot = curEntry.card;
+      const originalKey = curEntry.reviewKey;
       try {
         const res = await api.saveAgendaCard({
           index: curEntry.origIdx,
@@ -1859,6 +1863,8 @@ export function AnkiPage({
         const confirmedCard = res.card || mergedCard;
         const next = applyCardOptimizationToAgenda(prevAgenda, curEntry.origIdx, confirmedCard);
         setAgendaCards(next);
+        setPreviousCardByKey((prev) => (prev[originalKey] ? prev : { ...prev, [originalKey]: originalSnapshot }));
+        setViewingOriginalKey(null);
         setUndoStack((prev) =>
           prev.map((u) =>
             u.origIdx === curEntry.origIdx ||
@@ -1888,6 +1894,8 @@ export function AnkiPage({
         if (isTransientNetworkError(e)) {
           const next = applyCardOptimizationToAgenda(prevAgenda, curEntry.origIdx, mergedCard);
           setAgendaCards(next);
+          setPreviousCardByKey((prev) => (prev[originalKey] ? prev : { ...prev, [originalKey]: originalSnapshot }));
+          setViewingOriginalKey(null);
           saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
           enqueueOfflineCardSave({
             index: curEntry.origIdx,
@@ -3011,15 +3019,99 @@ export function AnkiPage({
 
               {/* Card vertical centralizado mobile-first */}
               <div className="flex-1 pb-24 sm:pb-8">
-                <FlashcardV4Preview
-                  card={curEntry.card}
-                  dark={cardDark}
-                  showBack={revealed}
-                  variant="review"
-                  feedbackFlash={feedbackFlash}
-                  onFlipRequest={() => setRevealed(true)}
-                  onTextSelect={(txt) => setRevSnippet(txt)}
-                />
+                {(() => {
+                  const prevOriginal = previousCardByKey[curEntry.reviewKey];
+                  const isViewingOriginal = Boolean(prevOriginal && viewingOriginalKey === curEntry.reviewKey);
+                  const displayCard = isViewingOriginal && prevOriginal ? prevOriginal : curEntry.card;
+                  return (
+                    <>
+                      {prevOriginal && !revOptDraft && (
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
+                          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 dark:border-white/[0.12] dark:bg-[#0E1117]">
+                            <button
+                              type="button"
+                              onClick={() => setViewingOriginalKey(null)}
+                              className={`rounded-lg px-2.5 py-0.5 font-semibold transition ${
+                                !isViewingOriginal
+                                  ? "bg-white text-sky-700 shadow-2xs dark:bg-[#161B22] dark:text-sky-400"
+                                  : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                              }`}
+                            >
+                              Depois (V4)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevealed(true);
+                                setViewingOriginalKey(curEntry.reviewKey);
+                              }}
+                              className={`rounded-lg px-2.5 py-0.5 font-semibold transition ${
+                                isViewingOriginal
+                                  ? "bg-white text-slate-900 shadow-2xs dark:bg-[#161B22] dark:text-[#F0F6FC]"
+                                  : "text-slate-600 hover:text-slate-900 dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                              }`}
+                            >
+                              Antes
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const orig = prevOriginal;
+                              const origKey = curEntry.reviewKey;
+                              const restored: V4Card = {
+                                frente: orig.frente,
+                                verso: orig.verso,
+                                tags: orig.tags || [],
+                                rodape: orig.rodape || "",
+                                card_id: orig.card_id,
+                                note_id: orig.note_id,
+                                deck: orig.deck,
+                                origem: orig.origem || "Revertido",
+                              };
+                              try {
+                                const res = await api.saveAgendaCard({
+                                  index: curEntry.origIdx,
+                                  card_id: orig.card_id,
+                                  note_id: orig.note_id,
+                                  card: restored,
+                                  enqueue_edit: true,
+                                });
+                                const confirmed = res.card || restored;
+                                const next = applyCardOptimizationToAgenda(agendaCards, curEntry.origIdx, confirmed);
+                                setAgendaCards(next);
+                                saveCachedAgenda({ agenda_data: agendaData, agenda_idx: 0, cards: next });
+                                if (res.enqueued_edit) onQueueChange();
+                                setPreviousCardByKey((prev) => {
+                                  const cp = { ...prev };
+                                  delete cp[origKey];
+                                  return cp;
+                                });
+                                setViewingOriginalKey(null);
+                                setOkMsg("Card revertido para a versão anterior.");
+                              } catch (err) {
+                                setError((err as Error).message);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10.5px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-white/[0.12] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                          >
+                            <Undo2 className="h-3 w-3" />
+                            <span>Reverter p/ original</span>
+                          </button>
+                        </div>
+                      )}
+                      <FlashcardV4Preview
+                        card={displayCard}
+                        dark={cardDark}
+                        showBack={revealed}
+                        variant="review"
+                        feedbackFlash={feedbackFlash}
+                        onFlipRequest={() => setRevealed(true)}
+                        onTextSelect={(txt) => setRevSnippet(txt)}
+                      />
+                    </>
+                  );
+                })()}
 
                 {revEditOpen && (
                   <div
