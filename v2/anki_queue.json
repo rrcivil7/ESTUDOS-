@@ -1250,8 +1250,8 @@
       "frente": "Paciente masculino, 60 anos, internado com suspeita de pancreatite aguda alcoólica. Traz os seguintes exames da admissão:<ul><li>Amilase: 2.500 U/L</li><li>Leucócitos: 18.000/mm³</li><li>Glicemia: 220 mg/dL</li><li>Bilirrubina Total: 3,5 mg/dL</li><li>LDH: 400 U/L</li><li>TGO (AST): 150 U/L</li><li>TGP (ALT): 180 U/L</li><li>Lipase: 3.000 U/L</li></ul> </b>Qual a <b>pontuação de Ranson na admissão</b>?",
       "verso": "<h3><b>4 pontos na admissão.</b></h3><h4>Raciocínio Clínico e Correção do Mnemônico (Critérios Não Biliares):</h4><ul><li><b>I - Importante (Idade):</b> > 55 anos. O paciente tem 60 anos (<b>1 ponto</b>).</li><li><b>L - Lembrar (Leucometria):</b> > 16.000/mm³. O paciente tem 18.000 (<b>1 ponto</b>).</li><li><b>T - Totalmente da (TGO):</b> > 250 UI/L. O paciente tem 150 (<b>0 pontos</b>).</li><li><b>G - Grande (Glicemia):</b> > 200 mg/dL. O paciente tem 220 (<b>1 ponto</b>).</li><li><b>L - Lista (LDH):</b> > 350 UI/L. O paciente tem 400 (<b>1 ponto</b>).</li><li><b>Distratores da Banca:</b> Amilase, Lipase, Bilirrubinas e TGP <b>NÃO</b> entram no Ranson. Eles são colocados na questão para forçar o erro de contagem do candidato.</li></ul> (Tratado de Cirurgia Geral - Sabiston)<br>",
       "tipo": "v4_recycle",
-      "updated_at": 1798731068,
-      "ts": 1798731068162
+      "updated_at": 1798731072,
+      "ts": 1798731072559
     }
   ],
   "novos_pendentes": [],
