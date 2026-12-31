@@ -1340,6 +1340,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798734699,
       "ts": 1798734699788
+    },
+    {
+      "note_id": 1782057880281,
+      "card_id": 1782057880282,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">DIAGNÓSTICO</span><div style=\"text-align:center; font-size:17px; line-height:1.4;\">Qual é o <b>exame de rastreio inicial</b> mais sensível para suspeita de <b>Hemocromatose Hereditária</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:left;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;\">Saturação de Transferrina > 45%</div><ul style=\"display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Por quê:</b> Alteração laboratorial <b>mais precoce</b> no acúmulo de ferro e melhor marcador de triagem</li><li><b>Ferritina:</b> Eleva-se mais tardiamente e é reagente de fase aguda (pode subir só por inflamação)</li><li><b>Confirmação:</b> Se elevada → teste genético para mutação <b>HFE C282Y</b></li></ul></div><table style=\"width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;\"><tr><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top; background:rgba(30,136,229,0.18); font-weight:bold; text-align:center;\">Marcador</th><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top; background:rgba(30,136,229,0.18); font-weight:bold; text-align:center;\">Momento</th><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top; background:rgba(30,136,229,0.18); font-weight:bold; text-align:center;\">Especificidade</th></tr><tr style=\"background:rgba(255,193,7,0.15);\"><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\"><b>Saturação de Transferrina</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\"><b>Precoce</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\">Alta para sobrecarga de ferro</td></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\">Ferritina</td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\">Tardia</td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\">Baixa (fase aguda)</td></tr></table><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Hepatologia / Doenças Metabólicas do Fígado</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798734846,
+      "ts": 1798734846794
     }
   ],
   "novos_pendentes": [],
