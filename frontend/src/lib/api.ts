@@ -1004,7 +1004,7 @@ export const api = {
       "/api/anki/optimize-batch-preview",
       { method: "POST", body: JSON.stringify(body), signal: opts?.signal },
       true,
-      120_000
+      165_000
     ),
   editCardSpec: (body: {
     card: V4Card;

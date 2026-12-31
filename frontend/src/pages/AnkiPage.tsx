@@ -796,6 +796,7 @@ export function AnkiPage({
     }
   }, [batchDraftsByKey]);
   const [batchRunning, setBatchRunning] = useState(false);
+  const [batchAutoPausedOnError, setBatchAutoPausedOnError] = useState(false);
   const [batchInFlightKeys, setBatchInFlightKeys] = useState<string[]>([]);
   const [batchErrorByKey, setBatchErrorByKey] = useState<Record<string, string>>({});
   const [batchPanelOpen, setBatchPanelOpen] = useState(false);
@@ -820,6 +821,7 @@ export function AnkiPage({
     setFlexBatchEnabled((prev) => {
       const next = !prev;
       saveFlexBatchPreoptEnabled(next);
+      setBatchAutoPausedOnError(false);
       if (!next) {
         if (batchAbortRef.current) {
           batchAbortRef.current.abort();
@@ -916,6 +918,9 @@ export function AnkiPage({
           providerLabel: meta ? formatProviderLabel(meta.provider, meta.service_tier) : undefined,
           costUsd: meta?.cost_usd,
         });
+        if (readyKeys.length > 0) {
+          setBatchAutoPausedOnError(false);
+        }
       } catch (err) {
         const isAbort =
           err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError";
@@ -928,6 +933,7 @@ export function AnkiPage({
             nextErrs[it.reviewKey] = shortErr;
           }
           setBatchErrorByKey((prev) => ({ ...prev, ...nextErrs }));
+          setBatchAutoPausedOnError(true);
           setBatchLastRunInfo({
             readyCount: 0,
             requestedCount: toSend.length,
@@ -976,8 +982,9 @@ export function AnkiPage({
   );
 
   // Dispara automaticamente em blocos de até 4 cards até manter 2 sequências prontas à frente (buffer 9)
+  // Pausa automaticamente após 1 erro de lote para não empilhar erros em cascata
   useEffect(() => {
-    if (!flexBatchEnabled || sub !== "revisar" || reviewView !== "session") return;
+    if (!flexBatchEnabled || batchAutoPausedOnError || sub !== "revisar" || reviewView !== "session") return;
     if (batchBusyRef.current || orderedReviewQueue.length <= 1) return;
     if (!batchQueueSnapshot.shouldAutoDispatch) return;
     const candidates = selectNextFlexBatchCandidates(orderedReviewQueue, {
@@ -997,6 +1004,7 @@ export function AnkiPage({
     return () => window.clearTimeout(timer);
   }, [
     flexBatchEnabled,
+    batchAutoPausedOnError,
     sub,
     reviewView,
     orderedReviewQueue,
@@ -1024,6 +1032,7 @@ export function AnkiPage({
 
   const runNextPendingBatchNow = useCallback(() => {
     if (batchBusyRef.current) return;
+    setBatchAutoPausedOnError(false);
     const candidates = selectNextFlexBatchCandidates(orderedReviewQueue, {
       alreadyDraftedKeys: batchDraftsByKey,
       inFlightKeys: batchInFlightKeysRef.current,
@@ -1040,6 +1049,7 @@ export function AnkiPage({
 
   const retryFailedBatchCards = useCallback(() => {
     if (batchBusyRef.current) return;
+    setBatchAutoPausedOnError(false);
     const erroredKeys = new Set(Object.keys(batchErrorByKey));
     if (erroredKeys.size === 0) return;
     for (const k of erroredKeys) batchFailedKeysRef.current.delete(k);

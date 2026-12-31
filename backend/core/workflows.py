@@ -2642,17 +2642,21 @@ def optimize_v4_cards_batch(
             return False, "Nenhum card válido retornado no lote."
         return True, ""
 
+    paid_key_ready = (not free_only) and bool(get_active_gemini_paid_key()) and not (
+        hasattr(router, "is_paid_daily_cap_exceeded") and router.is_paid_daily_cap_exceeded()
+    )
     t_wf = time.perf_counter()
     parsed, raw_resp = router.generate_json(
         user_prompt,
         fast=False,
         prefer_openrouter=False,
+        skip_free_gemini=paid_key_ready,
         use_paid_gemini=not free_only,
         use_openrouter=not free_only,
         paid_service_tier="flex",
         allow_flex_fallback_to_standard=False,
-        paid_flex_timeout_s=max(float(timeout_s or 0.0), 120.0),
-        paid_gemini_models=list(CARD_GEMINI_CASCADE),
+        paid_flex_timeout_s=75.0,
+        paid_gemini_models=[CARD_GEMINI_CASCADE[0]],
         paid_thinking_level="MEDIUM",
         gemini_models=list(CARD_GEMINI_CASCADE),
         thinking_level="MEDIUM",
@@ -2660,8 +2664,8 @@ def optimize_v4_cards_batch(
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=max(float(timeout_s or 0.0), 120.0),
-        gemini_budget_s=60.0,
+        timeout_s=max(float(timeout_s or 0.0), 75.0),
+        gemini_budget_s=60.0 if free_only else 25.0,
         openrouter_max_tokens=12288,
         max_output_tokens=16384,
         task_profile="batch_volume",
