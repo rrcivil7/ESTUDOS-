@@ -1104,6 +1104,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798728182,
       "ts": 1798728182345
+    },
+    {
+      "note_id": 1770759789971,
+      "card_id": 1770759789972,
+      "frente": "<div style=\"font-family: sans-serif; font-size: 16px; line-height: 1.5;\"><strong>Trauma — Classificação do Choque Hemorrágico</strong><br><br>Paciente vítima de trauma apresenta:<br>• Confusão mental<br>• FC: 135 bpm<br>• PA: 80 × 50 mmHg<br><br>Qual a classificação pelo <strong>ATLS 10</strong> e o que mudou no <strong>ATLS 11 (2025)</strong>?</div>",
+      "verso": "<div style=\"font-family: sans-serif; font-size: 15px; line-height: 1.5;\"><strong style=\"color: #b91c1c;\">Choque Hemorrágico Classe III (ATLS 10)</strong><br><br><strong>Critérios da Classe III (ATLS 10):</strong><br>• Perda volêmica: 31–40% (1.500–2.000 mL em adulto de 70 kg)<br>• PA sistólica: diminuída (marca o início da hipotensão)<br>• Pressão de pulso: diminuída<br>• FC: 120–140 bpm<br>• FR: 30–40 irpm<br>• Diurese: 5–15 mL/h<br>• Estado mental: ansioso/confuso<br>• Déficit de base: -6 a -10 mEq/L<br><br><strong>Atualização ATLS 11 (2025):</strong><br>• Substituiu a tabela de Classes I–IV e removeu os percentuais fixos de perda volêmica.<br>• Adota espectro contínuo de gravidade (hemorragia leve a maior) integrado à resposta à ressuscitação e necessidade de controle operatório.<br><br><hr style=\"border: 0; border-top: 1px solid #e5e7eb; margin: 10px 0;\"><span style=\"font-size: 12px; color: #6b7280;\">Fonte: ACS ATLS 10ª ed. (2018) e ATLS 11ª ed. (2025).</span></div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798728758,
+      "ts": 1798728758957
     }
   ],
   "novos_pendentes": [],
