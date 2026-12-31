@@ -862,8 +862,8 @@ export function AnkiPage({
       alreadyDraftedKeys: batchDraftsByKey,
       inFlightKeys: batchInFlightKeysRef.current,
       failedKeys: batchFailedKeysRef.current,
-      maxBatchSize: 4,
-      lookahead: 10,
+      maxBatchSize: 5,
+      lookahead: 24,
     });
     if (candidates.length === 0) return;
     const timer = window.setTimeout(() => {

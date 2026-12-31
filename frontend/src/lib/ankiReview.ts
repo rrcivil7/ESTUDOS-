@@ -2212,8 +2212,8 @@ export function selectNextFlexBatchCandidates<T extends FlexBatchQueueItemLike>(
     lookahead?: number;
   }
 ): T[] {
-  const maxBatch = Math.max(1, Math.min(5, opts.maxBatchSize ?? 4));
-  const lookahead = Math.max(maxBatch, opts.lookahead ?? 12);
+  const maxBatch = Math.max(1, Math.min(5, opts.maxBatchSize ?? 5));
+  const lookahead = Math.max(maxBatch, opts.lookahead ?? 24);
   const hasDraft = (k: string) =>
     opts.alreadyDraftedKeys instanceof Set
       ? opts.alreadyDraftedKeys.has(k)

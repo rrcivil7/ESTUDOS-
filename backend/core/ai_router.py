@@ -1441,16 +1441,24 @@ class AIRouter:
             st = self._model_stats.setdefault(model, {"ok": 0, "err": 0, "ttft_sum": 0.0})
             st["err"] += 1
 
-    def _mark_key_rate_limited(self, model: str, kfp: str, now: float) -> float:
-        """Cooldown progressivo de 429: 1º erro -> 60s (RPM); 2º+ consecutivo -> 15 min (RPD/cota)."""
+    def _mark_key_rate_limited(self, model: str, kfp: str, now: float, detail: str = "") -> float:
+        """Cooldown progressivo de 429: 1º erro RPM -> 60s; 2º+ consecutivo -> 15 min; cota zero/diária -> 30 min imediato."""
+        d_low = str(detail or "").lower()
+        is_hard_quota = any(
+            tok in d_low
+            for tok in ("limit: 0", "limit=0", "perday", "per_day", "requestsperday", "daily", "free_tier_requests")
+        )
         with self._lock:
             strikes = self._pair_429_strikes.get((model, kfp), 0) + 1
             self._pair_429_strikes[(model, kfp)] = strikes
-            cooldown = (
-                self._key_429_cooldown_s
-                if strikes == 1
-                else max(self._key_429_cooldown_s, self._key_429_repeat_cooldown_s)
-            )
+            if is_hard_quota:
+                cooldown = max(1800.0, self._key_429_repeat_cooldown_s)
+            else:
+                cooldown = (
+                    self._key_429_cooldown_s
+                    if strikes == 1
+                    else max(self._key_429_cooldown_s, self._key_429_repeat_cooldown_s)
+                )
             until = now + cooldown
             self._key_429_until[kfp] = max(self._key_429_until.get(kfp, 0.0), until)
             self._pair_429_until[(model, kfp)] = until
@@ -2460,7 +2468,7 @@ class AIRouter:
                             model,
                             self._circuit_quarantine_s,
                         )
-                    cd_s = self._mark_key_rate_limited(model, kfp, now)
+                    cd_s = self._mark_key_rate_limited(model, kfp, now, detail=safe_msg)
                     logger.warning("Rate limit 429 em %s key=#%s; cooldown %.0fs e rotacionando chave.", model, key_idx, cd_s)
                     continue
 
@@ -2867,7 +2875,7 @@ class AIRouter:
                     self._mark_key_dead(kfp, now)
                     continue
                 if kind == "rate_limit":
-                    self._mark_key_rate_limited(model, kfp, now)
+                    self._mark_key_rate_limited(model, kfp, now, detail=safe_msg)
                     continue
 
         last = attempts[-1].detail if attempts else "Sem detalhes."

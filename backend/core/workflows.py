@@ -1152,7 +1152,7 @@ def generate_v4_cards(
         use_paid_gemini=True,
         paid_service_tier="flex",
         allow_flex_fallback_to_standard=True,
-        paid_flex_timeout_s=14.0,
+        paid_flex_timeout_s=35.0,
         gemini_models=list(CARD_GEMINI_CASCADE),
         thinking_level="MEDIUM",
         validator=_validate_batch,
@@ -1308,7 +1308,7 @@ def generate_v4_from_question_image(
         use_paid_gemini=True,
         paid_service_tier="flex",
         allow_flex_fallback_to_standard=True,
-        paid_flex_timeout_s=15.0,
+        paid_flex_timeout_s=35.0,
         gemini_models=list(CARD_GEMINI_CASCADE),
         thinking_level="MEDIUM",
         task_profile="deep_card",
@@ -2331,7 +2331,7 @@ def optimize_v4_card(
         use_paid_gemini=not is_simple_edit,
         paid_service_tier="flex",
         allow_flex_fallback_to_standard=True,
-        paid_flex_timeout_s=12.0,
+        paid_flex_timeout_s=35.0,
         gemini_models=["gemini-3.5-flash-lite"] if is_simple_edit else list(CARD_GEMINI_CASCADE),
         thinking_level="LOW" if is_simple_edit else "MEDIUM",
         validator=_validate_single,
@@ -2573,15 +2573,15 @@ def optimize_v4_cards_batch(
         use_paid_gemini=True,
         paid_service_tier="flex",
         allow_flex_fallback_to_standard=False,
-        paid_flex_timeout_s=max(float(timeout_s or 0.0), 45.0),
+        paid_flex_timeout_s=max(float(timeout_s or 0.0), 55.0),
         gemini_models=list(CARD_GEMINI_CASCADE),
         thinking_level="MEDIUM",
         validator=_validate_batch_opt,
         system_instruction=V4_DIRECT_HTML_SYSTEM,
         keys=keys,
         extra_keys=extra_keys,
-        timeout_s=max(float(timeout_s or 0.0), 48.0),
-        gemini_budget_s=10.0,
+        timeout_s=max(float(timeout_s or 0.0), 55.0),
+        gemini_budget_s=8.0,
         openrouter_max_tokens=12288,
         max_output_tokens=16384,
         task_profile="batch_volume",
@@ -2665,7 +2665,8 @@ CARD_CHAT_SYSTEM = (
     "2. PEDIDO DE ALTERAÇÃO NO CARD (OU DÚVIDA + EDIÇÃO): Se o aluno pedir explicitamente uma alteração no card (ex.: deixar mais enxuto, ajustar dose/critério, adicionar pegadinha, reestruturar, aplicar ajuste), responda e explique o que mudou em \"resposta_usuario\", marque \"atualizou_card\": true, preencha \"resumo_mudanca\" (1 frase curta e direta) e devolva \"card\": {\"frente\": \"<html inline V4>\", \"verso\": \"<html inline V4>\", \"rodape\": \"Especialidade / Subtema\", \"tags\": [\"Especialidade::Subtema\"]} seguindo integralmente o padrão Flashcard V4 abaixo — sem células <td> vazias e preservando imagens originais do card (nunca invente novas tags <img>).\n"
     "3. RIGOR CLÍNICO E POSTURA CONTRA TEIMOSIA: Se o aluno estiver errado em um ponto clínico/médico objetivo, corrija com clareza e candura de colega médico (sem bajulação nem rodeios). Porém, NUNCA defenda automaticamente o texto atual do card como se fosse infalível.\n"
     "4. REVISÃO DE PORTUGUÊS, GRAFIA E CLAREZA (ZERO DEFENSIVIDADE): Se o aluno apontar erro de grafia, concordância, gíria ou termo estranho no card, audite o card palavra por palavra do zero segundo a norma padrão do português (VOLP/ABL). Gírias médicas coloquiais não dicionarizadas (ex.: 'choquear', 'trombolisar') NÃO são corretas no texto escrito de um flashcard — reconheça com transparência, explique brevemente (jargão falado vs. norma culta) e já sugira ou aplique (se o aluno pedir ajuste) a forma padrão (ex.: 'entrar em choque', 'evoluir com choque').\n"
-    "5. VISÃO COMPUTACIONAL: Se houver imagens (<img>) anexadas no card, analise os pixels reais para responder perguntas sobre ECG, RX, TC, fotos clínicas ou diagramas e preserve as URLs originais (src) ao editar.\n\n"
+    "5. VISÃO COMPUTACIONAL: Se houver imagens (<img>) anexadas no card, analise os pixels reais para responder perguntas sobre ECG, RX, TC, fotos clínicas ou diagramas e preserve as URLs originais (src) ao editar.\n"
+    "6. RACIOCÍNIO INTERNO OBJETIVO: valide os pontos clínicos de forma direta e curta; NÃO rascunhe nem reescreva o HTML inteiro no raciocínio interno antes de emitir o JSON final.\n\n"
     "=== PADRÃO VISUAL FLASHCARD V4 (aplicável apenas quando atualizou_card=true) ===\n"
     + V4_DIRECT_HTML_SYSTEM
 )
@@ -2846,7 +2847,7 @@ def chat_v4_card(
         use_paid_gemini=not is_simple_chat_edit,
         paid_service_tier="standard" if is_challenge_msg else "flex",
         allow_flex_fallback_to_standard=True,
-        paid_flex_timeout_s=13.0,
+        paid_flex_timeout_s=35.0,
         gemini_models=chat_models,
         thinking_level=chat_thinking,
         validator=_validate_chat,
@@ -3071,7 +3072,7 @@ def plan_v4_card_split(
         use_paid_gemini=True,
         paid_service_tier="flex",
         allow_flex_fallback_to_standard=True,
-        paid_flex_timeout_s=12.0,
+        paid_flex_timeout_s=35.0,
         gemini_models=list(CARD_GEMINI_CASCADE),
         thinking_level="MEDIUM",
         validator=_validate_plan,
@@ -3308,7 +3309,7 @@ def generate_v4_split_cards(
             use_paid_gemini=True,
             paid_service_tier="flex",
             allow_flex_fallback_to_standard=True,
-            paid_flex_timeout_s=13.0,
+            paid_flex_timeout_s=35.0,
             gemini_models=list(CARD_GEMINI_CASCADE),
             thinking_level="MEDIUM",
             validator=_validate_single,
