@@ -2338,7 +2338,9 @@ class AIRouter:
                         )
                     if len(models) > 1:
                         b_val = float(gemini_budget_s or timeout_s)
-                        if b_val >= 30.0:
+                        if b_val >= 45.0:
+                            per_attempt_cap = min(50.0, b_val * 0.78)
+                        elif b_val >= 30.0:
                             per_attempt_cap = min(28.0, max(22.0, b_val * 0.78))
                         else:
                             per_attempt_cap = max(min(10.0, b_val), b_val * 0.45)

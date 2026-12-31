@@ -948,15 +948,15 @@ export function AnkiPage({
         alreadyDraftedKeys: batchDraftsByKey,
         inFlightKeys: batchInFlightSet,
         errorByKey: batchErrorByKey,
-        windowSize: 8,
-        lookahead: 24,
+        windowSize: 10,
+        lookahead: 48,
         minAutoBatchSize: 2,
-        targetReadyBuffer: 3,
+        targetReadyBuffer: 9,
       }),
     [orderedReviewQueue, batchDraftsByKey, batchInFlightSet, batchErrorByKey]
   );
 
-  // Dispara automaticamente apenas quando buffer de prontos < 3 e há >= 2 elegíveis (nunca lote automático de 1 card)
+  // Dispara automaticamente em blocos de até 4 cards até manter 2 sequências prontas à frente (buffer 9)
   useEffect(() => {
     if (!flexBatchEnabled || sub !== "revisar" || reviewView !== "session") return;
     if (batchBusyRef.current || orderedReviewQueue.length <= 1) return;
@@ -965,8 +965,8 @@ export function AnkiPage({
       alreadyDraftedKeys: batchDraftsByKey,
       inFlightKeys: batchInFlightKeysRef.current,
       failedKeys: batchFailedKeysRef.current,
-      maxBatchSize: 5,
-      lookahead: 24,
+      maxBatchSize: 4,
+      lookahead: 48,
     });
     if (candidates.length < 2) return;
     const timer = window.setTimeout(() => {
@@ -1009,8 +1009,8 @@ export function AnkiPage({
       alreadyDraftedKeys: batchDraftsByKey,
       inFlightKeys: batchInFlightKeysRef.current,
       failedKeys: batchFailedKeysRef.current,
-      maxBatchSize: 5,
-      lookahead: 24,
+      maxBatchSize: 4,
+      lookahead: 48,
     });
     if (!candidates.length) return;
     void runFlexBatchForItems(
@@ -3000,7 +3000,7 @@ export function AnkiPage({
                           >
                             <Zap className="h-2.5 w-2.5" />
                             <span>
-                              Otimizar {Math.min(5, batchQueueSnapshot.eligiblePending)} agora
+                              Otimizar {Math.min(4, batchQueueSnapshot.eligiblePending)} agora
                             </span>
                           </button>
                         )}
