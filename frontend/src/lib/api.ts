@@ -962,6 +962,7 @@ export const api = {
     study_mode?: StudyMode;
     respostas_usuario?: Record<string, string>;
     forcar_continuar?: boolean;
+    prefer_openrouter?: boolean;
   }, opts?: { signal?: AbortSignal }) =>
     req<AiEnvelope<{ card: V4Card | null; nota_ia?: string }>>("/api/anki/optimize", { method: "POST", body: JSON.stringify(body), signal: opts?.signal }, true, 90_000),
   chatCard: (body: {
@@ -997,6 +998,7 @@ export const api = {
     cards: Array<V4Card & { batch_key: string }>;
     skip_already_v4?: boolean;
     study_mode?: StudyMode;
+    free_only?: boolean;
   }, opts?: { signal?: AbortSignal }) =>
     req<AiEnvelope<BatchOptimizePreviewData>>(
       "/api/anki/optimize-batch-preview",

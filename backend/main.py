@@ -2017,6 +2017,7 @@ class AnkiGenerateBody(AnkiGenerateIn):
 
 class AnkiOptimizeBody(AnkiOptimizeIn):
     study_mode: str = "rapida"
+    prefer_openrouter: bool = False
 
 
 class AnkiEditSpecBody(AnkiEditSpecIn):
@@ -2086,6 +2087,7 @@ def anki_optimize(body: AnkiOptimizeBody, x_gemini_keys: str = Header(default=""
             study_mode=getattr(body, "study_mode", "rapida") or "rapida",
             respostas_usuario=body.respostas_usuario,
             forcar_continuar=body.forcar_continuar,
+            prefer_openrouter=bool(getattr(body, "prefer_openrouter", False)),
             extra_keys=x_gemini_keys,
         ), "anki_optimize")
     except Exception as exc:
@@ -2172,6 +2174,7 @@ class AnkiOptimizeBatchPreviewBody(BaseModel):
     cards: list[dict[str, Any]] = Field(default_factory=list)
     skip_already_v4: bool = True
     study_mode: str = "rapida"
+    free_only: bool = False
 
 
 @app.post("/api/anki/optimize-batch-preview", dependencies=[Depends(require_auth)])
@@ -2185,6 +2188,7 @@ def anki_optimize_batch_preview(
                 list(body.cards or []),
                 skip_already_v4=bool(body.skip_already_v4),
                 study_mode=body.study_mode or "rapida",
+                free_only=bool(getattr(body, "free_only", False)),
                 extra_keys=x_gemini_keys,
             ),
             "anki_optimize_batch_preview",

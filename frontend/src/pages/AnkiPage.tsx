@@ -85,6 +85,7 @@ import {
   getAreaVisualMeta,
   getCardReviewKey,
   getEffectiveTypeLimits,
+  isCardAlreadyV4,
   isLearningCard,
   isNewCard,
   loadCachedAcervoEdits,
@@ -775,7 +776,25 @@ export function AnkiPage({
   const [flexBatchEnabled, setFlexBatchEnabled] = useState<boolean>(() => loadFlexBatchPreoptEnabled());
   const [batchDraftsByKey, setBatchDraftsByKey] = useState<
     Record<string, { card: V4Card; nota: string; meta: AiMeta | null; source?: "flex" | "background" }>
-  >({});
+  >(() => {
+    try {
+      const raw = localStorage.getItem("estudos_anki_v4_drafts_v1");
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      const entries = Object.entries(batchDraftsByKey);
+      const trimmed = entries.length > 100 ? Object.fromEntries(entries.slice(-100)) : batchDraftsByKey;
+      localStorage.setItem("estudos_anki_v4_drafts_v1", JSON.stringify(trimmed));
+    } catch {
+      // ignora quota de localStorage
+    }
+  }, [batchDraftsByKey]);
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchInFlightKeys, setBatchInFlightKeys] = useState<string[]>([]);
   const [batchErrorByKey, setBatchErrorByKey] = useState<Record<string, string>>({});
@@ -1061,6 +1080,147 @@ export function AnkiPage({
     setManualBatchQueue((prev) => prev.slice(toFlush.length));
     void runFlexBatchForItems(toFlush, { skipAlreadyV4: false, sourceLabel: "Fila marcada Flex" });
   }, [manualBatchQueue, runFlexBatchForItems]);
+
+  // === Otimizador em 2º plano para OUTRA área/baralho usando APENAS Gemini Grátis (custo R$ 0) ===
+  const [freeBgDeck, setFreeBgDeck] = useState<string>("");
+  const [freeBgActive, setFreeBgActive] = useState(false);
+  const [freeBgRunning, setFreeBgRunning] = useState(false);
+  const [freeBgDoneCount, setFreeBgDoneCount] = useState(0);
+  const [freeBgError, setFreeBgError] = useState("");
+  const freeBgBusyRef = useRef(false);
+  const freeBgAbortRef = useRef<AbortController | null>(null);
+  const freeBgFailedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!freeBgDeck && areaSummaries.length > 0) {
+      const first = areaSummaries[0]?.deck || "";
+      if (first) setFreeBgDeck(first);
+    }
+  }, [freeBgDeck, areaSummaries]);
+
+  const freeBgQueue = useMemo(() => {
+    if (!freeBgDeck) return [];
+    return buildReviewQueue(agendaCards, routineConfig, todayProgress.doneKeysByDeck, freeBgDeck, extraAllowance, {
+      studyDayKey,
+      futureScheduled,
+    });
+  }, [agendaCards, routineConfig, todayProgress.doneKeysByDeck, freeBgDeck, extraAllowance, studyDayKey, futureScheduled]);
+
+  const freeBgStats = useMemo(() => {
+    let eligible = 0;
+    let ready = 0;
+    for (const item of freeBgQueue) {
+      if (batchDraftsByKey[item.reviewKey]) {
+        ready += 1;
+      } else if (
+        !freeBgFailedRef.current.has(item.reviewKey) &&
+        !cardHasImages(item.card) &&
+        stripCardHtml(item.card.frente) &&
+        !isCardAlreadyV4(item.card)
+      ) {
+        eligible += 1;
+      }
+    }
+    return { eligible, ready, total: freeBgQueue.length };
+  }, [freeBgQueue, batchDraftsByKey]);
+
+  const stopFreeBgWorker = useCallback(() => {
+    setFreeBgActive(false);
+    if (freeBgAbortRef.current) {
+      freeBgAbortRef.current.abort();
+      freeBgAbortRef.current = null;
+    }
+    freeBgBusyRef.current = false;
+    setFreeBgRunning(false);
+  }, []);
+
+  useEffect(() => {
+    if (!freeBgActive || !freeBgDeck) return;
+    if (freeBgBusyRef.current) return;
+
+    const candidates = selectNextFlexBatchCandidates(
+      [{ reviewKey: "__dummy__", card: { frente: "", verso: "", tags: [] } as V4Card }, ...freeBgQueue],
+      {
+        alreadyDraftedKeys: batchDraftsByKey,
+        inFlightKeys: batchInFlightKeysRef.current,
+        failedKeys: freeBgFailedRef.current,
+        maxBatchSize: 4,
+        lookahead: freeBgQueue.length + 1,
+      }
+    );
+
+    if (candidates.length === 0) {
+      setFreeBgActive(false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (freeBgBusyRef.current) return;
+      freeBgBusyRef.current = true;
+      setFreeBgRunning(true);
+      setFreeBgError("");
+      const ctrl = new AbortController();
+      freeBgAbortRef.current = ctrl;
+
+      void api
+        .optimizeCardsBatchPreview(
+          {
+            cards: candidates.map((c) => ({
+              ...c.card,
+              tags: c.card.tags || [],
+              batch_key: c.reviewKey,
+            })),
+            skip_already_v4: true,
+            study_mode: studyMode,
+            free_only: true,
+          },
+          { signal: ctrl.signal }
+        )
+        .then((env) => {
+          const draftsMap = env.dados?.drafts || {};
+          const notasMap = env.dados?.notas || {};
+          const meta = extractAiMeta(env);
+          const readyKeys = Object.keys(draftsMap);
+          if (readyKeys.length > 0) {
+            setBatchDraftsByKey((prev) => {
+              const next = { ...prev };
+              for (const k of readyKeys) {
+                next[k] = {
+                  card: draftsMap[k],
+                  nota: notasMap[k] || `Pré-otimizado grátis (${freeBgDeck})`,
+                  meta,
+                  source: "background",
+                };
+              }
+              return next;
+            });
+            setFreeBgDoneCount((n) => n + readyKeys.length);
+          }
+          const skippedSet = new Set(env.dados?.skipped_ids || []);
+          for (const it of candidates) {
+            if (!draftsMap[it.reviewKey] && !skippedSet.has(it.reviewKey)) {
+              freeBgFailedRef.current.add(it.reviewKey);
+            }
+          }
+        })
+        .catch((err) => {
+          const isAbort =
+            err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError";
+          if (!isAbort) {
+            const msg = err instanceof Error ? err.message : "Pool grátis indisponível no momento.";
+            setFreeBgError(msg.length > 100 ? `${msg.slice(0, 99)}…` : msg);
+            setFreeBgActive(false);
+          }
+        })
+        .finally(() => {
+          if (freeBgAbortRef.current === ctrl) freeBgAbortRef.current = null;
+          freeBgBusyRef.current = false;
+          setFreeBgRunning(false);
+        });
+    }, 600);
+
+    return () => window.clearTimeout(timer);
+  }, [freeBgActive, freeBgDeck, freeBgQueue, batchDraftsByKey, studyMode, freeBgRunning]);
 
   const consumeCurBatchDraft = useCallback(
     (openPanel: boolean) => {
@@ -1616,6 +1776,7 @@ export function AnkiPage({
             study_mode: studyMode,
             respostas_usuario: respostas,
             forcar_continuar: forcar,
+            prefer_openrouter: true,
           },
           aiOpts()
         );
@@ -2610,24 +2771,106 @@ export function AnkiPage({
 
       {/* === ABA REVISAR: TELA INICIAL DE ÁREAS (ESTILO APP NATIVO) === */}
       {sub === "revisar" && reviewView === "decks" && (
-        <AnkiDeckHome
-          areaSummaries={areaSummaries}
-          agendaCardsCount={agendaCards.length}
-          agendaLoading={agendaLoading}
-          agendaOffline={agendaOffline}
-          agendaSlow={agendaSlow}
-          studyDayKey={studyDayKey}
-          totalDoneToday={totalDoneToday}
-          totalPendingInGoals={totalPendingInGoals}
-          totalPendingAgendaAll={totalPendingAgendaAll}
-          catchUpStatus={activeCatchUpBanner}
-          onOpenAreaReview={openAreaReview}
-          onOpenLimitsModal={openLimitsModal}
-          onDisableCatchUp={handleDisableCatchUp}
-          onMoveDeckOrder={moveDeckOrder}
-          onReloadAgenda={() => loadAgendaFromServer(true)}
-          onGoToSync={() => setSub("sync")}
-        />
+        <>
+          <AnkiDeckHome
+            areaSummaries={areaSummaries}
+            agendaCardsCount={agendaCards.length}
+            agendaLoading={agendaLoading}
+            agendaOffline={agendaOffline}
+            agendaSlow={agendaSlow}
+            studyDayKey={studyDayKey}
+            totalDoneToday={totalDoneToday}
+            totalPendingInGoals={totalPendingInGoals}
+            totalPendingAgendaAll={totalPendingAgendaAll}
+            catchUpStatus={activeCatchUpBanner}
+            onOpenAreaReview={openAreaReview}
+            onOpenLimitsModal={openLimitsModal}
+            onDisableCatchUp={handleDisableCatchUp}
+            onMoveDeckOrder={moveDeckOrder}
+            onReloadAgenda={() => loadAgendaFromServer(true)}
+            onGoToSync={() => setSub("sync")}
+          />
+
+          {areaSummaries.length > 0 && (
+            <div className="mx-auto mt-4 w-full max-w-2xl rounded-2xl border border-emerald-200/80 bg-emerald-50/50 px-4 py-3 text-xs dark:border-emerald-500/25 dark:bg-emerald-950/20">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 font-bold text-emerald-900 dark:text-emerald-200">
+                    <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Gemini Grátis em 2º plano (outra área)</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-emerald-800/80 dark:text-emerald-300/75">
+                    Converte cards de outra área para V4 em blocos de 4 usando apenas a API grátis (custo R$ 0,00). Os rascunhos ficam prontos quando você abrir a área.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={freeBgDeck}
+                    disabled={freeBgActive}
+                    onChange={(e) => {
+                      setFreeBgDeck(e.target.value);
+                      setFreeBgError("");
+                    }}
+                    className="rounded-xl border border-emerald-300/80 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 outline-none disabled:opacity-60 dark:border-emerald-500/35 dark:bg-[#0E1117] dark:text-[#E6EDF3]"
+                  >
+                    {areaSummaries.map((s) => (
+                      <option key={s.deck} value={s.deck}>
+                        {s.deck} ({s.pendingTotal} pend.)
+                      </option>
+                    ))}
+                  </select>
+                  {freeBgActive ? (
+                    <button
+                      type="button"
+                      onClick={stopFreeBgWorker}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700"
+                    >
+                      {freeBgRunning && <Loader2 className="h-3 w-3 animate-spin" />}
+                      <span>Parar</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!freeBgDeck || freeBgStats.eligible === 0}
+                      onClick={() => {
+                        setFreeBgError("");
+                        setFreeBgActive(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <Zap className="h-3 w-3" />
+                      <span>Iniciar Grátis</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[10.5px] text-emerald-900/80 dark:text-emerald-300/80">
+                <span className="rounded-md bg-white/80 px-2 py-0.5 font-semibold dark:bg-white/[0.06]">
+                  {freeBgStats.ready} pronto(s) em V4
+                </span>
+                <span>·</span>
+                <span>{freeBgStats.eligible} elegível(is) restante(s)</span>
+                {freeBgDoneCount > 0 && (
+                  <>
+                    <span>·</span>
+                    <span>+{freeBgDoneCount} nesta sessão</span>
+                  </>
+                )}
+                {freeBgRunning && (
+                  <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    otimizando 4 cards no Gemini grátis…
+                  </span>
+                )}
+                {freeBgError && (
+                  <span className="font-semibold text-rose-700 dark:text-rose-300">
+                    · Pausado: {freeBgError}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* === ABA REVISAR: SESSÃO ATIVA VERTICAL MOBILE-FIRST === */}
@@ -2788,6 +3031,19 @@ export function AnkiPage({
                         }`}
                       />
                     </button>
+
+                    {freeBgActive && freeBgDeck && (
+                      <button
+                        type="button"
+                        onClick={stopFreeBgWorker}
+                        title={`Otimizando ${freeBgDeck} em 2º plano usando apenas Gemini Grátis. Clique para parar.`}
+                        className="inline-flex items-center gap-1 rounded-full border border-emerald-300/80 bg-emerald-50/80 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-rose-50 hover:text-rose-700 dark:border-emerald-500/35 dark:bg-emerald-950/35 dark:text-emerald-200"
+                      >
+                        {freeBgRunning && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                        <span>2º plano grátis ({freeBgDeck}): {freeBgStats.ready}</span>
+                        <X className="h-2.5 w-2.5 opacity-70" />
+                      </button>
+                    )}
 
                     {(flexBatchEnabled ||
                       batchRunning ||
