@@ -1011,6 +1011,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798684480,
       "ts": 1798684480534
+    },
+    {
+      "note_id": 1781443846324,
+      "card_id": 1781443846324,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">ESCORE</span></div><div style=\"text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin-bottom:8px; font-size:15px;\"><b>Caso:</b> Pancreatite aguda clinicamente estável (sem DVA ou O2). No 10º dia, TC mostra <b>coleção necrótica aguda</b>.</div><div style=\"text-align:center; font-size:16px;\">Qual a classificação pelos <b>Critérios de Atlanta</b>?</div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:center;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px;\">Pancreatite Aguda Moderadamente Grave</div><ul style=\"display:inline-block; text-align:left; margin:0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Sem falência orgânica:</b> Paciente estável, sem DVA ou suporte de O2.</li><li><b>Complicação local:</b> Coleção necrótica aguda na TC define o grau moderado.</li></ul></div><table style=\"width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;\"><tr style=\"background:rgba(30,136,229,0.18);\"><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Gravidade</b></th><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Critérios de Atlanta</b></th></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Leve</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Sem falência orgânica e sem complicações</td></tr><tr style=\"background:rgba(255,193,7,0.15);\"><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Moderadamente Grave</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Falência transitória (<b>≤ 48 h</b>) <b>E/OU</b> complicação local/sistêmica</td></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\"><b>Grave</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3);\">Falência orgânica persistente (<b>> 48 h</b>)</td></tr></table><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Cirurgia Geral / Pancreatite Aguda</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798684788,
+      "ts": 1798684788721
     }
   ],
   "novos_pendentes": [],
