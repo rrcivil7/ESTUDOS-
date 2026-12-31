@@ -710,6 +710,16 @@
       "frente": "Caso: pseudocisto pancreático sintomático e volumoso , com mais de 4 semanas de evolução e sem contato com a luz do estô",
       "ts": 1798673037283,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846341,
+      "ease": 2,
+      "data": "2026-12-30",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "DIAGNÓSTICO E CONDUTA Caso: Internado por pancreatite aguda biliar , evolui no 2º dia com dor em HCD, febre com calafrio",
+      "ts": 1798684630855,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1601,7 +1611,20 @@
       "left": 0,
       "due_date": "2027-01-09",
       "last_date": "2026-12-30",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1781443846341": {
+      "ivl": 6,
+      "factor": 2200,
+      "reps": 3,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-05",
+      "last_date": "2026-12-30",
+      "last_ease": 2,
       "prev": null
     }
   }
