@@ -2071,15 +2071,85 @@ def audit_v4_card_guidelines(
 
 
 
+_VISION_KEYWORDS_RE = re.compile(
+    r"\b(imagem|imagens|foto|fotos|figura|figuras|desenho|esquema|ilustra\w*|legenda|seta|setas|"
+    r"esquerda|direita|ecg|eletro\w*|rx|raio[- ]?x|radiograf\w*|tc|tomograf\w*|rm|resson\w*|"
+    r"usg|ultrass\w*|ecocard\w*|endoscop\w*|histolog\w*|lâmina|lamina|anatom\w*|gráfico|grafico|"
+    r"visual|olhe|veja|mostra)\b",
+    re.IGNORECASE,
+)
+
+
+def _should_attach_card_vision(
+    instrucao_extra: str,
+    trecho_selecionado: str,
+    *,
+    is_simple_edit: bool,
+    has_front_text: bool,
+) -> bool:
+    """Decide se vale baixar e enviar os pixels das imagens para a IA."""
+    if is_simple_edit:
+        return False
+    if not has_front_text:
+        return True
+    extra_s = str(instrucao_extra or "").strip()
+    trecho_s = str(trecho_selecionado or "").strip()
+    if extra_s or trecho_s:
+        return bool(_VISION_KEYWORDS_RE.search(f"{extra_s} {trecho_s}"))
+    return True
+
+
+def _downscale_vision_image(
+    data: bytes,
+    mime: str,
+    *,
+    max_side: int = 768,
+    jpg_quality: int = 78,
+) -> tuple[bytes, str]:
+    """Reduz imagens grandes para no máximo `max_side` px (JPEG) usando PyMuPDF já instalado,
+    cortando ~60–75% dos tokens de visão sem perder legibilidade clínica."""
+    if not data or mime == "image/gif":
+        return data, mime
+    try:
+        import pymupdf
+
+        ext_map = {
+            "image/png": "png",
+            "image/jpeg": "jpeg",
+            "image/jpg": "jpeg",
+            "image/webp": "webp",
+        }
+        ftype = ext_map.get(mime.lower(), "jpeg")
+        with pymupdf.open(stream=data, filetype=ftype) as doc:
+            if len(doc) == 0:
+                return data, mime
+            page = doc[0]
+            rect = page.rect
+            longest = max(rect.width, rect.height)
+            if longest <= 0:
+                return data, mime
+            needs_resize = longest > float(max_side)
+            needs_reencode = mime.lower() != "image/jpeg" and len(data) > 140_000
+            if not needs_resize and not needs_reencode:
+                return data, mime
+            scale = min(1.0, float(max_side) / float(longest))
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            compressed = pix.tobytes("jpeg", jpg_quality=jpg_quality)
+            if compressed and (needs_resize or len(compressed) < len(data)):
+                return compressed, "image/jpeg"
+    except Exception:
+        pass
+    return data, mime
+
+
 def _build_card_vision_contents(
     frente_html: str,
     verso_html: str,
     prompt: str,
     max_images: int = 4,
 ) -> Any:
-    """Baixa as <img> HTTP(S) do card, numera cada uma com URL exata e anexa os pixels
-    reais para o Gemini multimodal (evitando que modelos só-texto finjam 'ver' a imagem)."""
-    import re
+    """Baixa as <img> HTTP(S) do card, comprime/redimensiona para economizar tokens de visão,
+    numera cada uma com URL exata e anexa os pixels reais."""
     import urllib.request
     from concurrent.futures import ThreadPoolExecutor
 
@@ -2120,6 +2190,7 @@ def _build_card_vision_contents(
                         ctype = "image/gif"
                     else:
                         ctype = "image/jpeg"
+                data, ctype = _downscale_vision_image(data, ctype)
                 return (url, data, ctype)
         except Exception:
             return None
@@ -2310,12 +2381,22 @@ def optimize_v4_card(
     )
     is_simple_edit = edit_profile == "simple_card_edit"
 
+    attach_vision = _should_attach_card_vision(
+        extra,
+        trecho,
+        is_simple_edit=is_simple_edit,
+        has_front_text=bool(front_txt),
+    )
     eff_timeout = max(float(timeout_s or 0.0), 20.0)
     t_wf = time.perf_counter()
-    vision_contents = _build_card_vision_contents(
-        str(card.get("frente") or ""),
-        str(card.get("verso") or ""),
-        user_prompt,
+    vision_contents = (
+        _build_card_vision_contents(
+            str(card.get("frente") or ""),
+            str(card.get("verso") or ""),
+            user_prompt,
+        )
+        if attach_vision
+        else user_prompt
     )
     t_gen = time.perf_counter()
     parsed, raw_resp = router.generate_json(
@@ -2356,10 +2437,14 @@ def optimize_v4_card(
                 "A resposta anterior foi truncada no meio. Retorne o JSON completo com TODAS as células, tabelas e caixas preenchidas, sem cortar nada.\n\n"
                 + user_prompt
             )
-            retry_contents = _build_card_vision_contents(
-                str(card.get("frente") or ""),
-                str(card.get("verso") or ""),
-                retry_prompt,
+            retry_contents = (
+                _build_card_vision_contents(
+                    str(card.get("frente") or ""),
+                    str(card.get("verso") or ""),
+                    retry_prompt,
+                )
+                if attach_vision
+                else retry_prompt
             )
             parsed_r, resp_r = router.generate_json(
                 retry_contents,

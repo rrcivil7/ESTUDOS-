@@ -66,6 +66,23 @@ class TestAnkiFreeHtml(unittest.TestCase):
         self.assertNotIn("Cirurgia › Trauma", card["verso"])
         self.assertEqual(card["verso"].count("opacity:0.6"), 1)
 
+    def test_downscale_vision_image_and_conditional_attach(self) -> None:
+        import pymupdf
+        from backend.core.workflows import _downscale_vision_image, _should_attach_card_vision
+
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 1600, 1200), 1)
+        big_png = pix.tobytes("png")
+        out_bytes, out_mime = _downscale_vision_image(big_png, "image/png", max_side=768)
+        self.assertEqual(out_mime, "image/jpeg")
+        with pymupdf.open(stream=out_bytes, filetype="jpeg") as doc:
+            rect = doc[0].rect
+            self.assertLessEqual(max(rect.width, rect.height), 768.5)
+
+        self.assertFalse(_should_attach_card_vision("encurte o texto", "", is_simple_edit=False, has_front_text=True))
+        self.assertTrue(_should_attach_card_vision("corrija a legenda da imagem", "", is_simple_edit=False, has_front_text=True))
+        self.assertTrue(_should_attach_card_vision("", "", is_simple_edit=False, has_front_text=True))
+        self.assertTrue(_should_attach_card_vision("encurte", "", is_simple_edit=False, has_front_text=False))
+
 
 if __name__ == "__main__":
     unittest.main()
