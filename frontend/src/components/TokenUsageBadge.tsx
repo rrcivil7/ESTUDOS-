@@ -103,14 +103,14 @@ export function TokenUsageBadge() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         title="Monitor de consumo de tokens da sessão"
-        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:opacity-90 ${pillClasses}`}
+        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors hover:opacity-90 sm:px-2.5 sm:py-1 sm:text-xs ${pillClasses}`}
       >
         <span>{pillIcon} {formatTokens(totalTokens)}</span>
         <span className="hidden sm:inline">· {pillStatus}</span>
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="fixed left-3 right-3 top-14 z-50 rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 dark:border-slate-700 dark:bg-slate-900">
           <div className="mb-2.5 flex items-center justify-between">
             <span className="font-semibold text-slate-900 dark:text-slate-100">Consumo da Sessão</span>
             <button

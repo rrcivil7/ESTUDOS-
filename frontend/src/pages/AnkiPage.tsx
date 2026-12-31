@@ -120,6 +120,12 @@ import {
   type OfflineAnswerItem,
   type UndoHistoryEntry,
 } from "../lib/ankiReview";
+import {
+  loadV4DraftsAsync,
+  loadV4DraftsSync,
+  saveV4DraftsPersistent,
+  type V4DraftMap,
+} from "../lib/v4DraftStore";
 import { api, extractAiMeta, formatAiMeta, formatProviderLabel, isTransientNetworkError, type AiMeta, type StudyMode } from "../lib/api";
 import type {
   AgendaCard,
@@ -774,26 +780,24 @@ export function AnkiPage({
 
   // === Lote sequencial Flex em background (toggle ativável + rastreio visual + fila manual "Marcar p/ lote") ===
   const [flexBatchEnabled, setFlexBatchEnabled] = useState<boolean>(() => loadFlexBatchPreoptEnabled());
-  const [batchDraftsByKey, setBatchDraftsByKey] = useState<
-    Record<string, { card: V4Card; nota: string; meta: AiMeta | null; source?: "flex" | "background" }>
-  >(() => {
-    try {
-      const raw = localStorage.getItem("estudos_anki_v4_drafts_v1");
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
-    }
-  });
+  const [batchDraftsByKey, setBatchDraftsByKey] = useState<V4DraftMap>(() => loadV4DraftsSync());
+  const draftsHydratedRef = useRef(false);
   useEffect(() => {
-    try {
-      const entries = Object.entries(batchDraftsByKey);
-      const trimmed = entries.length > 100 ? Object.fromEntries(entries.slice(-100)) : batchDraftsByKey;
-      localStorage.setItem("estudos_anki_v4_drafts_v1", JSON.stringify(trimmed));
-    } catch {
-      // ignora quota de localStorage
-    }
+    let active = true;
+    void loadV4DraftsAsync().then((loaded) => {
+      if (!active) return;
+      draftsHydratedRef.current = true;
+      if (Object.keys(loaded).length > 0) {
+        setBatchDraftsByKey((prev) => ({ ...loaded, ...prev }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!draftsHydratedRef.current && Object.keys(batchDraftsByKey).length === 0) return;
+    saveV4DraftsPersistent(batchDraftsByKey);
   }, [batchDraftsByKey]);
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchAutoPausedOnError, setBatchAutoPausedOnError] = useState(false);
