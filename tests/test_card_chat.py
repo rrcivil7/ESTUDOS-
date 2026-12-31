@@ -98,7 +98,7 @@ class TestCardChat(unittest.TestCase):
         self.assertEqual(res["dados"]["resumo_mudanca"], "")
         self.assertEqual(router.calls[0]["kwargs"]["task_profile"], "active_study_chat")
         self.assertEqual(router.calls[0]["kwargs"]["prefer_openrouter"], False)
-        self.assertEqual(router.calls[0]["kwargs"]["use_paid_gemini"], True)
+        self.assertEqual(router.calls[0]["kwargs"]["use_paid_gemini"], False)
         self.assertTrue(len(router.calls[0]["kwargs"]["system_instruction"]) >= 1024)
 
     def test_edit_request_preserves_images_and_blocks_empty_td(self):
@@ -589,7 +589,7 @@ class TestCardChat(unittest.TestCase):
         self.assertEqual(kw_clin["task_profile"], "deep_card")
         self.assertEqual(kw_clin["gemini_models"], CARD_GEMINI_CASCADE)
         self.assertEqual(kw_clin["thinking_level"], "MEDIUM")
-        self.assertEqual(kw_clin["use_paid_gemini"], True)
+        self.assertEqual(kw_clin["use_paid_gemini"], False)
 
     def test_vertical_stacking_validator_rejects_cramped_tg18_parentheses(self):
         from backend.core.study_guardrails import has_cramped_parenthetical_list
@@ -788,6 +788,7 @@ class TestCardChat(unittest.TestCase):
         self.assertEqual(kw["paid_service_tier"], "flex")
         self.assertEqual(kw["allow_flex_fallback_to_standard"], False)
         self.assertEqual(kw["thinking_level"], "MEDIUM")
+        self.assertEqual(kw["paid_thinking_level"], "MEDIUM")
         self.assertEqual(kw["use_paid_gemini"], True)
         self.assertEqual(res["dados"]["skipped_ids"], ["cid:2", "cid:3"])
         self.assertEqual(res["dados"]["processed_count"], 2)

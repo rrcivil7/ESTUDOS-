@@ -2235,3 +2235,111 @@ export function selectNextFlexBatchCandidates<T extends FlexBatchQueueItemLike>(
   return out;
 }
 
+export type FlexBatchTrackStatus =
+  | "ready"
+  | "running"
+  | "queued"
+  | "already_v4"
+  | "has_image"
+  | "error";
+
+export interface FlexBatchTrackItem {
+  offset: number;
+  reviewKey: string;
+  preview: string;
+  status: FlexBatchTrackStatus;
+  errorMessage?: string;
+}
+
+export interface FlexBatchQueueSnapshot {
+  items: FlexBatchTrackItem[];
+  readyAhead: number;
+  runningCount: number;
+  eligiblePending: number;
+  errorCount: number;
+  shouldAutoDispatch: boolean;
+}
+
+export function buildFlexBatchQueueSnapshot<T extends FlexBatchQueueItemLike>(
+  orderedQueue: T[],
+  opts: {
+    alreadyDraftedKeys: ReadonlySet<string> | Record<string, unknown>;
+    inFlightKeys: ReadonlySet<string>;
+    errorByKey: Record<string, string>;
+    windowSize?: number;
+    lookahead?: number;
+    minAutoBatchSize?: number;
+    targetReadyBuffer?: number;
+  }
+): FlexBatchQueueSnapshot {
+  const windowSize = Math.max(1, opts.windowSize ?? 8);
+  const lookahead = Math.max(windowSize, opts.lookahead ?? 24);
+  const minAutoBatchSize = Math.max(1, opts.minAutoBatchSize ?? 2);
+  const targetReadyBuffer = Math.max(1, opts.targetReadyBuffer ?? 3);
+
+  const hasDraft = (k: string) =>
+    opts.alreadyDraftedKeys instanceof Set
+      ? opts.alreadyDraftedKeys.has(k)
+      : Object.prototype.hasOwnProperty.call(opts.alreadyDraftedKeys, k);
+
+  const items: FlexBatchTrackItem[] = [];
+  let readyAhead = 0;
+  let runningCount = 0;
+  let eligiblePending = 0;
+  let errorCount = 0;
+
+  const limit = Math.min(orderedQueue.length - 1, lookahead);
+  for (let i = 1; i <= limit; i++) {
+    const entry = orderedQueue[i];
+    if (!entry || !entry.reviewKey) continue;
+    const key = entry.reviewKey;
+    const plainFront = stripCardHtml(entry.card.frente).replace(/\s+/g, " ").trim();
+    const preview = plainFront.length > 58 ? `${plainFront.slice(0, 57)}…` : plainFront || "(Sem frente)";
+
+    let status: FlexBatchTrackStatus;
+    let errorMessage: string | undefined;
+    if (hasDraft(key)) {
+      status = "ready";
+      readyAhead += 1;
+    } else if (opts.inFlightKeys.has(key)) {
+      status = "running";
+      runningCount += 1;
+    } else if (opts.errorByKey[key]) {
+      status = "error";
+      errorMessage = opts.errorByKey[key];
+      errorCount += 1;
+    } else if (cardHasImages(entry.card)) {
+      status = "has_image";
+    } else if (!plainFront || isCardAlreadyV4(entry.card)) {
+      status = "already_v4";
+    } else {
+      status = "queued";
+      eligiblePending += 1;
+    }
+
+    if (items.length < windowSize) {
+      items.push({
+        offset: i,
+        reviewKey: key,
+        preview,
+        status,
+        ...(errorMessage ? { errorMessage } : {}),
+      });
+    }
+  }
+
+  // Dispara automaticamente apenas se: nada rodando, buffer de prontos abaixo do alvo e pelo menos 2 elegíveis para diluir o prompt
+  const shouldAutoDispatch =
+    runningCount === 0 && readyAhead < targetReadyBuffer && eligiblePending >= minAutoBatchSize;
+
+  return {
+    items,
+    readyAhead,
+    runningCount,
+    eligiblePending,
+    errorCount,
+    shouldAutoDispatch,
+  };
+}
+
+

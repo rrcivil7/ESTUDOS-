@@ -8,6 +8,9 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   CloudOff,
   Code2,
   Eye,
@@ -64,6 +67,7 @@ import {
   addSessionLapsedKey,
   applyCardOptimizationToAgenda,
   applyCollectionUpdatesToAgenda,
+  buildFlexBatchQueueSnapshot,
   buildReviewQueue,
   cardHasImages,
   clampNewLimit,
@@ -115,7 +119,7 @@ import {
   type OfflineAnswerItem,
   type UndoHistoryEntry,
 } from "../lib/ankiReview";
-import { api, extractAiMeta, formatAiMeta, isTransientNetworkError, type AiMeta, type StudyMode } from "../lib/api";
+import { api, extractAiMeta, formatAiMeta, formatProviderLabel, isTransientNetworkError, type AiMeta, type StudyMode } from "../lib/api";
 import type {
   AgendaCard,
   AnkiOrderMode,
@@ -750,13 +754,24 @@ export function AnkiPage({
   const remainingUnansweredInSelection =
     selectedArea === "ALL" ? totalPendingAgendaAll : selectedAreaSummary?.pendingTotal ?? 0;
 
-  // === Lote sequencial Flex em background (toggle ativável + fila manual "Marcar p/ lote") ===
+  // === Lote sequencial Flex em background (toggle ativável + rastreio visual + fila manual "Marcar p/ lote") ===
   const [flexBatchEnabled, setFlexBatchEnabled] = useState<boolean>(() => loadFlexBatchPreoptEnabled());
   const [batchDraftsByKey, setBatchDraftsByKey] = useState<
     Record<string, { card: V4Card; nota: string; meta: AiMeta | null }>
   >({});
   const [batchRunning, setBatchRunning] = useState(false);
-  const [batchStatusMsg, setBatchStatusMsg] = useState("");
+  const [batchInFlightKeys, setBatchInFlightKeys] = useState<string[]>([]);
+  const [batchErrorByKey, setBatchErrorByKey] = useState<Record<string, string>>({});
+  const [batchPanelOpen, setBatchPanelOpen] = useState(false);
+  const [batchLastRunInfo, setBatchLastRunInfo] = useState<{
+    readyCount: number;
+    requestedCount: number;
+    elapsedS?: number;
+    model?: string;
+    providerLabel?: string;
+    costUsd?: number;
+    error?: string;
+  } | null>(null);
   const [manualBatchQueue, setManualBatchQueue] = useState<Array<{ reviewKey: string; card: V4Card }>>([]);
   const batchInFlightKeysRef = useRef<Set<string>>(new Set());
   const batchFailedKeysRef = useRef<Set<string>>(new Set());
@@ -767,13 +782,15 @@ export function AnkiPage({
     setFlexBatchEnabled((prev) => {
       const next = !prev;
       saveFlexBatchPreoptEnabled(next);
-      if (!next && batchAbortRef.current) {
-        batchAbortRef.current.abort();
-        batchAbortRef.current = null;
-        batchBusyRef.current = false;
+      if (!next) {
+        if (batchAbortRef.current) {
+          batchAbortRef.current.abort();
+          batchAbortRef.current = null;
+        }
         batchInFlightKeysRef.current.clear();
+        setBatchInFlightKeys([]);
+        batchBusyRef.current = false;
         setBatchRunning(false);
-        setBatchStatusMsg("");
       }
       return next;
     });
@@ -787,13 +804,27 @@ export function AnkiPage({
       if (!items.length || batchBusyRef.current) return;
       const toSend = items
         .filter((it) => !cardHasImages(it.card) && !batchInFlightKeysRef.current.has(it.reviewKey))
-        .slice(0, 4);
+        .slice(0, 5);
       if (!toSend.length) return;
 
       batchBusyRef.current = true;
-      for (const it of toSend) batchInFlightKeysRef.current.add(it.reviewKey);
+      for (const it of toSend) {
+        batchInFlightKeysRef.current.add(it.reviewKey);
+        batchFailedKeysRef.current.delete(it.reviewKey);
+      }
+      setBatchInFlightKeys(Array.from(batchInFlightKeysRef.current));
+      setBatchErrorByKey((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const it of toSend) {
+          if (next[it.reviewKey]) {
+            delete next[it.reviewKey];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
       setBatchRunning(true);
-      setBatchStatusMsg(`${opts?.sourceLabel || "Lote Flex"}: otimizando ${toSend.length} card(s)...`);
 
       const ctrl = new AbortController();
       batchAbortRef.current = ctrl;
@@ -827,25 +858,47 @@ export function AnkiPage({
             }
             return next;
           });
-          setBatchStatusMsg(`${readyKeys.length} rascunho(s) V4 pronto(s) em lote Flex`);
-        } else {
-          setBatchStatusMsg("");
         }
-        // Evita reenviar cards que o backend pulou (ex.: já V4 ou sem retorno)
+        const skippedSet = new Set(data?.skipped_ids || []);
+        const missingErrors: Record<string, string> = {};
         for (const it of toSend) {
-          if (!draftsMap[it.reviewKey]) {
+          if (!draftsMap[it.reviewKey] && !skippedSet.has(it.reviewKey)) {
             batchFailedKeysRef.current.add(it.reviewKey);
+            missingErrors[it.reviewKey] = "Sem retorno da IA neste lote";
           }
         }
+        if (Object.keys(missingErrors).length > 0) {
+          setBatchErrorByKey((prev) => ({ ...prev, ...missingErrors }));
+        }
+        setBatchLastRunInfo({
+          readyCount: readyKeys.length,
+          requestedCount: toSend.length,
+          elapsedS: meta?.elapsed_s,
+          model: meta?.model_used,
+          providerLabel: meta ? formatProviderLabel(meta.provider, meta.service_tier) : undefined,
+          costUsd: meta?.cost_usd,
+        });
       } catch (err) {
         const isAbort =
           err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError";
         if (!isAbort) {
-          for (const it of toSend) batchFailedKeysRef.current.add(it.reviewKey);
-          setBatchStatusMsg("");
+          const errText = err instanceof Error ? err.message : "Falha ao processar lote Flex.";
+          const shortErr = errText.length > 110 ? `${errText.slice(0, 109)}…` : errText;
+          const nextErrs: Record<string, string> = {};
+          for (const it of toSend) {
+            batchFailedKeysRef.current.add(it.reviewKey);
+            nextErrs[it.reviewKey] = shortErr;
+          }
+          setBatchErrorByKey((prev) => ({ ...prev, ...nextErrs }));
+          setBatchLastRunInfo({
+            readyCount: 0,
+            requestedCount: toSend.length,
+            error: shortErr,
+          });
         }
       } finally {
         for (const it of toSend) batchInFlightKeysRef.current.delete(it.reviewKey);
+        setBatchInFlightKeys(Array.from(batchInFlightKeysRef.current));
         if (batchAbortRef.current === ctrl) batchAbortRef.current = null;
         batchBusyRef.current = false;
         setBatchRunning(false);
@@ -854,10 +907,27 @@ export function AnkiPage({
     [studyMode]
   );
 
-  // Dispara automaticamente janela deslizante de 3-4 próximos cards só-texto não-V4 quando toggle está ativo
+  const batchInFlightSet = useMemo(() => new Set(batchInFlightKeys), [batchInFlightKeys]);
+
+  const batchQueueSnapshot = useMemo(
+    () =>
+      buildFlexBatchQueueSnapshot(orderedReviewQueue, {
+        alreadyDraftedKeys: batchDraftsByKey,
+        inFlightKeys: batchInFlightSet,
+        errorByKey: batchErrorByKey,
+        windowSize: 8,
+        lookahead: 24,
+        minAutoBatchSize: 2,
+        targetReadyBuffer: 3,
+      }),
+    [orderedReviewQueue, batchDraftsByKey, batchInFlightSet, batchErrorByKey]
+  );
+
+  // Dispara automaticamente apenas quando buffer de prontos < 3 e há >= 2 elegíveis (nunca lote automático de 1 card)
   useEffect(() => {
     if (!flexBatchEnabled || sub !== "revisar" || reviewView !== "session") return;
     if (batchBusyRef.current || orderedReviewQueue.length <= 1) return;
+    if (!batchQueueSnapshot.shouldAutoDispatch) return;
     const candidates = selectNextFlexBatchCandidates(orderedReviewQueue, {
       alreadyDraftedKeys: batchDraftsByKey,
       inFlightKeys: batchInFlightKeysRef.current,
@@ -865,7 +935,7 @@ export function AnkiPage({
       maxBatchSize: 5,
       lookahead: 24,
     });
-    if (candidates.length === 0) return;
+    if (candidates.length < 2) return;
     const timer = window.setTimeout(() => {
       void runFlexBatchForItems(
         candidates.map((c) => ({ reviewKey: c.reviewKey, card: { ...c.card, tags: c.card.tags || [] } })),
@@ -873,7 +943,15 @@ export function AnkiPage({
       );
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [flexBatchEnabled, sub, reviewView, orderedReviewQueue, batchDraftsByKey, runFlexBatchForItems]);
+  }, [
+    flexBatchEnabled,
+    sub,
+    reviewView,
+    orderedReviewQueue,
+    batchDraftsByKey,
+    batchQueueSnapshot.shouldAutoDispatch,
+    runFlexBatchForItems,
+  ]);
 
   // Cancela lote em andamento ao desmontar ou sair da revisão
   useEffect(() => {
@@ -890,7 +968,40 @@ export function AnkiPage({
   const isCurMarkedForBatch = curEntry
     ? manualBatchQueue.some((m) => m.reviewKey === curEntry.reviewKey)
     : false;
-  const readyBatchDraftsCount = Object.keys(batchDraftsByKey).length;
+  const readyBatchDraftsCount = batchQueueSnapshot.readyAhead + (curBatchDraft ? 1 : 0);
+
+  const runNextPendingBatchNow = useCallback(() => {
+    if (batchBusyRef.current) return;
+    const candidates = selectNextFlexBatchCandidates(orderedReviewQueue, {
+      alreadyDraftedKeys: batchDraftsByKey,
+      inFlightKeys: batchInFlightKeysRef.current,
+      failedKeys: batchFailedKeysRef.current,
+      maxBatchSize: 5,
+      lookahead: 24,
+    });
+    if (!candidates.length) return;
+    void runFlexBatchForItems(
+      candidates.map((c) => ({ reviewKey: c.reviewKey, card: { ...c.card, tags: c.card.tags || [] } })),
+      { skipAlreadyV4: true, sourceLabel: "Lote Flex manual" }
+    );
+  }, [orderedReviewQueue, batchDraftsByKey, runFlexBatchForItems]);
+
+  const retryFailedBatchCards = useCallback(() => {
+    if (batchBusyRef.current) return;
+    const erroredKeys = new Set(Object.keys(batchErrorByKey));
+    if (erroredKeys.size === 0) return;
+    for (const k of erroredKeys) batchFailedKeysRef.current.delete(k);
+    setBatchErrorByKey({});
+    const toRetry = orderedReviewQueue
+      .slice(1, 25)
+      .filter((entry) => erroredKeys.has(entry.reviewKey) && !cardHasImages(entry.card))
+      .slice(0, 5);
+    if (!toRetry.length) return;
+    void runFlexBatchForItems(
+      toRetry.map((c) => ({ reviewKey: c.reviewKey, card: { ...c.card, tags: c.card.tags || [] } })),
+      { skipAlreadyV4: true, sourceLabel: "Reenvio lote Flex" }
+    );
+  }, [batchErrorByKey, orderedReviewQueue, runFlexBatchForItems]);
 
   const toggleMarkCurrentForBatch = useCallback(() => {
     if (!curEntry || cardHasImages(curEntry.card)) return;
@@ -900,12 +1011,12 @@ export function AnkiPage({
         return prev.filter((m) => m.reviewKey !== curEntry.reviewKey);
       }
       const next = [...prev, { reviewKey: curEntry.reviewKey, card: { ...curEntry.card, tags: curEntry.card.tags || [] } }];
-      if (next.length >= 4 && !batchBusyRef.current) {
-        const toFlush = next.slice(0, 4);
+      if (next.length >= 5 && !batchBusyRef.current) {
+        const toFlush = next.slice(0, 5);
         window.setTimeout(() => {
           void runFlexBatchForItems(toFlush, { skipAlreadyV4: false, sourceLabel: "Fila marcada Flex" });
         }, 50);
-        return next.slice(4);
+        return next.slice(5);
       }
       return next;
     });
@@ -913,7 +1024,7 @@ export function AnkiPage({
 
   const flushManualBatchQueue = useCallback(() => {
     if (manualBatchQueue.length === 0 || batchBusyRef.current) return;
-    const toFlush = manualBatchQueue.slice(0, 4);
+    const toFlush = manualBatchQueue.slice(0, 5);
     setManualBatchQueue((prev) => prev.slice(toFlush.length));
     void runFlexBatchForItems(toFlush, { skipAlreadyV4: false, sourceLabel: "Fila marcada Flex" });
   }, [manualBatchQueue, runFlexBatchForItems]);
@@ -2533,77 +2644,270 @@ export function AnkiPage({
               />
             </div>
 
-            {/* Controle discreto do Lote Sequencial Flex (toggle ativável + marcar p/ lote) */}
+            {/* Controle e rastreio visual claro do Lote Sequencial Flex */}
             {curEntry && (
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={flexBatchEnabled}
-                    onClick={toggleFlexBatchPreopt}
-                    title="Pré-otimiza em background os próximos 3–4 cards só-texto (não V4) em 1 chamada Flex (50% OFF). Cards com imagem são pulados automaticamente."
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition active:scale-[0.98] ${
-                      flexBatchEnabled
-                        ? "border-emerald-400/70 bg-emerald-50 text-emerald-800 dark:border-emerald-500/45 dark:bg-emerald-950/45 dark:text-emerald-200"
-                        : "border-slate-200/90 bg-white/80 text-slate-500 hover:text-slate-800 dark:border-white/[0.1] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
-                    }`}
-                  >
-                    <Zap
-                      className={`h-3 w-3 ${
-                        flexBatchEnabled ? "text-emerald-600 dark:text-emerald-400" : "opacity-65"
-                      }`}
-                    />
-                    <span>Pré-otimizar próximos (lote Flex)</span>
-                    <span
-                      className={`inline-block h-2 w-2 rounded-full ${
-                        flexBatchEnabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
-                      }`}
-                    />
-                  </button>
-
-                  {batchRunning && (
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-indigo-600 dark:text-indigo-300">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      <span>{batchStatusMsg || "Preparando lote Flex..."}</span>
-                    </span>
-                  )}
-                  {!batchRunning && readyBatchDraftsCount > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-                      <Sparkles className="h-2.5 w-2.5" />
-                      <span>{readyBatchDraftsCount} rascunho(s) pronto(s)</span>
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  {!curHasImages && (
+              <div className="space-y-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={toggleMarkCurrentForBatch}
-                      title="Adiciona este card só-texto à fila manual (processa 4 juntos em 1 lote Flex)"
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition ${
-                        isCurMarkedForBatch
-                          ? "border-amber-400/75 bg-amber-50 text-amber-800 dark:border-amber-500/45 dark:bg-amber-950/45 dark:text-amber-200"
-                          : "border-slate-200/90 bg-white/80 text-slate-600 hover:bg-slate-50 dark:border-white/[0.1] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                      role="switch"
+                      aria-checked={flexBatchEnabled}
+                      onClick={toggleFlexBatchPreopt}
+                      title="Pré-otimiza em background grupos de 2 a 5 próximos cards só-texto (não V4) em 1 chamada econômica. Cards com imagem são pulados automaticamente."
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition active:scale-[0.98] ${
+                        flexBatchEnabled
+                          ? "border-emerald-400/70 bg-emerald-50 text-emerald-800 dark:border-emerald-500/45 dark:bg-emerald-950/45 dark:text-emerald-200"
+                          : "border-slate-200/90 bg-white/80 text-slate-500 hover:text-slate-800 dark:border-white/[0.1] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
                       }`}
                     >
-                      <Layers className="h-2.5 w-2.5" />
-                      <span>{isCurMarkedForBatch ? "Na fila Flex ✓" : "Marcar p/ lote"}</span>
+                      <Zap
+                        className={`h-3 w-3 ${
+                          flexBatchEnabled ? "text-emerald-600 dark:text-emerald-400" : "opacity-65"
+                        }`}
+                      />
+                      <span>Lote Flex</span>
+                      <span
+                        className={`inline-block h-2 w-2 rounded-full ${
+                          flexBatchEnabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                        }`}
+                      />
                     </button>
-                  )}
-                  {manualBatchQueue.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={batchRunning}
-                      onClick={flushManualBatchQueue}
-                      className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10.5px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50"
-                    >
-                      <Zap className="h-2.5 w-2.5" />
-                      <span>Processar fila ({manualBatchQueue.length})</span>
-                    </button>
-                  )}
+
+                    {(flexBatchEnabled ||
+                      batchRunning ||
+                      readyBatchDraftsCount > 0 ||
+                      batchQueueSnapshot.errorCount > 0 ||
+                      batchLastRunInfo) && (
+                      <button
+                        type="button"
+                        onClick={() => setBatchPanelOpen((v) => !v)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition ${
+                          batchRunning
+                            ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/45 dark:bg-indigo-950/45 dark:text-indigo-200"
+                            : batchQueueSnapshot.errorCount > 0 && readyBatchDraftsCount === 0
+                            ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/45 dark:bg-rose-950/45 dark:text-rose-200"
+                            : readyBatchDraftsCount > 0
+                            ? "border-emerald-300/80 bg-emerald-50/80 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            : "border-slate-200 bg-white/80 text-slate-600 dark:border-white/[0.1] dark:bg-[#161B22] dark:text-[#9BA3B0]"
+                        }`}
+                      >
+                        {batchRunning ? (
+                          <>
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <span>
+                              Fazendo {batchQueueSnapshot.runningCount || batchInFlightKeys.length} card(s)
+                            </span>
+                          </>
+                        ) : batchQueueSnapshot.errorCount > 0 && readyBatchDraftsCount === 0 ? (
+                          <>
+                            <AlertTriangle className="h-3 w-3" />
+                            <span>{batchQueueSnapshot.errorCount} erro(s)</span>
+                          </>
+                        ) : readyBatchDraftsCount > 0 ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" />
+                            <span>
+                              {readyBatchDraftsCount} pronto(s)
+                              {batchQueueSnapshot.errorCount > 0 ? ` · ${batchQueueSnapshot.errorCount} erro` : ""}
+                            </span>
+                          </>
+                        ) : batchQueueSnapshot.eligiblePending > 0 ? (
+                          <>
+                            <Clock className="h-3 w-3 opacity-75" />
+                            <span>{batchQueueSnapshot.eligiblePending} pendente(s)</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="h-3 w-3 opacity-75" />
+                            <span>Próximos já V4</span>
+                          </>
+                        )}
+                        {batchPanelOpen ? (
+                          <ChevronUp className="h-3 w-3 opacity-70" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3 opacity-70" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {!curHasImages && (
+                      <button
+                        type="button"
+                        onClick={toggleMarkCurrentForBatch}
+                        title="Adiciona este card só-texto à fila manual (processa até 5 juntos em 1 lote Flex)"
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition ${
+                          isCurMarkedForBatch
+                            ? "border-amber-400/75 bg-amber-50 text-amber-800 dark:border-amber-500/45 dark:bg-amber-950/45 dark:text-amber-200"
+                            : "border-slate-200/90 bg-white/80 text-slate-600 hover:bg-slate-50 dark:border-white/[0.1] dark:bg-[#161B22] dark:text-[#9BA3B0] dark:hover:text-[#F0F6FC]"
+                        }`}
+                      >
+                        <Layers className="h-2.5 w-2.5" />
+                        <span>{isCurMarkedForBatch ? "Na fila ✓" : "Marcar p/ lote"}</span>
+                      </button>
+                    )}
+                    {manualBatchQueue.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={batchRunning}
+                        onClick={flushManualBatchQueue}
+                        className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10.5px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        <Zap className="h-2.5 w-2.5" />
+                        <span>Processar ({manualBatchQueue.length})</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* Painel expansível com sequência clara dos próximos cards */}
+                {batchPanelOpen && (
+                  <div className="rounded-xl border border-slate-200/90 bg-white/95 p-2.5 shadow-xs dark:border-white/[0.1] dark:bg-[#161B22]">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-slate-700 dark:text-[#F0F6FC]">
+                        <span>Próximos na fila</span>
+                        <span className="rounded-full bg-emerald-500/12 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                          {batchQueueSnapshot.readyAhead} prontos
+                        </span>
+                        {batchQueueSnapshot.runningCount > 0 && (
+                          <span className="rounded-full bg-indigo-500/12 px-1.5 py-0.5 text-[10px] text-indigo-700 dark:text-indigo-300">
+                            {batchQueueSnapshot.runningCount} fazendo
+                          </span>
+                        )}
+                        {batchQueueSnapshot.eligiblePending > 0 && (
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 dark:bg-white/[0.07] dark:text-[#9BA3B0]">
+                            {batchQueueSnapshot.eligiblePending} aguardando
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {batchQueueSnapshot.errorCount > 0 && (
+                          <button
+                            type="button"
+                            disabled={batchRunning}
+                            onClick={retryFailedBatchCards}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-200"
+                          >
+                            <RefreshCw className="h-2.5 w-2.5" />
+                            <span>Tentar erros</span>
+                          </button>
+                        )}
+                        {batchQueueSnapshot.eligiblePending > 0 && (
+                          <button
+                            type="button"
+                            disabled={batchRunning}
+                            onClick={runNextPendingBatchNow}
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                          >
+                            <Zap className="h-2.5 w-2.5" />
+                            <span>
+                              Otimizar {Math.min(5, batchQueueSnapshot.eligiblePending)} agora
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {batchQueueSnapshot.items.length === 0 ? (
+                      <div className="py-1 text-[10.5px] text-slate-500 dark:text-[#9BA3B0]">
+                        Não há mais cards seguintes nesta fila de revisão.
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        {batchQueueSnapshot.items.map((item) => (
+                          <div
+                            key={item.reviewKey}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-slate-50/90 px-2 py-1 text-[10.5px] dark:bg-white/[0.03]"
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="shrink-0 rounded bg-slate-200/80 px-1 py-0.2 font-mono text-[9.5px] font-bold text-slate-600 dark:bg-white/[0.08] dark:text-[#9BA3B0]">
+                                +{item.offset}
+                              </span>
+                              <span className="truncate text-slate-700 dark:text-[#E6EDF3]" title={item.preview}>
+                                {item.preview}
+                              </span>
+                            </div>
+                            <span
+                              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${
+                                item.status === "ready"
+                                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                  : item.status === "running"
+                                  ? "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                                  : item.status === "error"
+                                  ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                  : item.status === "queued"
+                                  ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                                  : "bg-slate-200/70 text-slate-500 dark:bg-white/[0.06] dark:text-[#9BA3B0]"
+                              }`}
+                              title={item.errorMessage || undefined}
+                            >
+                              {item.status === "ready" && (
+                                <>
+                                  <CheckCircle2 className="h-2.5 w-2.5" />
+                                  <span>Pronto V4</span>
+                                </>
+                              )}
+                              {item.status === "running" && (
+                                <>
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                  <span>Otimizando</span>
+                                </>
+                              )}
+                              {item.status === "queued" && (
+                                <>
+                                  <Clock className="h-2.5 w-2.5" />
+                                  <span>Na fila</span>
+                                </>
+                              )}
+                              {item.status === "already_v4" && <span>Já V4</span>}
+                              {item.status === "has_image" && (
+                                <>
+                                  <ImageIcon className="h-2.5 w-2.5" />
+                                  <span>Imagem</span>
+                                </>
+                              )}
+                              {item.status === "error" && (
+                                <>
+                                  <AlertTriangle className="h-2.5 w-2.5" />
+                                  <span>Erro</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {batchLastRunInfo && (
+                      <div
+                        className={`mt-2 border-t pt-1.5 text-[10px] ${
+                          batchLastRunInfo.error
+                            ? "border-rose-200/80 text-rose-600 dark:border-rose-500/25 dark:text-rose-300"
+                            : "border-slate-200/80 text-slate-500 dark:border-white/[0.08] dark:text-[#9BA3B0]"
+                        }`}
+                      >
+                        {batchLastRunInfo.error ? (
+                          <span>Última tentativa falhou: {batchLastRunInfo.error}</span>
+                        ) : (
+                          <span>
+                            Último lote: <strong>{batchLastRunInfo.readyCount}/{batchLastRunInfo.requestedCount}</strong>{" "}
+                            pronto(s)
+                            {batchLastRunInfo.providerLabel ? ` · ${batchLastRunInfo.providerLabel}` : ""}
+                            {batchLastRunInfo.model ? ` (${batchLastRunInfo.model})` : ""}
+                            {typeof batchLastRunInfo.elapsedS === "number" ? ` · ${batchLastRunInfo.elapsedS.toFixed(1)}s` : ""}
+                            {typeof batchLastRunInfo.costUsd === "number"
+                              ? batchLastRunInfo.costUsd > 0
+                                ? ` · US$ ${batchLastRunInfo.costUsd.toFixed(4)}`
+                                : " · R$ 0,00"
+                              : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

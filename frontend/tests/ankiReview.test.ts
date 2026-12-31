@@ -6,6 +6,7 @@ import {
   addSessionLapsedKey,
   applyCardOptimizationToAgenda,
   AREA_LIMITS_KEY,
+  buildFlexBatchQueueSnapshot,
   buildReviewQueue,
   cardHasImages,
   clampAreaLimit,
@@ -807,5 +808,51 @@ describe("ankiReview — áreas, limites diários e fila", () => {
       selected.map((x) => x.reviewKey),
       ["cid:1", "cid:6"]
     );
+
+    const snap = buildFlexBatchQueueSnapshot(queue, {
+      alreadyDraftedKeys: { "cid:5": true },
+      inFlightKeys: new Set(["cid:4"]),
+      errorByKey: { "cid:6": "Timeout" },
+      minAutoBatchSize: 2,
+      targetReadyBuffer: 3,
+    });
+    assert.deepEqual(
+      snap.items.map((it) => [it.offset, it.status]),
+      [
+        [1, "queued"],
+        [2, "has_image"],
+        [3, "already_v4"],
+        [4, "running"],
+        [5, "ready"],
+        [6, "error"],
+      ]
+    );
+    assert.equal(snap.readyAhead, 1);
+    assert.equal(snap.runningCount, 1);
+    assert.equal(snap.eligiblePending, 1);
+    assert.equal(snap.errorCount, 1);
+    // Não dispara lote automático enquanto há item rodando ou quando resta apenas 1 elegível
+    assert.equal(snap.shouldAutoDispatch, false);
+
+    // Sem itens em voo e com 2+ elegíveis e buffer < 3 -> dispara; com 3 prontos -> segura buffer
+    const snapReadyToFire = buildFlexBatchQueueSnapshot(queue, {
+      alreadyDraftedKeys: {},
+      inFlightKeys: new Set(),
+      errorByKey: {},
+      minAutoBatchSize: 2,
+      targetReadyBuffer: 3,
+    });
+    assert.equal(snapReadyToFire.eligiblePending, 4);
+    assert.equal(snapReadyToFire.shouldAutoDispatch, true);
+
+    const snapBufferFull = buildFlexBatchQueueSnapshot(queue, {
+      alreadyDraftedKeys: { "cid:1": true, "cid:4": true, "cid:5": true },
+      inFlightKeys: new Set(),
+      errorByKey: {},
+      minAutoBatchSize: 2,
+      targetReadyBuffer: 3,
+    });
+    assert.equal(snapBufferFull.readyAhead, 3);
+    assert.equal(snapBufferFull.shouldAutoDispatch, false);
   });
 });

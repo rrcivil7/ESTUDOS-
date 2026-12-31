@@ -2267,15 +2267,27 @@ class AIRouter:
 
         if max_outage_attempts_per_model is not None:
             outage_cap = max(1, int(max_outage_attempts_per_model))
-        elif gemini_budget_s is not None and gemini_budget_s <= 36.0:
-            # Budget interativo: no máximo 1 tentativa por modelo em erro 5xx/timeout (pula logo pro próximo modelo)
-            outage_cap = 1
         else:
-            # Nunca faz loop cego nas 4 chaves em 503/timeout: no máximo 1 tentativa extra em outra chave saudável
-            outage_cap = 2
+            # Se um modelo está fora (503/504/timeout) em uma chave, normalmente está fora nas demais:
+            # 1 tentativa por modelo evita desperdiçar tempo nas outras chaves grátis antes de trocar de modelo.
+            outage_cap = 1
 
         for model in models:
             now = self._clock()
+            if skip_cooled_free_pool:
+                with self._lock:
+                    model_down = (model in self._model_disabled) or (self._model_open_until.get(model, 0.0) > now)
+                if model_down:
+                    attempts.append(
+                        AttemptLog(
+                            model=model,
+                            key_index=0,
+                            status="skipped",
+                            kind="circuit_breaker",
+                            detail=f"Modelo {model} já em cooldown; pulado em 0ms.",
+                        )
+                    )
+                    continue
             candidates = self._eligible_keys_for_model(model, pool, now)
             if not candidates:
                 raise AIRouterError(
