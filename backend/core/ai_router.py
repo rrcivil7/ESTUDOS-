@@ -2648,6 +2648,11 @@ class AIRouter:
         )
 
         if resp.provider == "openrouter":
+            repair_or_contents = (
+                self._build_json_repair_contents(contents, err_reason, resp.text)
+                if retry_on_invalid
+                else contents
+            )
             # 1) Tenta os modelos restantes do perfil/fallback sem repetir nenhum já tentado
             tried_or_models: set[str] = {resp.model}
             for att in attempts:
@@ -2666,7 +2671,7 @@ class AIRouter:
             if remaining_or_models and cfg.get("api_key"):
                 try:
                     resp_fb = self._generate_openrouter(
-                        contents,
+                        repair_or_contents,
                         cfg=cfg,
                         gemini_error=None,
                         t_start=t_start,
@@ -2695,7 +2700,7 @@ class AIRouter:
             eff_fast = bool(kwargs.get("fast", False))
             try:
                 resp_gem = self._generate_gemini(
-                    self._prepend_history_to_contents(contents, _gj_history),
+                    self._prepend_history_to_contents(repair_or_contents, _gj_history),
                     keys=kwargs.get("keys"),
                     extra_keys=kwargs.get("extra_keys", ""),
                     system_instruction=kwargs.get("system_instruction"),

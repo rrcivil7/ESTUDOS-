@@ -4,8 +4,10 @@ from backend.core.anki_free_html import (
     V4_DIRECT_HTML_SYSTEM,
     build_free_html_batch,
     build_free_html_card,
+    compact_v4_html_for_ai,
     parse_free_html_batch_json,
     parse_free_html_json,
+    sanitize_free_html,
 )
 
 from collections import OrderedDict
@@ -23,12 +25,14 @@ from typing import Any
 from backend.core.study_guardrails import (
     apply_text_node_patches,
     audit_v4_card_quality,
+    count_v4_verso_modules,
     expand_compound_criteria_items,
     guard_clinical_front,
     has_cramped_parenthetical_list,
     sanitize_ptbr_medical_slang,
     strip_trilha_pill_html,
     sync_compiled_card_front,
+    wants_multiple_blocks,
     wants_vertical_stacking,
 )
 from backend.core.ai_router import (
@@ -1472,6 +1476,7 @@ _CLINICAL_OR_STRUCTURAL_RE = re.compile(
     r"tokyo|tg18|ranson|atlanta|pegadinha|explic\w*|aprofund\w*|adicion\w*|inclu\w*|acrescent\w*|"
     r"contextualiz\w*|confer\w*|alucin\w*|discordo|por\s*qu[eê]|qual\s+(?:o|a)|como\s+funciona|"
     r"t[oó]picos?\s+vertic\w*|um\s+acima\s+do\s+outro|empilh\w*|reestrutur\w*|reorganiz\w*|"
+    r"reformul\w*|bloco\w*|m[oó]dulo\w*|divid\w*|separ\w*|mais\s+clar\w*|"
     r"visualiza[cç][aã]o|melhor\w*\s+(?:o\s+card|a\s+did[aá]tica|o\s+layout))\b|\?",
     re.IGNORECASE,
 )
@@ -2237,6 +2242,7 @@ def optimize_v4_card(
     respostas_usuario: dict[str, str] | None = None,
     forcar_continuar: bool = False,
     prefer_openrouter: bool = False,
+    is_refinement: bool = False,
     keys: list[str] | None = None,
     extra_keys: str = "",
     timeout_s: float = 7.0,
@@ -2322,17 +2328,33 @@ def optimize_v4_card(
             "- Use <b>negrito</b> limpo nos termos-chave; PRESERVE obrigatoriamente qualquer mnemônico, acrônimo ou macete que já exista no card original (em bloco roxo v4-mnem ou junto aos critérios) — só evite inventar mnemônicos novos se o original não tiver."
         )
 
+    is_already_v4 = bool(is_refinement or _card_looks_like_v4(frente_raw, verso_raw))
+    require_multiple_blocks = wants_multiple_blocks(extra)
+
+    if is_already_v4 and (extra or trecho) and not is_contextualizar:
+        pedido_parts.append(
+            "MODO REFINAMENTO DE RASCUNHO V4 (ATENÇÃO):\n"
+            "- O card abaixo JÁ está formatado em Flashcard V4 (as classes `v4-*` mostram o layout visual atual exato).\n"
+            "- Aplique DE FATO a mudança pedida pelo aluno sobre este rascunho — NÃO devolva o mesmo layout nem o mesmo texto inalterado.\n"
+            "- Preserve o que o aluno não pediu para mudar.\n"
+            '- No campo "nota_ia", descreva EXCLUSIVAMENTE o que você mudou NESTA rodada (nunca descreva badges, caixas ou formatações que já existiam no rascunho).'
+        )
+    if require_multiple_blocks:
+        pedido_parts.append(
+            "REGRA ESTRUTURAL OBRIGATÓRIA (MÚLTIPLOS MÓDULOS NO VERSO):\n"
+            "O aluno pediu explicitamente para NÃO deixar o verso em um único bloco.\n"
+            "Estruture o verso em **2 ou 3 módulos visuais V4 distintos e complementares** (além do rodapé `.v4-footer`), "
+            "por exemplo: `.v4-ans` (veredito curto no topo) + `.v4-steps` (conduta/degraus em verde) ou `.v4-table` / `.v4-flow` / `.v4-trap`. "
+            "É PROIBIDO concentrar todo o verso dentro de um único `<div class=\"v4-ans\">`."
+        )
+
     pedido_parts.append(
         'Além de "frente", "verso" e "tags", inclua opcionalmente o campo "nota_ia" no JSON '
         "(1 a 2 frases curtas sobre a melhoria aplicada)."
     )
 
-    def _strip_inline_styles_for_ai(html_str: str) -> str:
-        cleaned = re.sub(r'\s+(?:style|class)\s*=\s*(?:"[^"]*"|\'[^\']*\')', "", str(html_str or ""), flags=re.IGNORECASE)
-        return re.sub(r"\s{2,}", " ", cleaned).strip()
-
-    front_for_ai = _strip_inline_styles_for_ai(clean_front_raw) if clean_front_raw else "(apenas imagem)"
-    back_for_ai = _strip_inline_styles_for_ai(verso_raw)
+    front_for_ai = compact_v4_html_for_ai(clean_front_raw) if clean_front_raw else "(apenas imagem)"
+    back_for_ai = compact_v4_html_for_ai(verso_raw)
 
     user_prompt = (
         "\n\n".join(pedido_parts)
@@ -2349,6 +2371,11 @@ def optimize_v4_card(
                 return True
         return False
 
+    def _norm_html_cmp(html_str: str) -> str:
+        return re.sub(r"\s+", " ", sanitize_free_html(html_str)).strip()
+
+    orig_front_cmp = _norm_html_cmp(clean_front_raw) if clean_front_raw else ""
+    orig_back_cmp = _norm_html_cmp(verso_raw) if verso_raw else ""
     require_vertical_stack = wants_vertical_stacking(extra)
 
     def _validate_single(obj: Any) -> tuple[bool, str]:
@@ -2358,6 +2385,7 @@ def optimize_v4_card(
             obj = obj["cards"][0]
         if not isinstance(obj, dict) or not str(obj.get("frente", "")).strip() or not str(obj.get("verso", "")).strip():
             return False, "JSON precisa conter frente e verso em HTML V4."
+        frente_out = str(obj.get("frente", ""))
         verso_out = str(obj.get("verso", ""))
         if _has_empty_table_cell(verso_out):
             return False, "Tabela ou subcard com célula vazia; preencha todas as colunas completamente."
@@ -2370,6 +2398,19 @@ def optimize_v4_card(
                     False,
                     "Critérios/itens ainda estão espremidos dentro de parênteses na mesma linha "
                     f"({cramped[0][:80]}). Desmembre OBRIGATORIAMENTE em tópicos verticais (um item por linha com ▸ ...<br> ou <li>).",
+                )
+        if require_multiple_blocks and count_v4_verso_modules(verso_out) < 2:
+            return (
+                False,
+                "O aluno pediu explicitamente para NÃO deixar o verso em apenas 1 bloco. "
+                "Separe o verso em pelo menos 2 módulos visuais V4 distintos (ex.: .v4-ans para o veredito direto + .v4-steps, .v4-table, .v4-flow ou .v4-trap), além do rodapé.",
+            )
+        if is_already_v4 and (extra or trecho) and not is_contextualizar:
+            if _norm_html_cmp(frente_out) == orig_front_cmp and _norm_html_cmp(verso_out) == orig_back_cmp:
+                return (
+                    False,
+                    "O card retornado é idêntico ao rascunho atual, sem aplicar o ajuste pedido pelo aluno. "
+                    "Aplique de fato a alteração solicitada no HTML do card.",
                 )
         return True, ""
 
@@ -2882,6 +2923,7 @@ def chat_v4_card(
     user_prompt = "\n\n".join(parts)
 
     require_vertical_stack = wants_vertical_stacking(msg_clean)
+    require_multiple_blocks = wants_multiple_blocks(msg_clean)
     is_challenge_msg = bool(_CHAT_CHALLENGE_RE.search(msg_clean))
     is_simple_chat_edit = (
         not is_challenge_msg
@@ -2914,6 +2956,12 @@ def chat_v4_card(
                         "Critérios/itens ainda estão espremidos dentro de parênteses na mesma linha "
                         f"({cramped[0][:80]}). Empilhe cada critério em tópico vertical (▸ ...<br> ou <li>).",
                     )
+            if require_multiple_blocks and count_v4_verso_modules(cv) < 2:
+                return (
+                    False,
+                    "O aluno pediu explicitamente para NÃO deixar o verso em apenas 1 bloco. "
+                    "Separe o verso em pelo menos 2 módulos visuais V4 distintos (ex.: .v4-ans + .v4-steps, .v4-table, .v4-flow ou .v4-trap), além do rodapé.",
+                )
         return True, ""
 
     eff_timeout = max(float(timeout_s or 0.0), 28.0)
@@ -3815,6 +3863,7 @@ def edit_v4_card_spec(
         instrucao_extra=merged_extra,
         trecho_selecionado=trecho_selecionado,
         study_mode=study_mode,
+        is_refinement=True,
         keys=keys,
         extra_keys=extra_keys,
         timeout_s=timeout_s,

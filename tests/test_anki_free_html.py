@@ -83,6 +83,124 @@ class TestAnkiFreeHtml(unittest.TestCase):
         self.assertTrue(_should_attach_card_vision("", "", is_simple_edit=False, has_front_text=True))
         self.assertTrue(_should_attach_card_vision("encurte", "", is_simple_edit=False, has_front_text=False))
 
+    def test_compact_v4_html_for_ai_preserves_v4_classes(self) -> None:
+        from backend.core.anki_free_html import compact_v4_html_for_ai
+
+        compiled = build_free_html_card(
+            {
+                "frente": (
+                    '<div class="v4-case"><b>Caso:</b> AR em uso de MTX.</div>'
+                    '<div class="v4-center"><span class="v4-badge">CONDUTA</span>'
+                    '<div class="v4-q">Qual a conduta?</div></div>'
+                ),
+                "verso": (
+                    '<div class="v4-ans"><div class="v4-ans-title">Escalonar terapia</div>'
+                    '<ul class="v4-list"><li>Degrau 1</li></ul></div>'
+                    '<div class="v4-footer">Reumatologia / AR</div>'
+                ),
+            }
+        )
+        front_compact = compact_v4_html_for_ai(compiled["frente"])
+        back_compact = compact_v4_html_for_ai(compiled["verso"])
+        self.assertIn('class="v4-case"', front_compact)
+        self.assertIn('class="v4-badge"', front_compact)
+        self.assertIn('class="v4-ans"', back_compact)
+        self.assertIn('class="v4-footer"', back_compact)
+        self.assertNotIn("style=", back_compact)
+
+    def test_wants_multiple_blocks_and_module_count(self) -> None:
+        from backend.core.study_guardrails import count_v4_verso_modules, wants_multiple_blocks
+
+        self.assertTrue(wants_multiple_blocks("reformular o verso sem deixar só um bloco e deixando mais claro"))
+        self.assertTrue(wants_multiple_blocks("não deixar em um bloco só"))
+        self.assertTrue(wants_multiple_blocks("divida o verso em 2 blocos"))
+        self.assertFalse(wants_multiple_blocks("corrija a ortografia da frente"))
+
+        single_mod = '<div class="v4-ans"><div class="v4-ans-title">A</div></div><div class="v4-footer">F</div>'
+        two_mods = (
+            '<div class="v4-ans"><div class="v4-ans-title">A</div></div>'
+            '<div class="v4-steps-lbl">✅ CONDUTA</div>'
+            '<div class="v4-steps"><ol class="v4-ol"><li>Passo 1</li></ol></div>'
+            '<div class="v4-footer">F</div>'
+        )
+        self.assertEqual(count_v4_verso_modules(single_mod), 1)
+        self.assertEqual(count_v4_verso_modules(two_mods), 2)
+        self.assertEqual(count_v4_verso_modules(sanitize_free_html(single_mod)), 1)
+        self.assertEqual(count_v4_verso_modules(sanitize_free_html(two_mods)), 2)
+
+    def test_edit_v4_card_spec_rejects_single_block_and_noop_and_preserves_classes(self) -> None:
+        from backend.core.ai_router import AIResponse
+        from backend.core.workflows import edit_v4_card_spec
+
+        draft = build_free_html_card(
+            {
+                "frente": (
+                    '<div class="v4-case"><b>Caso:</b> AR em MTX mantém 6 articulações inflamadas.</div>'
+                    '<div class="v4-center"><span class="v4-badge">CONDUTA</span>'
+                    '<div class="v4-q">Qual a conduta imediata?</div></div>'
+                ),
+                "verso": (
+                    '<div class="v4-ans"><div class="v4-ans-title">Escalonar terapia</div>'
+                    '<ul class="v4-list"><li>Degrau 1 — Otimizar MTX</li></ul></div>'
+                    '<div class="v4-footer">Reumatologia / AR</div>'
+                ),
+            }
+        )
+
+        captured: dict = {}
+
+        class _FakeRouter:
+            def generate_json(self, contents, **kwargs):
+                captured["contents"] = contents
+                validator = kwargs["validator"]
+                # 1) Same card (no-op) + single block must be rejected
+                ok_same, err_same = validator(
+                    {"frente": draft["frente"], "verso": draft["verso"], "nota_ia": "Mudei"}
+                )
+                captured["ok_same"] = ok_same
+                captured["err_same"] = err_same
+
+                # 2) Different text but still 1 block must be rejected for multi-block request
+                ok_one, err_one = validator(
+                    {
+                        "frente": draft["frente"],
+                        "verso": '<div class="v4-ans"><div class="v4-ans-title">Escalonar já</div></div>',
+                        "nota_ia": "Reescrevi",
+                    }
+                )
+                captured["ok_one"] = ok_one
+                captured["err_one"] = err_one
+
+                # 3) Multi-block valid output passes
+                good = {
+                    "frente": draft["frente"],
+                    "verso": (
+                        '<div class="v4-ans"><div class="v4-ans-title">Escalonar terapia (Treat-to-Target)</div></div>'
+                        '<div class="v4-steps-lbl">✅ DEGRAUS</div>'
+                        '<div class="v4-steps"><ol class="v4-ol"><li><b>Degrau 1:</b> Otimizar MTX até 25 mg/sem.</li></ol></div>'
+                        '<div class="v4-footer">Reumatologia / AR</div>'
+                    ),
+                    "nota_ia": "Separei o veredito em módulo azul e os degraus em módulo verde de conduta.",
+                }
+                ok_good, err_good = validator(good)
+                captured["ok_good"] = ok_good
+                captured["err_good"] = err_good
+                return good, AIResponse(text="{}", provider="openrouter", model="fake-model", key_index=0, ttft_s=0.1, total_s=0.2)
+
+        res = edit_v4_card_spec(
+            draft,
+            "reformular o verso sem deixar só um bloco e deixando mais claro",
+            router=_FakeRouter(),
+        )
+        self.assertIn('class="v4-badge"', captured["contents"])
+        self.assertIn('class="v4-ans"', captured["contents"])
+        self.assertIn("MODO REFINAMENTO DE RASCUNHO V4", captured["contents"])
+        self.assertFalse(captured["ok_same"])
+        self.assertFalse(captured["ok_one"])
+        self.assertIn("apenas 1 bloco", captured["err_one"])
+        self.assertTrue(captured["ok_good"], captured["err_good"])
+        self.assertIn("border-left:4px solid #43a047", res["dados"]["card"]["verso"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -432,3 +432,63 @@ def has_cramped_parenthetical_list(html_str: str, *, min_items: int = 4) -> list
             offenders.append(f"({inner[:120]})")
     return offenders
 
+
+_MULTI_BLOCK_REQ_RE = re.compile(
+    r"(?:"
+    r"(?:sem|n[aã]o)\s+(?:deixar|ficar|colocar|botar|manter)?\s*(?:em\s+)?(?:s[oó]\s+|apenas\s+)?(?:um|1)\s+(?:s[oó]\s+)?(?:bloco|m[oó]dulo|quadro|card|caixa)|"
+    r"(?:em\s+)?(?:um|1)\s+(?:bloco|m[oó]dulo)\s+s[oó]\s+n[aã]o|"
+    r"(?:divid\w*|separ\w*|quebr\w*|desmembr\w*|reestrutur\w*|organiz\w*)\s+(?:o\s+verso\s+)?em\s+(?:\d+|dois|tr[eê]s|v[aá]rios|m[uú]ltiplos|mais\s+de\s+um)?\s*(?:blocos|m[oó]dulos|quadros|caixas|se[cç][oõ]es|etapas)|"
+    r"mais\s+de\s+(?:um|1)\s+(?:bloco|m[oó]dulo|quadro)|"
+    r"(?:blocos|m[oó]dulos)\s+(?:separados|distintos|diferentes)"
+    r")",
+    re.IGNORECASE,
+)
+
+_V4_MODULE_CLASS_RE = re.compile(
+    r"""\bclass\s*=\s*["'][^"']*(?<![a-z0-9-])(v4-ans|v4-steps|v4-trap|v4-table|v4-split|v4-flow|v4-chips|v4-mnem|v4-mnemonic)(?![a-z0-9-])""",
+    re.IGNORECASE,
+)
+
+_V4_INLINE_MODULE_RE = re.compile(
+    r"""<(?:div|table|details)\b[^>]*\bstyle\s*=\s*["'][^"']*(?:border-left\s*:\s*4px\s+solid|border-collapse\s*:\s*(?:collapse|separate)|background\s*:\s*rgba\((?:30,136,229|67,160,71|229,57,53|251,140,0|142,36,170))""",
+    re.IGNORECASE,
+)
+
+
+def wants_multiple_blocks(instruction: str) -> bool:
+    """Retorna True se o aluno pediu explicitamente para NÃO deixar o verso em um único bloco/módulo."""
+    return bool(_MULTI_BLOCK_REQ_RE.search(str(instruction or "")))
+
+
+def count_v4_verso_modules(html_str: str) -> int:
+    """Conta quantos módulos visuais distintos existem no verso V4 (excluindo rodapé).
+
+    Nota: `v4-split` interno a um `v4-trap` conta como parte do mesmo módulo de pegadinha,
+    não como um segundo módulo independente.
+    """
+    raw = str(html_str or "")
+    if not raw.strip():
+        return 0
+
+    class_matches = [m.lower() for m in _V4_MODULE_CLASS_RE.findall(raw)]
+    if class_matches:
+        has_trap = "v4-trap" in class_matches
+        count = 0
+        trap_splits_to_ignore = class_matches.count("v4-trap") if has_trap else 0
+        for cls in class_matches:
+            if cls == "v4-split" and trap_splits_to_ignore > 0:
+                trap_splits_to_ignore -= 1
+                continue
+            count += 1
+        if "<details" in raw.lower():
+            count += 1
+        return count
+
+    inline_matches = _V4_INLINE_MODULE_RE.findall(raw)
+    if inline_matches:
+        trap_cnt = len(re.findall(r"border-left\s*:\s*4px\s+solid\s+#e53935|rgba\(229,57,53,0\.09\)", raw, flags=re.I))
+        split_cnt = len(re.findall(r"border-collapse\s*:\s*separate", raw, flags=re.I))
+        return max(1, len(inline_matches) - min(trap_cnt, split_cnt))
+    return 0
+
+

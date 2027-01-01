@@ -242,6 +242,95 @@ def _inline_v4_classes(html: str) -> str:
     return _CELL_RE.sub(_style_cell, out)
 
 
+def _norm_css(style_str: str) -> str:
+    parts = [re.sub(r"\s*:\s*", ":", p.strip().lower()) for p in str(style_str or "").split(";") if p.strip()]
+    return ";".join(re.sub(r"\s+", " ", p) for p in parts)
+
+
+_STYLE_TO_V4_CLASS: dict[str, str] = {}
+for _cls_name, _cls_css in _CLASS_STYLES.items():
+    if _cls_name == "v4-mnemonic":
+        continue
+    _STYLE_TO_V4_CLASS.setdefault(_norm_css(_cls_css), _cls_name)
+
+_OPEN_TAG_RE = re.compile(r"<([a-z][a-z0-9]*)(\s+[^>]*?)?>", re.IGNORECASE)
+
+
+def _infer_v4_class_from_style(tag: str, norm_style: str) -> str:
+    if not norm_style:
+        return ""
+    exact = _STYLE_TO_V4_CLASS.get(norm_style)
+    if exact:
+        return exact
+    low_tag = tag.lower()
+    if low_tag == "table":
+        if "border-collapse:separate" in norm_style:
+            return "v4-split"
+        if "border-collapse:collapse" in norm_style:
+            return "v4-table"
+    if "border-left:4px solid #1e88e5" in norm_style or "rgba(30,136,229,0.13)" in norm_style:
+        return "v4-ans"
+    if "border-left:4px solid #43a047" in norm_style or "rgba(67,160,71,0.12)" in norm_style:
+        return "v4-steps"
+    if "border-left:4px solid #e53935" in norm_style or "rgba(229,57,53,0.09)" in norm_style:
+        return "v4-trap"
+    if "border-left:4px solid #fb8c00" in norm_style or "rgba(251,140,0,0.12)" in norm_style:
+        return "v4-flow"
+    if "border-left:4px solid #ab47bc" in norm_style or "rgba(142,36,170,0.12)" in norm_style:
+        return "v4-mnem"
+    if "border-left:3px solid #78909c" in norm_style:
+        return "v4-case"
+    if "border-radius:12px" in norm_style and "letter-spacing:1px" in norm_style:
+        return "v4-badge"
+    if "opacity:0.6" in norm_style and "font-size:11px" in norm_style:
+        return "v4-footer"
+    return ""
+
+
+def compact_v4_html_for_ai(html: str) -> str:
+    """Compacta HTML V4 para envio à IA preservando a estrutura de módulos via classes curtas `v4-*`.
+
+    Em vez de apagar `style`/`class` (o que deixa a IA cega para o layout atual do rascunho),
+    converte estilos inline conhecidos de volta para `class="v4-..."` e descarta apenas CSS verboso.
+    """
+    raw = str(html or "").strip()
+    if not raw:
+        return ""
+
+    def _compact_tag(m: re.Match[str]) -> str:
+        tag = m.group(1)
+        attrs = m.group(2) or ""
+        if not attrs.strip():
+            return m.group(0)
+        low_tag = tag.lower()
+        if low_tag in ("img", "a"):
+            return m.group(0)
+
+        kept_v4: list[str] = []
+        cm = re.search(r'\bclass\s*=\s*(["\'])([^"\']*)\1', attrs, flags=re.IGNORECASE)
+        if cm:
+            for c in cm.group(2).split():
+                if c.startswith("v4-") and c not in kept_v4:
+                    kept_v4.append(c)
+        sm = _STYLE_ATTR_RE.search(attrs)
+        if sm and not kept_v4:
+            inferred = _infer_v4_class_from_style(tag, _norm_css(sm.group(2)))
+            if inferred:
+                kept_v4.append(inferred)
+
+        cleaned_attrs = re.sub(r'\s+(?:style|class)\s*=\s*(?:"[^"]*"|\'[^\']*\')', "", attrs, flags=re.IGNORECASE)
+        cleaned_attrs = re.sub(r"\s{2,}", " ", cleaned_attrs).strip()
+        parts = [tag]
+        if kept_v4:
+            parts.append(f'class="{" ".join(kept_v4)}"')
+        if cleaned_attrs:
+            parts.append(cleaned_attrs)
+        return f"<{' '.join(parts)}>"
+
+    out = _OPEN_TAG_RE.sub(_compact_tag, raw)
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
 def sanitize_free_html(html: str, *, preserved_imgs: list[str] | None = None) -> str:
     out = str(html or "").strip()
     if not out:
