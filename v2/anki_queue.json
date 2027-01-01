@@ -1441,6 +1441,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798765002,
       "ts": 1798765002668
+    },
+    {
+      "note_id": 1774482548072,
+      "card_id": 1774482548072,
+      "frente": "<div style=\"display:block; text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; border-radius:6px; padding:8px 10px; margin:4px 0 8px 0; font-size:15px; line-height:1.45;\"><b>Caso:</b> Paciente com AR em uso de <b>Metotrexato</b> mantém <b>6 articulações inflamadas</b> e <b>VHS elevada</b> após <b>3 meses</b> de tratamento.</div><div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">CONDUTA</span><div style=\"text-align:center; font-size:17px; line-height:1.4;\">Qual a conduta imediata segundo a estratégia <span style=\"background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;\">Treat-to-Target</span>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:left;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;\">Escalonar terapia — <b>zero inércia médica</b></div><ul style=\"display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Degrau 1 — Otimizar MTX:</b> dose máxima tolerada até <b>25 mg/semana</b> (via SC se intolerância oral)</li><li><b>Degrau 2 — Terapia combinada:</b> <b>Terapia Tripla</b> (MTX + Sulfassalazina + Hidroxicloroquina) ou associar/trocar por <b>Leflunomida</b></li><li><b>Degrau 3 — Biológicos/Alvo:</b> <b>Anti-TNF</b> (ex: Adalimumabe) ou <b>anti-JAK</b> se falha no degrau 2 ou mau prognóstico (erosões precoces, FR/Anti-CCP altos)</li></ul></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Reumatologia / Artrite Reumatoide — Treat-to-Target</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798765923,
+      "ts": 1798765923772
     }
   ],
   "novos_pendentes": [],
