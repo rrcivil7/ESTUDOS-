@@ -1430,6 +1430,16 @@
       "frente": "Paciente com DRC avançada, Cálcio 11,5 mg/dL , Fósforo 7,5 mg/dL e PTH 1500 pg/mL refratário ao tratamento clínico máxim",
       "ts": 1798865527467,
       "step_key": "review"
+    },
+    {
+      "card_id": 1774482548072,
+      "ease": 2,
+      "data": "2027-01-01",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: Paciente com AR em uso de Metotrexato mantém 6 articulações inflamadas e VHS elevada após 3 meses de tratamento. C",
+      "ts": 1798865542640,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -3302,6 +3312,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-07-31",
+      "last_date": "2027-01-01",
+      "last_ease": 2
+    },
+    "1774482548072": {
+      "ivl": 196,
+      "factor": 2650,
+      "reps": 7,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-07-16",
       "last_date": "2027-01-01",
       "last_ease": 2,
       "prev": null
