@@ -1150,6 +1150,16 @@
       "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Coleção da pancreatite aguda edematosa que ultrapassa 4 semanas e f",
       "ts": 1798862593889,
       "step_key": "review"
+    },
+    {
+      "card_id": 1781443846345,
+      "ease": 2,
+      "data": "2027-01-01",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "📍 Gastroenterologia › Pancreatite Aguda DIAGNÓSTICO Na pancreatite aguda necrosante, como se chama a coleção com restos",
+      "ts": 1798862605827,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -2557,6 +2567,19 @@
       "last_ease": 3
     },
     "1781443846344": {
+      "ivl": 5,
+      "factor": 2350,
+      "reps": 3,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-06",
+      "last_date": "2027-01-01",
+      "last_ease": 2
+    },
+    "1781443846345": {
       "ivl": 5,
       "factor": 2350,
       "reps": 3,
