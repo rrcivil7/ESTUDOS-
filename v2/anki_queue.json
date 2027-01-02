@@ -1060,6 +1060,16 @@
       "frente": "Caso: Paciente com PEP sob drenagem mantém borbulhamento persistente no selo d'água após 4 dias. Qual o diagnóstico e a ",
       "ts": 1798862028346,
       "step_key": "review"
+    },
+    {
+      "card_id": 1780059594955,
+      "ease": 3,
+      "data": "2027-01-01",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "PEGADINHA Qual Doença Inflamatória Intestinal tem potencial de cura cirúrgica e qual é a técnica eletiva de escolha ?",
+      "ts": 1798862048080,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1752,17 +1762,30 @@
       "last_ease": 2
     },
     "1780059594955": {
-      "ivl": 4,
+      "ivl": 10,
       "factor": 2150,
-      "reps": 8,
+      "reps": 9,
       "lapses": 1,
       "queue": 2,
       "type": 2,
       "step": 0,
       "left": 0,
-      "due_date": "2027-01-01",
-      "last_date": "2026-12-28",
-      "last_ease": 3
+      "due_date": "2027-01-11",
+      "last_date": "2027-01-01",
+      "last_ease": 3,
+      "prev": {
+        "ivl": 4,
+        "factor": 2150,
+        "reps": 8,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "left": 0,
+        "due_date": "2027-01-01",
+        "last_date": "2026-12-28",
+        "last_ease": 3
+      }
     },
     "1780835036989": {
       "ivl": 97,
@@ -1983,20 +2006,7 @@
       "left": 0,
       "due_date": "2027-01-05",
       "last_date": "2027-01-01",
-      "last_ease": 2,
-      "prev": {
-        "ivl": 3,
-        "factor": 2300,
-        "reps": 9,
-        "lapses": 1,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2027-01-01",
-        "last_date": "2026-12-29",
-        "last_ease": 3
-      }
+      "last_ease": 2
     },
     "1781443846306": {
       "ivl": 6,
