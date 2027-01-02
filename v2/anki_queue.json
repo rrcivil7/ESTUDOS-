@@ -1440,6 +1440,16 @@
       "frente": "Caso: Paciente com AR em uso de Metotrexato mantém 6 articulações inflamadas e VHS elevada após 3 meses de tratamento. C",
       "ts": 1798865542640,
       "step_key": "review"
+    },
+    {
+      "card_id": 1774529208049,
+      "ease": 3,
+      "data": "2027-01-01",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA No Diabetes Insipidus Nefrogênico , além dos tiazídicos, qual classe é adjuvante clássica e por quê ?",
+      "ts": 1798865718897,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -3279,15 +3289,28 @@
     "1774529208049": {
       "ivl": 1,
       "factor": 2400,
-      "reps": 11,
+      "reps": 12,
       "lapses": 2,
-      "queue": 1,
-      "type": 3,
+      "queue": 2,
+      "type": 2,
       "step": 0,
-      "left": 1,
-      "due_date": "2027-01-01",
+      "left": 0,
+      "due_date": "2027-01-02",
       "last_date": "2027-01-01",
-      "last_ease": 1
+      "last_ease": 3,
+      "prev": {
+        "ivl": 1,
+        "factor": 2400,
+        "reps": 11,
+        "lapses": 2,
+        "queue": 1,
+        "type": 3,
+        "step": 0,
+        "left": 1,
+        "due_date": "2027-01-01",
+        "last_date": "2027-01-01",
+        "last_ease": 1
+      }
     },
     "1777157621208": {
       "ivl": 193,
@@ -3326,8 +3349,7 @@
       "left": 0,
       "due_date": "2027-07-16",
       "last_date": "2027-01-01",
-      "last_ease": 2,
-      "prev": null
+      "last_ease": 2
     }
   }
 }
