@@ -1100,6 +1100,16 @@
       "frente": "CONDUTA Sobre a Doença de Whipple : Como é dividido o esquema terapêutico padrão ? Qual é a duração total do tratamento?",
       "ts": 1798862374079,
       "step_key": "review"
+    },
+    {
+      "card_id": 1775126733754,
+      "ease": 2,
+      "data": "2027-01-01",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Defina o conceito cirúrgico de Retalho , explique a sua diferença fundamental para o Enxerto e cite um exemplo de retalh",
+      "ts": 1798862548593,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -2452,7 +2462,20 @@
       "left": 0,
       "due_date": "2027-02-09",
       "last_date": "2027-01-01",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1775126733754": {
+      "ivl": 215,
+      "factor": 2800,
+      "reps": 8,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-08-04",
+      "last_date": "2027-01-01",
+      "last_ease": 2,
       "prev": null
     }
   }
