@@ -1040,6 +1040,16 @@
       "frente": "ESCORE Caso: Homem, 60 anos, suspeita de pancreatite aguda alcoólica . Exames da admissão: Amilase: 2.500 U/L Lipase: 3.",
       "ts": 1798861725588,
       "step_key": "review"
+    },
+    {
+      "card_id": 1770759789972,
+      "ease": 1,
+      "data": "2027-01-01",
+      "deck": "Cirurgia (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "ESCORE Caso: Vítima de trauma com: Confusão mental FC 135 bpm PA 80×50 mmHg Qual a classe do choque hemorrágico pelo ATL",
+      "ts": 1798862016282,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -1859,20 +1869,7 @@
       "left": 1,
       "due_date": "2027-01-01",
       "last_date": "2027-01-01",
-      "last_ease": 1,
-      "prev": {
-        "ivl": 1,
-        "factor": 2100,
-        "reps": 9,
-        "lapses": 2,
-        "queue": 2,
-        "type": 2,
-        "step": 0,
-        "left": 0,
-        "due_date": "2027-01-01",
-        "last_date": "2026-12-31",
-        "last_ease": 3
-      }
+      "last_ease": 1
     },
     "1781443846319": {
       "ivl": 6,
@@ -2240,16 +2237,29 @@
     },
     "1770759789972": {
       "ivl": 1,
-      "factor": 2450,
-      "reps": 8,
-      "lapses": 1,
-      "queue": 2,
-      "type": 2,
+      "factor": 2250,
+      "reps": 9,
+      "lapses": 2,
+      "queue": 1,
+      "type": 3,
       "step": 0,
-      "left": 0,
+      "left": 1,
       "due_date": "2027-01-01",
-      "last_date": "2026-12-31",
-      "last_ease": 3
+      "last_date": "2027-01-01",
+      "last_ease": 1,
+      "prev": {
+        "ivl": 1,
+        "factor": 2450,
+        "reps": 8,
+        "lapses": 1,
+        "queue": 2,
+        "type": 2,
+        "step": 0,
+        "left": 0,
+        "due_date": "2027-01-01",
+        "last_date": "2026-12-31",
+        "last_ease": 3
+      }
     },
     "1772752656338": {
       "ivl": 252,
