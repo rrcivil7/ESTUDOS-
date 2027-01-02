@@ -1097,11 +1097,13 @@ export function AnkiPage({
 
   // === Otimizador em 2º plano para OUTRA área/baralho usando APENAS Gemini Grátis (custo R$ 0) ===
   const [freeBgDeck, setFreeBgDeck] = useState<string>("");
-  const [freeBgLimit, setFreeBgLimit] = useState<number>(8); // 0 = todos da meta de hoje; padrão seguro = 8 cards
+  const [freeBgLimit, setFreeBgLimit] = useState<number>(6); // 0 = todos da meta de hoje; padrão seguro = 6 cards (2 blocos de 3)
   const [freeBgActive, setFreeBgActive] = useState(false);
   const [freeBgRunning, setFreeBgRunning] = useState(false);
   const [freeBgDoneCount, setFreeBgDoneCount] = useState(0);
   const [freeBgError, setFreeBgError] = useState("");
+  const [freeBgRetryCount, setFreeBgRetryCount] = useState(0);
+  const [freeBgWaitNote, setFreeBgWaitNote] = useState("");
   const freeBgBusyRef = useRef(false);
   const freeBgAbortRef = useRef<AbortController | null>(null);
   const freeBgFailedRef = useRef<Set<string>>(new Set());
@@ -1154,6 +1156,8 @@ export function AnkiPage({
 
   const stopFreeBgWorker = useCallback(() => {
     setFreeBgActive(false);
+    setFreeBgRetryCount(0);
+    setFreeBgWaitNote("");
     if (freeBgAbortRef.current) {
       freeBgAbortRef.current.abort();
       freeBgAbortRef.current = null;
@@ -1166,9 +1170,10 @@ export function AnkiPage({
     if (!freeBgActive || !freeBgDeck) return;
     if (freeBgBusyRef.current) return;
 
-    const remainingQuota = freeBgLimit > 0 ? Math.max(0, freeBgLimit - freeBgDoneCount) : 4;
+    const remainingQuota = freeBgLimit > 0 ? Math.max(0, freeBgLimit - freeBgDoneCount) : 3;
     if (remainingQuota <= 0) {
       setFreeBgActive(false);
+      setFreeBgWaitNote("");
       return;
     }
 
@@ -1178,20 +1183,23 @@ export function AnkiPage({
         alreadyDraftedKeys: batchDraftsByKey,
         inFlightKeys: batchInFlightKeysRef.current,
         failedKeys: freeBgFailedRef.current,
-        maxBatchSize: Math.min(4, remainingQuota),
+        maxBatchSize: Math.min(3, remainingQuota),
         lookahead: freeBgQueue.length + 1,
       }
     );
 
     if (candidates.length === 0) {
       setFreeBgActive(false);
+      setFreeBgWaitNote("");
       return;
     }
 
+    const delayMs = freeBgRetryCount > 0 ? 20_000 : freeBgDoneCount > 0 ? 2_500 : 600;
     const timer = window.setTimeout(() => {
       if (freeBgBusyRef.current) return;
       freeBgBusyRef.current = true;
       setFreeBgRunning(true);
+      setFreeBgWaitNote("");
       setFreeBgError("");
       const ctrl = new AbortController();
       freeBgAbortRef.current = ctrl;
@@ -1229,6 +1237,7 @@ export function AnkiPage({
               return next;
             });
             setFreeBgDoneCount((n) => n + readyKeys.length);
+            setFreeBgRetryCount(0);
           }
           const skippedSet = new Set(env.dados?.skipped_ids || []);
           for (const it of candidates) {
@@ -1242,8 +1251,17 @@ export function AnkiPage({
             err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError";
           if (!isAbort) {
             const msg = err instanceof Error ? err.message : "Pool grátis indisponível no momento.";
-            setFreeBgError(msg.length > 100 ? `${msg.slice(0, 99)}…` : msg);
-            setFreeBgActive(false);
+            const isTransient = /503|504|high demand|deadline|timeout|timed out|indispon|temporar/i.test(msg);
+            if (isTransient && freeBgRetryCount < 2) {
+              const nextTry = freeBgRetryCount + 1;
+              setFreeBgRetryCount(nextTry);
+              setFreeBgWaitNote(`Pico temporário no Google — tentando de novo em 20s (${nextTry}/2)…`);
+            } else {
+              setFreeBgError(msg.length > 100 ? `${msg.slice(0, 99)}…` : msg);
+              setFreeBgRetryCount(0);
+              setFreeBgWaitNote("");
+              setFreeBgActive(false);
+            }
           }
         })
         .finally(() => {
@@ -1251,10 +1269,10 @@ export function AnkiPage({
           freeBgBusyRef.current = false;
           setFreeBgRunning(false);
         });
-    }, 600);
+    }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [freeBgActive, freeBgDeck, freeBgLimit, freeBgDoneCount, freeBgQueue, batchDraftsByKey, studyMode, freeBgRunning]);
+  }, [freeBgActive, freeBgDeck, freeBgLimit, freeBgDoneCount, freeBgRetryCount, freeBgQueue, batchDraftsByKey, studyMode, freeBgRunning]);
 
   const consumeCurBatchDraft = useCallback(
     (openPanel: boolean) => {
@@ -2834,7 +2852,7 @@ export function AnkiPage({
                     <span>Gemini Grátis em 2º plano (outra área)</span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-emerald-800/80 dark:text-emerald-300/75">
-                    Converte apenas cards da <b>meta de hoje</b> de outra área para V4 em blocos de 4 usando apenas a API grátis (custo R$ 0,00).
+                    Converte apenas cards da <b>meta de hoje</b> de outra área para V4 em blocos de 3 usando apenas a API grátis (custo R$ 0,00).
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2844,6 +2862,8 @@ export function AnkiPage({
                     onChange={(e) => {
                       setFreeBgDeck(e.target.value);
                       setFreeBgError("");
+                      setFreeBgWaitNote("");
+                      setFreeBgRetryCount(0);
                     }}
                     className="rounded-xl border border-emerald-300/80 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 outline-none disabled:opacity-60 dark:border-emerald-500/35 dark:bg-[#0E1117] dark:text-[#E6EDF3]"
                   >
@@ -2860,10 +2880,10 @@ export function AnkiPage({
                     title="Quantos cards da meta de hoje otimizar nesta rodada"
                     className="rounded-xl border border-emerald-300/80 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 outline-none disabled:opacity-60 dark:border-emerald-500/35 dark:bg-[#0E1117] dark:text-[#E6EDF3]"
                   >
-                    <option value={4}>4 cards</option>
-                    <option value={8}>8 cards</option>
-                    <option value={12}>12 cards</option>
-                    <option value={16}>16 cards</option>
+                    <option value={3}>3 cards</option>
+                    <option value={6}>6 cards</option>
+                    <option value={9}>9 cards</option>
+                    <option value={15}>15 cards</option>
                     <option value={0}>Todos de hoje ({freeBgStats.eligible})</option>
                   </select>
                   {freeBgActive ? (
@@ -2881,6 +2901,8 @@ export function AnkiPage({
                       disabled={!freeBgDeck || freeBgStats.eligible === 0}
                       onClick={() => {
                         setFreeBgError("");
+                        setFreeBgWaitNote("");
+                        setFreeBgRetryCount(0);
                         setFreeBgDoneCount(0);
                         setFreeBgActive(true);
                       }}
@@ -2910,6 +2932,12 @@ export function AnkiPage({
                   <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300">
                     <Loader2 className="h-3 w-3 animate-spin" />
                     otimizando no Gemini grátis…
+                  </span>
+                )}
+                {!freeBgRunning && freeBgWaitNote && (
+                  <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                    <Clock className="h-3 w-3" />
+                    {freeBgWaitNote}
                   </span>
                 )}
                 {freeBgError && (

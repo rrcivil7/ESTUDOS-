@@ -867,6 +867,49 @@ class TestCardChat(unittest.TestCase):
             user_auth.save_user_vault(u1, notion_db_id="db-123")
             self.assertEqual(get_calls["vault"], 2)
 
+    def test_clinical_omission_guardrail_rejects_dropped_cutoffs_unless_shorten_requested(self):
+        orig_card = {
+            "frente": "Qual a classe pelo ATLS 10?",
+            "verso": (
+                "Classe III: perda 31–40% (1.500–2.000 mL), FC 120–140 bpm, "
+                "FR 30–40 irpm, diurese 5–15 mL/h, déficit de base -6 a -10 mEq/L."
+            ),
+            "tags": ["Cirurgia::Trauma"],
+        }
+        truncated_out = {
+            "frente": '<div class="v4-q">Qual a classe pelo ATLS 10?</div>',
+            "verso": '<div class="v4-ans"><div class="v4-ans-title">Classe III</div><ul class="v4-list"><li>Perda 31–40%</li><li>FC 120–140</li></ul></div>',
+            "tags": ["Cirurgia::Trauma"],
+        }
+        full_out = {
+            "frente": '<div class="v4-q">Qual a classe pelo ATLS 10?</div>',
+            "verso": (
+                '<div class="v4-ans"><div class="v4-ans-title">Classe III</div></div>'
+                '<table class="v4-table"><tr><th>Param</th><th>Corte</th></tr>'
+                "<tr><td>Perda</td><td>31–40% (1.500–2.000 mL)</td></tr>"
+                "<tr><td>FC</td><td>120–140</td></tr>"
+                "<tr><td>FR</td><td>30–40</td></tr>"
+                "<tr><td>Diurese</td><td>5–15 mL/h</td></tr>"
+                "<tr><td>BE</td><td>-6 a -10 mEq/L</td></tr></table>"
+            ),
+            "tags": ["Cirurgia::Trauma"],
+        }
+
+        router = _MockRouter(full_out)
+        optimize_v4_card(orig_card, router=router)
+        validator = router.calls[0]["kwargs"]["validator"]
+        ok_bad, msg_bad = validator(truncated_out)
+        self.assertFalse(ok_bad)
+        self.assertIn("Omissão clínica", msg_bad)
+        ok_good, _ = validator(full_out)
+        self.assertTrue(ok_good)
+
+        # Se o aluno pediu explicitamente para encurtar, o validador libera
+        router_short = _MockRouter(truncated_out)
+        optimize_v4_card(orig_card, instrucao_extra="encurte bastante o card", router=router_short)
+        ok_short, _ = router_short.calls[0]["kwargs"]["validator"](truncated_out)
+        self.assertTrue(ok_short)
+
 
 if __name__ == "__main__":
     unittest.main()

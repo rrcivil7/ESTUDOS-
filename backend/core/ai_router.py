@@ -113,11 +113,11 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "mistralai/mistral-large-4-0",
-            "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-5-flash",
             "moonshotai/kimi-k3.2-flash",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "surgical_edit": {
         "temperature": 0.2,
@@ -125,11 +125,11 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "mistralai/mistral-large-4-0",
-            "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-5-flash",
             "moonshotai/kimi-k3.2-flash",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "deep_card": {
         "temperature": 0.25,
@@ -137,11 +137,11 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "mistralai/mistral-large-4-0",
-            "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-5-flash",
             "moonshotai/kimi-k3.2-flash",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "clinical_card": {
         "temperature": 0.25,
@@ -149,11 +149,11 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "mistralai/mistral-large-4-0",
-            "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-5-flash",
             "moonshotai/kimi-k3.2-flash",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "active_study_chat": {
         "temperature": 0.2,
@@ -162,8 +162,8 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "gemini_models": list(CHAT_GEMINI_CASCADE),
         "openrouter_models": [
             "anthropic/claude-sonnet-5.6",
-            "qwen/qwen4-max",
-            "z-ai/glm-5.4",
+            "mistralai/mistral-5-flash",
+            "moonshotai/kimi-k3.2-flash",
         ],
         "reasoning_effort": "medium",
     },
@@ -173,11 +173,11 @@ TASK_PROFILES: dict[str, dict[str, Any]] = {
         "thinking_level": "MEDIUM",
         "gemini_models": list(CARD_GEMINI_CASCADE),
         "openrouter_models": [
-            "mistralai/mistral-large-4-0",
-            "qwen/qwen4-max",
+            "anthropic/claude-sonnet-5.6",
+            "mistralai/mistral-5-flash",
             "moonshotai/kimi-k3.2-flash",
         ],
-        "reasoning_effort": "medium",
+        "reasoning_effort": "low",
     },
     "deep_audit": {
         "temperature": 0.1,
@@ -999,6 +999,10 @@ def _estimate_openrouter_cost_usd(
         in_rate, cache_rate, out_rate = 1.00, 0.10, 3.20
     elif "qwen4-max" in m:
         in_rate, cache_rate, out_rate = 1.425, 0.07125, 4.275
+    elif "mistral-5-flash" in m:
+        in_rate, cache_rate, out_rate = 0.17, 0.02, 0.48
+    elif "mistral-5-nano" in m:
+        in_rate, cache_rate, out_rate = 0.08, 0.01, 0.24
     elif "mistral-large-4" in m:
         in_rate, cache_rate, out_rate = 0.70, 0.07, 2.10
     elif "sonnet" in m:
@@ -2171,13 +2175,18 @@ class AIRouter:
                 continue
             t0 = self._clock()
             try:
+                eff_or_reasoning = (
+                    "medium"
+                    if reasoning_effort == "low" and not model.lower().startswith("anthropic/claude-sonnet")
+                    else reasoning_effort
+                )
                 call_kwargs: dict[str, Any] = {
                     "system": system,
                     "max_tokens": max_tokens,
                     "temperature": temperature,
                     "json_mode": json_mode,
                     "timeout_s": OPENROUTER_TIMEOUT_S,
-                    "reasoning_effort": reasoning_effort,
+                    "reasoning_effort": eff_or_reasoning,
                 }
                 if media_parts:
                     call_kwargs["media_parts"] = media_parts
@@ -2388,7 +2397,9 @@ class AIRouter:
                         )
                     if len(models) > 1:
                         b_val = float(gemini_budget_s or timeout_s)
-                        if b_val >= 45.0:
+                        if b_val >= 75.0:
+                            per_attempt_cap = min(70.0, b_val * 0.78)
+                        elif b_val >= 45.0:
                             per_attempt_cap = min(50.0, b_val * 0.78)
                         elif b_val >= 30.0:
                             per_attempt_cap = min(28.0, max(22.0, b_val * 0.78))

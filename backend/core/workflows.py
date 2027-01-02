@@ -2322,10 +2322,9 @@ def optimize_v4_card(
     else:
         pedido_parts.append(
             "Melhore este flashcard no padrão Flashcard V4 (revisão ativa, escrita inteligente para celular):\n"
-            "- Foque ESTRITAMENTE na pergunta: corte tabelas paralelas de outras doenças/subtemas e redundâncias.\n"
-            "- Fatore listas repetitivas (ex.: 'Excluir:' seguido de lista numerada 1, 2, 3 — nunca repita o mesmo verbo em cada bullet) e separe diferenciais importantes em faixa própria.\n"
-            "- No bloco '💡 A LÓGICA', explique o porquê em 2–3 subtópicos curtos com rótulo em negrito (zero paredão de texto).\n"
-            "- Use <b>negrito</b> limpo nos termos-chave; PRESERVE obrigatoriamente qualquer mnemônico, acrônimo ou macete que já exista no card original (em bloco roxo v4-mnem ou junto aos critérios) — só evite inventar mnemônicos novos se o original não tiver."
+            "- Escolha os módulos pelo TIPO do card (escore/critérios → tabela `.v4-table` com TODOS os parâmetros; comparação → `.v4-split` 2 colunas; conduta → `.v4-steps` verde; mecanismo causal → `.v4-flow` laranja). NÃO force um bloco genérico '💡 A LÓGICA' em cards de escore/tabela.\n"
+            "- ZERO OMISSÃO CLÍNICA: corte gordura verbal e repetições, mas PRESERVE obrigatoriamente todos os parâmetros numéricos, valores de corte (FR, FC, PA, diurese, déficit de base, doses, faixas), exceções, atualizações de diretriz e qualquer mnemônico/macete já presente no card original.\n"
+            "- Tópicos verticais obrigatórios: nunca esprema ≥ 3 critérios ou valores na mesma linha separados por vírgula ou dentro de parênteses."
         )
 
     is_already_v4 = bool(is_refinement or _card_looks_like_v4(frente_raw, verso_raw))
@@ -2374,6 +2373,40 @@ def optimize_v4_card(
     def _norm_html_cmp(html_str: str) -> str:
         return re.sub(r"\s+", " ", sanitize_free_html(html_str)).strip()
 
+    def _extract_clinical_numbers(html_str: str) -> set[str]:
+        plain = html_to_text(str(html_str or ""))
+        # Remove anos entre parênteses (ex.: 2018, 2025) e unidades isoladas para focar em valores/cortes clínicos
+        cleaned = re.sub(r"\b(?:19|20)\d{2}\b", " ", plain)
+        nums: set[str] = set()
+        for raw_n in re.findall(r"\d+(?:[.,]\d+)?", cleaned):
+            norm = raw_n.replace(".", "").replace(",", ".")
+            if norm.endswith(".0"):
+                norm = norm[:-2]
+            if norm:
+                nums.add(norm)
+        return nums
+
+    def _find_clinical_omission_issue(orig_html: str, new_html: str) -> str:
+        orig_nums = _extract_clinical_numbers(orig_html)
+        if len(orig_nums) < 5:
+            return ""
+        new_nums = _extract_clinical_numbers(new_html)
+        kept = orig_nums & new_nums
+        if len(kept) / float(len(orig_nums)) < 0.70:
+            missing = sorted(orig_nums - new_nums)[:8]
+            return (
+                "Omissão clínica detectada: o verso novo apagou múltiplos valores numéricos/cortes do card original "
+                f"(faltando: {', '.join(missing)}). Preserve TODOS os critérios, parâmetros numéricos e cortes do original em tabela ou tópicos verticais."
+            )
+        return ""
+
+    allow_shorten = bool(
+        re.search(
+            r"\b(encurt\w*|resum\w*|sintetiz\w*|enxug\w*|curt\w*|remov\w*|tir\w*|apag\w*|cort\w*|simplifi\w*)\b",
+            extra,
+            flags=re.IGNORECASE,
+        )
+    )
     orig_front_cmp = _norm_html_cmp(clean_front_raw) if clean_front_raw else ""
     orig_back_cmp = _norm_html_cmp(verso_raw) if verso_raw else ""
     require_vertical_stack = wants_vertical_stacking(extra)
@@ -2391,14 +2424,17 @@ def optimize_v4_card(
             return False, "Tabela ou subcard com célula vazia; preencha todas as colunas completamente."
         if is_contextualizar and "<details" not in verso_out.lower():
             return False, "No modo contextualizar, inclua a gaveta recolhível <details> '🧭 Entender do zero' no verso."
-        if require_vertical_stack:
-            cramped = has_cramped_parenthetical_list(verso_out, min_items=4)
-            if cramped:
-                return (
-                    False,
-                    "Critérios/itens ainda estão espremidos dentro de parênteses na mesma linha "
-                    f"({cramped[0][:80]}). Desmembre OBRIGATORIAMENTE em tópicos verticais (um item por linha com ▸ ...<br> ou <li>).",
-                )
+        cramped = has_cramped_parenthetical_list(verso_out, min_items=4)
+        if cramped and (require_vertical_stack or not allow_shorten):
+            return (
+                False,
+                "Critérios/itens ainda estão espremidos dentro de parênteses na mesma linha "
+                f"({cramped[0][:80]}). Desmembre OBRIGATORIAMENTE em tópicos verticais (um item por linha com ▸ ...<br> ou <li>).",
+            )
+        if not allow_shorten and not trecho:
+            omission_err = _find_clinical_omission_issue(verso_raw, verso_out)
+            if omission_err:
+                return False, omission_err
         if require_multiple_blocks and count_v4_verso_modules(verso_out) < 2:
             return (
                 False,
