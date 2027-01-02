@@ -1250,6 +1250,16 @@
       "frente": "Qual é a conduta inicial recomendada para pacientes diagnosticados com um Episódio Depressivo Leve ?",
       "ts": 1798863712487,
       "step_key": "learn:1"
+    },
+    {
+      "card_id": 1793544701250,
+      "ease": 3,
+      "data": "2027-01-01",
+      "deck": "Medicina Preventiva (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "CONDUTA Qual a conduta imediata na Depressão Grave com ideação suicida e planejamento estruturado ?",
+      "ts": 1798863891875,
+      "step_key": "learn:1"
     }
   ],
   "edicoes_pendentes": [
@@ -2798,7 +2808,20 @@
       "left": 0,
       "due_date": "2027-01-05",
       "last_date": "2027-01-01",
-      "last_ease": 4,
+      "last_ease": 4
+    },
+    "1793544701250": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 2,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-02",
+      "last_date": "2027-01-01",
+      "last_ease": 3,
       "prev": null
     }
   }
