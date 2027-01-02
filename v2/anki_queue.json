@@ -1649,6 +1649,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798863586,
       "ts": 1798863586628
+    },
+    {
+      "note_id": 1773515279452,
+      "card_id": 1773515279453,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">EPIDEMIOLOGIA</span><div style=\"text-align:center; font-size:17px; line-height:1.4;\">Se um novo anti-hipertensivo gerou <b>RAR de <span style=\"background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;\">5%</span></b>, qual é o <b>NNT</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:left;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;\">NNT = 20</div><ul style=\"display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Fórmula:</b> NNT = 100 / RAR% = 100 / 5 = <b>20</b></li><li><b>Interpretação:</b> tratar <b>20 pacientes</b> para evitar <b>1 desfecho ruim adicional</b> (ex.: infarto) em relação ao controle</li></ul></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Medicina Preventiva / Medidas de Impacto</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798863660,
+      "ts": 1798863660239
     }
   ],
   "novos_pendentes": [],
