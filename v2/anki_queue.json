@@ -1330,6 +1330,16 @@
       "frente": "EPIDEMIOLOGIA Qual é o conceito de Virulência ao estudarmos as características de um patógeno?",
       "ts": 1798864175821,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1773515279492,
+      "ease": 4,
+      "data": "2027-01-01",
+      "deck": "Medicina Preventiva (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Caso: cardiologista acompanha 200 hipertensos graves por 1 ano: Sorteio (randomização) em 2 grupos de 100 Droga X vs Pla",
+      "ts": 1798864294159,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -3025,6 +3035,19 @@
       "ivl": 2,
       "factor": 2750,
       "reps": 8,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-03",
+      "last_date": "2027-01-01",
+      "last_ease": 4
+    },
+    "1773515279492": {
+      "ivl": 2,
+      "factor": 2750,
+      "reps": 6,
       "lapses": 1,
       "queue": 2,
       "type": 2,
