@@ -1420,6 +1420,16 @@
       "frente": "Fisiopatologicamente, por que a púrpura das vasculites de pequenos vasos é palpável e não desaparece à digitopressão?",
       "ts": 1798865516490,
       "step_key": "review"
+    },
+    {
+      "card_id": 1773846597875,
+      "ease": 2,
+      "data": "2027-01-01",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Paciente com DRC avançada, Cálcio 11,5 mg/dL , Fósforo 7,5 mg/dL e PTH 1500 pg/mL refratário ao tratamento clínico máxim",
+      "ts": 1798865527467,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -3279,6 +3289,19 @@
       "step": 0,
       "left": 0,
       "due_date": "2027-07-13",
+      "last_date": "2027-01-01",
+      "last_ease": 2
+    },
+    "1773846597875": {
+      "ivl": 211,
+      "factor": 2650,
+      "reps": 9,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-07-31",
       "last_date": "2027-01-01",
       "last_ease": 2,
       "prev": null
