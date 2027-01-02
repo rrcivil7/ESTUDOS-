@@ -1310,6 +1310,16 @@
       "frente": "PEGADINHA Sensibilidade e Especificidade variam se a prevalência da doença na comunidade mudar?",
       "ts": 1798864120540,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1775864899944,
+      "ease": 4,
+      "data": "2027-01-01",
+      "deck": "Medicina Preventiva (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Imunogenicidade vs Patogenicidade O que caracteriza cada uma e como diferenciá-las?",
+      "ts": 1798864151373,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -2961,6 +2971,19 @@
       "ivl": 2,
       "factor": 2750,
       "reps": 6,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-03",
+      "last_date": "2027-01-01",
+      "last_ease": 4
+    },
+    "1775864899944": {
+      "ivl": 2,
+      "factor": 2600,
+      "reps": 9,
       "lapses": 1,
       "queue": 2,
       "type": 2,
