@@ -1753,8 +1753,8 @@
       "frente": "Na formulação de uma pergunta de pesquisa para revisões bibliográficas da Medicina Baseada em Evidências, o que significa cada letra do acrônimo <b>PICO</b>?",
       "verso": "<h3><b>P = Paciente / População (ou Problema)<br>I = Intervenção<br>C = Comparação (ou Controle)<br>O = Outcome (Desfecho / Resultado)</b></h3><h4><b>Raciocínio Metodológico Prático (CCQ):</b></h4><ul><li><b>(P) Paciente/Problema:</b> Quem é a população estudada? (Ex: Idosos com hipertensão leve).</li><li><b>(I) Intervenção:</b> O que está sendo testado? Pode ser um remédio, cirurgia ou exame. (Ex: Iniciar a nova medicação X).</li><li><b>(C) Comparação:</b> Com o que estamos comparando a nova intervenção? (Ex: Comparado ao uso de placebo ou à medicação padrão antiga).</li><li><b>(O) Outcome (Desfecho):</b> O que queremos medir ao final do estudo? (Ex: Redução da mortalidade cardiovascular em 5 anos).</li></ul> (Medicina Preventiva, Medicina Baseada em Evidências)<br>",
       "tipo": "v4_recycle",
-      "updated_at": 1798863990,
-      "ts": 1798863990833
+      "updated_at": 1798863994,
+      "ts": 1798863994333
     }
   ],
   "novos_pendentes": [],
