@@ -2321,10 +2321,7 @@ def optimize_v4_card(
         )
     else:
         pedido_parts.append(
-            "Melhore este flashcard no padrão Flashcard V4 (revisão ativa, escrita inteligente para celular):\n"
-            "- Escolha os módulos pelo TIPO do card (escore/critérios → tabela `.v4-table` com TODOS os parâmetros; comparação → `.v4-split` 2 colunas; conduta → `.v4-steps` verde; mecanismo causal → `.v4-flow` laranja). NÃO force um bloco genérico '💡 A LÓGICA' em cards de escore/tabela.\n"
-            "- ZERO OMISSÃO CLÍNICA: corte gordura verbal e repetições, mas PRESERVE obrigatoriamente todos os parâmetros numéricos, valores de corte (FR, FC, PA, diurese, déficit de base, doses, faixas), exceções, atualizações de diretriz e qualquer mnemônico/macete já presente no card original.\n"
-            "- Tópicos verticais obrigatórios: nunca esprema ≥ 3 critérios ou valores na mesma linha separados por vírgula ou dentro de parênteses."
+            "Otimize este flashcard no padrão Flashcard V4 preservando integralmente números, cortes, parâmetros, exceções e mnemônicos originais."
         )
 
     is_already_v4 = bool(is_refinement or _card_looks_like_v4(frente_raw, verso_raw))
@@ -2332,25 +2329,17 @@ def optimize_v4_card(
 
     if is_already_v4 and (extra or trecho) and not is_contextualizar:
         pedido_parts.append(
-            "MODO REFINAMENTO DE RASCUNHO V4 (ATENÇÃO):\n"
-            "- O card abaixo JÁ está formatado em Flashcard V4 (as classes `v4-*` mostram o layout visual atual exato).\n"
-            "- Aplique DE FATO a mudança pedida pelo aluno sobre este rascunho — NÃO devolva o mesmo layout nem o mesmo texto inalterado.\n"
-            "- Preserve o que o aluno não pediu para mudar.\n"
-            '- No campo "nota_ia", descreva EXCLUSIVAMENTE o que você mudou NESTA rodada (nunca descreva badges, caixas ou formatações que já existiam no rascunho).'
+            "MODO REFINAMENTO DE RASCUNHO V4:\n"
+            "- O card abaixo já está em V4 (classes `v4-*` mostram o layout atual). Aplique DE FATO a mudança pedida — não devolva inalterado.\n"
+            '- Preserve o restante e descreva em "nota_ia" apenas o que mudou NESTA rodada.'
         )
     if require_multiple_blocks:
         pedido_parts.append(
-            "REGRA ESTRUTURAL OBRIGATÓRIA (MÚLTIPLOS MÓDULOS NO VERSO):\n"
-            "O aluno pediu explicitamente para NÃO deixar o verso em um único bloco.\n"
-            "Estruture o verso em **2 ou 3 módulos visuais V4 distintos e complementares** (além do rodapé `.v4-footer`), "
-            "por exemplo: `.v4-ans` (veredito curto no topo) + `.v4-steps` (conduta/degraus em verde) ou `.v4-table` / `.v4-flow` / `.v4-trap`. "
-            "É PROIBIDO concentrar todo o verso dentro de um único `<div class=\"v4-ans\">`."
+            "MÚLTIPLOS MÓDULOS NO VERSO: o aluno pediu para NÃO deixar o verso em um único bloco. "
+            "Use 2 ou 3 módulos V4 distintos (ex.: `.v4-ans` curto + `.v4-steps`/`.v4-table`/`.v4-flow`/`.v4-trap`) + `.v4-footer`."
         )
 
-    pedido_parts.append(
-        'Além de "frente", "verso" e "tags", inclua opcionalmente o campo "nota_ia" no JSON '
-        "(1 a 2 frases curtas sobre a melhoria aplicada)."
-    )
+    pedido_parts.append('Inclua opcionalmente "nota_ia" no JSON (1 frase curta sobre o ajuste).')
 
     front_for_ai = compact_v4_html_for_ai(clean_front_raw) if clean_front_raw else "(apenas imagem)"
     back_for_ai = compact_v4_html_for_ai(verso_raw)
@@ -2645,10 +2634,6 @@ def optimize_v4_cards_batch(
             avisos=["Nenhum card enviado para otimização em lote."],
         )
 
-    def _strip_styles_for_batch(html_str: str) -> str:
-        cleaned = re.sub(r'\s+(?:style|class)\s*=\s*(?:"[^"]*"|\'[^\']*\')', "", str(html_str or ""), flags=re.IGNORECASE)
-        return re.sub(r"\s{2,}", " ", cleaned).strip()
-
     eligible: list[tuple[str, dict[str, Any]]] = []
     skipped_ids: list[str] = []
     for idx, c in enumerate(raw_list, start=1):
@@ -2675,8 +2660,8 @@ def optimize_v4_cards_batch(
     blocks: list[str] = []
     for bkey, c in eligible:
         clean_front, _ = strip_trilha_pill_html(str(c.get("frente") or ""))
-        f_ai = _strip_styles_for_batch(clean_front)
-        v_ai = _strip_styles_for_batch(str(c.get("verso") or ""))
+        f_ai = compact_v4_html_for_ai(clean_front)
+        v_ai = compact_v4_html_for_ai(str(c.get("verso") or ""))
         deck_lbl = str(c.get("deck") or c.get("baralho") or "").strip()
         tags_lbl = ", ".join(sanitize_tags(c.get("tags"))) or "nenhuma"
         blocks.append(
@@ -2688,13 +2673,10 @@ def optimize_v4_cards_batch(
         )
 
     user_prompt = (
-        f"TAREFA EM LOTE: Otimize os {len(eligible)} flashcards abaixo no padrão Flashcard V4 (revisão ativa para celular, "
-        "critérios/listas empilhados verticalmente — NUNCA esprema ≥ 3 critérios dentro de parênteses na mesma linha — e rigor clínico).\n"
-        "PRESERVE obrigatoriamente qualquer mnemônico, acrônimo ou macete já presente no card original (no bloco roxo v4-mnem ou integrado aos critérios).\n"
-        "Preserve 100% o campo `batch_key` exato de cada card na resposta.\n"
-        'Responda EXCLUSIVAMENTE com JSON válido no formato:\n'
-        '{"cards": [{"batch_key": "...", "frente": "<html inline V4>", "verso": "<html inline V4 com rodape discreto>", '
-        '"tags": ["Especialidade::Subtema"], "nota_ia": "1 frase curta do ajuste"}]}\n\n'
+        f"TAREFA EM LOTE: Otimize os {len(eligible)} flashcards abaixo no padrão Flashcard V4, "
+        "preservando integralmente números, cortes, parâmetros, exceções, mnemônicos e o `batch_key` exato de cada card.\n"
+        'Responda APENAS JSON: {"cards": [{"batch_key": "...", "frente": "<html>", "verso": "<html com rodape>", '
+        '"tags": ["Especialidade::Subtema"], "nota_ia": "1 frase curta"}]}\n\n'
         + "\n\n---\n\n".join(blocks)
     )
 
@@ -2812,23 +2794,17 @@ def optimize_v4_cards_batch(
 
 
 CARD_CHAT_SYSTEM = (
-    "Você é o tutor médico colega especialista em Residência Médica brasileira e criador de Flashcards V4.\n"
-    "Você está em uma conversa direta multi-turno com o aluno sobre UM flashcard específico (e suas imagens, se houver).\n\n"
-    "CONTRATO DE SAÍDA OBRIGATÓRIO — Responda EXCLUSIVAMENTE com um JSON válido no formato:\n"
-    "{\n"
-    '  "resposta_usuario": "Resposta direta, clara e clinicamente fundamentada fora do card (responde dúvidas, confirma ou corrige interpretações do aluno e explica o raciocínio ou o que mudou).",\n'
-    '  "atualizou_card": false,\n'
-    '  "resumo_mudanca": "",\n'
-    '  "card": null\n'
-    "}\n\n"
-    "REGRAS OBRIGATÓRIAS:\n"
-    "1. PERGUNTA, DÚVIDA OU VALIDAÇÃO SEM PEDIDO DE EDIÇÃO: Se o aluno apenas fizer uma pergunta, pedir explicação do raciocínio ou conferir se interpretou corretamente (ex.: \"entendi certo que X?\"), responda de forma objetiva e fundamentada em \"resposta_usuario\" e retorne OBRIGATORIAMENTE \"atualizou_card\": false, \"resumo_mudanca\": \"\" e \"card\": null. NÃO reescreva o card sem necessidade.\n"
-    "2. PEDIDO DE ALTERAÇÃO NO CARD (OU DÚVIDA + EDIÇÃO): Se o aluno pedir explicitamente uma alteração no card (ex.: deixar mais enxuto, ajustar dose/critério, adicionar pegadinha, reestruturar, aplicar ajuste), responda e explique o que mudou em \"resposta_usuario\", marque \"atualizou_card\": true, preencha \"resumo_mudanca\" (1 frase curta e direta) e devolva \"card\": {\"frente\": \"<html inline V4>\", \"verso\": \"<html inline V4>\", \"rodape\": \"Especialidade / Subtema\", \"tags\": [\"Especialidade::Subtema\"]} seguindo integralmente o padrão Flashcard V4 abaixo — sem células <td> vazias e preservando imagens originais do card (nunca invente novas tags <img>).\n"
-    "3. RIGOR CLÍNICO E POSTURA CONTRA TEIMOSIA: Se o aluno estiver errado em um ponto clínico/médico objetivo, corrija com clareza e candura de colega médico (sem bajulação nem rodeios). Porém, NUNCA defenda automaticamente o texto atual do card como se fosse infalível.\n"
-    "4. REVISÃO DE PORTUGUÊS, GRAFIA E CLAREZA (ZERO DEFENSIVIDADE): Se o aluno apontar erro de grafia, concordância, gíria ou termo estranho no card, audite o card palavra por palavra do zero segundo a norma padrão do português (VOLP/ABL). Gírias médicas coloquiais não dicionarizadas (ex.: 'choquear', 'trombolisar') NÃO são corretas no texto escrito de um flashcard — reconheça com transparência, explique brevemente (jargão falado vs. norma culta) e já sugira ou aplique (se o aluno pedir ajuste) a forma padrão (ex.: 'entrar em choque', 'evoluir com choque').\n"
-    "5. VISÃO COMPUTACIONAL: Se houver imagens (<img>) anexadas no card, analise os pixels reais para responder perguntas sobre ECG, RX, TC, fotos clínicas ou diagramas e preserve as URLs originais (src) ao editar.\n"
-    "6. RACIOCÍNIO INTERNO OBJETIVO: valide os pontos clínicos de forma direta e curta; NÃO rascunhe nem reescreva o HTML inteiro no raciocínio interno antes de emitir o JSON final.\n\n"
-    "=== PADRÃO VISUAL FLASHCARD V4 (aplicável apenas quando atualizou_card=true) ===\n"
+    "Tutor médico colega especialista em Residência Médica brasileira e Flashcards V4.\n"
+    "Conversa multi-turno direta com o aluno sobre UM flashcard específico (e suas imagens, se houver).\n\n"
+    "CONTRATO DE SAÍDA — Responda APENAS JSON válido:\n"
+    '{"resposta_usuario": "Resposta direta e clinicamente fundamentada fora do card.", "atualizou_card": false, "resumo_mudanca": "", "card": null}\n\n'
+    "REGRAS DO CHAT:\n"
+    '1. DÚVIDA/VALIDAÇÃO SEM PEDIDO DE EDIÇÃO (ex.: "entendi certo que X?"): responda em "resposta_usuario" e retorne OBRIGATORIAMENTE "atualizou_card": false, "resumo_mudanca": "" e "card": null. Não reescreva o card sem pedido.\n'
+    '2. PEDIDO DE ALTERAÇÃO (OU DÚVIDA + EDIÇÃO): explique o ajuste em "resposta_usuario", marque "atualizou_card": true, preencha "resumo_mudanca" (1 frase curta) e devolva "card": {"frente":"<html V4>","verso":"<html V4>","rodape":"Especialidade / Subtema","tags":["Especialidade::Subtema"]} no padrão V4 abaixo, sem <td> vazias e preservando <img> originais.\n'
+    "3. RIGOR CLÍNICO SEM TEIMOSIA: corrija com candura de colega se o aluno errar um fato clínico, mas NUNCA defenda automaticamente o texto do card como infalível.\n"
+    "4. PORTUGUÊS SEM DEFENSIVIDADE (VOLP/ABL): se o aluno apontar erro de grafia, concordância ou gíria (ex.: 'choquear', 'trombolisar'), audite palavra por palavra na norma culta, reconheça com transparência e sugira/aplique a forma padrão (ex.: 'entrar em choque').\n"
+    "5. VISÃO: se houver imagens anexadas, analise os pixels reais (ECG, RX, TC, fotos, diagramas) e preserve os src originais ao editar.\n\n"
+    "=== PADRÃO VISUAL FLASHCARD V4 (quando atualizou_card=true) ===\n"
     + V4_DIRECT_HTML_SYSTEM
 )
 

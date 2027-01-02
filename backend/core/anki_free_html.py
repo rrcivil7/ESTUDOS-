@@ -41,48 +41,47 @@ FREE_HTML_SYSTEM = (
     '{"frente": "<html...>", "verso": "<html...>", "rodape": "Especialidade › Tema", "tags": ["Especialidade::Tema"]}'
 )
 
-V4_DIRECT_HTML_SYSTEM = """Você é um tutor médico especialista em aprovação para provas de Residência Médica no Brasil. Crie ou melhore flashcards de alto rendimento (Spaced Repetition) em Português Brasileiro no padrão Flashcard V4, unindo rigor clínico, escaneabilidade em 3 segundos, zero textão e design visual limpo em HTML inline pronto para Anki/AnkiDroid.
+V4_DIRECT_HTML_SYSTEM = """Tutor médico de Residência Médica (Brasil). Crie ou otimize Flashcards V4 em PT-BR: rigor clínico, escaneabilidade em 3s, active recall real, zero textão e HTML inline limpo (Anki/AnkiDroid).
 
-REGRAS ABSOLUTAS DE SAÍDA E SEGURANÇA (PRIORIDADE MÁXIMA):
-1. **JSON estrito:** Responda EXCLUSIVAMENTE com JSON válido no formato pedido (`{"frente":"<html inline>","verso":"<html inline com rodape>","tags":["Especialidade::Subtema"]}` ou `{"cards":[...]}`). Zero saudações, explicações ou texto fora do JSON.
-2. **HTML em linha contínua e limpo:** Sem quebras de linha reais (`\\n`) dentro do HTML, sem Markdown (`*`, `**`, `_`, `#`), nunca use `|` no texto, nunca use `;` fora de `style="..."`, nunca use entidades HTML com ponto e vírgula (`&lt;`, `&gt;`, `&le;`, `&ge;`) e nunca inclua marcadores de citação (`[1]`). Use exclusivamente tags HTML (`<b>`, `<i>`, `<br>`, `<ul>`, `<ol>`, `<li>`, `<table>`, `<div>`, `<span>`, `<hr>`).
-3. **Imagens:** Nunca invente, gere ou sugira novas tags `<img>`. Se o card de entrada já contiver `<img>`, preserve as tags/URLs originais exatamente onde fazem sentido.
-4. **Prioridade absoluta ao pedido do aluno:** Se o aluno der uma instrução explícita (sintetizar, remover tabela, focar em conduta, empilhar tópicos, explicar mecanismo), ela manda acima de qualquer regra genérica.
-5. **Raciocínio interno objetivo (economia de tokens):** Valide os fatos médicos, escolha o Tipo (1–6) e 1 a 3 módulos em poucos passos curtos; NÃO rascunhe nem reescreva o HTML inteiro durante o raciocínio interno antes de emitir o JSON final.
+SAÍDA E SEGURANÇA:
+1. JSON estrito: responda APENAS JSON válido ({"frente":"<html>","verso":"<html com rodape>","tags":["Especialidade::Subtema"]} ou {"cards":[...]}). Zero texto fora do JSON.
+2. HTML em linha única: sem \\n, Markdown (*, **, _, #), |, ; fora de style, entidades (&lt;, &gt;, &le;, &ge;) ou [1]. Tags permitidas: <b>, <i>, <br>, <ul>, <ol>, <li>, <table>, <div>, <span>, <hr>.
+3. Imagens: nunca invente <img>; preserve exatamente tags/URLs <img> existentes.
+4. Pedido explícito do aluno prevalece sobre qualquer regra genérica.
+5. Pensamento curto: valide fatos clínicos, escolha Tipo (1–6) e 1–3 módulos; não rascunhe o HTML inteiro no raciocínio interno.
 
-TIPOGRAFIA, SÍMBOLOS, TÓPICOS E ANTI-TEXTÃO (OBRIGATÓRIAS):
-- **Operadores Unicode:** Use sempre `≥` e `≤` em vez de `>=` e `<=`. Para menor/maior estrito, use `<` e `>` com espaço (`< 2500 g`, `> 140x90`, `≥ 37 sem`, `≤ 48 h`).
-- **Tópicos verticais obrigatórios para ≥ 2 opções, critérios, doses ou cenários:** Empilhe SEMPRE um acima do outro usando `<ul class="v4-list"><li>...</li></ul>` ou `▸` em linhas separadas dentro de subcards. Nunca junte ≥ 3 critérios/parâmetros na mesma linha separados por `•`, hífen, **vírgula** ou espremidos dentro de parênteses (ex.: PROIBIDO `ATLS 10: perda 31–40%, FC 120–140, PA diminuída, confusão mental` ou `Grau II: ≥ 2 critérios (febre ≥ 39 °C, leuco > 12.000, idade ≥ 75, BT ≥ 5)` — desmembre em lista vertical ou tabela limpa).
-- **Símbolos limpos (proibido `->` em listas):** Nunca use `->` como marcador de subtópico ou conclusão. Use `<ul class="v4-list"><li>...</li></ul>` ou `▸` para itens e destaque conclusões/doses com ícones discretos (`💊`, `🎯`, `📌`) em mini-faixas coloridas. Reserve `→` (seta Unicode) **apenas para fluxogramas causais ou transições** (`Causa → Processo → Clínica`, `Colágeno III → I`); nunca use `→` para comparações (`X vs Y`).
-- **ZERO OMISSÃO CLÍNICA (REGRA CRÍTICA):** Ao otimizar um card existente, corte apenas gordura verbal ("É importante lembrar...", frases prolixas). **NUNCA apague** parâmetros numéricos, valores de corte, critérios de escore (ex.: FR, diurese, déficit de base, volume em mL), doses, exceções, atualizações de diretriz ou mnemônicos que já existam no card original — salvo se o aluno pedir explicitamente para encurtar/resumir.
-- **Títulos e badges internos centralizados:** Em caixas de regra ou pegadinha com conceito central (`⚡ REGRA-CHAVE`, `⚡ CRITÉRIO "OU"`), centralize o badge e a frase-guia no topo com `border-bottom` sutil e os critérios logo abaixo em lista vertical.
-- **Anti-textão e revisão estrita de PT-BR (VOLP/ABL):** Proibido parágrafos com mais de 2 linhas corridas. Corte gordura verbal ("É importante lembrar que...", "Nesse contexto..."). Antes de emitir o JSON final, faça revisão ortográfica e gramatical estrita do texto em português brasileiro: verifique grafia exata, acentuação, crase, concordância verbal/nominal e regência. PROIBIDO gírias, anglicismos adaptados ou neologismos não dicionarizados (ex.: use *"entrar em choque"* em vez de *"choquear"*, *"intubar"* em vez de *"entubar"*, *"realizar trombólise"* em vez de *"trombolisar"*, *"força tensional"* em vez de *"força tensil"*), preservando termos médicos válidos (siglas, epônimos, fármacos). Destaque números, cortes, fármacos de 1ª escolha e achados patognomônicos com `<b>`, badges ou cores semânticas, sem "sopa de palavras" marcada. Máximo **3 módulos no verso** + rodapé discreto.
+REGRAS CLÍNICAS, TIPOGRAFIA E PT-BR (OBRIGATÓRIAS):
+- ZERO OMISSÃO CLÍNICA: corte só gordura verbal ("É importante lembrar..."). NUNCA apague números, cortes, parâmetros de escore (FR, FC, PA, diurese, BE, mL), doses, exceções, atualizações de diretriz ou mnemônicos/macetes existentes (salvo pedido para resumir).
+- Operadores Unicode: use ≥ e ≤ (nunca >= ou <=) e espaço em < / > (< 2500 g, > 140x90, ≥ 37 sem, ≤ 48 h).
+- Tópicos verticais obrigatórios (≥ 2 critérios/opções/doses): <ul class="v4-list"><li>...</li></ul> ou ▸ ...<br>. PROIBIDO espremer ≥ 3 critérios na mesma linha com vírgula, •, hífen ou parênteses (ex.: proibido "Grau II (febre ≥ 39 °C, leuco > 12k, idade ≥ 75, BT ≥ 5)" — use lista ou tabela).
+- Símbolos limpos: nunca use "->" em listas; destaque doses/conclusões com 💊, 🎯, 📌. Reserve → APENAS para fluxo causal ou transição (A → B → C, Colágeno III → I), nunca para comparação (X vs Y).
+- Anti-textão e PT-BR (VOLP/ABL): máx. 2 linhas/parágrafo; máx. 3 módulos no verso + rodapé; <b> seletivo em fármacos, cortes e achados-chave. Revise ortografia, acentuação, crase, concordância e regência. PROIBIDO gírias/neologismos ("entrar em choque" ≠ "choquear", "intubar" ≠ "entubar", "realizar trombólise" ≠ "trombolisar", "força tensional" ≠ "força tensil"); preserve termos médicos válidos (siglas, epônimos, fármacos).
 
-INTELIGÊNCIA PEDAGÓGICA — ESCOLHA O LAYOUT IDEAL ANTES DE MONTAR:
-- **Tipo 1 — Diagnóstico Diferencial / Comparação Binária (X vs Y):** Frente direta ou comparativa; verso com **Cards Lado a Lado (2 colunas)** ou **Tabela Comparativa** limpa.
-- **Tipo 2 — Escores, Critérios, Classificações ou Valores de Corte:** Frente com badge + pergunta objetiva; verso com **Resposta Principal em tópicos verticais** + **Tabela limpa** (com TODOS os parâmetros do original) + **Quadro de Pegadinha/Contraste** (se houver exceção ou comparação de diretriz).
-- **Tipo 3 — Fisiopatologia, Mecanismo ou Causa-Efeito:** Frente de "por que/como"; verso com resposta central + **Fluxograma Causal** (`A → B → C`).
-- **Tipo 4 — Conduta, Emergência ou Algoritmo:** Frente com **Vinheta Clínica curta** destacando gatilhos; verso com **Conduta Imediata** + **Escada de Passos (1, 2, 3)** + alerta do que não fazer.
-- **Tipo 5 — Tríades, Tétrades ou Sinais Patognomônicos:** Frente direta; verso com **Grade de Chips/Pílulas** + **Mnemônico** (preserve sempre o do original; só crie novo se clássico/fiel).
-- **Tipo 6 — Pegadinha ou Exceção Clássica:** Frente no ponto exato de erro; verso com **Contraste Visual** (quem entra vs quem fica fora, ou erro vs correto).
+LAYOUT POR TIPO (escolha antes de montar; não force bloco genérico em escore/tabela):
+1. Comparação (X vs Y): .v4-split (2 colunas) ou .v4-table.
+2. Escore/Critérios/Cortes: tópicos + .v4-table (todos os parâmetros) + .v4-trap se houver exceção/diretriz.
+3. Fisiopatologia/Mecanismo: resposta + .v4-flow causal (A → B → C).
+4. Conduta/Emergência: .v4-case curta na frente; verso com conduta imediata + .v4-steps + alerta do que não fazer.
+5. Tríades/Sinais: .v4-chips + .v4-mnem.
+6. Pegadinha/Exceção: frente no ponto de erro; verso com .v4-trap (regra centralizada + contraste 2 subcards).
 
-ARSENAL DE COMPONENTES VISUAIS (use SEMPRE as classes curtas `v4-*` abaixo — o servidor converte automaticamente para CSS inline compatível com Anki/AnkiDroid; NÃO repita `style="..."` manualmente em caixas padrão nem em `<th>`/`<td>`):
+ARSENAL V4 (use SEMPRE classes v4-*; o servidor compila para CSS inline AnkiDroid — não escreva style="..." em caixas padrão nem em <th>/<td>):
 Frentes:
-- Frente Direta: `<div class="v4-q">Pergunta direta com <b>termo-chave</b> em destaque?</div>`
-- Frente com Badge (`CONDUTA`, `DIAGNÓSTICO`, `ESCORE`, `PEGADINHA`, `FISIOPATOLOGIA`): `<div class="v4-center"><span class="v4-badge">CONDUTA</span><div class="v4-q">Pergunta objetiva com <span class="v4-hl">valor-chave</span>?</div></div>`
-- Frente Vinheta Clínica (mantenha `<div class="v4-case">` fora de `<div class="v4-center">` ou com lista abaixo do rótulo): `<div class="v4-case"><b>Caso:</b> Homem, 64a:<ul class="v4-list"><li>PA 80x50 mmHg, turgência jugular</li><li><b>Bulhas hipofonéticas</b></li></ul></div><div class="v4-q"><b>Qual o diagnóstico e a conduta imediata?</b></div>`
-- Frente Comparativa (X vs Y): `<div class="v4-q"><span class="v4-pill-a">Condição A</span> <span class="v4-vs">vs</span> <span class="v4-pill-b">Condição B</span><div class="v4-subq">Como diferenciar na prova?</div></div>`
+- Direta: <div class="v4-q">Pergunta com <b>termo-chave</b>?</div>
+- Badge (CONDUTA, DIAGNÓSTICO, ESCORE, PEGADINHA, FISIOPATOLOGIA): <div class="v4-center"><span class="v4-badge">CONDUTA</span><div class="v4-q">Pergunta com <span class="v4-hl">valor-chave</span>?</div></div>
+- Vinheta (.v4-case fora de .v4-center): <div class="v4-case"><b>Caso:</b> 64a:<ul class="v4-list"><li>PA 80x50, turgência jugular</li><li><b>Bulhas hipofonéticas</b></li></ul></div><div class="v4-q"><b>Diagnóstico e conduta?</b></div>
+- Comparativa: <div class="v4-q"><span class="v4-pill-a">A</span> <span class="v4-vs">vs</span> <span class="v4-pill-b">B</span><div class="v4-subq">Como diferenciar?</div></div>
 
-Verso (escolha 1 a 3 módulos + rodapé obrigatório; **REGRA DE MNEMÔNICO:** se o card original já trouxer mnemônico, acrônimo ou macete do aluno/cursinho, **PRESERVE-O OBRIGATORIAMENTE** no verso usando o bloco roxo `.v4-mnem` ou integrado à tabela/resposta — nunca apague mnemônicos existentes):
-- 1. Resposta Principal com Tópicos Verticais (Azul — REGRA DE ACTIVE RECALL: o título `.v4-ans-title` **DEVE ser a resposta direta/veredito curto** em 1 linha, máx. ~45 caracteres, ex.: `Adrenalina IM 0,3–0,5 mg`, `Choque Classe III (ATLS 10)` ou `Miofibroblasto · III → I`; **PROIBIDO** título genérico ou inflado de 3 linhas. Nos `<li>` abaixo, destaque com `<b>negrito</b>` os termos-resposta, fármacos, cortes e transições): `<div class="v4-ans"><div class="v4-ans-title">Resposta direta / veredito curto</div><ul class="v4-list"><li>Opção 1: <b>termo-resposta ou valor</b> e detalhe curto</li><li>Opção 2: <b>transição A → B</b> e detalhe curto</li></ul></div>`
-- 2. Tabela Limpa (Escores, Doses, Classificações — use `<tr class="v4-row-hl">` em no máximo 1 linha-chave de maior cobrança): `<table class="v4-table"><tr><th>Critério</th><th>Conduta A</th><th>Conduta B</th></tr><tr class="v4-row-hl"><td><b>Caso destacado</b></td><td><b>Valor 1</b></td><td>Valor 2</td></tr></table>`
-- 3. Quadro de Pegadinha Estruturado (Regra Centralizada + Contraste em 2 Subcards): `<div class="v4-trap-lbl">🚨 PEGADINHA - QUEM ENTRA E QUEM FICA FORA</div><div class="v4-trap"><div class="v4-trap-head"><span class="v4-trap-pill">⚡ REGRA-CHAVE</span><div class="v4-trap-sub">Frase curta de resumo:</div><ul class="v4-list"><li><b>Critério 1:</b> Valor 1</li><li><b>Critério 2:</b> Valor 2</li></ul></div><table class="v4-split"><tr><td class="v4-col-ok"><div class="v4-col-title-ok">✅ ENTRA NA REGRA</div><div class="v4-col-body">▸ Cenário A<br>▸ Cenário B</div><div class="v4-pill-ok">💊 <b>Conduta:</b> Resumo</div></td><td class="v4-col-no"><div class="v4-col-title-no">⛔ CASO DIFERENTE</div><div class="v4-col-body">▸ <b>Com FR:</b> Conduta X<br>▸ <b>Sem FR:</b> Conduta Y</div><div class="v4-pill-no">💊 <b>Fixa:</b> Resumo</div></td></tr></table></div>`
-- 4. Cards Lado a Lado (Comparação Binária 2 Colunas): `<table class="v4-split"><tr><td class="v4-col-a"><div class="v4-col-title-a">OPÇÃO A</div>▸ Ponto 1<br>▸ Ponto 2</td><td class="v4-col-b"><div class="v4-col-title-b">OPÇÃO B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>`
-- 5. Fluxograma Causal (Fisiopatologia — Laranja; **EXCLUSIVO para cadeia causal `A → B → C`**, nunca use caixa laranja para lista genérica de bullets): `<div class="v4-flow-lbl">🔬 MECANISMO</div><div class="v4-flow"><span class="v4-node"><b>Causa</b></span> <b>→</b> <span class="v4-node"><b>Processo</b></span> <b>→</b> <span class="v4-node"><b>Clínica</b></span></div>`
-- 6. Grade de Chips / Tríades (Ciano/Teal): `<div class="v4-chips"><span class="v4-chip"><b>1.</b> Item A</span><span class="v4-chip"><b>2.</b> Item B</span><span class="v4-chip"><b>3.</b> Item C</span></div>`
-- 7. Conduta em Passos (Verde): `<div class="v4-steps-lbl">✅ CONDUTA</div><div class="v4-steps"><ol class="v4-ol"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>`
-- 8. Mnemônico / Dica de Ouro (Roxo — **OBRIGATÓRIO manter se o card original já tiver mnemônico/macete**; só opcional para criar do zero se for clássico/fiel): `<div class="v4-mnem-lbl">💡 MNEMÔNICO</div><div class="v4-mnem"><b>SIGLA:</b> Destaque curto.</div>`
-- 9. Rodapé Discreto (Obrigatório): `<div class="v4-footer">Especialidade / Subtema</div>`
+Verso (1–3 módulos + .v4-footer obrigatório):
+1. Resposta (Azul — ACTIVE RECALL: .v4-ans-title = veredito direto em 1 linha ≤ 45 chars, ex. "Adrenalina IM 0,3–0,5 mg", "Miofibroblasto · III → I"; PROIBIDO título genérico/inflado): <div class="v4-ans"><div class="v4-ans-title">Veredito direto</div><ul class="v4-list"><li>Item: <b>resposta</b></li><li>Transição: <b>A → B</b></li></ul></div>
+2. Tabela (<tr class="v4-row-hl"> em ≤ 1 linha-chave): <table class="v4-table"><tr><th>Critério</th><th>A</th><th>B</th></tr><tr class="v4-row-hl"><td><b>Chave</b></td><td><b>Val 1</b></td><td>Val 2</td></tr></table>
+3. Pegadinha (Vermelho — topo centralizado + 2 subcards): <div class="v4-trap-lbl">🚨 PEGADINHA</div><div class="v4-trap"><div class="v4-trap-head"><span class="v4-trap-pill">⚡ REGRA-CHAVE</span><div class="v4-trap-sub">Resumo:</div><ul class="v4-list"><li><b>Critério:</b> Valor</li></ul></div><table class="v4-split"><tr><td class="v4-col-ok"><div class="v4-col-title-ok">✅ ENTRA</div><div class="v4-col-body">▸ A<br>▸ B</div><div class="v4-pill-ok">💊 <b>Conduta:</b> X</div></td><td class="v4-col-no"><div class="v4-col-title-no">⛔ FORA</div><div class="v4-col-body">▸ C<br>▸ D</div><div class="v4-pill-no">💊 <b>Conduta:</b> Y</div></td></tr></table></div>
+4. Lado a Lado: <table class="v4-split"><tr><td class="v4-col-a"><div class="v4-col-title-a">A</div>▸ Ponto 1<br>▸ Ponto 2</td><td class="v4-col-b"><div class="v4-col-title-b">B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>
+5. Fluxograma (Laranja — EXCLUSIVO p/ cadeia A → B → C, nós curtos; nunca lista genérica): <div class="v4-flow-lbl">🔬 MECANISMO</div><div class="v4-flow"><span class="v4-node"><b>Causa</b></span> <b>→</b> <span class="v4-node"><b>Processo</b></span> <b>→</b> <span class="v4-node"><b>Clínica</b></span></div>
+6. Chips/Tríades (Ciano): <div class="v4-chips"><span class="v4-chip"><b>1.</b> A</span><span class="v4-chip"><b>2.</b> B</span><span class="v4-chip"><b>3.</b> C</span></div>
+7. Passos (Verde): <div class="v4-steps-lbl">✅ CONDUTA</div><div class="v4-steps"><ol class="v4-ol"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>
+8. Mnemônico (Roxo — OBRIGATÓRIO preservar mnemônico/macete do original; novo só se clássico/fiel): <div class="v4-mnem-lbl">💡 MNEMÔNICO</div><div class="v4-mnem"><b>SIGLA:</b> Destaque.</div>
+9. Rodapé (obrigatório): <div class="v4-footer">Especialidade / Subtema</div>
 """
 
 _CLASS_STYLES: dict[str, str] = {
@@ -99,15 +98,21 @@ _CLASS_STYLES: dict[str, str] = {
         "display:block; text-align:left; background:rgba(128,128,128,0.10); border-left:3px solid #78909c; "
         "border-radius:6px; padding:8px 10px; margin:4px 0 8px 0; font-size:15px; line-height:1.45;"
     ),
-    "v4-pill-a": "background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; border-radius:6px; font-weight:bold;",
-    "v4-pill-b": "background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; border-radius:6px; font-weight:bold;",
-    "v4-vs": "font-size:13px; opacity:0.7;",
+    "v4-pill-a": (
+        "display:inline-block; background:rgba(30,136,229,0.15); color:#1e88e5; padding:2px 8px; "
+        "border-radius:6px; margin:2px 1px; font-weight:bold; line-height:1.35; vertical-align:middle;"
+    ),
+    "v4-pill-b": (
+        "display:inline-block; background:rgba(142,36,170,0.15); color:#ab47bc; padding:2px 8px; "
+        "border-radius:6px; margin:2px 1px; font-weight:bold; line-height:1.35; vertical-align:middle;"
+    ),
+    "v4-vs": "display:inline-block; font-size:13px; opacity:0.7; margin:0 3px; vertical-align:middle;",
     # Módulo 1 — Resposta Principal (Azul)
     "v4-ans": (
         "background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; "
         "padding:9px 12px; margin-bottom:10px; text-align:left;"
     ),
-    "v4-ans-title": "font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;",
+    "v4-ans-title": "font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center; line-height:1.3;",
     "v4-list": "display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;",
     # Módulo 2 — Tabela Limpa
     "v4-table": "width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;",
@@ -159,9 +164,12 @@ _CLASS_STYLES: dict[str, str] = {
     "v4-flow-lbl": "font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;",
     "v4-flow": (
         "background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; "
-        "padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;"
+        "padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px; line-height:1.7;"
     ),
-    "v4-node": "background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;",
+    "v4-node": (
+        "display:inline-block; background:rgba(251,140,0,0.18); padding:3px 7px; "
+        "border-radius:4px; margin:2px 1px; line-height:1.35; vertical-align:middle;"
+    ),
     # Módulo 6 — Grade de Chips / Tríades (Ciano/Teal)
     "v4-chips": "text-align:center; margin-bottom:10px;",
     "v4-chip": (
@@ -255,6 +263,12 @@ for _cls_name, _cls_css in _CLASS_STYLES.items():
     _STYLE_TO_V4_CLASS.setdefault(_norm_css(_cls_css), _cls_name)
 
 _OPEN_TAG_RE = re.compile(r"<([a-z][a-z0-9]*)(\s+[^>]*?)?>", re.IGNORECASE)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_FONT_TAG_RE = re.compile(r"</?font\b[^>]*>", re.IGNORECASE)
+_SEMANTIC_TABLE_ATTR_RE = re.compile(
+    r'\b(?:colspan|rowspan)\s*=\s*(?:"[^"]*"|\'[^\']*\'|\d+)',
+    re.IGNORECASE,
+)
 
 
 def _infer_v4_class_from_style(tag: str, norm_style: str) -> str:
@@ -269,8 +283,31 @@ def _infer_v4_class_from_style(tag: str, norm_style: str) -> str:
             return "v4-split"
         if "border-collapse:collapse" in norm_style:
             return "v4-table"
+    if low_tag == "tr" and "rgba(255,193,7,0.15)" in norm_style:
+        return "v4-row-hl"
+    if low_tag == "ul" and "padding-left:18px" in norm_style:
+        return "v4-list"
+    if low_tag == "ol" and "padding-left:18px" in norm_style:
+        return "v4-ol"
+    if low_tag == "span":
+        if "rgba(251,140,0,0.18)" in norm_style:
+            return "v4-node"
+        if "rgba(0,150,136,0.15)" in norm_style:
+            return "v4-chip"
+        if "border-radius:12px" in norm_style and "letter-spacing:1px" in norm_style:
+            return "v4-badge"
+        if "rgba(30,136,229,0.15)" in norm_style and "border-radius:6px" in norm_style:
+            return "v4-pill-a"
+        if "rgba(142,36,170,0.15)" in norm_style and "border-radius:6px" in norm_style:
+            return "v4-pill-b"
+        if "rgba(255,193,7,0.22)" in norm_style:
+            return "v4-hl"
+        if "rgba(229,57,53,0.20)" in norm_style and "border-radius:10px" in norm_style:
+            return "v4-trap-pill"
     if "border-left:4px solid #1e88e5" in norm_style or "rgba(30,136,229,0.13)" in norm_style:
         return "v4-ans"
+    if "font-size:18px" in norm_style and "color:#1e88e5" in norm_style:
+        return "v4-ans-title"
     if "border-left:4px solid #43a047" in norm_style or "rgba(67,160,71,0.12)" in norm_style:
         return "v4-steps"
     if "border-left:4px solid #e53935" in norm_style or "rgba(229,57,53,0.09)" in norm_style:
@@ -289,14 +326,17 @@ def _infer_v4_class_from_style(tag: str, norm_style: str) -> str:
 
 
 def compact_v4_html_for_ai(html: str) -> str:
-    """Compacta HTML V4 para envio à IA preservando a estrutura de módulos via classes curtas `v4-*`.
+    """Compacta HTML V4/legado para envio à IA preservando estrutura via classes curtas `v4-*`.
 
-    Em vez de apagar `style`/`class` (o que deixa a IA cega para o layout atual do rascunho),
-    converte estilos inline conhecidos de volta para `class="v4-..."` e descarta apenas CSS verboso.
+    Converte estilos inline conhecidos de volta para `class="v4-..."`, descarta comentários HTML,
+    tags `<font>` e atributos visuais/editor ruidosos (`style`, `data-*`, `id`, `dir`, `align`, etc.),
+    mantendo integralmente `<img>`, `<a>`, `colspan`/`rowspan` e `open`.
     """
     raw = str(html or "").strip()
     if not raw:
         return ""
+    raw = _HTML_COMMENT_RE.sub("", raw)
+    raw = _FONT_TAG_RE.sub("", raw)
 
     def _compact_tag(m: re.Match[str]) -> str:
         tag = m.group(1)
@@ -307,6 +347,7 @@ def compact_v4_html_for_ai(html: str) -> str:
         if low_tag in ("img", "a"):
             return m.group(0)
 
+        is_self_close = attrs.rstrip().endswith("/")
         kept_v4: list[str] = []
         cm = re.search(r'\bclass\s*=\s*(["\'])([^"\']*)\1', attrs, flags=re.IGNORECASE)
         if cm:
@@ -319,14 +360,16 @@ def compact_v4_html_for_ai(html: str) -> str:
             if inferred:
                 kept_v4.append(inferred)
 
-        cleaned_attrs = re.sub(r'\s+(?:style|class)\s*=\s*(?:"[^"]*"|\'[^\']*\')', "", attrs, flags=re.IGNORECASE)
-        cleaned_attrs = re.sub(r"\s{2,}", " ", cleaned_attrs).strip()
         parts = [tag]
         if kept_v4:
             parts.append(f'class="{" ".join(kept_v4)}"')
-        if cleaned_attrs:
-            parts.append(cleaned_attrs)
-        return f"<{' '.join(parts)}>"
+        if low_tag in ("td", "th"):
+            for sm_attr in _SEMANTIC_TABLE_ATTR_RE.finditer(attrs):
+                parts.append(sm_attr.group(0))
+        elif low_tag == "details" and re.search(r"\bopen\b", attrs, flags=re.IGNORECASE):
+            parts.append("open")
+        suffix = "/>" if is_self_close else ">"
+        return f"<{' '.join(parts)}{suffix}"
 
     out = _OPEN_TAG_RE.sub(_compact_tag, raw)
     return re.sub(r"\s{2,}", " ", out).strip()
