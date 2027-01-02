@@ -1260,6 +1260,16 @@
       "frente": "CONDUTA Qual a conduta imediata na Depressão Grave com ideação suicida e planejamento estruturado ?",
       "ts": 1798863891875,
       "step_key": "learn:1"
+    },
+    {
+      "card_id": 1775136715001,
+      "ease": 4,
+      "data": "2027-01-01",
+      "deck": "Medicina Preventiva (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "VIGILÂNCIA Na Vigilância Epidemiológica , o que significa realizar uma notificação negativa ?",
+      "ts": 1798863914574,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -2830,7 +2840,20 @@
       "left": 0,
       "due_date": "2027-01-02",
       "last_date": "2027-01-01",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1775136715001": {
+      "ivl": 2,
+      "factor": 2600,
+      "reps": 6,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-03",
+      "last_date": "2027-01-01",
+      "last_ease": 4,
       "prev": null
     }
   }
