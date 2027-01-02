@@ -1400,6 +1400,16 @@
       "frente": "FISIOPATOLOGIA Qual subtipo de leucemia aguda se associa classicamente à CIVD ? O que esperar no coagulograma?",
       "ts": 1798865400914,
       "step_key": "review"
+    },
+    {
+      "card_id": 1774529208049,
+      "ease": 1,
+      "data": "2027-01-01",
+      "deck": "Clínica Médica (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "FISIOPATOLOGIA Além dos diuréticos tiazídicos, qual outra classe é clássica na terapia adjuvante do Diabetes Insipidus N",
+      "ts": 1798865504846,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -3234,7 +3244,20 @@
       "left": 0,
       "due_date": "2027-05-10",
       "last_date": "2027-01-01",
-      "last_ease": 2,
+      "last_ease": 2
+    },
+    "1774529208049": {
+      "ivl": 1,
+      "factor": 2400,
+      "reps": 11,
+      "lapses": 2,
+      "queue": 1,
+      "type": 3,
+      "step": 0,
+      "left": 1,
+      "due_date": "2027-01-01",
+      "last_date": "2027-01-01",
+      "last_ease": 1,
       "prev": null
     }
   }
