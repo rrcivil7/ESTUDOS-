@@ -1794,6 +1794,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798864088,
       "ts": 1798864088131
+    },
+    {
+      "note_id": 1773515279473,
+      "card_id": 1773515279474,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">PEGADINHA</span><div style=\"text-align:center; font-size:17px; line-height:1.4;\"><b>Sensibilidade</b> e <b>Especificidade</b> variam se a <b>prevalência</b> da doença na comunidade mudar?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:left;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;\">Não! São propriedades intrínsecas</div><ul style=\"display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Sensibilidade e Especificidade:</b> características próprias do teste, <b>não variam</b> com a prevalência</li><li><b>Atenção de prova:</b> apenas os valores preditivos variam com as flutuações populacionais</li></ul></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;\">🚨 PEGADINHA - QUEM MUDA E QUEM NÃO MUDA</div><table style=\"width:100%; border-collapse:separate; border-spacing:6px 0; margin-bottom:10px; font-size:12.5px;\"><tr><td style=\"width:50%; vertical-align:top; background:rgba(67,160,71,0.11); border-top:3px solid #43a047; border-radius:6px; padding:7px; text-align:left; font-size:12px;\"><div style=\"color:#43a047; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(67,160,71,0.25);\">✅ NÃO VARIAM (FIXAS)</div><div style=\"line-height:1.5; margin-bottom:7px;\">▸ <b>Sensibilidade</b><br>▸ <b>Especificidade</b></div></td><td style=\"width:50%; vertical-align:top; background:rgba(128,128,128,0.11); border-top:3px solid #78909c; border-radius:6px; padding:7px; text-align:left; font-size:12px;\"><div style=\"color:#90a4ae; font-weight:bold; font-size:11.5px; text-align:center; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid rgba(120,144,156,0.25);\">⚡ VARIAM COM A PREVALÊNCIA</div><div style=\"line-height:1.5; margin-bottom:7px;\">▸ <b>VPP</b> (Valor Preditivo Positivo)<br>▸ <b>VPN</b> (Valor Preditivo Negativo)</div></td></tr></table><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Medicina Preventiva / Testes Diagnósticos</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798864116,
+      "ts": 1798864116534
     }
   ],
   "novos_pendentes": [],
