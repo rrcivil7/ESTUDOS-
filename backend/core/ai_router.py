@@ -1965,14 +1965,26 @@ class AIRouter:
 
         last_err_msg = ""
         last_kind: ErrorKind = "model_outage"
+        paid_phase_start = self._clock()
 
-        for model in models:
+        for model_idx, model in enumerate(models):
+            if (
+                model_idx > 0
+                and req_tier == "flex"
+                and not allow_flex_fallback_to_standard
+                and (self._clock() - paid_phase_start) >= max(20.0, flex_timeout_s * 0.85)
+            ):
+                break
             base_thinking = resolve_thinking_level(model, thinking_level)
             with self._lock:
                 use_thinking = bool(base_thinking) and (model not in self._models_no_thinking)
 
             for tier in tier_chain:
-                eff_timeout = flex_timeout_s if tier == "flex" else max(timeout_s, 20.0)
+                if tier == "flex" and model_idx > 0 and not allow_flex_fallback_to_standard:
+                    elapsed_paid = max(0.0, self._clock() - paid_phase_start)
+                    eff_timeout = max(20.0, flex_timeout_s - elapsed_paid)
+                else:
+                    eff_timeout = flex_timeout_s if tier == "flex" else max(timeout_s, 20.0)
                 client = self._get_client(api_key, eff_timeout)
                 kind: ErrorKind = "model_outage"
                 safe_msg = ""

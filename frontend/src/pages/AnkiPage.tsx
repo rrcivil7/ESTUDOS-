@@ -980,12 +980,12 @@ export function AnkiPage({
         windowSize: 10,
         lookahead: 48,
         minAutoBatchSize: 2,
-        targetReadyBuffer: 9,
+        targetReadyBuffer: 6,
       }),
     [orderedReviewQueue, batchDraftsByKey, batchInFlightSet, batchErrorByKey]
   );
 
-  // Dispara automaticamente em blocos de até 4 cards até manter 2 sequências prontas à frente (buffer 9)
+  // Dispara automaticamente em blocos de até 3 cards (thinking HIGH) até manter 2 sequências prontas à frente (buffer 6)
   // Pausa automaticamente após 1 erro de lote para não empilhar erros em cascata
   useEffect(() => {
     if (!flexBatchEnabled || batchAutoPausedOnError || sub !== "revisar" || reviewView !== "session") return;
@@ -995,7 +995,7 @@ export function AnkiPage({
       alreadyDraftedKeys: batchDraftsByKey,
       inFlightKeys: batchInFlightKeysRef.current,
       failedKeys: batchFailedKeysRef.current,
-      maxBatchSize: 4,
+      maxBatchSize: 3,
       lookahead: 48,
     });
     if (candidates.length < 2) return;
@@ -1041,7 +1041,7 @@ export function AnkiPage({
       alreadyDraftedKeys: batchDraftsByKey,
       inFlightKeys: batchInFlightKeysRef.current,
       failedKeys: batchFailedKeysRef.current,
-      maxBatchSize: 4,
+      maxBatchSize: 3,
       lookahead: 48,
     });
     if (!candidates.length) return;
@@ -3306,7 +3306,7 @@ export function AnkiPage({
                           >
                             <Zap className="h-2.5 w-2.5" />
                             <span>
-                              Otimizar {Math.min(4, batchQueueSnapshot.eligiblePending)} agora
+                              Otimizar {Math.min(3, batchQueueSnapshot.eligiblePending)} agora
                             </span>
                           </button>
                         )}

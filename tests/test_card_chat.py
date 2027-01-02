@@ -800,7 +800,7 @@ class TestCardChat(unittest.TestCase):
         self.assertEqual(kw["paid_service_tier"], "flex")
         self.assertEqual(kw["allow_flex_fallback_to_standard"], False)
         self.assertEqual(kw["thinking_level"], "MEDIUM")
-        self.assertEqual(kw["paid_thinking_level"], "MEDIUM")
+        self.assertEqual(kw["paid_thinking_level"], "HIGH")
         self.assertEqual(kw["use_paid_gemini"], True)
         self.assertEqual(res["dados"]["skipped_ids"], ["cid:2", "cid:3"])
         self.assertEqual(res["dados"]["processed_count"], 2)
