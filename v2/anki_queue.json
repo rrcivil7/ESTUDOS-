@@ -1270,6 +1270,16 @@
       "frente": "DIAGNÓSTICO Qual o tempo mínimo de duração dos sintomas exigido pelo DSM-5 para o diagnóstico de Depressão Maior ?",
       "ts": 1798863999729,
       "step_key": "learn:0"
+    },
+    {
+      "card_id": 1793544701243,
+      "ease": 2,
+      "data": "2027-01-01",
+      "deck": "Medicina Preventiva (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Além do humor deprimido e da anedonia, quais são os outros 7 sintomas que compõem os critérios diagnósticos de Depressão",
+      "ts": 1798864024432,
+      "step_key": "learn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -2095,20 +2105,7 @@
       "left": 1,
       "due_date": "2027-01-01",
       "last_date": "2027-01-01",
-      "last_ease": 3,
-      "prev": {
-        "ivl": 0,
-        "factor": 2500,
-        "reps": 3,
-        "lapses": 0,
-        "queue": 1,
-        "type": 1,
-        "step": 0,
-        "left": 2,
-        "due_date": "2027-01-01",
-        "last_date": "2027-01-01",
-        "last_ease": 2
-      }
+      "last_ease": 3
     },
     "1779627958145": {
       "ivl": 10,
@@ -2815,7 +2812,7 @@
     "1793544701243": {
       "ivl": 0,
       "factor": 2500,
-      "reps": 2,
+      "reps": 3,
       "lapses": 0,
       "queue": 1,
       "type": 1,
@@ -2823,7 +2820,20 @@
       "left": 2,
       "due_date": "2027-01-01",
       "last_date": "2027-01-01",
-      "last_ease": 1
+      "last_ease": 2,
+      "prev": {
+        "ivl": 0,
+        "factor": 2500,
+        "reps": 2,
+        "lapses": 0,
+        "queue": 1,
+        "type": 1,
+        "step": 0,
+        "left": 2,
+        "due_date": "2027-01-01",
+        "last_date": "2027-01-01",
+        "last_ease": 1
+      }
     },
     "1793544701246": {
       "ivl": 1,
