@@ -1340,6 +1340,16 @@
       "frente": "Caso: cardiologista acompanha 200 hipertensos graves por 1 ano: Sorteio (randomização) em 2 grupos de 100 Droga X vs Pla",
       "ts": 1798864294159,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1775136715029,
+      "ease": 1,
+      "data": "2027-01-01",
+      "deck": "Medicina Preventiva (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "VIGILÂNCIA Qual o objetivo da Vigilância Sentinela e quais os 3 agravos clássicos de prova?",
+      "ts": 1798864337234,
+      "step_key": "review"
     }
   ],
   "edicoes_pendentes": [
@@ -3064,7 +3074,20 @@
       "left": 0,
       "due_date": "2027-01-03",
       "last_date": "2027-01-01",
-      "last_ease": 4,
+      "last_ease": 4
+    },
+    "1775136715029": {
+      "ivl": 1,
+      "factor": 2300,
+      "reps": 10,
+      "lapses": 1,
+      "queue": 1,
+      "type": 3,
+      "step": 0,
+      "left": 1,
+      "due_date": "2027-01-01",
+      "last_date": "2027-01-01",
+      "last_ease": 1,
       "prev": null
     }
   }
