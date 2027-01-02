@@ -1889,6 +1889,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798864328,
       "ts": 1798864328837
+    },
+    {
+      "note_id": 1786280573349,
+      "card_id": 1786280573349,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">SUS</span><div style=\"text-align:center; font-size:17px; line-height:1.4;\">Qual princípio doutrinário do SUS garante o <span style=\"background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;\">acesso a todos</span> os cidadãos aos serviços de saúde?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:left;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;\">Universalidade</div><ul style=\"display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;\"><li>Portas abertas a <b>qualquer indivíduo no território nacional</b></li><li>Saúde é <b>direito de cidadania e dever do Estado</b></li><li><b>Sem preconceitos ou restrições</b></li></ul></div><table style=\"width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; text-align:center;\"><tr><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top; background:rgba(30,136,229,0.18); font-weight:bold; text-align:center;\">Princípio doutrinário</th><th style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top; background:rgba(30,136,229,0.18); font-weight:bold; text-align:center;\">Foco na prova</th></tr><tr style=\"background:rgba(255,193,7,0.15);\"><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\"><b>Universalidade</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\"><b>Acesso</b><br>▸ Sistema para todos</td></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\"><b>Equidade</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\"><b>Justiça social</b><br>▸ Tratar desiguais de forma desigual<br>▸ Mais atenção a quem mais precisa<br>▸ Ex.: classificação de risco<br>▸ Ex.: cotas<br>▸ Ex.: atendimento prioritário</td></tr><tr><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\"><b>Integralidade</b></td><td style=\"padding:6px; border:1px solid rgba(128,128,128,0.3); vertical-align:top;\"><b>Todo</b><br>▸ Paciente biopsicossocial<br>▸ Da prevenção à reabilitação<br>▸ Todos os níveis de complexidade necessários</td></tr></table><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Medicina Preventiva / SUS</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798864416,
+      "ts": 1798864416337
     }
   ],
   "novos_pendentes": [],
