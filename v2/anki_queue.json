@@ -1870,6 +1870,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798864289,
       "ts": 1798864289735
+    },
+    {
+      "note_id": 1775136715029,
+      "card_id": 1775136715029,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">VIGILÂNCIA</span><div style=\"text-align:center; font-size:17px; line-height:1.4;\">Qual o objetivo da <b>Vigilância Sentinela</b> e quais os <span style=\"background:rgba(255,193,7,0.22); padding:1px 5px; border-radius:4px; font-weight:bold;\">3 agravos clássicos</span> de prova?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:left;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;\">Monitorar tendências por amostragem</div><ul style=\"display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;\"><li>Usa <b>unidades estratégicas (sentinelas)</b></li><li>Acompanha <b>tendências e agentes circulantes</b> (cepas)</li><li>Útil em <b>doenças muito comuns</b> ou quando o foco é identificar o agente</li><li>Não é universal para <b>não sobrecarregar o sistema</b></li></ul></div><div style=\"text-align:center; margin-bottom:10px;\"><span style=\"display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;\"><b>1.</b> Rotavírus</span><span style=\"display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;\"><b>2.</b> Síndrome do corrimento uretral masculino</span><span style=\"display:inline-block; background:rgba(0,150,136,0.15); border:1px solid rgba(0,150,136,0.4); color:#26a69a; padding:4px 8px; border-radius:6px; margin:2px; font-size:13px;\"><b>3.</b> Síndrome gripal (casos leves)</span></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#e53935; margin-bottom:4px; text-align:left;\">🚨 PEGADINHA</div><div style=\"background:rgba(229,57,53,0.09); border-left:4px solid #e53935; border-radius:6px; padding:10px 8px; margin-bottom:10px; font-size:12.5px; text-align:left;\"><ul style=\"display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Sentinela:</b> amostra de unidades selecionadas</li><li><b>Universal:</b> todos os casos, como na <b>SRAG</b> e na <b>covid-19</b></li></ul></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Medicina Preventiva / Vigilância Epidemiológica</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798864328,
+      "ts": 1798864328837
     }
   ],
   "novos_pendentes": [],
