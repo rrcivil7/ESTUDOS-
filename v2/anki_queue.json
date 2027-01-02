@@ -1290,6 +1290,16 @@
       "frente": "Na formulação de uma pergunta de pesquisa para revisões bibliográficas da Medicina Baseada em Evidências, o que signific",
       "ts": 1798864039953,
       "step_key": "relearn:0"
+    },
+    {
+      "card_id": 1775136715048,
+      "ease": 4,
+      "data": "2027-01-01",
+      "deck": "Medicina Preventiva (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "PREVENÇÃO A detecção precoce de uma doença (ex.: rastreamento de câncer do colo uterino) pertence a qual nível de preven",
+      "ts": 1798864093106,
+      "step_key": "relearn:0"
     }
   ],
   "edicoes_pendentes": [
@@ -2904,7 +2914,20 @@
       "left": 0,
       "due_date": "2027-01-02",
       "last_date": "2027-01-01",
-      "last_ease": 3,
+      "last_ease": 3
+    },
+    "1775136715048": {
+      "ivl": 2,
+      "factor": 2750,
+      "reps": 6,
+      "lapses": 1,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-03",
+      "last_date": "2027-01-01",
+      "last_ease": 4,
       "prev": null
     }
   }
