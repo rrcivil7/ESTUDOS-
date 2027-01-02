@@ -1230,6 +1230,16 @@
       "frente": "Além do humor deprimido e da anedonia, quais são os outros 7 sintomas que compõem os critérios diagnósticos de Depressão",
       "ts": 1798863692342,
       "step_key": "learn:1"
+    },
+    {
+      "card_id": 1793544701246,
+      "ease": 3,
+      "data": "2027-01-01",
+      "deck": "Medicina Preventiva (MEDCURSO)",
+      "eh_novo": false,
+      "frente": "Em relação à conduta e ao tratamento, qual a principal diferença na abordagem inicial de um Episódio Depressivo Leve com",
+      "ts": 1798863705932,
+      "step_key": "learn:1"
     }
   ],
   "edicoes_pendentes": [
@@ -2743,7 +2753,20 @@
       "left": 2,
       "due_date": "2027-01-01",
       "last_date": "2027-01-01",
-      "last_ease": 1,
+      "last_ease": 1
+    },
+    "1793544701246": {
+      "ivl": 1,
+      "factor": 2500,
+      "reps": 2,
+      "lapses": 0,
+      "queue": 2,
+      "type": 2,
+      "step": 0,
+      "left": 0,
+      "due_date": "2027-01-02",
+      "last_date": "2027-01-01",
+      "last_ease": 3,
       "prev": null
     }
   }
