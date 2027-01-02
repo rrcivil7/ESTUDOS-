@@ -77,7 +77,7 @@ Verso (1–3 módulos + .v4-footer obrigatório):
 2. Tabela (<tr class="v4-row-hl"> em ≤ 1 linha-chave): <table class="v4-table"><tr><th>Critério</th><th>A</th><th>B</th></tr><tr class="v4-row-hl"><td><b>Chave</b></td><td><b>Val 1</b></td><td>Val 2</td></tr></table>
 3. Pegadinha (Vermelho — topo centralizado + 2 subcards): <div class="v4-trap-lbl">🚨 PEGADINHA</div><div class="v4-trap"><div class="v4-trap-head"><span class="v4-trap-pill">⚡ REGRA-CHAVE</span><div class="v4-trap-sub">Resumo:</div><ul class="v4-list"><li><b>Critério:</b> Valor</li></ul></div><table class="v4-split"><tr><td class="v4-col-ok"><div class="v4-col-title-ok">✅ ENTRA</div><div class="v4-col-body">▸ A<br>▸ B</div><div class="v4-pill-ok">💊 <b>Conduta:</b> X</div></td><td class="v4-col-no"><div class="v4-col-title-no">⛔ FORA</div><div class="v4-col-body">▸ C<br>▸ D</div><div class="v4-pill-no">💊 <b>Conduta:</b> Y</div></td></tr></table></div>
 4. Lado a Lado: <table class="v4-split"><tr><td class="v4-col-a"><div class="v4-col-title-a">A</div>▸ Ponto 1<br>▸ Ponto 2</td><td class="v4-col-b"><div class="v4-col-title-b">B</div>▸ Ponto 1<br>▸ Ponto 2</td></tr></table>
-5. Fluxograma (Laranja — EXCLUSIVO p/ cadeia A → B → C, nós curtos; nunca lista genérica): <div class="v4-flow-lbl">🔬 MECANISMO</div><div class="v4-flow"><span class="v4-node"><b>Causa</b></span> <b>→</b> <span class="v4-node"><b>Processo</b></span> <b>→</b> <span class="v4-node"><b>Clínica</b></span></div>
+5. Fluxograma (Laranja — EXCLUSIVO p/ cadeia causal vertical, 1 nó por linha com ↓; nunca lista): <div class="v4-flow-lbl">🔬 MECANISMO</div><div class="v4-flow"><span class="v4-node"><b>Causa</b></span><br>↓<br><span class="v4-node"><b>Processo</b></span><br>↓<br><span class="v4-node"><b>Clínica</b></span></div>
 6. Chips/Tríades (Ciano): <div class="v4-chips"><span class="v4-chip"><b>1.</b> A</span><span class="v4-chip"><b>2.</b> B</span><span class="v4-chip"><b>3.</b> C</span></div>
 7. Passos (Verde): <div class="v4-steps-lbl">✅ CONDUTA</div><div class="v4-steps"><ol class="v4-ol"><li><b>Imediato:</b> Ação 1.</li><li><b>Depois:</b> Ação 2.</li></ol></div>
 8. Mnemônico (Roxo — OBRIGATÓRIO preservar mnemônico/macete do original; novo só se clássico/fiel): <div class="v4-mnem-lbl">💡 MNEMÔNICO</div><div class="v4-mnem"><b>SIGLA:</b> Destaque.</div>
@@ -164,11 +164,11 @@ _CLASS_STYLES: dict[str, str] = {
     "v4-flow-lbl": "font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;",
     "v4-flow": (
         "background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; "
-        "padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px; line-height:1.7;"
+        "padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px; line-height:1.35;"
     ),
     "v4-node": (
-        "display:inline-block; background:rgba(251,140,0,0.18); padding:3px 7px; "
-        "border-radius:4px; margin:2px 1px; line-height:1.35; vertical-align:middle;"
+        "display:block; width:fit-content; max-width:100%; background:rgba(251,140,0,0.18); "
+        "padding:4px 9px; border-radius:5px; margin:0 auto; line-height:1.35; text-align:center;"
     ),
     # Módulo 6 — Grade de Chips / Tríades (Ciano/Teal)
     "v4-chips": "text-align:center; margin-bottom:10px;",
@@ -375,6 +375,33 @@ def compact_v4_html_for_ai(html: str) -> str:
     return re.sub(r"\s{2,}", " ", out).strip()
 
 
+_FLOW_DIV_RE = re.compile(
+    r'(<div\b[^>]*\bclass\s*=\s*["\'][^"\']*\bv4-flow\b[^"\']*["\'][^>]*>)((?:(?!<div\b).)*?)(</div>)',
+    re.IGNORECASE | re.DOTALL,
+)
+_FLOW_ARROW_BETWEEN_NODES_RE = re.compile(
+    r'(</span>)\s*(?:<br\s*/?>\s*)*(?:<(?:b|strong|span)\b[^>]*>\s*)?[→↓](?:\s*</(?:b|strong|span)>)?\s*(?:<br\s*/?>\s*)*(?=<span\b[^>]*\bv4-node\b)',
+    re.IGNORECASE,
+)
+_FLOW_ARROW_HTML = (
+    '<div style="color:#fb8c00; font-weight:bold; font-size:13px; '
+    'line-height:1.15; margin:2px 0; text-align:center;">↓</div>'
+)
+
+
+def _normalize_v4_flow_vertical(html: str) -> str:
+    """Converte setas horizontais (`→`) ou `<br>↓<br>` entre nós `.v4-node` em fluxo vertical com `↓`."""
+    if "v4-flow" not in html.lower() or "v4-node" not in html.lower():
+        return html
+
+    def _convert(m: re.Match[str]) -> str:
+        open_tag, body, close_tag = m.groups()
+        new_body = _FLOW_ARROW_BETWEEN_NODES_RE.sub(rf"\1{_FLOW_ARROW_HTML}", body)
+        return f"{open_tag}{new_body}{close_tag}"
+
+    return _FLOW_DIV_RE.sub(_convert, html)
+
+
 def sanitize_free_html(html: str, *, preserved_imgs: list[str] | None = None) -> str:
     out = str(html or "").strip()
     if not out:
@@ -383,6 +410,7 @@ def sanitize_free_html(html: str, *, preserved_imgs: list[str] | None = None) ->
     out = _SELF_CLOSE_DANGER_RE.sub("", out)
     out = _EVENT_ATTR_RE.sub("", out)
     out = _JS_HREF_RE.sub(r'\1=""', out)
+    out = _normalize_v4_flow_vertical(out)
     out = _inline_v4_classes(out)
     out = re.sub(r"[\r\n]+", " ", out).strip()
     if preserved_imgs and "<img" not in out.lower():

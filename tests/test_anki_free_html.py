@@ -205,13 +205,19 @@ class TestAnkiFreeHtml(unittest.TestCase):
         html = sanitize_free_html(
             '<div class="v4-q"><span class="v4-pill-a">Doença A</span> '
             '<span class="v4-vs">vs</span> <span class="v4-pill-b">Doença B</span></div>'
-            '<div class="v4-ans"><div class="v4-ans-title">C1q (mais forte) · C2 (mais comum)</div></div>'
-            '<div class="v4-flow"><span class="v4-node">Falha na depuração de <b>corpos apoptóticos</b></span> '
-            '<b>→</b> <span class="v4-node">Autoanticorpos <b>(FAN)</b></span></div>'
+            '<div class="v4-ans"><div class="v4-ans-title">C1q (mais forte) · C2 (mais comum)</div>'
+            '<ul class="v4-list"><li>Colágeno III → I</li></ul></div>'
+            '<div class="v4-flow"><span class="v4-node">↓ <b>Prostaglandinas</b></span> '
+            '<b>→</b> <span class="v4-node">Vasoconstrição aferente</span>'
+            '<br>↓<br><span class="v4-node">↓ <b>TFG</b></span></div>'
         )
-        self.assertIn("line-height:1.7;", html)
-        self.assertIn("display:inline-block; background:rgba(251,140,0,0.18);", html)
-        self.assertIn("vertical-align:middle;", html)
+        self.assertIn("display:block; width:fit-content; max-width:100%; background:rgba(251,140,0,0.18);", html)
+        self.assertIn("margin:0 auto;", html)
+        self.assertIn("color:#fb8c00; font-weight:bold; font-size:13px;", html)
+        self.assertEqual(html.count(">↓</div>"), 2)
+        self.assertNotIn("<b>→</b>", html)
+        self.assertIn("↓ <b>TFG</b>", html)
+        self.assertIn("Colágeno III → I", html)
         self.assertIn("display:inline-block; background:rgba(30,136,229,0.15);", html)
         self.assertIn("display:inline-block; background:rgba(142,36,170,0.15);", html)
         self.assertIn("line-height:1.3;", html)
