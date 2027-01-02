@@ -1775,6 +1775,15 @@
       "tipo": "v4_recycle",
       "updated_at": 1798863994,
       "ts": 1798863994333
+    },
+    {
+      "note_id": 1775136715048,
+      "card_id": 1775136715048,
+      "frente": "<div style=\"text-align:center;\"><span style=\"display:inline-block; font-size:11px; font-weight:bold; letter-spacing:1px; color:#1e88e5; background:rgba(30,136,229,0.15); padding:2px 9px; border-radius:12px; margin-bottom:8px;\">PREVENÇÃO</span><div style=\"text-align:center; font-size:17px; line-height:1.4;\">A <b>detecção precoce</b> de uma doença (ex.: <b>rastreamento</b> de câncer do colo uterino) pertence a qual <b>nível de prevenção</b>?</div></div>",
+      "verso": "<div style=\"background:rgba(30,136,229,0.13); border-left:4px solid #1e88e5; border-radius:6px; padding:9px 12px; margin-bottom:10px; text-align:left;\"><div style=\"font-size:18px; font-weight:bold; color:#1e88e5; margin-bottom:5px; text-align:center;\">Prevenção Secundária</div><ul style=\"display:block; text-align:left; margin:4px 0 0 0; padding-left:18px; font-size:14px; line-height:1.5;\"><li><b>Período:</b> <b>patogênico</b> (a doença já está presente)</li><li><b>Objetivo:</b> <b>diagnosticar precocemente</b> para reduzir morbimortalidade</li></ul></div><div style=\"font-size:11px; font-weight:bold; letter-spacing:1px; color:#fb8c00; margin-bottom:4px; text-align:left;\">🔬 MECANISMO</div><div style=\"background:rgba(251,140,0,0.12); border-left:4px solid #fb8c00; border-radius:6px; padding:8px 10px; margin-bottom:10px; text-align:center; font-size:13px;\"><span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>Doença presente</b></span> <b>→</b> <span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>Diagnóstico precoce</b></span> <b>→</b> <span style=\"background:rgba(251,140,0,0.18); padding:2px 6px; border-radius:4px;\"><b>Menor morbidade</b></span></div><div style=\"margin-top:8px; font-size:11px; opacity:0.6; text-align:center;\">Medicina Preventiva / Vigilância da Saúde</div>",
+      "tipo": "v4_recycle",
+      "updated_at": 1798864088,
+      "ts": 1798864088131
     }
   ],
   "novos_pendentes": [],
